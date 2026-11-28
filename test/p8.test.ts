@@ -18,10 +18,15 @@ describe('.p8 reader', () => {
   });
   it('reads CRLF line breaks and a BOM as it reads LF', () => {
     const lf = fs.readFileSync(fixture('rows.p8'), 'latin1');
-    const crlf = cartOf('﻿' + lf.replace(/\n/g, '\r\n'));
+    const crlf = cartOf('\ufeff' + lf.replace(/\n/g, '\r\n'));
     assert.deepEqual(crlf.memory, cartOf(lf).memory);
     assert.equal(crlf.layout!.bom, true); assert.equal(crlf.layout!.eol, '\r\n');
     assert.equal(cartOf(lf).layout!.bom, false); assert.equal(cartOf(lf).layout!.eol, '\n');
+    const lines = crlf.layout!.lines;
+    assert.equal(lines.length, cartOf(lf).layout!.lines.length);
+    assert.deepEqual(lines[0], { start: 1, end: 42, next: 44 });
+    assert.deepEqual(lines[1], { start: 44, end: 54, next: 56 });
+    assert.deepEqual(lines[6], { start: lines[6].start, end: lines[6].start, next: lines[6].start + 2 });
   });
   it('marks a section unreadable at its first bad line', () => {
     const cases: [[string, string[]][], Unreadable][] = [
@@ -35,10 +40,12 @@ describe('.p8 reader', () => {
       [[['__music__', ['01-01020304']]], { section: 'music', line: 4, reason: 'character' }],
       [[['__label__', ['w'.repeat(128)]]], { section: 'label', line: 4, reason: 'character' }],
       [[['__gff__', ['0'.repeat(256), '0'.repeat(256), '0'.repeat(256)]]], { section: 'gff', line: 6, reason: 'extraLine' }],
-      [[['__gfx__', []], ['__gfx__', []]], { section: 'gfx', line: 4, reason: 'repeatedSection' }],
+      [[['__gff__', ['0'.repeat(256)]], ['__map__', []], ['__gff__', ['0'.repeat(256), '0'.repeat(256)]]], { section: 'gff', line: 8, reason: 'extraLine' }],
       [[['__map__', ['00\r' + '0'.repeat(253)]]], { section: 'map', line: 4, reason: 'character' }],
     ];
     for (const [sections, expected] of cases) assert.deepEqual(cartOf(cartText(sections)).unreadable, [expected]);
+    assert.deepEqual(cartOf(cartText([['__gfx__', []], ['__map__', ['0']], ['__gfx__', ['0']]])).unreadable,
+      [{ section: 'map', line: 5, reason: 'length' }, { section: 'gfx', line: 7, reason: 'length' }]);
   });
   it('keeps the defaults of an unreadable section and reads the others', () => {
     const cart = cartOf(cartText([['__gfx__', ['1'.repeat(128), 'A'.repeat(128)]], ['__music__', ['01 01020304']]]));
@@ -67,6 +74,20 @@ describe('.p8 reader', () => {
     assert.equal(blank.hasLabel, true); assert.equal(blank.label!.length, 16384); assert.ok(blank.label!.every(c => c === 0));
     const row = cartOf(cartText([['__label__', [LABEL_DIGITS.repeat(4)]]]));
     assert.equal(row.label![31], 31); assert.equal(row.label![128], 0);
+    const bad = cartOf(cartText([['__label__', ['w'.repeat(128)]]]));
+    assert.equal(bad.hasLabel, true); assert.equal(bad.label, undefined);
+    const second = cartOf(cartText([['__label__', []], ['__label__', ['1'.repeat(128)]]]));
+    assert.equal(second.hasLabel, true); assert.equal(second.label![0], 1); assert.equal(second.label![128], 0);
+  });
+  it('continues the rows of an earlier section with the same name, as PICO-8 does', () => {
+    const cart = cartOf(cartText([['__gfx__', ['1'.repeat(128), '1'.repeat(128)]], ['__label__', ['1'.repeat(128)]],
+      ['__gfx__', ['2'.repeat(128)]], ['__label__', ['2'.repeat(128), '3'.repeat(128)]]]));
+    assert.deepEqual([0, 64, 128, 192].map(a => cart.memory[a]), [0x11, 0x11, 0x22, 0]);
+    assert.equal(cart.hasLabel, true);
+    assert.deepEqual([0, 1, 2, 3].map(r => cart.label![r * 128]), [1, 2, 3, 0]);
+    assert.deepEqual(cart.unreadable, []);
+    assert.deepEqual(cart.layout!.sections.map(s => [s.name, s.header, s.rows]),
+      [['gfx', 2, [3, 4]], ['label', 5, [6]], ['gfx', 7, [8]], ['label', 9, [10, 11]]]);
   });
   it('is a cart when its first line, from its first p, starts with pico-8 cartridge', () => {
     assert.equal(readP8('').kind, 'notCart');

@@ -9,7 +9,7 @@ export interface SectionSpan { name: SectionName; header: number; rows: number[]
 
 export interface P8Layout { bom: boolean; eol: '\r\n' | '\n'; lines: TextLine[]; sections: SectionSpan[] }
 
-export type UnreadableReason = 'length' | 'character' | 'extraLine' | 'repeatedSection';
+export type UnreadableReason = 'length' | 'character' | 'extraLine';
 
 // line is a 1-based line number.
 export interface Unreadable { section: DataSection; line: number; reason: UnreadableReason }

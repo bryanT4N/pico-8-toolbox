@@ -102,11 +102,11 @@ function sectionsOf(lineCount: number, lineText: (index: number) => string): Sec
 // PICO-8 0.2.7 reads every line after a header as the next row and keeps the defaults of a blank one. It fills
 // only the bytes of a short line, cuts a long line and reads any other character as 0, so such a line is
 // reported instead of read.
-function readRows(section: DataSection, span: SectionSpan, lineText: (index: number) => string, target: Uint8Array): Unreadable | undefined {
+function readRows(section: DataSection, rows: number[], lineText: (index: number) => string, target: Uint8Array): Unreadable | undefined {
   const format = FORMATS[section];
-  for (let r = 0; r < span.rows.length; r++) {
-    const text = lineText(span.rows[r]);
-    const line = span.rows[r] + 1;
+  for (let r = 0; r < rows.length; r++) {
+    const text = lineText(rows[r]);
+    const line = rows[r] + 1;
     if (text === '') continue;
     if (r >= format.capacity) return { section, line, reason: 'extraLine' };
     if (text.length !== format.width) return { section, line, reason: 'length' };
@@ -128,24 +128,19 @@ export function readP8(text: string): P8Read {
 
   const memory = blankMemory();
   let label: Uint8Array | undefined;
-  let hasLabel = false;
   const unreadable: Unreadable[] = [];
-  const read = new Set<DataSection>();
-  for (const span of sections) {
-    const section = span.name;
-    if (section === 'lua' || section === 'meta') continue;
-    if (read.has(section)) {
-      unreadable.push({ section, line: span.header + 1, reason: 'repeatedSection' });
-      continue;
-    }
-    read.add(section);
-    if (section === 'label') hasLabel = span.rows.length > 0;
+  for (const section of Object.keys(FORMATS) as DataSection[]) {
+    // PICO-8 0.2.7 reads the rows of a repeated section after the rows of the earlier sections with that name.
+    const rows = sections.filter(s => s.name === section).flatMap(s => s.rows);
+    if (rows.length === 0) continue;
     const target = section === 'label' ? new Uint8Array(128 * 128) : memory.slice();
-    const bad = readRows(section, span, lineText, target);
+    const bad = readRows(section, rows, lineText, target);
     if (bad) unreadable.push(bad);
-    else if (section === 'label') label = hasLabel ? target : undefined;
+    else if (section === 'label') label = target;
     else memory.set(target);
   }
+  unreadable.sort((a, b) => a.line - b.line);
+  const hasLabel = sections.some(s => s.name === 'label' && s.rows.length > 0);
 
   return { kind: 'cart', cart: { format: 'p8', memory, label, hasLabel, unreadable, layout: { bom, eol, lines, sections } } };
 }
