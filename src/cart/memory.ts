@@ -4,11 +4,10 @@ export const MAP = 0x2000;
 export const FLAGS = 0x3000;
 export const MUSIC = 0x3100;
 export const SFX = 0x3200;
-// 4 header bytes + 64 note bytes
 export const SFX_SIZE = 68;
 
-// 64 music patterns of 4 bytes each; missing pattern defaults to 0x41 0x42 0x43 0x44
-// Each sfx: 64 zero note bytes followed by header 0x00 0x10 0x00 0x00
+// PICO-8 0.2.7 reads a missing music row as the pattern 41 42 43 44.
+// PICO-8 0.2.7 reads a missing sfx row with the header 00 10 00 00, which sits in bytes 64–67 of the sfx.
 export function blankMemory(): Uint8Array {
   const m = new Uint8Array(MEMORY_SIZE);
   for (let i = MUSIC; i < SFX; i += 4) {
