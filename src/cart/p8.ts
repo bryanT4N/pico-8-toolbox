@@ -88,10 +88,11 @@ function isCartHeader(first: string): boolean {
 }
 
 // PICO-8 0.2.7 reads the version from the second line: "version", optional white space, then an optional sign and
-// digits. "version11" and "version 11x" read as 11; " version 11" and "Version 11" have no version.
+// digits, kept as a 32-bit int that wraps around. "version11" and "version 11x" read as 11, "version 4294967306"
+// as 10; " version 11" and "Version 11" have no version.
 function versionOf(second: string | undefined): number | undefined {
   const match = second === undefined ? null : /^version[ \t\v\f\r]*([+-]?[0-9]+)/.exec(second);
-  return match ? Number(match[1]) : undefined;
+  return match ? Number(BigInt.asIntN(32, BigInt(match[1]))) : undefined;
 }
 
 // From the third line on, PICO-8 0.2.7 starts a section at any line that begins with a section name, so
