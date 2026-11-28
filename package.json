@@ -7,6 +7,7 @@
   "author": "Bryan Tan",
   "license": "MIT",
   "repository": "https://github.com/bryanT4N/pico-8-toolbox",
+  "icon": "img/icon.png",
   "private": true,
   "engines": {
     "vscode": "^1.85.0"
@@ -139,13 +140,15 @@
     "build": "node esbuild.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.webview.json",
     "vscode:prepublish": "node esbuild.mjs --production",
-    "test": "tsc -p tsconfig.json && mocha"
+    "test": "tsc -p tsconfig.json && mocha",
+    "package": "vsce package --no-dependencies"
   },
   "devDependencies": {
     "@types/mocha": "^10",
     "@types/node": "^18",
     "@types/pngjs": "^6.0.5",
     "@types/vscode": "~1.85.0",
+    "@vscode/vsce": "^3.9.2",
     "esbuild": "^0.28.2",
     "mocha": "^10",
     "typescript": "^5.4"
