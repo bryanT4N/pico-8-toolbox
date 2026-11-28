@@ -167,4 +167,17 @@ describe('export', () => {
     }, async () => assert.equal((await exportTo('p8png', path.join(destRoot, 'c.p8.png'))).kind, 'ok'));
     assert.equal(fs.readFileSync(path.join(destRoot, 'c.p8.png'), 'utf8'), fixture('basic.p8'));
   });
+  it('lists an old copy that cannot be removed once the new export is in place', async () => {
+    const dest = path.join(destRoot, 'c.p8.png'); fs.writeFileSync(dest, 'old');
+    const rm = fs.promises.rm;
+    let outcome: ExportOutcome | undefined;
+    await patched(fs.promises, 'rm', async (target: fs.PathLike, options?: fs.RmOptions) => {
+      if (String(target).endsWith('.old')) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+      return rm(target, options);
+    }, async () => { outcome = await exportTo('p8png', dest); });
+    const leftovers = fs.readdirSync(destRoot).filter(f => f !== 'c.p8.png').map(f => path.join(destRoot, f));
+    assert.equal(leftovers.length, 1);
+    assert.deepEqual(outcome, { kind: 'ok', files: [dest], leftovers });
+    assert.equal(fs.readFileSync(dest, 'utf8'), fixture('basic.p8')); assert.equal(fs.readFileSync(leftovers[0], 'utf8'), 'old');
+  });
 });

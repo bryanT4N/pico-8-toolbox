@@ -54,7 +54,7 @@ export interface ExportRequest {
   tempRoot?: string;
 }
 
-export type ExportOutcome = { kind: 'ok'; files: string[] } | { kind: 'noLabel' } | { kind: 'unsafeName' }
+export type ExportOutcome = { kind: 'ok'; files: string[]; leftovers?: string[] } | { kind: 'noLabel' } | { kind: 'unsafeName' }
   | { kind: 'notStarted'; error: string } | { kind: 'timedOut' } | { kind: 'failed'; output: string }
   | { kind: 'notWritten'; path: string; error: string };
 
@@ -95,10 +95,10 @@ function runPico8(pico8: Pico8Command, args: string[], cwd: string, timeoutMs: n
 
 const notWritten = (target: string, error: unknown): ExportOutcome => ({ kind: 'notWritten', path: target, error: messageOf(error) });
 
-// A file or folder that Windows or a scanner still holds may refuse removal for a moment. A temporary folder or an
-// old copy that stays behind does not change what was exported.
+// A file or folder that Windows or a scanner still holds may refuse removal for a moment. What stays behind does not
+// change what was exported, so this only tells whether the target is gone.
 const removeQuietly = (target: string) =>
-  fs.promises.rm(target, { recursive: true, force: true, maxRetries: 5 }).then(() => undefined, () => undefined);
+  fs.promises.rm(target, { recursive: true, force: true, maxRetries: 5 }).then(() => true, () => false);
 
 // Each old target is moved aside before any new file is copied, and moved back when a step fails, so a failed export
 // leaves the earlier one as it was. A recursive remove of a folder can fail halfway, after deleting part of it.
@@ -127,8 +127,9 @@ async function replaceTargets(sources: readonly string[], targets: readonly stri
       return notWritten(targets[i], error);
     }
   }
-  for (const { aside } of moved) await removeQuietly(aside);
-  return { kind: 'ok', files: [...targets] };
+  const leftovers: string[] = [];
+  for (const { aside } of moved) if (!await removeQuietly(aside)) leftovers.push(aside);
+  return leftovers.length > 0 ? { kind: 'ok', files: [...targets], leftovers } : { kind: 'ok', files: [...targets] };
 }
 
 // PICO-8 0.2.7 writes nothing for an absolute output path and writes a relative one into its working folder, so it
