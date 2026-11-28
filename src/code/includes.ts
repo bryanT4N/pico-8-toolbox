@@ -1,0 +1,130 @@
+import * as path from 'path';
+import { readP8, sectionLines } from '../cart/p8';
+
+// PICO-8 0.2.7 reads #include lines in the code of the __lua__ sections, joined in file order, before Lua reads that
+// code: a line that starts with optional spaces or tabs, then "#include " in lower case with its space, outside the
+// strings and comments of the code.
+const CANDIDATE = /(?<=^|\n)[ \t]*(#include )/dg;
+
+const OPENS = /["'[]|--|\/\//g;
+
+function lineEnd(code: string, i: number): number {
+  const end = code.indexOf('\n', i);
+  return end < 0 ? code.length : end;
+}
+
+function shortStringEnd(code: string, i: number): number {
+  for (let j = i + 1; j < code.length; j++) {
+    if (code[j] === code[i]) return j + 1;
+    if (code[j] === '\n') return j;
+    if (code[j] === '\\') j++;
+  }
+  return code.length;
+}
+
+// The long bracket that opens at i, if one does: end is after its closing bracket, undefined when the code does not
+// close it.
+function longBracketAt(code: string, i: number): { end: number | undefined } | undefined {
+  let j = i + 1;
+  while (code[j] === '=') j++;
+  if (code[i] !== '[' || code[j] !== '[') return undefined;
+  const close = ']' + '='.repeat(j - i - 1) + ']';
+  const at = code.indexOf(close, j + 1);
+  return { end: at < 0 ? undefined : at + close.length };
+}
+
+// PICO-8 0.2.7 steps over strings and comments in its own way: a short string ends at a line break that no \
+// escapes, a long string that is not closed runs to the end of the code, a -- comment is long only when the code
+// closes the long bracket after it, else it runs to the end of its line, and so does a // comment, even when [[
+// follows.
+function skipOver(code: string, i: number, open: string): number {
+  if (open === '"' || open === '\'') return shortStringEnd(code, i);
+  if (open === '[') {
+    const bracket = longBracketAt(code, i);
+    return bracket ? bracket.end ?? code.length : i + 1;
+  }
+  if (open === '--') return longBracketAt(code, i + 2)?.end ?? lineEnd(code, i);
+  return lineEnd(code, i);
+}
+
+// Steps from from over the strings and comments of the code. It returns to when to is outside them, else the end of
+// the string or comment that holds to.
+function codeTo(code: string, from: number, to: number): number {
+  let i = from;
+  for (;;) {
+    OPENS.lastIndex = i;
+    const open = OPENS.exec(code);
+    if (!open || open.index >= to) return to;
+    i = skipOver(code, open.index, open[0]);
+    if (i > to) return i;
+  }
+}
+
+// PICO-8 0.2.7 drops every character up to a space and every non-ASCII character from both ends of the name, and
+// takes the name up to its first colon as the file, whatever its extension; the rest is the tab.
+function fileName(written: string): string {
+  const name = written.replace(/^[^\x21-\x7f]+|[^\x21-\x7f]+$/g, '');
+  const colon = name.indexOf(':');
+  return colon < 0 ? name : name.slice(0, colon);
+}
+
+export function includeNames(cartText: string): string[] {
+  const read = readP8(cartText);
+  if (read.kind !== 'cart' || !read.cart.layout) return [];
+  const code = sectionLines(cartText, read.cart.layout, 'lua').join('\n');
+  const names: string[] = [];
+  let at = 0;
+  for (const candidate of code.matchAll(CANDIDATE)) {
+    const [hash, nameStart] = candidate.indices![1];
+    if (hash < at) continue;
+    at = codeTo(code, at, hash);
+    if (at !== hash) continue;
+    // PICO-8 0.2.7 takes the rest of an #include line as the name, so the scan goes on at the end of the line.
+    at = lineEnd(code, hash);
+    const name = fileName(code.slice(nameStart, at));
+    if (name !== '') names.push(name);
+  }
+  return names;
+}
+
+const pathsOf = (platform: NodeJS.Platform) => platform === 'win32' ? path.win32 : path.posix;
+
+// PICO-8 0.2.7 finds an included file from the cart's folder, and a name that starts with \ stays in that folder,
+// as join keeps it there.
+export function includedFiles(cartPath: string, cartText: string, platform: NodeJS.Platform): string[] {
+  const paths = pathsOf(platform);
+  const folder = paths.dirname(cartPath);
+  return includeNames(cartText).map(name => paths.join(folder, name));
+}
+
+function pathKey(file: string, platform: NodeJS.Platform): string {
+  const normal = pathsOf(platform).normalize(file);
+  return platform === 'win32' ? normal.toLowerCase() : normal;
+}
+
+export function includesFile(cartPath: string, cartText: string, filePath: string, platform: NodeJS.Platform): boolean {
+  const key = pathKey(filePath, platform);
+  return includedFiles(cartPath, cartText, platform).some(file => pathKey(file, platform) === key);
+}
+
+export async function findIncluders(filePath: string, platform: NodeJS.Platform,
+  io: { list(folder: string): Promise<string[]>; read(path: string): Promise<string> }): Promise<string[]> {
+  const paths = pathsOf(platform);
+  const folder = paths.dirname(filePath);
+  const carts = (await io.list(folder))
+    .filter(name => paths.extname(name).toLowerCase() === '.p8')
+    .map(name => paths.join(folder, name));
+  // A cart that cannot be read, such as one deleted since the folder was listed, includes nothing.
+  const including = await Promise.all(carts.map(cart =>
+    io.read(cart).then(text => includesFile(cart, text, filePath, platform), () => false)));
+  return carts.filter((_, k) => including[k]).sort();
+}
+
+export function chooseCart(includers: readonly string[], recent: readonly string[], platform: NodeJS.Platform): string | undefined {
+  for (const cart of recent) {
+    const key = pathKey(cart, platform);
+    const includer = includers.find(file => pathKey(file, platform) === key);
+    if (includer !== undefined) return includer;
+  }
+  return includers[0];
+}
