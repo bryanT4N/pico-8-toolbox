@@ -17,7 +17,8 @@ interface VsCodeApi {
 
 declare function acquireVsCodeApi(): VsCodeApi;
 
-interface ViewState { tab: TabId; spriteZoom: number; mapZoom: number; labelZoom: number; showFlags: boolean }
+// VS Code rebuilds the webview each time its tab is shown again, so the selections are saved with the tab and zooms.
+interface ViewState { tab: TabId; spriteZoom: number; mapZoom: number; labelZoom: number; showFlags: boolean; selections: Selections }
 
 interface Ui {
   exportP8png: HTMLButtonElement;
@@ -42,12 +43,14 @@ interface Selections { graphics?: GraphicsSelection; sfx?: number; music?: Music
 
 const vscode = acquireVsCodeApi();
 const TABS: readonly TabId[] = ['sprites', 'map', 'sfx', 'music', 'label'];
-const state: ViewState = { tab: 'sprites', spriteZoom: 4, mapZoom: 1, labelZoom: 3, showFlags: false, ...(vscode.getState() as Partial<ViewState> | undefined) };
+const state: ViewState = {
+  tab: 'sprites', spriteZoom: 4, mapZoom: 1, labelZoom: 3, showFlags: false, selections: {}, ...(vscode.getState() as Partial<ViewState> | undefined),
+};
 if (!TABS.includes(state.tab)) state.tab = 'sprites';
 
 let ui: Ui | undefined;
 let shown: Shown | undefined;
-const selections: Selections = {};
+const selections = state.selections;
 let scrollToSelection = false;
 
 function save(): void {
@@ -127,14 +130,14 @@ function buildUi(strings: WebviewStrings): Ui {
   const sprites = new SpriteTab(strings, { zoom: state.spriteZoom, showFlags: state.showFlags }, {
     zoom: zoom => { state.spriteZoom = zoom; save(); render(); },
     showFlags: show => { state.showFlags = show; save(); render(); },
-    select: sprite => { selections.graphics = { kind: 'sprite', sprite }; render(); },
+    select: sprite => { selections.graphics = { kind: 'sprite', sprite }; save(); render(); },
   });
   const map = new MapTab(strings, { zoom: state.mapZoom }, {
     zoom: zoom => { state.mapZoom = zoom; save(); render(); },
-    select: cell => { selections.graphics = { kind: 'cell', ...cell }; render(); },
+    select: cell => { selections.graphics = { kind: 'cell', ...cell }; save(); render(); },
   });
-  const sfx = new SfxTab(strings, { select: n => { selections.sfx = n; render(); } });
-  const music = new MusicTab(strings, { select: selection => { selections.music = selection; render(); } });
+  const sfx = new SfxTab(strings, { select: n => { selections.sfx = n; save(); render(); } });
+  const music = new MusicTab(strings, { select: selection => { selections.music = selection; save(); render(); } });
   const label = new LabelTab(strings, { zoom: state.labelZoom }, { zoom: zoom => { state.labelZoom = zoom; save(); render(); } });
 
   // The tabs stay in the page while hidden, since an element taken out of the page loses its scroll position.
@@ -228,7 +231,6 @@ function dropHiddenSelection(data: ViewData): void {
 // A reveal can come before the first show, so it only sets the tab and the selection, and the next render scrolls.
 function reveal(target: RevealTarget): void {
   state.tab = target.tab;
-  save();
   switch (target.tab) {
     case 'sprites':
       selections.graphics = { kind: 'sprite', sprite: target.sprite };
@@ -242,6 +244,7 @@ function reveal(target: RevealTarget): void {
   }
   scrollToSelection = true;
   if (shown) dropHiddenSelection(shown.data);
+  save();
   render();
 }
 
@@ -252,6 +255,7 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       ui ??= buildUi(message.strings);
       shown = { data: message.data, memory: fromBase64(message.data.memory), strings: message.strings };
       dropHiddenSelection(message.data);
+      save();
       render();
       break;
     case 'notCart':
