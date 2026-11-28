@@ -133,6 +133,10 @@ describe('.p8 reader', () => {
     assert.equal(bad.hasLabel, true); assert.equal(bad.label, undefined);
     const second = cartOf(cartText([['__label__', []], ['__label__', ['1'.repeat(128)]]]));
     assert.equal(second.hasLabel, true); assert.equal(second.label![0], 1); assert.equal(second.label![128], 0);
+    const followed = cartOf(cartText([['__label__', []], ['__gff__', ['0'.repeat(256)]]]));
+    assert.equal(followed.hasLabel, false);
+    for (const after of [[], ['0'.repeat(128)]])
+      assert.equal(cartOf(cartText([['__label__', []], ['##end_p8', after]])).hasLabel, false, after.join());
   });
   it('continues the rows of an earlier section with the same name, as PICO-8 does', () => {
     const cart = cartOf(cartText([['__gfx__', ['1'.repeat(128), '1'.repeat(128)]], ['__label__', ['1'.repeat(128)]],
