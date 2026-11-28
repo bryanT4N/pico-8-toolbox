@@ -110,9 +110,11 @@ describe('.p8 reader', () => {
     const kept = 'd610d61e0010', cleared = 'd600d61e0000';
     const notes = (second: string, more: string[] = []) =>
       hex(cartOf(cartText([['__sfx__', [slide, ...more]]]).replace('version 42', second)).memory.subarray(0x3200, 0x3206));
-    for (const second of ['version 11', 'version11', 'version\t11', 'version 11x', 'version 011', 'version +11', 'version 300'])
+    for (const second of ['version 11', 'version11', 'version\t11', 'version 11x', 'version 011', 'version +11', 'version 43',
+      'version -4294967285'])
       assert.equal(notes(second), kept, second);
-    for (const second of ['version 10', 'version 8', '-- no version line', 'version x', ' version 11', 'Version 11', 'version -11', 'version 0x0b'])
+    for (const second of ['version 10', 'version 8', '-- no version line', 'version x', ' version 11', 'Version 11', 'version -11',
+      'version 0x0b', 'version 4294967306'])
       assert.equal(notes(second), cleared, second);
     const sfx = (header: string, note: string) => (header + note).padEnd(168, '0');
     for (const more of [[sfx('00104000', '24730')], [sfx('00100040', '24730')], [...Array(62).fill(''), sfx('00100000', '24830')]])
