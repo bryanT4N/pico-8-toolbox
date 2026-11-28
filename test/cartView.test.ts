@@ -123,6 +123,26 @@ describe('cart view host', () => {
     assert.deepEqual(p8.asked, [['run', p8.source], ['export', p8.source, 'sheet']]);
     assert.deepEqual(image.asked, [['run', image.source], ['export', image.source, 'sheet'], ['convert', image.source]]);
   });
+  it('lets the page run only its own script, by a nonce new for each page, and load only its style sheet and data images, from the dist and media folders', () => {
+    const webviews = [open(cartLoad, memento().state), open(cartLoad, memento().state)].map(view => view.panel.webview);
+    const nonces = webviews.map(webview => /<script nonce="([^"]*)"/.exec(webview.html)?.[1] ?? '');
+    webviews.forEach((webview, i) => {
+      const html = webview.html;
+      // 16 random bytes in base64.
+      assert.match(nonces[i], /^[A-Za-z0-9+/]{22}==$/);
+      assert.deepEqual([...html.matchAll(/<meta http-equiv="Content-Security-Policy" content="([^"]*)">/g)].map(m => m[1]),
+        [`default-src 'none'; img-src data:; style-src csp; script-src 'nonce-${nonces[i]}'`]);
+      assert.deepEqual([...html.matchAll(/<(?:script|link)\b[^>]*>/g)].map(m => m[0]), [
+        '<link rel="stylesheet" href="file:///extension/media/cart.css">',
+        `<script nonce="${nonces[i]}" src="file:///extension/dist/webview.js">`]);
+      // A policy in a meta tag governs only what comes after it.
+      assert.ok(html.indexOf('Content-Security-Policy') < html.indexOf('<link'));
+      const options = webview.options as vscode.WebviewOptions;
+      assert.deepEqual({ ...options, localResourceRoots: options.localResourceRoots?.map(String) },
+        { enableScripts: true, localResourceRoots: ['file:///extension/dist', 'file:///extension/media'] });
+    });
+    assert.notEqual(nonces[0], nonces[1]);
+  });
   it('sends the stored shared region again when storing a new one fails', async () => {
     const { posted, receive } = open(cartLoad, memento({}, { failUpdate: true }).state);
     await flush();
