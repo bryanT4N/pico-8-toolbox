@@ -43,7 +43,7 @@ const labelMessage = () =>
   vscode.l10n.t('Exporting HTML or a binary needs the cart\'s label. Run the cart in PICO-8, press CTRL-7 to capture the label, and save the cart.');
 
 const unsafeNameMessage = () => vscode.l10n.t(
-  'PICO-8 cannot export HTML or a binary under a name that has spaces, commas or characters outside ASCII, or that starts with a hyphen. Choose another name.');
+  'PICO-8 Toolbox does not export HTML or a binary under a name that has spaces, commas or characters outside ASCII, or that starts with a hyphen. Choose another name.');
 
 function problemMessage(outcome: Exclude<ExportOutcome, { kind: 'ok' }>, name: string, job: Job): string {
   switch (outcome.kind) {
@@ -205,7 +205,7 @@ export class Pico8Actions {
     }
     if (!pico8CanOpen(uri.fsPath, this.platform)) {
       void vscode.window.showErrorMessage(vscode.l10n.t(
-        'PICO-8 cannot open a cart whose path has characters outside ASCII: {0}. Move the cart to a folder whose path has only ASCII characters.', uri.fsPath));
+        'PICO-8 cannot open a cart whose path has characters outside ASCII: {0}. Rename or move the cart so that its path has only ASCII characters.', uri.fsPath));
       return undefined;
     }
     return uri.fsPath;

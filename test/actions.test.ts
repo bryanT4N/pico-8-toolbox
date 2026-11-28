@@ -19,7 +19,7 @@ import childProcess = require('child_process');
 const FAKE = repoFile('test', 'fake-pico8.js');
 const SETTING = 'pico-8-toolbox.pico8Path';
 const LABEL = 'Exporting HTML or a binary needs the cart\'s label. Run the cart in PICO-8, press CTRL-7 to capture the label, and save the cart.';
-const UNSAFE = 'PICO-8 cannot export HTML or a binary under a name that has spaces, commas or characters outside ASCII, or that starts with a hyphen. Choose another name.';
+const UNSAFE = 'PICO-8 Toolbox does not export HTML or a binary under a name that has spaces, commas or characters outside ASCII, or that starts with a hyphen. Choose another name.';
 
 const fileUri = (file: string) => stubUri(file.replace(/\\/g, '/'), file) as unknown as vscode.Uri;
 const said = () => host.notifications.map(n => [n.kind, n.message, ...n.items]);
@@ -156,12 +156,16 @@ describe('PICO-8 actions', () => {
     });
     it('does not start PICO-8 on a cart that is not saved on this computer or whose path PICO-8 cannot read', async () => {
       const remote = Object.assign(stubUri('/carts/basic.p8'), { scheme: 'vscode-vfs' }) as unknown as vscode.Uri;
-      const outside = path.join(dir, '游戏', 'basic.p8');
+      const folder = path.join(dir, '游戏', 'basic.p8');
+      const name = path.join(dir, '贪吃蛇.p8');
       await actionsWith({ platform: 'win32' }).run({ uri: remote, format: 'p8' });
-      await actionsWith({ platform: 'win32' }).run({ uri: fileUri(outside), format: 'p8' });
+      for (const outside of [folder, name]) await actionsWith({ platform: 'win32' }).run({ uri: fileUri(outside), format: 'p8' });
+      const refused = (outside: string) =>
+        `PICO-8 cannot open a cart whose path has characters outside ASCII: ${outside}. Rename or move the cart so that its path has only ASCII characters.`;
       assert.deepEqual(said(), [
         ['error', 'PICO-8 can only open carts saved on this computer.'],
-        ['error', `PICO-8 cannot open a cart whose path has characters outside ASCII: ${outside}. Move the cart to a folder whose path has only ASCII characters.`]]);
+        ['error', refused(folder)],
+        ['error', refused(name)]]);
       assert.deepEqual(spawned, []);
     });
   });
@@ -330,7 +334,7 @@ describe('PICO-8 actions', () => {
       assert.deepEqual(await exportAs(html, 'html'), [['game.js already exists. Replace it?', true, 'Replace'], ['Exported game.html.', false, 'Show in Folder']]);
       assert.deepEqual([spawned.length, fs.readFileSync(js, 'utf8')], [1, '']);
     });
-    it('refuses a name that PICO-8 cannot export HTML under, before it starts PICO-8', async () => {
+    it('refuses an HTML name with a space, a comma, a leading hyphen or characters outside ASCII, before it starts PICO-8', async () => {
       const cart = copy('basic.p8');
       for (const name of ['my game.html', 'a,b.html', '-g.html', '游戏.html']) {
         host.saveDialog = () => fileUri(path.join(dir, name));
