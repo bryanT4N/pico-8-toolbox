@@ -1,5 +1,6 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
+import { listFiles, PackageManager } from '@vscode/vsce';
 import { repoFile } from './helpers';
 
 const json = (name: string) => JSON.parse(fs.readFileSync(repoFile(name), 'utf8'));
@@ -57,5 +58,24 @@ describe('manifest', () => {
     const used = [...JSON.stringify(pkg).matchAll(/"%([^%"]+)%"/g)].map(m => m[1]).sort();
     assert.deepEqual(Object.keys(nls).sort(), [...new Set(used)]);
     assert.deepEqual(Object.keys(nlsZh).sort(), Object.keys(nls).sort());
+  });
+  it('packages the manifest and its texts, the documents, the license and the notices of the bundled code, the bundles, the style sheet and the icon, and nothing else', async function () {
+    this.timeout(10000);
+    // The bundles exist once the extension is built, as it is before the package step lists the files.
+    const bundles = ['dist/extension.js', 'dist/webview.js'].filter(file => fs.existsSync(repoFile(file)));
+    const files = await listFiles({ cwd: repoFile(), packageManager: PackageManager.None });
+    assert.deepEqual(files.sort(), [
+      'package.json', 'package.nls.json', 'package.nls.zh-cn.json', 'l10n/bundle.l10n.zh-cn.json',
+      'README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md',
+      'media/cart.css', 'img/icon.png', ...bundles].sort());
+  });
+  it('carries the license notice of each runtime dependency, which esbuild bundles into the extension', () => {
+    const lf = (file: string) => fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+    const notices = lf(repoFile('THIRD-PARTY-NOTICES.md'));
+    for (const name of Object.keys(pkg.dependencies)) {
+      const { version } = JSON.parse(lf(repoFile('node_modules', name, 'package.json')));
+      assert.ok(notices.includes(`\n## ${name} ${version}\n`), `${name} ${version} has no section`);
+      assert.ok(notices.includes(lf(repoFile('node_modules', name, 'LICENSE'))), `${name} has no license text`);
+    }
   });
 });

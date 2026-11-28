@@ -131,4 +131,4 @@ PICO-8 会在导出名称的第一个空格处截断名称，把含逗号的名�
 
 ## 许可证
 
-PICO-8 由 Lexaloffle Games 制作。PICO-8 Toolbox 以 MIT 许可证发布，见 [LICENSE](LICENSE)。
+PICO-8 由 Lexaloffle Games 制作。PICO-8 Toolbox 以 MIT 许可证发布，见 [LICENSE](LICENSE)。它包含同样以 MIT 许可证发布的 [pngjs](https://github.com/lukeapage/pngjs)，其许可声明见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
