@@ -90,7 +90,11 @@ const vscode = {
     joinPath: (base: StubUri, ...parts: string[]) => stubUri([base.path, ...parts].join('/')),
     // As on Windows, a path with backslashes becomes a uri path with slashes.
     file: (fsPath: string) => stubUri(fsPath.replace(/\\/g, '/'), fsPath),
-    parse: (value: string) => stubUri(value.replace(/^file:\/\//, '')),
+    // The scheme comes before the first colon, and the path after it and any //.
+    parse: (value: string): StubUri => {
+      const [, scheme, path] = /^([^:]*):(?:\/\/)?(.*)$/.exec(value)!;
+      return { scheme, path, fsPath: path, toString: () => value };
+    },
   },
   l10n: { t: (message: string, ...values: unknown[]) => message.replace(/\{(\d+)\}/g, (match, i: string) => String(values[Number(i)] ?? match)) },
   workspace: {

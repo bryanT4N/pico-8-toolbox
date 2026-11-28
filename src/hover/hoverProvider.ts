@@ -69,8 +69,8 @@ function previewParagraphs(preview: HoverPreview, cartName: string): string[] {
   }
 }
 
-// The sprite tab does not let anyone select a sprite of the shared region while it is set to Map, and the view shows
-// no tab for a section it cannot read, so neither has an item to reveal.
+// The sprite tab does not let anyone select a sprite of the shared region while it is set to Map, and for a section it
+// cannot read the view keeps the tab but shows a notice in place of its content, so neither has an item to reveal.
 function targetOf(preview: HoverPreview): RevealTarget | undefined {
   switch (preview.kind) {
     case 'sprite': return { tab: 'sprites', sprite: preview.sprite };

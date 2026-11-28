@@ -79,7 +79,7 @@
         {
           "command": "pico-8-toolbox.openCartView",
           "group": "navigation",
-          "when": "resourceExtname == .lua"
+          "when": "resourceExtname == .lua && pico-8-toolbox.active"
         }
       ]
     }

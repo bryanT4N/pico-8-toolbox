@@ -1,4 +1,5 @@
 import * as assert from 'assert';
+import * as p8Module from '../src/cart/p8';
 import { chooseCart, findIncluders, includedFiles, includeNames, includesFile } from '../src/code/includes';
 import { cartText } from './helpers';
 
@@ -27,6 +28,23 @@ describe('includes', () => {
       '/g/lib.lua': '' };
     const io = { list: async () => Object.keys(files).map(f => f.slice(3)), read: async (p: string) => files[p] };
     assert.deepEqual(await findIncluders('/g/lib.lua', 'linux', io), ['/g/B.P8', '/g/a.p8', '/g/d.p8']);
+  });
+  it('reads no cart whose text lacks "#include ", and finds the same carts', async () => {
+    const files: Record<string, string> = { '/g/a.p8': cart, '/g/b.p8': cartText([['__lua__', ['spr(1)']]]),
+      '/g/c.p8': cartText([['__lua__', ['#includelib.lua', '#include\tlib.lua']]]), '/g/d.p8': cart.replace('lib.lua', 'x.lua') };
+    const io = { list: async () => Object.keys(files).map(f => f.slice(3)), read: async (p: string) => files[p] };
+    // The test counts the reads of carts through the module object, which includes.ts calls readP8 on.
+    const p8 = p8Module as unknown as { readP8: typeof p8Module.readP8 };
+    const readP8 = p8.readP8;
+    const parsed: string[] = [];
+    p8.readP8 = text => { parsed.push(Object.keys(files).find(f => files[f] === text) ?? text); return readP8(text); };
+    try {
+      assert.deepEqual(await findIncluders('/g/lib.lua', 'linux', io), ['/g/a.p8']);
+      assert.deepEqual(parsed.sort(), ['/g/a.p8', '/g/d.p8']);
+      assert.deepEqual([includeNames(files['/g/b.p8']), includeNames(files['/g/c.p8'])], [[], []]);
+    } finally {
+      p8.readP8 = readP8;
+    }
   });
   it('passes over a cart in the folder that cannot be read', async () => {
     const io = { list: async () => ['a.p8', 'gone.p8', 'lib.lua'], read: async (p: string) => {

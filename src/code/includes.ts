@@ -69,6 +69,9 @@ function fileName(written: string): string {
 }
 
 export function includeNames(cartText: string): string[] {
+  // Every #include line holds this text, and a search for it costs far less than reading the cart, which a lookup of
+  // includers does for every cart in a folder.
+  if (!cartText.includes('#include ')) return [];
   const read = readP8(cartText);
   if (read.kind !== 'cart' || !read.cart.layout) return [];
   const code = sectionLines(cartText, read.cart.layout, 'lua').join('\n');

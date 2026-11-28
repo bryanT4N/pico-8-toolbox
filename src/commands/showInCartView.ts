@@ -6,12 +6,15 @@ import { openCart } from './openCartView';
 
 export const SHOW_IN_CART_VIEW = 'pico-8-toolbox.showInCartView';
 
-// A command link can pass any values, so the arguments are checked before use.
+// A command link can pass any values, so the arguments are checked before use. The uri may have any scheme, since a
+// hover in a diff view links to the cart of that view.
 export async function showInCartView(panels: CartPanels, cartUri: unknown, target: unknown): Promise<void> {
   if (typeof cartUri !== 'string' || !isRevealTarget(target)) return;
   const uri = vscode.Uri.parse(cartUri);
+  const cart = /\.p8(\.png)?$/i.exec(uri.path);
+  if (!cart) return;
   const key = uri.toString();
   if (panels.reveal(key, target)) return;
   panels.revealWhenReady(key, target);
-  await openCart(uri, uri.path.toLowerCase().endsWith('.p8.png') ? CART_IMAGE_VIEW : CART_VIEW);
+  await openCart(uri, cart[1] ? CART_IMAGE_VIEW : CART_VIEW);
 }

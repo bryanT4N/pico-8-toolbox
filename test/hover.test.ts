@@ -160,6 +160,28 @@ describe('Show in Cart View', () => {
     await showInCartView(panels, 'file:///carts/basic.p8', undefined);
     assert.deepEqual([host.executed, panels.takePendingReveal('file:///carts/basic.p8')], [[], undefined]);
   });
+  it('takes only a .p8 or .p8.png uri, in any case and of any scheme, and neither reveals nor keeps the item for another file', async () => {
+    const panels = new CartPanels();
+    const posted: HostMessage[] = [];
+    const panel = {
+      visible: true,
+      active: true,
+      revealed: 0,
+      reveal() { panel.revealed++; },
+      webview: { postMessage: async (message: HostMessage) => { posted.push(message); return true; } },
+      onDidChangeViewState: new EventEmitter<void>().event,
+    };
+    panels.register('file:///carts/notes.txt', panel as unknown as vscode.WebviewPanel);
+    for (const uri of ['file:///carts/notes.txt', 'file:///carts/notes.txt.p8x', 'untitled:Untitled-1']) await showInCartView(panels, uri, sfx8);
+    assert.deepEqual([posted, panel.revealed, host.executed], [[], 0, []]);
+    assert.deepEqual(['file:///carts/notes.txt', 'file:///carts/notes.txt.p8x', 'untitled:Untitled-1'].map(key => panels.takePendingReveal(key)),
+      [undefined, undefined, undefined]);
+    await showInCartView(panels, 'file:///carts/BASIC.P8', sfx8);
+    await showInCartView(panels, 'git:/carts/basic.P8.Png', sfx8);
+    assert.deepEqual(opened(), [
+      ['vscode.openWith', 'file:///carts/BASIC.P8', 'pico-8-toolbox.cart', -2],
+      ['vscode.openWith', 'git:/carts/basic.P8.Png', 'pico-8-toolbox.cartImage', -2]]);
+  });
 });
 
 describe('Open Cart View on a .lua', () => {
@@ -205,6 +227,9 @@ describe('activation', () => {
   it('registers the hover once for the documents of PICO-8-LS and for .p8 and .lua files, and the commands that the manifest contributes', async () => {
     const context = { subscriptions: [] as unknown[], workspaceState: memento(), extensionUri: stubUri('/extension') };
     activate(context as unknown as vscode.ExtensionContext);
+    // The context key shows Open Cart View on .lua files only where the extension is active.
+    assert.deepEqual(host.executed, [['setContext', 'pico-8-toolbox.active', true]]);
+    host.executed = [];
     assert.deepEqual(host.hoverProviders.map(h => h.selector), [[
       { language: 'pico-8' }, { language: 'pico-8-lua' }, { scheme: 'file', pattern: '**/*.p8' }, { scheme: 'file', pattern: '**/*.lua' }]]);
     assert.equal(host.hoverProviders[0].provider instanceof CartHoverProvider, true);

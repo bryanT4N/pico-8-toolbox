@@ -23,4 +23,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand(SHOW_IN_CART_VIEW, (cartUri: unknown, target: unknown) => showInCartView(panels, cartUri, target)),
     vscode.languages.registerHoverProvider(HOVER_SELECTOR, new CartHoverProvider(shared, recent)),
   );
+  // Open Cart View on a .lua file waits for this key, so that Lua projects without carts, which do not activate the
+  // extension, do not get the button.
+  void vscode.commands.executeCommand('setContext', 'pico-8-toolbox.active', true);
 }
