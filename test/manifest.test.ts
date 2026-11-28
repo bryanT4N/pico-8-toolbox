@@ -6,6 +6,8 @@ const json = (name: string) => JSON.parse(fs.readFileSync(repoFile(name), 'utf8'
 const pkg = json('package.json');
 const nls = json('package.nls.json');
 const nlsZh = json('package.nls.zh-cn.json');
+const P8 = 'resourceExtname == .p8';
+const P8PNG = 'resourceFilename =~ /\\.p8\\.png$/i';
 
 describe('manifest', () => {
   it('offers the cart view for .p8 as an option and opens .p8.png in it by default', () => {
@@ -18,8 +20,22 @@ describe('manifest', () => {
     assert.deepEqual(pkg.contributes.menus['editor/title'].map((m: any) => m.when),
       ['resourceExtname == .p8 && activeCustomEditorId != pico-8-toolbox.cart', 'resourceExtname == .lua && pico-8-toolbox.active']);
   });
-  it('keeps Show in Cart View, which needs a cart and an item, out of the command palette', () => {
-    assert.deepEqual(pkg.contributes.menus.commandPalette, [{ command: 'pico-8-toolbox.showInCartView', when: 'false' }]);
+  it('keeps Show in Cart View, which needs a cart and an item, out of the command palette, and offers Run and Convert there only for a cart in the active editor', () => {
+    assert.deepEqual(pkg.contributes.menus.commandPalette, [
+      { command: 'pico-8-toolbox.showInCartView', when: 'false' },
+      { command: 'pico-8-toolbox.run', when: `${P8} || ${P8PNG}` },
+      { command: 'pico-8-toolbox.convert', when: P8PNG }]);
+  });
+  it('has a machine setting for the PICO-8 path and a Select PICO-8 command', () => {
+    const setting = pkg.contributes.configuration.properties['pico-8-toolbox.pico8Path'];
+    assert.deepEqual([setting.type, setting.default, setting.scope], ['string', '', 'machine']);
+    assert.ok(pkg.contributes.commands.some((c: any) => c.command === 'pico-8-toolbox.selectPico8'));
+  });
+  it('offers Run in PICO-8 on .p8 and .p8.png files, Convert to .p8 on .p8.png files and Open Cart View on .p8 files in the explorer', () => {
+    assert.deepEqual(pkg.contributes.menus['explorer/context'].map((m: any) => [m.command, m.group, m.when]), [
+      ['pico-8-toolbox.run', 'pico-8-toolbox@1', `${P8} || ${P8PNG}`],
+      ['pico-8-toolbox.convert', 'pico-8-toolbox@2', P8PNG],
+      ['pico-8-toolbox.openCartView', 'pico-8-toolbox@3', P8]]);
   });
   it('contributes no language and no grammar', () => {
     assert.equal(pkg.contributes.languages, undefined); assert.equal(pkg.contributes.grammars, undefined);

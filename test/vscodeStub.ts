@@ -34,9 +34,17 @@ export class Hover {
   constructor(readonly contents: MarkdownString, readonly range?: Range) {}
 }
 
+export class TabInputText {
+  constructor(readonly uri: StubUri) {}
+}
+
 export class TabInputCustom {
   constructor(readonly uri: StubUri, readonly viewType: string) {}
 }
+
+export interface StubDocument { uri: StubUri; getText(): string; isDirty?: boolean; save?(): Promise<boolean> }
+
+export interface Notification { kind: 'information' | 'warning' | 'error'; message: string; modal: boolean; items: string[] }
 
 export interface StubTabGroup { viewColumn: number; tabs: { input: unknown; group: StubTabGroup }[] }
 
@@ -50,12 +58,24 @@ export function tabGroup(viewColumn: number, inputs: unknown[]): StubTabGroup {
 export const disk = new Map<string, Uint8Array>();
 
 // What the editor holds and answers, which a test sets, and what the glue asked of it, which a test reads.
+// messages holds the text of the information messages, and notifications every message with its buttons.
 export const host = {
-  documents: [] as { uri: StubUri; getText(): string }[],
+  documents: [] as StubDocument[],
   tabGroups: [] as StubTabGroup[],
+  activeTab: undefined as unknown,
   pick: (items: readonly unknown[]): unknown => undefined,
+  answer: (message: string, items: readonly string[]): string | undefined => undefined,
+  openDialog: (options: unknown): unknown => undefined,
+  saveDialog: (options: unknown): unknown => undefined,
+  settings: new Map<string, unknown>(),
+  settingError: undefined as Error | undefined,
   executed: [] as unknown[][],
   messages: [] as string[],
+  notifications: [] as Notification[],
+  dialogs: [] as { kind: 'open' | 'save'; options: any }[],
+  settingWrites: [] as unknown[][],
+  progress: [] as string[],
+  shownDocuments: [] as unknown[],
   quickPicks: [] as { items: readonly unknown[]; options: unknown }[],
   commands: new Map<string, (...args: unknown[]) => unknown>(),
   hoverProviders: [] as { selector: unknown; provider: unknown }[],
@@ -66,13 +86,35 @@ export function resetHost(): void {
   disk.clear();
   host.documents = [];
   host.tabGroups = [];
+  host.activeTab = undefined;
   host.pick = () => undefined;
+  host.answer = () => undefined;
+  host.openDialog = () => undefined;
+  host.saveDialog = () => undefined;
+  host.settings.clear();
+  host.settingError = undefined;
   host.executed = [];
   host.messages = [];
+  host.notifications = [];
+  host.dialogs = [];
+  host.settingWrites = [];
+  host.progress = [];
+  host.shownDocuments = [];
   host.quickPicks = [];
   host.commands.clear();
   host.hoverProviders = [];
   host.customEditors = [];
+}
+
+// A message can take an options object, such as { modal: true }, before its buttons.
+function notify(kind: Notification['kind']) {
+  return async (message: string, ...rest: unknown[]) => {
+    const options = typeof rest[0] === 'object' && rest[0] !== null ? rest.shift() as { modal?: boolean } : {};
+    const items = rest as string[];
+    host.notifications.push({ kind, message, modal: options.modal === true, items });
+    if (kind === 'information') host.messages.push(message);
+    return host.answer(message, items);
+  };
 }
 
 const FILE = 1;
@@ -85,7 +127,10 @@ const vscode = {
   MarkdownString,
   Range,
   TabInputCustom,
+  TabInputText,
   ViewColumn: { Beside: -2 },
+  ConfigurationTarget: { Global: 1, Workspace: 2, WorkspaceFolder: 3 },
+  ProgressLocation: { SourceControl: 1, Window: 10, Notification: 15 },
   Uri: {
     joinPath: (base: StubUri, ...parts: string[]) => stubUri([base.path, ...parts].join('/')),
     // As on Windows, a path with backslashes becomes a uri path with slashes.
@@ -99,6 +144,14 @@ const vscode = {
   l10n: { t: (message: string, ...values: unknown[]) => message.replace(/\{(\d+)\}/g, (match, i: string) => String(values[Number(i)] ?? match)) },
   workspace: {
     get textDocuments() { return host.documents; },
+    getConfiguration: (section: string) => ({
+      get: (key: string) => host.settings.get(`${section}.${key}`),
+      update: async (key: string, value: unknown, target: unknown) => {
+        if (host.settingError) throw host.settingError;
+        host.settingWrites.push([`${section}.${key}`, value, target]);
+        host.settings.set(`${section}.${key}`, value);
+      },
+    }),
     fs: {
       readFile: async (uri: StubUri) => {
         const bytes = disk.get(uri.toString());
@@ -114,8 +167,20 @@ const vscode = {
     },
   },
   window: {
-    tabGroups: { get all() { return host.tabGroups; } },
-    showInformationMessage: async (message: string) => { host.messages.push(message); return undefined; },
+    tabGroups: {
+      get all() { return host.tabGroups; },
+      get activeTabGroup() { return { activeTab: host.activeTab === undefined ? undefined : { input: host.activeTab } }; },
+    },
+    showInformationMessage: notify('information'),
+    showWarningMessage: notify('warning'),
+    showErrorMessage: notify('error'),
+    showOpenDialog: async (options: unknown) => { host.dialogs.push({ kind: 'open', options }); return host.openDialog(options); },
+    showSaveDialog: async (options: unknown) => { host.dialogs.push({ kind: 'save', options }); return host.saveDialog(options); },
+    showTextDocument: async (target: unknown) => { host.shownDocuments.push(target); },
+    withProgress: async (options: { title: string }, task: (progress: { report(value: unknown): void }) => Promise<unknown>) => {
+      host.progress.push(options.title);
+      return task({ report: () => undefined });
+    },
     showQuickPick: async (items: readonly unknown[], options: unknown) => {
       host.quickPicks.push({ items, options });
       return host.pick(items);

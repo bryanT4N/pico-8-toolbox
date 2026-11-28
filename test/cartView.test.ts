@@ -29,14 +29,16 @@ function memento(values: Record<string, unknown> = {}, options: { failUpdate?: b
   return { stored, state: state as unknown as vscode.Memento };
 }
 
-// Opens a cart view on a panel that records what the host posts and how often it is revealed, and sends ready
-// from the webview unless told not to.
-function open(load: CartSource['load'], state: vscode.Memento, options: { panels?: CartPanels; visible?: boolean; ready?: boolean } = {}) {
+// Opens a cart view on a panel that records what the host posts and how often it is revealed, and what the view asks
+// of PICO-8, and sends ready from the webview unless told not to.
+function open(load: CartSource['load'], state: vscode.Memento,
+  options: { panels?: CartPanels; visible?: boolean; ready?: boolean; format?: CartSource['format'] } = {}) {
   const receive = new EventEmitter<ViewMessage>();
   const viewState = new EventEmitter<void>();
   const disposed = new EventEmitter<void>();
   const changed = new EventEmitter<void>();
   const posted: HostMessage[] = [];
+  const asked: unknown[][] = [];
   const panel = {
     active: true,
     visible: options.visible ?? true,
@@ -58,12 +60,17 @@ function open(load: CartSource['load'], state: vscode.Memento, options: { panels
     panels: options.panels ?? new CartPanels(),
     shared: new SharedRegionStore(state),
     recent: new RecentCarts(),
+    actions: {
+      run: async cart => { asked.push(['run', cart]); },
+      export: async (cart, format) => { asked.push(['export', cart, format]); },
+      convert: async cart => { asked.push(['convert', cart]); },
+    },
   };
-  const source: CartSource = { uri, format: 'p8', document: undefined, load, onDidChange: changed.event };
+  const source: CartSource = { uri, format: options.format ?? 'p8', document: undefined, load, onDidChange: changed.event };
   showCartView(panel as unknown as vscode.WebviewPanel, source, deps);
   if (options.ready ?? true) receive.fire({ type: 'ready' });
   const activate = () => { panel.active = true; viewState.fire(); };
-  return { posted, receive, panel, activate, change: () => changed.fire(), close: () => disposed.fire() };
+  return { posted, asked, source, receive, panel, activate, change: () => changed.fire(), close: () => disposed.fire() };
 }
 
 const shown = (posted: HostMessage[]) => posted.map(m => (m.type === 'reveal' ? ['reveal', m.target] : [m.type]));
@@ -103,6 +110,18 @@ describe('cart view host', () => {
     const { posted } = open(async () => { throw new Error('disk gone'); }, memento().state);
     await flush();
     assert.deepEqual(posted.map(m => [m.type, m.type === 'notCart' ? m.message : '']), [['notCart', 'The file cannot be read: disk gone']]);
+  });
+  it('passes Run, Export and Convert to the PICO-8 actions, but not an export format the view does not offer, nor Convert for a .p8', () => {
+    const p8 = open(cartLoad, memento().state);
+    const image = open(cartLoad, memento().state, { format: 'p8png' });
+    for (const view of [p8, image]) {
+      view.receive.fire({ type: 'run' });
+      view.receive.fire({ type: 'export', format: 'sheet' });
+      view.receive.fire({ type: 'export', format: 'p8' as 'html' });
+      view.receive.fire({ type: 'convert' });
+    }
+    assert.deepEqual(p8.asked, [['run', p8.source], ['export', p8.source, 'sheet']]);
+    assert.deepEqual(image.asked, [['run', image.source], ['export', image.source, 'sheet'], ['convert', image.source]]);
   });
   it('sends the stored shared region again when storing a new one fails', async () => {
     const { posted, receive } = open(cartLoad, memento({}, { failUpdate: true }).state);

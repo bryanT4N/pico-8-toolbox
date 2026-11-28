@@ -4,7 +4,7 @@ import { once } from 'events';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { ExportFormat, ExportOutcome, ExportRequest, exportBaseName, exportWithPico8, interpretExport, pico8Outputs } from '../src/pico8/export';
+import { ExportFormat, ExportOutcome, ExportRequest, exportBaseName, exportTargets, exportWithPico8, interpretExport, pico8Outputs } from '../src/pico8/export';
 import { fixture, repoFile } from './helpers';
 
 // Replaces a method for the length of a run. The export module looks the method up on the same object at each call.
@@ -50,6 +50,10 @@ describe('export', () => {
     assert.equal(exportBaseName('html', 'a,b.html'), undefined);
     assert.equal(exportBaseName('bin', '-g.bin'), undefined);
     assert.equal(exportBaseName('html', 'my-game.html'), 'my-game');
+    const d = (name: string) => path.join('d', name);
+    assert.deepEqual(exportTargets('html', 'game', d('game.htm')), [d('game.html'), d('game.js')]);
+    assert.deepEqual(exportTargets('bin', 'game', d('game.exe')), [d('game.bin')]);
+    assert.deepEqual(exportTargets('p8png', 'cart', d('my cart.p8.png')), [d('my cart.p8.png')]);
   });
   it('exports HTML into a folder whose path has spaces and non-ASCII characters', async () => {
     const dest = path.join(destRoot, 'a b 中文', 'game.html'); fs.mkdirSync(path.dirname(dest));

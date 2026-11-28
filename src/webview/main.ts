@@ -1,5 +1,5 @@
 import type { SharedRegion } from '../cart/cart';
-import type { HostMessage, RevealTarget, TabId, ViewData, ViewMessage, WebviewStrings } from '../view/protocol';
+import type { HostMessage, RevealTarget, TabId, ViewData, ViewExportFormat, ViewMessage, WebviewStrings } from '../view/protocol';
 import { mapTile } from '../cart/memory';
 import { GraphicsSelection, renderGraphicsDetail, renderMusicDetail, renderSfxDetail } from './detail';
 import { fromBase64 } from './draw';
@@ -20,6 +20,8 @@ declare function acquireVsCodeApi(): VsCodeApi;
 interface ViewState { tab: TabId; spriteZoom: number; mapZoom: number; labelZoom: number; showFlags: boolean }
 
 interface Ui {
+  exportP8png: HTMLButtonElement;
+  convert: HTMLButtonElement;
   code: HTMLButtonElement;
   shared: HTMLSelectElement;
   fileName: HTMLElement;
@@ -59,7 +61,44 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: strin
   return node;
 }
 
+// The menu closes when an item is chosen, on Escape, and when the focus leaves it, as it does on a click elsewhere.
+function buildExportMenu(strings: WebviewStrings): { anchor: HTMLElement; p8png: HTMLButtonElement } {
+  const button = element('button', 'export', strings.export + ' ▾');
+  button.setAttribute('aria-haspopup', 'true');
+  const menu = element('div', 'menu');
+  const anchor = element('div', 'menu-anchor', button, menu);
+  const setOpen = (open: boolean) => {
+    menu.hidden = !open;
+    button.setAttribute('aria-expanded', String(open));
+  };
+  setOpen(false);
+  button.addEventListener('click', () => setOpen(menu.hidden));
+  anchor.addEventListener('focusout', event => { if (!anchor.contains(event.relatedTarget as Node | null)) setOpen(false); });
+  anchor.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || menu.hidden) return;
+    setOpen(false);
+    button.focus();
+  });
+  const item = (format: ViewExportFormat, text: string) => {
+    const choice = element('button', 'menu-item', text);
+    choice.addEventListener('click', () => {
+      setOpen(false);
+      vscode.postMessage({ type: 'export', format });
+    });
+    return choice;
+  };
+  const p8png = item('p8png', strings.exportP8png);
+  menu.append(item('html', strings.exportHtml), item('bin', strings.exportBin), p8png, item('sheet', strings.exportSheet));
+  return { anchor, p8png };
+}
+
 function buildUi(strings: WebviewStrings): Ui {
+  const run = element('button', 'run', strings.run);
+  run.addEventListener('click', () => vscode.postMessage({ type: 'run' }));
+  const exportMenu = buildExportMenu(strings);
+  const convert = element('button', 'convert', strings.convert);
+  convert.addEventListener('click', () => vscode.postMessage({ type: 'convert' }));
+
   const code = element('button', 'code', strings.code);
   code.addEventListener('click', () => vscode.postMessage({ type: 'showCode' }));
 
@@ -69,7 +108,7 @@ function buildUi(strings: WebviewStrings): Ui {
   shared.addEventListener('change', () => vscode.postMessage({ type: 'setShared', shared: shared.value as SharedRegion }));
 
   const fileName = element('span', 'file-name');
-  const toolbar = element('div', 'toolbar', code, element('label', '', strings.sharedRegion + ' ', shared), fileName);
+  const toolbar = element('div', 'toolbar', run, exportMenu.anchor, convert, code, element('label', '', strings.sharedRegion + ' ', shared), fileName);
 
   const tabs = new Map<TabId, HTMLButtonElement>();
   const tabBar = element('div', 'tabs');
@@ -103,7 +142,7 @@ function buildUi(strings: WebviewStrings): Ui {
   const detail = element('div', 'detail');
   const content = element('div', 'content', notice, sprites.element, map.element, sfx.element, music.element, label.element);
   document.body.replaceChildren(toolbar, tabBar, element('div', 'main', content, detail));
-  return { code, shared, fileName, tabs, notice, detail, sprites, map, sfx, music, label };
+  return { exportP8png: exportMenu.p8png, convert, code, shared, fileName, tabs, notice, detail, sprites, map, sfx, music, label };
 }
 
 function selectedSprite(memory: Uint8Array, shared: SharedRegion): number | undefined {
@@ -156,6 +195,8 @@ function renderTab(ui: Ui, { data, memory, strings }: Shown, scroll: boolean): s
 function render(): void {
   if (!ui || !shown) return;
   const { data } = shown;
+  ui.exportP8png.hidden = data.format !== 'p8';
+  ui.convert.hidden = data.format !== 'p8png';
   ui.code.hidden = data.format !== 'p8';
   ui.shared.value = data.shared;
   ui.fileName.textContent = data.fileName;

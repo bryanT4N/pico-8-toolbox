@@ -1,9 +1,10 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { Cart, DataSection, firstUnreadable, GRAPHICS_SECTIONS, isSharedRegion, SOUND_SECTIONS } from '../cart/cart';
+import type { Pico8Actions } from '../pico8/actions';
 import { cartViewHtml } from './html';
 import { CartPanels } from './panels';
-import { HostMessage, ViewData, ViewMessage, WebviewStrings } from './protocol';
+import { HostMessage, isViewExportFormat, ViewData, ViewMessage, WebviewStrings } from './protocol';
 import { RecentCarts } from './recent';
 import { SharedRegionStore } from './sharedRegion';
 import { readErrorMessage, unreadableNotice, webviewStrings } from './strings';
@@ -24,6 +25,7 @@ export interface CartViewDeps {
   panels: CartPanels;
   shared: SharedRegionStore;
   recent: RecentCarts;
+  actions: Pick<Pico8Actions, 'run' | 'export' | 'convert'>;
 }
 
 function noticesOf(cart: Cart): ViewData['notices'] {
@@ -116,6 +118,15 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
           break;
         case 'showCode':
           if (source.document) void showCode(source.document);
+          break;
+        case 'run':
+          void deps.actions.run(source);
+          break;
+        case 'export':
+          if (isViewExportFormat(message.format)) void deps.actions.export(source, message.format);
+          break;
+        case 'convert':
+          if (source.format === 'p8png') void deps.actions.convert(source);
           break;
       }
     }),

@@ -61,13 +61,47 @@
         "command": "pico-8-toolbox.showInCartView",
         "title": "%command.showInCartView%",
         "category": "PICO-8"
+      },
+      {
+        "command": "pico-8-toolbox.run",
+        "title": "%command.run%",
+        "category": "PICO-8"
+      },
+      {
+        "command": "pico-8-toolbox.convert",
+        "title": "%command.convert%",
+        "category": "PICO-8"
+      },
+      {
+        "command": "pico-8-toolbox.selectPico8",
+        "title": "%command.selectPico8%",
+        "category": "PICO-8"
       }
     ],
+    "configuration": {
+      "title": "PICO-8 Toolbox",
+      "properties": {
+        "pico-8-toolbox.pico8Path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "%config.pico8Path%"
+        }
+      }
+    },
     "menus": {
       "commandPalette": [
         {
           "command": "pico-8-toolbox.showInCartView",
           "when": "false"
+        },
+        {
+          "command": "pico-8-toolbox.run",
+          "when": "resourceExtname == .p8 || resourceFilename =~ /\\.p8\\.png$/i"
+        },
+        {
+          "command": "pico-8-toolbox.convert",
+          "when": "resourceFilename =~ /\\.p8\\.png$/i"
         }
       ],
       "editor/title": [
@@ -80,6 +114,23 @@
           "command": "pico-8-toolbox.openCartView",
           "group": "navigation",
           "when": "resourceExtname == .lua && pico-8-toolbox.active"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "pico-8-toolbox.run",
+          "group": "pico-8-toolbox@1",
+          "when": "resourceExtname == .p8 || resourceFilename =~ /\\.p8\\.png$/i"
+        },
+        {
+          "command": "pico-8-toolbox.convert",
+          "group": "pico-8-toolbox@2",
+          "when": "resourceFilename =~ /\\.p8\\.png$/i"
+        },
+        {
+          "command": "pico-8-toolbox.openCartView",
+          "group": "pico-8-toolbox@3",
+          "when": "resourceExtname == .p8"
         }
       ]
     }

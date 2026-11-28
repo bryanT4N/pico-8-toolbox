@@ -95,6 +95,13 @@ export type StringKey =
   | 'stop'
   | 'notInSong'
   | 'noLabel'
+  | 'run'
+  | 'export'
+  | 'exportHtml'
+  | 'exportBin'
+  | 'exportP8png'
+  | 'exportSheet'
+  | 'convert'
   | 'listSeparator'
   | 'factSeparator';
 
@@ -105,4 +112,18 @@ export type HostMessage =
   | { type: 'notCart'; message: string; strings: WebviewStrings }
   | { type: 'reveal'; target: RevealTarget };
 
-export type ViewMessage = { type: 'ready' } | { type: 'showCode' } | { type: 'setShared'; shared: SharedRegion };
+export type ViewExportFormat = 'html' | 'bin' | 'p8png' | 'sheet';
+
+const VIEW_EXPORT_FORMATS: Record<ViewExportFormat, true> = { html: true, bin: true, p8png: true, sheet: true };
+
+export function isViewExportFormat(value: unknown): value is ViewExportFormat {
+  return typeof value === 'string' && Object.hasOwn(VIEW_EXPORT_FORMATS, value);
+}
+
+export type ViewMessage =
+  | { type: 'ready' }
+  | { type: 'showCode' }
+  | { type: 'setShared'; shared: SharedRegion }
+  | { type: 'run' }
+  | { type: 'export'; format: ViewExportFormat }
+  | { type: 'convert' };

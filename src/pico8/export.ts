@@ -29,6 +29,10 @@ export function exportBaseName(format: ExportFormat, chosenFileName: string): st
   return /^[\x21-\x7e]+$/.test(base) && !base.includes(',') && !base.startsWith('-') ? base : undefined;
 }
 
+export function exportTargets(format: ExportFormat, base: string, destination: string): string[] {
+  return keepsNames(format) ? pico8Outputs(format, base).map(o => path.join(path.dirname(destination), o)) : [destination];
+}
+
 export type ExportCheck = { kind: 'ok' } | { kind: 'noLabel' } | { kind: 'failed'; output: string };
 
 // PICO-8 0.2.7 prints "EXPORT: <name>" and exits 0 whether or not it writes anything, so the files it made decide.
@@ -156,9 +160,8 @@ export async function exportWithPico8(request: ExportRequest): Promise<ExportOut
     }
     const check = interpretExport(format, base, run.output, created);
     if (check.kind !== 'ok') return check;
-    const outputs = pico8Outputs(format, base);
-    const targets = outputs.map(o => keepsNames(format) ? path.join(path.dirname(destination), o) : destination);
-    return await replaceTargets(outputs.map(o => path.join(dir, o)), targets);
+    const sources = pico8Outputs(format, base).map(o => path.join(dir, o));
+    return await replaceTargets(sources, exportTargets(format, base, destination));
   } finally {
     await removeQuietly(dir);
   }

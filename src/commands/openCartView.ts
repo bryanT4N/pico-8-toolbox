@@ -4,7 +4,7 @@ import { chooseCart, findIncluders } from '../code/includes';
 import { CART_VIEW } from '../view/providers';
 import { RecentCarts } from '../view/recent';
 
-function activeTabUri(): vscode.Uri | undefined {
+export function activeTabUri(): vscode.Uri | undefined {
   const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
   return input instanceof vscode.TabInputText || input instanceof vscode.TabInputCustom ? input.uri : undefined;
 }

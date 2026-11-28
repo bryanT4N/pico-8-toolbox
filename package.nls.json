@@ -2,5 +2,9 @@
   "description": "Cart view and code previews for PICO-8 carts, with running, exporting and converting through PICO-8.",
   "customEditor.cart": "PICO-8 Cart View",
   "command.openCartView": "Open Cart View",
-  "command.showInCartView": "Show in Cart View"
+  "command.showInCartView": "Show in Cart View",
+  "command.run": "Run in PICO-8",
+  "command.convert": "Convert to .p8",
+  "command.selectPico8": "Select PICO-8…",
+  "config.pico8Path": "Path of the PICO-8 executable, such as `C:/Program Files/pico-8/pico8.exe`. When it is empty, PICO-8 Toolbox looks in the usual install locations of PICO-8."
 }

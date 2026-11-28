@@ -2,5 +2,9 @@
   "description": "PICO-8 卡带视图和代码中的预览，并调用 PICO-8 运行、导出和转换卡带。",
   "customEditor.cart": "PICO-8 卡带视图",
   "command.openCartView": "打开卡带视图",
-  "command.showInCartView": "在卡带视图中显示"
+  "command.showInCartView": "在卡带视图中显示",
+  "command.run": "在 PICO-8 中运行",
+  "command.convert": "转换为 .p8",
+  "command.selectPico8": "选择 PICO-8…",
+  "config.pico8Path": "PICO-8 可执行文件的路径，例如 `C:/Program Files/pico-8/pico8.exe`。留空时，PICO-8 Toolbox 在 PICO-8 的常见安装位置查找。"
 }

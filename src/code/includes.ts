@@ -100,7 +100,7 @@ export function includedFiles(cartPath: string, cartText: string, platform: Node
   return includeNames(cartText).map(name => paths.join(folder, name));
 }
 
-function pathKey(file: string, platform: NodeJS.Platform): string {
+export function pathKey(file: string, platform: NodeJS.Platform): string {
   const normal = pathsOf(platform).normalize(file);
   return platform === 'win32' ? normal.toLowerCase() : normal;
 }
