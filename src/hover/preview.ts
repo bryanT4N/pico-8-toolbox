@@ -2,7 +2,7 @@ import { PNG } from 'pngjs';
 import { allChannelsOff, detectSongs, Song, songOf } from '../analysis/music';
 import { noteAt, pitchColour, SFX_GRAPH_COLOURS, sfxHeader, SfxLoop, sfxLoop } from '../analysis/sfx';
 import { Cart, DataSection, firstUnreadable, GRAPHICS_SECTIONS, SharedRegion, SOUND_SECTIONS } from '../cart/cart';
-import { PALETTE, spriteFlags, spritePixel } from '../cart/memory';
+import { FIRST_SHARED_SPRITE, PALETTE, spriteFlags, spritePixel } from '../cart/memory';
 import { CallAt } from '../code/calls';
 
 const SPRITE_SCALE = 8;
@@ -52,9 +52,6 @@ export type HoverPreview =
   | { kind: 'sfx'; sfx: number; png: Buffer | undefined; speed: number; loop: SfxLoop; waveform: boolean }
   | { kind: 'music'; pattern: number; off: boolean; song: Song | undefined }
   | { kind: 'unreadable'; section: DataSection; line: number };
-
-// Sprites 128–255 share their memory with map rows 32–63.
-const FIRST_SHARED_SPRITE = 128;
 
 export function previewFor(cart: Cart, call: CallAt, shared: SharedRegion): HoverPreview {
   const unreadable = firstUnreadable(cart, call.kind === 'spr' ? GRAPHICS_SECTIONS : SOUND_SECTIONS);

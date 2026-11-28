@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { blankMemory, spritePixel, spriteFlags, mapTile, PALETTE } from '../src/cart/memory';
+import { blankMemory, spritePixel, spriteFlags, mapTile, PALETTE, FIRST_SHARED_SPRITE, SHARED, MAP } from '../src/cart/memory';
 import { hex } from './helpers';
 
 describe('memory', () => {
@@ -29,6 +29,12 @@ describe('memory', () => {
     assert.equal(mapTile(m, 127, 31), 9);
     assert.equal(mapTile(m, 5, 32), 7);
     assert.equal(spriteFlags(m, 200), 0x85);
+  });
+  it('places the sprites from the first shared sprite on, and only those, in the memory of map rows 32 to 63', () => {
+    const m = blankMemory(); m.fill(0x11, SHARED, MAP);
+    const shared = Array.from({ length: 256 }, (_, s) => [0, 7].every(p => spritePixel(m, s, p, p) === 1));
+    assert.deepEqual(shared, Array.from({ length: 256 }, (_, s) => s >= FIRST_SHARED_SPRITE));
+    assert.equal(FIRST_SHARED_SPRITE, 128);
   });
   it('holds the 32 colours of PICO-8 0.2.7', () => {
     assert.deepEqual(PALETTE.slice(0, 16), [0x000000, 0x1d2b53, 0x7e2553, 0x008751, 0xab5236, 0x5f574f, 0xc2c3c7,

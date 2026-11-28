@@ -1,13 +1,13 @@
 import type { SharedRegion } from '../cart/cart';
 import type { WebviewStrings } from '../view/protocol';
-import { spriteFlags, spritePixel } from '../cart/memory';
+import { FIRST_SHARED_SPRITE, spriteFlags, spritePixel } from '../cart/memory';
 import { format, outline, paintScaled, PixelImage, scrollBoxIntoView, themeColour, zoomSelect } from './draw';
 
 const SPRITE_ZOOMS: readonly number[] = [2, 3, 4, 6, 8];
 
-// Sprites 128–255 are map rows 32–63 when the shared region is the map.
+// The shared sprites are map rows 32–63 when the shared region is the map.
 export function spriteSelectable(sprite: number, shared: SharedRegion): boolean {
-  return shared !== 'map' || sprite < 128;
+  return shared !== 'map' || sprite < FIRST_SHARED_SPRITE;
 }
 
 export interface SpriteTabInput {
@@ -90,7 +90,8 @@ export class SpriteTab {
     if (input.shared === 'map') {
       context.globalAlpha = 0.75;
       context.fillStyle = themeColour('--vscode-editor-background', '#1e1e1e');
-      context.fillRect(0, size / 2, size, size / 2);
+      const top = (FIRST_SHARED_SPRITE >> 4) * cell;
+      context.fillRect(0, top, size, size - top);
       context.globalAlpha = 1;
     }
     if (input.selected !== undefined) outline(context, (input.selected & 15) * cell, (input.selected >> 4) * cell, cell);

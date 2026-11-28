@@ -33,6 +33,7 @@ describe('hover previews', () => {
     assert.equal(previewFor(cart, call('spr', 1), 'undecided').kind, 'sprite');
     assert.equal((previewFor(cart, call('spr', 2), 'undecided') as { flags: number }).flags, 0x85);
     assert.deepEqual(previewFor(cart, call('spr', 200), 'map'), { kind: 'spriteShared', sprite: 200 });
+    assert.deepEqual([127, 128].map(s => previewFor(cart, call('spr', s), 'map').kind), ['sprite', 'spriteShared']);
     assert.equal(previewFor(cart, call('spr', 200), 'sprites').kind, 'sprite');
     const wave = previewFor(cart, call('sfx', 0), 'undecided') as { png: unknown; waveform: boolean; speed: number };
     assert.deepEqual([wave.png, wave.waveform, wave.speed], [undefined, true, 1]);
