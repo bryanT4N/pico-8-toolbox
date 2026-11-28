@@ -60,6 +60,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
   webview.html = cartViewHtml(webview, deps.extensionUri);
 
   let ready = false;
+  let answeringReady = false;
   let disposed = false;
   let latest = 0;
   const post = (message: HostMessage) => void webview.postMessage(message);
@@ -90,6 +91,11 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
     }
     if (disposed || request !== latest) return;
     post(reply);
+    // The first reply posted after a ready answers it, even when it comes from a later load.
+    if (!answeringReady) return;
+    answeringReady = false;
+    const target = deps.panels.takePendingReveal(key);
+    if (target && reply.type === 'show') post({ type: 'reveal', target });
   };
 
   const subscriptions = [
@@ -100,6 +106,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
       switch (message.type) {
         case 'ready':
           ready = true;
+          answeringReady = true;
           void send();
           break;
         case 'setShared':

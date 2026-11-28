@@ -1,7 +1,7 @@
 import type { SharedRegion } from '../cart/cart';
 import type { WebviewStrings } from '../view/protocol';
 import { spriteFlags, spritePixel } from '../cart/memory';
-import { format, outline, paintScaled, PixelImage, themeColour, zoomSelect } from './draw';
+import { format, outline, paintScaled, PixelImage, scrollBoxIntoView, themeColour, zoomSelect } from './draw';
 
 const SPRITE_ZOOMS: readonly number[] = [2, 3, 4, 6, 8];
 
@@ -39,6 +39,7 @@ function sheetImage(memory: Uint8Array, showFlags: boolean): HTMLCanvasElement {
 export class SpriteTab {
   readonly element = document.createElement('div');
   private readonly canvas = document.createElement('canvas');
+  private readonly scroll = document.createElement('div');
   private readonly hover = document.createElement('span');
   private input: SpriteTabInput | undefined;
   private sheet: { memory: Uint8Array; showFlags: boolean; canvas: HTMLCanvasElement } | undefined;
@@ -56,11 +57,10 @@ export class SpriteTab {
     this.hover.className = 'hover';
     controls.append(zoomSelect(SPRITE_ZOOMS, initial.zoom, strings.zoom, events.zoom), flagsLabel, this.hover);
 
-    const scroll = document.createElement('div');
-    scroll.className = 'scroll';
-    scroll.append(this.canvas);
+    this.scroll.className = 'scroll';
+    this.scroll.append(this.canvas);
     this.element.className = 'tab sprites';
-    this.element.append(controls, scroll);
+    this.element.append(controls, this.scroll);
 
     this.canvas.addEventListener('mousemove', e => {
       const sprite = this.spriteAt(e);
@@ -94,6 +94,14 @@ export class SpriteTab {
       context.globalAlpha = 1;
     }
     if (input.selected !== undefined) outline(context, (input.selected & 15) * cell, (input.selected >> 4) * cell, cell);
+  }
+
+  scrollToSelected(): void {
+    const input = this.input;
+    if (input?.selected === undefined) return;
+    const cell = 8 * input.zoom;
+    const { offsetLeft, offsetTop } = this.canvas;
+    scrollBoxIntoView(this.scroll, offsetLeft + (input.selected & 15) * cell, offsetTop + (input.selected >> 4) * cell, cell, cell);
   }
 
   private spriteAt(e: MouseEvent): number | undefined {

@@ -145,3 +145,204 @@ canvas {
   margin: 0;
   padding: 12px;
 }
+
+.state-empty {
+  --state: var(--vscode-disabledForeground, #808080);
+}
+
+.state-music {
+  --state: var(--vscode-charts-blue, #3794ff);
+}
+
+.state-instrument {
+  --state: var(--vscode-charts-purple, #b180d7);
+}
+
+.state-unused {
+  --state: var(--vscode-charts-yellow, #cca700);
+}
+
+.legend {
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.swatch {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  border: 1px solid var(--state);
+  background: color-mix(in srgb, var(--state) 25%, transparent);
+}
+
+.swatch.state-empty, .sfx-card.state-empty {
+  border-style: dashed;
+  background: transparent;
+}
+
+.sfx-grid {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.sfx-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 3px;
+  border: 1px solid var(--state);
+  background: color-mix(in srgb, var(--state) 25%, transparent);
+  color: var(--vscode-foreground);
+  text-align: left;
+}
+
+.sfx-card:hover {
+  background: color-mix(in srgb, var(--state) 40%, transparent);
+}
+
+.sfx-card.state-empty {
+  opacity: 0.6;
+}
+
+.sfx-card canvas {
+  width: 100%;
+  height: auto;
+}
+
+.sfx-card .waveform {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 64 / 40;
+  overflow: hidden;
+  background: #000000;
+  color: #fff1e8;
+}
+
+.sfx-card[aria-pressed="true"], .song[aria-pressed="true"], .pattern-bar[aria-pressed="true"] {
+  outline: 2px solid var(--vscode-focusBorder);
+  outline-offset: 1px;
+}
+
+.song-0 {
+  --song: var(--vscode-charts-blue, #3794ff);
+}
+
+.song-1 {
+  --song: var(--vscode-charts-green, #89d185);
+}
+
+.song-2 {
+  --song: var(--vscode-charts-orange, #d18616);
+}
+
+.song-3 {
+  --song: var(--vscode-charts-purple, #b180d7);
+}
+
+.song-4 {
+  --song: var(--vscode-charts-yellow, #cca700);
+}
+
+.song-5 {
+  --song: var(--vscode-charts-red, #f14c4c);
+}
+
+.songs {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 6px 0 12px;
+}
+
+.song {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  border: none;
+  border-left: 4px solid var(--song);
+  background: color-mix(in srgb, var(--song) 12%, transparent);
+  color: var(--vscode-foreground);
+  text-align: left;
+}
+
+.song:hover {
+  background: color-mix(in srgb, var(--song) 25%, transparent);
+}
+
+.song .facts, .songs .hint {
+  opacity: 0.8;
+}
+
+.patterns {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 4px;
+}
+
+.pattern-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border: none;
+  border-left: 4px solid var(--song, transparent);
+  background: color-mix(in srgb, var(--song, transparent) 12%, transparent);
+  color: var(--vscode-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.pattern-bar:hover {
+  background: color-mix(in srgb, var(--song, var(--vscode-foreground)) 22%, transparent);
+}
+
+.pattern-bar.highlight {
+  background: color-mix(in srgb, var(--song) 35%, transparent);
+}
+
+.pattern-bar .number {
+  width: 2ch;
+  text-align: right;
+  opacity: 0.7;
+}
+
+.pattern-bar .channel {
+  width: 3ch;
+  min-height: 1.4em;
+  background: rgba(128, 128, 128, 0.18);
+  text-align: center;
+}
+
+.pattern-bar .channel.off {
+  opacity: 0.4;
+}
+
+.pattern-bar.blank .channel {
+  background: rgba(128, 128, 128, 0.08);
+}
+
+.pattern-bar .markers {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.label .scroll img {
+  display: block;
+  image-rendering: pixelated;
+}
+
+.label .message {
+  margin: 0;
+  padding: 6px 0;
+}

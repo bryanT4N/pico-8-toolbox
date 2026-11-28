@@ -6,7 +6,7 @@ import type * as vscode from 'vscode';
 import { Cart, SharedRegion } from '../src/cart/cart';
 import { CartSource, CartViewDeps, showCartView } from '../src/view/cartView';
 import { CartPanels } from '../src/view/panels';
-import { HostMessage, ViewMessage } from '../src/view/protocol';
+import { HostMessage, RevealTarget, ViewMessage } from '../src/view/protocol';
 import { loadP8 } from '../src/view/providers';
 import { RecentCarts } from '../src/view/recent';
 import { SharedRegionStore } from '../src/view/sharedRegion';
@@ -29,12 +29,19 @@ function memento(values: Record<string, unknown> = {}, options: { failUpdate?: b
   return { stored, state: state as unknown as vscode.Memento };
 }
 
-// Opens a cart view on a panel that records what the host posts, and sends ready from the webview.
-function open(load: CartSource['load'], state: vscode.Memento) {
+// Opens a cart view on a panel that records what the host posts and how often it is revealed, and sends ready
+// from the webview unless told not to.
+function open(load: CartSource['load'], state: vscode.Memento, options: { panels?: CartPanels; visible?: boolean; ready?: boolean } = {}) {
   const receive = new EventEmitter<ViewMessage>();
+  const viewState = new EventEmitter<void>();
+  const disposed = new EventEmitter<void>();
+  const changed = new EventEmitter<void>();
   const posted: HostMessage[] = [];
   const panel = {
     active: true,
+    visible: options.visible ?? true,
+    revealed: 0,
+    reveal() { panel.revealed++; },
     webview: {
       options: {},
       html: '',
@@ -43,20 +50,23 @@ function open(load: CartSource['load'], state: vscode.Memento) {
       postMessage: async (message: HostMessage) => { posted.push(message); return true; },
       onDidReceiveMessage: receive.event,
     },
-    onDidDispose: new EventEmitter<void>().event,
-    onDidChangeViewState: new EventEmitter<void>().event,
+    onDidDispose: disposed.event,
+    onDidChangeViewState: viewState.event,
   };
   const deps: CartViewDeps = {
     extensionUri: stubUri('/extension') as unknown as vscode.Uri,
-    panels: new CartPanels(),
+    panels: options.panels ?? new CartPanels(),
     shared: new SharedRegionStore(state),
     recent: new RecentCarts(),
   };
-  const source: CartSource = { uri, format: 'p8', document: undefined, load, onDidChange: new EventEmitter<void>().event };
+  const source: CartSource = { uri, format: 'p8', document: undefined, load, onDidChange: changed.event };
   showCartView(panel as unknown as vscode.WebviewPanel, source, deps);
-  receive.fire({ type: 'ready' });
-  return { posted, receive };
+  if (options.ready ?? true) receive.fire({ type: 'ready' });
+  const activate = () => { panel.active = true; viewState.fire(); };
+  return { posted, receive, panel, activate, change: () => changed.fire(), close: () => disposed.fire() };
 }
+
+const shown = (posted: HostMessage[]) => posted.map(m => (m.type === 'reveal' ? ['reveal', m.target] : [m.type]));
 
 describe('cart view host', () => {
   afterEach(() => disk.clear());
@@ -64,7 +74,7 @@ describe('cart view host', () => {
   it('reads a .p8 from the document text, so the offsets of the layout are the offsets of the document', async () => {
     const text = fs.readFileSync(fixture('basic.p8'), 'latin1').replace(/\n/g, '\r\n');
     // The file on disk starts with a BOM, which VS Code leaves out of the document text.
-    disk.set(uri.toString(), Buffer.from('﻿' + text, 'utf8'));
+    disk.set(uri.toString(), Buffer.from('\uFEFF' + text, 'utf8'));
     const document = { uri, getText: () => text };
     const loaded = await loadP8(document);
     assert.equal(loaded.kind, 'cart');
@@ -100,5 +110,89 @@ describe('cart view host', () => {
     receive.fire({ type: 'setShared', shared: 'map' });
     await flush();
     assert.deepEqual(posted.map(m => m.type === 'show' ? m.data.shared : m.type), ['undecided', 'undecided']);
+  });
+});
+
+describe('reveal in the cart view', () => {
+  const key = uri.toString();
+  const sfx8: RevealTarget = { tab: 'sfx', sfx: 8 };
+  const pattern4: RevealTarget = { tab: 'music', pattern: 4 };
+
+  it('reveals a target in the most recently active panel of the cart, and reports a cart that has no panel', async () => {
+    const panels = new CartPanels();
+    const first = open(cartLoad, memento().state, { panels });
+    const second = open(cartLoad, memento().state, { panels });
+    await flush();
+    first.posted.length = 0;
+    second.posted.length = 0;
+    assert.equal(panels.reveal(key, sfx8), true);
+    assert.deepEqual([shown(first.posted), first.panel.revealed, shown(second.posted), second.panel.revealed], [[], 0, [['reveal', sfx8]], 1]);
+    second.panel.active = false;
+    first.activate();
+    assert.equal(panels.reveal(key, pattern4), true);
+    assert.deepEqual([shown(first.posted), first.panel.revealed, second.panel.revealed], [[['reveal', pattern4]], 1, 1]);
+    assert.equal(panels.reveal('file:///carts/other.p8', sfx8), false);
+  });
+  it('stops revealing in a panel once it is closed', async () => {
+    const panels = new CartPanels();
+    const view = open(cartLoad, memento().state, { panels });
+    await flush();
+    view.close();
+    assert.equal(panels.reveal(key, sfx8), false);
+  });
+  it('keeps the target for a hidden panel, which has no live webview, and posts it after the show that answers its next ready', async () => {
+    const panels = new CartPanels();
+    const view = open(cartLoad, memento().state, { panels, visible: false });
+    await flush();
+    view.posted.length = 0;
+    assert.equal(panels.reveal(key, sfx8), true);
+    assert.deepEqual([shown(view.posted), view.panel.revealed], [[], 1]);
+    view.panel.visible = true;
+    view.receive.fire({ type: 'ready' });
+    await flush();
+    assert.deepEqual(shown(view.posted), [['show'], ['reveal', sfx8]]);
+  });
+  it('posts the last target given before ready once, after the show that answers ready', async () => {
+    const panels = new CartPanels();
+    panels.revealWhenReady(key, sfx8);
+    panels.revealWhenReady(key, pattern4);
+    const view = open(cartLoad, memento().state, { panels });
+    await flush();
+    view.change();
+    await flush();
+    assert.deepEqual(shown(view.posted), [['show'], ['reveal', pattern4], ['show']]);
+    assert.equal(panels.takePendingReveal(key), undefined);
+  });
+  it('posts the pending target after the show of a later load when that load overtakes the answer to ready', async () => {
+    const panels = new CartPanels();
+    panels.revealWhenReady(key, sfx8);
+    let finishFirst: () => void = () => undefined;
+    let loads = 0;
+    const load = () => (++loads === 1
+      ? new Promise<{ kind: 'cart'; cart: Cart }>(resolve => { finishFirst = () => resolve({ kind: 'cart', cart: basicCart() }); })
+      : cartLoad());
+    const view = open(load, memento().state, { panels });
+    view.change();
+    await flush();
+    finishFirst();
+    await flush();
+    assert.deepEqual(shown(view.posted), [['show'], ['reveal', sfx8]]);
+  });
+  it('forgets the pending target when the answer to ready says the file is not a cart', async () => {
+    const panels = new CartPanels();
+    panels.revealWhenReady(key, sfx8);
+    const view = open(async () => ({ kind: 'notCart' as const, message: 'not a cart' }), memento().state, { panels });
+    await flush();
+    assert.deepEqual(shown(view.posted), [['notCart']]);
+    assert.equal(panels.takePendingReveal(key), undefined);
+  });
+  it('posts a target to a visible panel that has not sent ready, and drops the target that was waiting for ready', async () => {
+    const panels = new CartPanels();
+    panels.revealWhenReady(key, sfx8);
+    const view = open(cartLoad, memento().state, { panels, ready: false });
+    assert.equal(panels.reveal(key, pattern4), true);
+    view.receive.fire({ type: 'ready' });
+    await flush();
+    assert.deepEqual(shown(view.posted), [['reveal', pattern4], ['show']]);
   });
 });

@@ -49,6 +49,21 @@ export function outline(context: CanvasRenderingContext2D, x: number, y: number,
   context.strokeRect(x + 1, y + 1, size - 2, size - 2);
 }
 
+export function fromBase64(text: string): Uint8Array {
+  const binary = atob(text);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+// left and top are in the content coordinates of the scroll box, where its padding starts at 0.
+export function scrollBoxIntoView(scroll: HTMLElement, left: number, top: number, width: number, height: number): void {
+  if (left < scroll.scrollLeft) scroll.scrollLeft = left;
+  else if (left + width > scroll.scrollLeft + scroll.clientWidth) scroll.scrollLeft = left + width - scroll.clientWidth;
+  if (top < scroll.scrollTop) scroll.scrollTop = top;
+  else if (top + height > scroll.scrollTop + scroll.clientHeight) scroll.scrollTop = top + height - scroll.clientHeight;
+}
+
 export function format(template: string, ...values: (string | number)[]): string {
   return template.replace(/\{(\d+)\}/g, (match, index: string) => (Number(index) < values.length ? String(values[Number(index)]) : match));
 }

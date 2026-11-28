@@ -1,8 +1,12 @@
 import type { SharedRegion } from '../cart/cart';
-import type { HostMessage, TabId, ViewData, ViewMessage, WebviewStrings } from '../view/protocol';
+import type { HostMessage, RevealTarget, TabId, ViewData, ViewMessage, WebviewStrings } from '../view/protocol';
 import { mapTile } from '../cart/memory';
-import { renderDetail, Selection } from './detail';
+import { GraphicsSelection, renderGraphicsDetail, renderMusicDetail, renderSfxDetail } from './detail';
+import { fromBase64 } from './draw';
+import { LabelTab } from './label';
 import { MapTab } from './map';
+import { MusicSelection, MusicTab } from './music';
+import { SfxTab } from './sfx';
 import { SpriteTab, spriteSelectable } from './sprites';
 
 interface VsCodeApi {
@@ -13,7 +17,7 @@ interface VsCodeApi {
 
 declare function acquireVsCodeApi(): VsCodeApi;
 
-interface ViewState { tab: TabId; spriteZoom: number; mapZoom: number; showFlags: boolean }
+interface ViewState { tab: TabId; spriteZoom: number; mapZoom: number; labelZoom: number; showFlags: boolean }
 
 interface Ui {
   code: HTMLButtonElement;
@@ -24,28 +28,28 @@ interface Ui {
   detail: HTMLElement;
   sprites: SpriteTab;
   map: MapTab;
+  sfx: SfxTab;
+  music: MusicTab;
+  label: LabelTab;
 }
 
 interface Shown { data: ViewData; memory: Uint8Array; strings: WebviewStrings }
 
+// Sprites and map share one selection, since a map cell selects its sprite too.
+interface Selections { graphics?: GraphicsSelection; sfx?: number; music?: MusicSelection }
+
 const vscode = acquireVsCodeApi();
-const TABS: readonly TabId[] = ['sprites', 'map'];
-const state: ViewState = { tab: 'sprites', spriteZoom: 4, mapZoom: 1, showFlags: false, ...(vscode.getState() as Partial<ViewState> | undefined) };
+const TABS: readonly TabId[] = ['sprites', 'map', 'sfx', 'music', 'label'];
+const state: ViewState = { tab: 'sprites', spriteZoom: 4, mapZoom: 1, labelZoom: 3, showFlags: false, ...(vscode.getState() as Partial<ViewState> | undefined) };
 if (!TABS.includes(state.tab)) state.tab = 'sprites';
 
 let ui: Ui | undefined;
 let shown: Shown | undefined;
-let selection: Selection | undefined;
+const selections: Selections = {};
+let scrollToSelection = false;
 
 function save(): void {
   vscode.setState(state);
-}
-
-function fromBase64(text: string): Uint8Array {
-  const binary = atob(text);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return bytes;
 }
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
@@ -70,7 +74,9 @@ function buildUi(strings: WebviewStrings): Ui {
   const tabs = new Map<TabId, HTMLButtonElement>();
   const tabBar = element('div', 'tabs');
   tabBar.setAttribute('role', 'tablist');
-  const titles: [TabId, string][] = [['sprites', strings.tabSprites], ['map', strings.tabMap]];
+  const titles: [TabId, string][] = [
+    ['sprites', strings.tabSprites], ['map', strings.tabMap], ['sfx', strings.tabSfx], ['music', strings.tabMusic], ['label', strings.tabLabel],
+  ];
   for (const [id, title] of titles) {
     const tab = element('button', 'tab-button', title);
     tab.setAttribute('role', 'tab');
@@ -82,57 +88,120 @@ function buildUi(strings: WebviewStrings): Ui {
   const sprites = new SpriteTab(strings, { zoom: state.spriteZoom, showFlags: state.showFlags }, {
     zoom: zoom => { state.spriteZoom = zoom; save(); render(); },
     showFlags: show => { state.showFlags = show; save(); render(); },
-    select: sprite => { selection = { kind: 'sprite', sprite }; render(); },
+    select: sprite => { selections.graphics = { kind: 'sprite', sprite }; render(); },
   });
   const map = new MapTab(strings, { zoom: state.mapZoom }, {
     zoom: zoom => { state.mapZoom = zoom; save(); render(); },
-    select: cell => { selection = { kind: 'cell', ...cell }; render(); },
+    select: cell => { selections.graphics = { kind: 'cell', ...cell }; render(); },
   });
+  const sfx = new SfxTab(strings, { select: n => { selections.sfx = n; render(); } });
+  const music = new MusicTab(strings, { select: selection => { selections.music = selection; render(); } });
+  const label = new LabelTab(strings, { zoom: state.labelZoom }, { zoom: zoom => { state.labelZoom = zoom; save(); render(); } });
 
   // The tabs stay in the page while hidden, since an element taken out of the page loses its scroll position.
   const notice = element('p', 'notice');
   const detail = element('div', 'detail');
-  document.body.replaceChildren(toolbar, tabBar, element('div', 'main', element('div', 'content', notice, sprites.element, map.element), detail));
-  return { code, shared, fileName, tabs, notice, detail, sprites, map };
+  const content = element('div', 'content', notice, sprites.element, map.element, sfx.element, music.element, label.element);
+  document.body.replaceChildren(toolbar, tabBar, element('div', 'main', content, detail));
+  return { code, shared, fileName, tabs, notice, detail, sprites, map, sfx, music, label };
 }
 
 function selectedSprite(memory: Uint8Array, shared: SharedRegion): number | undefined {
+  const selection = selections.graphics;
   if (!selection) return undefined;
   const sprite = selection.kind === 'sprite' ? selection.sprite : mapTile(memory, selection.column, selection.row);
   return spriteSelectable(sprite, shared) ? sprite : undefined;
 }
 
+// A tab is shown before it draws, since a hidden element has no layout to scroll or to keep the middle of the map by.
+function renderTab(ui: Ui, { data, memory, strings }: Shown, scroll: boolean): string | undefined {
+  const { graphics, sound } = data.analysis;
+  switch (state.tab) {
+    case 'sprites':
+    case 'map':
+      if (data.notices.graphics !== undefined || !graphics) return data.notices.graphics ?? '';
+      if (state.tab === 'sprites') {
+        ui.sprites.element.hidden = false;
+        ui.sprites.render({ memory, shared: data.shared, selected: selectedSprite(memory, data.shared), zoom: state.spriteZoom, showFlags: state.showFlags });
+        if (scroll) ui.sprites.scrollToSelected();
+      } else {
+        ui.map.element.hidden = false;
+        const cell = selections.graphics?.kind === 'cell' ? selections.graphics : undefined;
+        ui.map.render({ memory, rows: graphics.mapRows, selected: cell, zoom: state.mapZoom });
+      }
+      renderGraphicsDetail(ui.detail, { selection: selections.graphics, memory, graphics, shared: data.shared, strings });
+      return undefined;
+    case 'sfx':
+      if (data.notices.sound !== undefined || !sound) return data.notices.sound ?? '';
+      ui.sfx.element.hidden = false;
+      ui.sfx.render({ memory, sound, selected: selections.sfx });
+      if (scroll) ui.sfx.scrollToSelected();
+      renderSfxDetail(ui.detail, { sfx: selections.sfx, memory, sound, strings });
+      return undefined;
+    case 'music':
+      if (data.notices.sound !== undefined || !sound) return data.notices.sound ?? '';
+      ui.music.element.hidden = false;
+      ui.music.render({ memory, sound, selected: selections.music });
+      if (scroll) ui.music.scrollToSelected();
+      renderMusicDetail(ui.detail, { selection: selections.music, memory, sound, strings });
+      return undefined;
+    case 'label':
+      if (data.label.kind === 'unreadable') return data.notices.label ?? '';
+      ui.label.element.hidden = false;
+      ui.label.render({ label: data.label, zoom: state.labelZoom });
+      return undefined;
+  }
+}
+
 function render(): void {
   if (!ui || !shown) return;
-  const { data, memory, strings } = shown;
+  const { data } = shown;
   ui.code.hidden = data.format !== 'p8';
   ui.shared.value = data.shared;
   ui.fileName.textContent = data.fileName;
   for (const [id, tab] of ui.tabs) tab.setAttribute('aria-selected', String(id === state.tab));
 
-  const graphics = data.analysis.graphics;
-  const unreadable = data.notices.graphics !== undefined || !graphics;
-  ui.notice.hidden = !unreadable;
-  ui.notice.textContent = data.notices.graphics ?? '';
-  ui.sprites.element.hidden = unreadable || state.tab !== 'sprites';
-  ui.map.element.hidden = unreadable || state.tab !== 'map';
-  if (unreadable) {
-    ui.detail.replaceChildren();
-    return;
+  for (const pane of [ui.notice, ui.sprites.element, ui.map.element, ui.sfx.element, ui.music.element, ui.label.element]) pane.hidden = true;
+  ui.detail.hidden = state.tab === 'label';
+  ui.detail.replaceChildren();
+  const scroll = scrollToSelection;
+  scrollToSelection = false;
+  const notice = renderTab(ui, shown, scroll);
+  if (notice !== undefined) {
+    ui.notice.hidden = false;
+    ui.notice.textContent = notice;
   }
-  if (state.tab === 'sprites') {
-    ui.sprites.render({ memory, shared: data.shared, selected: selectedSprite(memory, data.shared), zoom: state.spriteZoom, showFlags: state.showFlags });
-  } else {
-    ui.map.render({ memory, rows: graphics.mapRows, selected: selection?.kind === 'cell' ? selection : undefined, zoom: state.mapZoom });
-  }
-  renderDetail(ui.detail, { selection, memory, graphics, shared: data.shared, strings });
 }
 
-// A new setting of the shared region or a shorter map can leave the selection on something that is not shown.
+// A new setting of the shared region, a shorter map or fewer songs can leave a selection on something that is not
+// shown.
 function dropHiddenSelection(data: ViewData): void {
-  if (selection?.kind === 'sprite' && !spriteSelectable(selection.sprite, data.shared)) selection = undefined;
+  const graphics = selections.graphics;
+  if (graphics?.kind === 'sprite' && !spriteSelectable(graphics.sprite, data.shared)) selections.graphics = undefined;
   const rows = data.analysis.graphics?.mapRows;
-  if (selection?.kind === 'cell' && rows !== undefined && selection.row >= rows) selection = undefined;
+  if (graphics?.kind === 'cell' && rows !== undefined && graphics.row >= rows) selections.graphics = undefined;
+  const songs = data.analysis.sound?.songs;
+  if (selections.music?.kind === 'song' && songs && selections.music.song >= songs.length) selections.music = undefined;
+}
+
+// A reveal can come before the first show, so it only sets the tab and the selection, and the next render scrolls.
+function reveal(target: RevealTarget): void {
+  state.tab = target.tab;
+  save();
+  switch (target.tab) {
+    case 'sprites':
+      selections.graphics = { kind: 'sprite', sprite: target.sprite };
+      break;
+    case 'sfx':
+      selections.sfx = target.sfx;
+      break;
+    case 'music':
+      selections.music = { kind: 'pattern', pattern: target.pattern };
+      break;
+  }
+  scrollToSelection = true;
+  if (shown) dropHiddenSelection(shown.data);
+  render();
 }
 
 window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
@@ -148,6 +217,9 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       ui = undefined;
       shown = undefined;
       document.body.replaceChildren(element('p', 'notice', message.message));
+      break;
+    case 'reveal':
+      reveal(message.target);
       break;
   }
 });
