@@ -18,14 +18,15 @@ describe('hover previews', () => {
       }
     }
   });
-  it('draws the pitch and volume of each note', () => {
-    const m = memoryOf([['__sfx__', sfxRows({ 5: sfxLine('00100000', ['3f070', '00000', '0a930']) })]]);
+  it('draws the pitch and volume of each note in the colours of the sfx cards of the cart view', () => {
+    const m = memoryOf([['__sfx__', sfxRows({ 5: sfxLine('00100000', ['3f070', '00000', '0a930', '20550']) })]]);
     const image = PNG.sync.read(sfxPng(m, 5)); const px = (x: number, y: number) => {
       const o = (y * 128 + x) * 4; return (image.data[o] << 16) | (image.data[o + 1] << 8) | image.data[o + 2]; };
     assert.deepEqual([image.width, image.height], [128, 72]);
-    assert.equal(px(0, 0), PALETTE[14]); assert.equal(px(3, 65), PALETTE[12]); assert.equal(px(0, 64), PALETTE[1]);
-    assert.equal(px(4, 63), PALETTE[1]);
-    assert.equal(px(8, 53), PALETTE[11]); assert.equal(px(8, 69), PALETTE[12]); assert.equal(px(8, 68), PALETTE[1]);
+    assert.equal(px(0, 0), PALETTE[8]); assert.equal(px(3, 65), PALETTE[6]); assert.equal(px(0, 64), PALETTE[0]);
+    assert.equal(px(4, 63), PALETTE[0]);
+    assert.equal(px(8, 53), PALETTE[7]); assert.equal(px(8, 69), PALETTE[6]); assert.equal(px(8, 68), PALETTE[0]);
+    assert.equal(px(12, 31), PALETTE[13]); assert.equal(px(15, 67), PALETTE[6]); assert.equal(px(15, 66), PALETTE[0]);
   });
   it('previews what a call names', () => {
     const cart = basicCart(); const call = (kind: CallKind, value: number) => ({ kind, value, start: 0, end: 1 });

@@ -21,6 +21,14 @@ export function noteAt(memory: Uint8Array, sfx: number, note: number): Note {
   };
 }
 
+// The hover and the cart view draw an sfx in the same colours, so that a preview and its card read alike. Built-in
+// waveforms take colours 8–15. Custom instruments are white, so the notes that play another sfx stand out.
+export const SFX_GRAPH_COLOURS = { background: 0, volume: 6 } as const;
+
+export function pitchColour(note: Note): number {
+  return note.custom ? 7 : 8 + note.waveform;
+}
+
 // In PICO-8 0.2.7, bit 7 of byte 66 of sfx 0–7 makes the sfx a waveform instrument: a note that uses it as an
 // instrument plays its 64 note bytes as samples.
 export function sfxHeader(memory: Uint8Array, sfx: number): SfxHeader {

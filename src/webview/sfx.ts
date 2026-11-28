@@ -1,6 +1,6 @@
 import type { SfxState, SoundAnalysis } from '../analysis/usage';
 import type { StringKey, WebviewStrings } from '../view/protocol';
-import { noteAt, sfxHeader } from '../analysis/sfx';
+import { noteAt, pitchColour, SFX_GRAPH_COLOURS, sfxHeader } from '../analysis/sfx';
 import { PixelImage } from './draw';
 
 const STATES: readonly SfxState[] = ['empty', 'music', 'instrument', 'unused'];
@@ -10,20 +10,16 @@ export function stateText(state: SfxState, strings: WebviewStrings): string {
   return strings[STATE_TEXT[state]];
 }
 
-// Built-in waveforms take colours 8–15. Custom instruments are white, so the notes that play another sfx stand out.
-const CUSTOM_INSTRUMENT_COLOUR = 7;
-const VOLUME_COLOUR = 6;
-
 function graph(memory: Uint8Array, sfx: number): HTMLCanvasElement {
-  const image = new PixelImage(64, 40, 0);
+  const image = new PixelImage(64, 40, SFX_GRAPH_COLOURS.background);
   for (let n = 0; n < 32; n++) {
     const note = noteAt(memory, sfx, n);
     if (note.volume === 0) continue;
-    const colour = note.custom ? CUSTOM_INSTRUMENT_COLOUR : 8 + note.waveform;
+    const colour = pitchColour(note);
     const y = 31 - (note.pitch >> 1);
     image.set(2 * n, y, colour);
     image.set(2 * n + 1, y, colour);
-    for (let v = 0; v < note.volume; v++) image.set(2 * n, 39 - v, VOLUME_COLOUR);
+    for (let v = 0; v < note.volume; v++) image.set(2 * n, 39 - v, SFX_GRAPH_COLOURS.volume);
   }
   return image.done();
 }

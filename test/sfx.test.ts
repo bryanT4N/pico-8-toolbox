@@ -1,12 +1,18 @@
 import * as assert from 'assert';
 import { blankMemory } from '../src/cart/memory';
-import { noteAt, sfxHeader, sfxLoop, isEmptySfx, instrumentsOf, instrumentClosure } from '../src/analysis/sfx';
+import { noteAt, sfxHeader, sfxLoop, isEmptySfx, instrumentsOf, instrumentClosure, pitchColour, SFX_GRAPH_COLOURS } from '../src/analysis/sfx';
 import { memoryOf, sfxRows, sfxLine } from './helpers';
 
 describe('sfx', () => {
   it('decodes a note', () => {
     const m = memoryOf([['__sfx__', sfxRows({ 1: sfxLine('00100000', ['00000', '00000', '18b53']) })]]);
     assert.deepEqual(noteAt(m, 1, 2), { pitch: 0x18, waveform: 3, volume: 5, effect: 3, custom: true });
+  });
+  it('colours a pitch by its waveform, 8 to 15, or white for a custom instrument, and the volume grey on black', () => {
+    const notes = ['0c050', '0c150', '0c250', '0c350', '0c450', '0c550', '0c650', '0c750', '0c850', '0cf50'];
+    const m = memoryOf([['__sfx__', sfxRows({ 1: sfxLine('00100000', notes) })]]);
+    assert.deepEqual(notes.map((_, n) => pitchColour(noteAt(m, 1, n))), [8, 9, 10, 11, 12, 13, 14, 15, 7, 7]);
+    assert.deepEqual(SFX_GRAPH_COLOURS, { background: 0, volume: 6 });
   });
   it('reads the waveform flag only for sfx 0 to 7', () => {
     const m = memoryOf([['__sfx__', sfxRows({ 3: sfxLine('00108800', []), 9: sfxLine('00108800', []) })]]);
