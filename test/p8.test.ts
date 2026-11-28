@@ -80,6 +80,22 @@ describe('.p8 reader', () => {
       assert.equal(hex(cart.memory.subarray(0x3100, 0x3108)), '8102030441424344', header);
     }
   });
+  it('stops reading at a line that begins with ##end_p8, as PICO-8 does', () => {
+    for (const marker of ['##end_p8', '##end_p8x', '##end_p8 ']) {
+      const text = cartText([['__lua__', ['a=1']], ['__gfx__', ['1'.repeat(128)]],
+        [marker, ['2'.repeat(128), '__map__', '22'.repeat(128), '__lua__', 'b=2']]]);
+      const cart = cartOf(text);
+      assert.deepEqual([cart.memory[0], cart.memory[64], cart.memory[0x2000]], [0x11, 0, 0], marker);
+      assert.deepEqual(cart.unreadable, [], marker);
+      assert.deepEqual(sectionLines(text, cart.layout!, 'lua'), ['a=1'], marker);
+      assert.deepEqual(cart.layout!.sections.map(s => [s.name, s.header, s.rows]),
+        [['lua', 2, [3]], ['gfx', 4, [5]], ['end', 6, [7, 8, 9, 10, 11]]], marker);
+    }
+    for (const line of [' ##end_p8', '##END_P8', '##end_p'])
+      assert.deepEqual(cartOf(cartText([['__gfx__', [line]]])).unreadable, [{ section: 'gfx', line: 4, reason: 'length' }], line);
+    const second = cartOf('pico-8 cartridge // http://www.pico-8.com\n##end_p8\n__gfx__\n' + '1'.repeat(128) + '\n');
+    assert.equal(second.memory[0], 0x11);
+  });
   it('reads a missing or blank sfx 0 with speed 1 and any other missing sfx with speed 16, as PICO-8 does', () => {
     const speeds = (sections: [string, string[]][]) => { const m = cartOf(cartText(sections)).memory; return [m[0x3241], m[0x3285]]; };
     const row = ('00100000' + '24730').padEnd(168, '0');
