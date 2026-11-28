@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { HostMessage, RevealTarget } from './protocol';
+import { HostMessage, isRevealTarget, RevealTarget } from './protocol';
 
 export class CartPanels implements vscode.Disposable {
   // The panels of a cart, in the order they were last active, the most recent last.
@@ -18,7 +18,10 @@ export class CartPanels implements vscode.Disposable {
     return new vscode.Disposable(() => {
       activation.dispose();
       panels.delete(panel);
-      if (panels.size === 0 && this.byKey.get(key) === panels) this.byKey.delete(key);
+      if (panels.size > 0 || this.byKey.get(key) !== panels) return;
+      this.byKey.delete(key);
+      // A target left for a view that has closed would otherwise select something in the next view of the cart.
+      this.pending.delete(key);
     });
   }
 
@@ -30,9 +33,10 @@ export class CartPanels implements vscode.Disposable {
     this.refreshed.fire(key);
   }
 
+  // Both reveal methods ignore a target that is not a RevealTarget in range, since a command can pass any value.
   reveal(key: string, target: RevealTarget): boolean {
     const panel = this.panels(key).at(-1);
-    if (!panel) return false;
+    if (!panel || !isRevealTarget(target)) return false;
     // The cart view does not retain its webview while hidden, so a hidden panel gets the target after the ready
     // that its new webview sends.
     if (panel.visible) {
@@ -47,7 +51,7 @@ export class CartPanels implements vscode.Disposable {
   }
 
   revealWhenReady(key: string, target: RevealTarget): void {
-    this.pending.set(key, target);
+    if (isRevealTarget(target)) this.pending.set(key, target);
   }
 
   takePendingReveal(key: string): RevealTarget | undefined {

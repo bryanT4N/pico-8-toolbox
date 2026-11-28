@@ -140,6 +140,33 @@ describe('reveal in the cart view', () => {
     view.close();
     assert.equal(panels.reveal(key, sfx8), false);
   });
+  it('ignores a target out of range or of another kind', async () => {
+    const panels = new CartPanels();
+    const view = open(cartLoad, memento().state, { panels });
+    await flush();
+    view.posted.length = 0;
+    const bad = [{ tab: 'sfx', sfx: 64 }, { tab: 'music', pattern: -1 }, { tab: 'sprites', sprite: 1.5 }, { tab: 'map', sprite: 1 }] as unknown as RevealTarget[];
+    assert.deepEqual(bad.map(target => panels.reveal(key, target)), [false, false, false, false]);
+    assert.deepEqual([view.posted, view.panel.revealed], [[], 0]);
+    panels.revealWhenReady(key, sfx8);
+    bad.forEach(target => panels.revealWhenReady(key, target));
+    assert.deepEqual(panels.takePendingReveal(key), sfx8);
+  });
+  it('keeps a pending target while the cart has a panel, and forgets it when the last panel closes', async () => {
+    const panels = new CartPanels();
+    const first = open(cartLoad, memento().state, { panels });
+    const second = open(cartLoad, memento().state, { panels });
+    await flush();
+    panels.revealWhenReady(key, sfx8);
+    first.close();
+    second.posted.length = 0;
+    second.receive.fire({ type: 'ready' });
+    await flush();
+    assert.deepEqual(shown(second.posted), [['show'], ['reveal', sfx8]]);
+    panels.revealWhenReady(key, pattern4);
+    second.close();
+    assert.equal(panels.takePendingReveal(key), undefined);
+  });
   it('keeps the target for a hidden panel, which has no live webview, and posts it after the show that answers its next ready', async () => {
     const panels = new CartPanels();
     const view = open(cartLoad, memento().state, { panels, visible: false });

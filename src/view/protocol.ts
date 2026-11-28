@@ -5,6 +5,23 @@ export type TabId = 'sprites' | 'map' | 'sfx' | 'music' | 'label';
 
 export type RevealTarget = { tab: 'sprites'; sprite: number } | { tab: 'sfx'; sfx: number } | { tab: 'music'; pattern: number };
 
+type RevealField<T extends RevealTarget['tab']> = Exclude<keyof Extract<RevealTarget, { tab: T }>, 'tab'>;
+
+const REVEAL_RANGES: { [T in RevealTarget['tab']]: { field: RevealField<T>; count: number } } = {
+  sprites: { field: 'sprite', count: 256 },
+  sfx: { field: 'sfx', count: 64 },
+  music: { field: 'pattern', count: 64 },
+};
+
+export function isRevealTarget(value: unknown): value is RevealTarget {
+  if (typeof value !== 'object' || value === null) return false;
+  const target = value as Record<string, unknown>;
+  if (typeof target.tab !== 'string' || !Object.hasOwn(REVEAL_RANGES, target.tab)) return false;
+  const { field, count } = REVEAL_RANGES[target.tab as RevealTarget['tab']];
+  const index = target[field];
+  return Number.isInteger(index) && (index as number) >= 0 && (index as number) < count;
+}
+
 export type LabelData = { kind: 'indexes'; data: string } | { kind: 'image'; dataUri: string } | { kind: 'none' } | { kind: 'unreadable' };
 
 // memory and the indexes of a label are base64.
@@ -77,7 +94,9 @@ export type StringKey =
   | 'loopEnd'
   | 'stop'
   | 'notInSong'
-  | 'noLabel';
+  | 'noLabel'
+  | 'listSeparator'
+  | 'factSeparator';
 
 export type WebviewStrings = Record<StringKey, string>;
 

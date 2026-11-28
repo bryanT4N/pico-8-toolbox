@@ -15,9 +15,13 @@ export function patternAt(memory: Uint8Array, pattern: number): Pattern {
 }
 
 // PICO-8 turns a channel off by adding 0x40 and keeps the sfx number, which plays again when the channel is
-// turned back on.
+// turned back on. The sfx number is therefore the low 6 bits, whether the channel is on or off.
 export function channelOn(channel: number): boolean {
   return (channel & 0x40) === 0;
+}
+
+export function channelSfx(channel: number): number {
+  return channel & 0x3f;
 }
 
 export function allChannelsOff(memory: Uint8Array, pattern: number): boolean {

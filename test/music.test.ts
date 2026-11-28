@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { patternAt, channelOn, allChannelsOff, isDefaultPattern, nextPattern, detectSongs, songOf, Song }
+import { patternAt, channelOn, channelSfx, allChannelsOff, isDefaultPattern, nextPattern, detectSongs, songOf, Song }
   from '../src/analysis/music';
 import { memoryOf, musicRows } from './helpers';
 
@@ -16,6 +16,9 @@ describe('music', () => {
     assert.deepEqual([0, 1, 2, 3, 4].map(p => isDefaultPattern(m, p)), [true, false, false, false, true]);
     assert.deepEqual([0, 1, 2, 3, 4].map(p => allChannelsOff(m, p)), [true, true, true, false, true]);
     assert.deepEqual([0x41, 0x7f, 0x01, 0x3f].map(channelOn), [false, false, true, true]);
+  });
+  it('reads the sfx number of a channel whether the channel is on or off', () => {
+    assert.deepEqual([0x08, 0x48, 0x44, 0x7f, 0x3f, 0x00].map(channelSfx), [8, 8, 4, 63, 63, 0]);
   });
   it('steps through playback as PICO-8 does', () => {
     const m = memoryOf([['__music__', musicRows({ 0: '00 00424344', 1: '01 00424344', 2: '00 00424344', 3: '02 00424344',

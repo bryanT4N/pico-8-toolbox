@@ -1,7 +1,7 @@
 import { Cart, SharedRegion, firstUnreadable, GRAPHICS_SECTIONS, SOUND_SECTIONS } from '../cart/cart';
 import { mapTile } from '../cart/memory';
 import { isEmptySfx, instrumentsOf, instrumentClosure } from './sfx';
-import { detectSongs, isDefaultPattern, channelOn, patternAt, Song } from './music';
+import { detectSongs, isDefaultPattern, channelOn, channelSfx, patternAt, Song } from './music';
 
 export type SfxState = 'empty' | 'music' | 'instrument' | 'unused';
 
@@ -26,15 +26,14 @@ export function analyzeCart(cart: Cart, shared: SharedRegion): CartAnalysis {
   };
 }
 
-// A channel's low 6 bits are its sfx number, whether the channel is on or off. The 41 42 43 44 of the default
-// pattern are placeholders and refer to no sfx; every other pattern also refers to the sfx of its channels that
-// are off.
+// The 41 42 43 44 of the default pattern are placeholders and refer to no sfx; every other pattern also refers to
+// the sfx of its channels that are off.
 function sfxOfPattern(memory: Uint8Array, pattern: number): { on: Set<number>; all: Set<number> } {
   if (isDefaultPattern(memory, pattern)) return { on: new Set(), all: new Set() };
   const channels = patternAt(memory, pattern).channels;
   return {
-    on: new Set(channels.filter(channelOn).map(c => c & 0x3f)),
-    all: new Set(channels.map(c => c & 0x3f)),
+    on: new Set(channels.filter(channelOn).map(channelSfx)),
+    all: new Set(channels.map(channelSfx)),
   };
 }
 

@@ -55,6 +55,8 @@
   "Stop": "停止",
   "Not in a song.": "不在歌中。",
   "This cart has no label. To capture one, run the cart in PICO-8, press CTRL-7, then save the cart.": "这个卡带没有标签。要截取标签，请在 PICO-8 中运行卡带，按 CTRL-7，然后保存卡带。",
+  ", ": "、",
+  " · ": "；",
   "This part of the cart is not shown: line {0}, in {1}, does not have {2} characters.": "卡带的这一部分不显示：第 {0} 行（{1}）不是 {2} 个字符。",
   "This part of the cart is not shown: line {0}, in {1}, comes after the {2} rows of the section.": "卡带的这一部分不显示：第 {0} 行（{1}）在这一段的 {2} 行之后。",
   "This part of the cart is not shown: line {0}, in {1}, has a character other than 0–9 and a–v.": "卡带的这一部分不显示：第 {0} 行（{1}）含有 0–9 和 a–v 以外的字符。",

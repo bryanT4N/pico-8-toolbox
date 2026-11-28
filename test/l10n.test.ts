@@ -23,4 +23,7 @@ describe('runtime strings', () => {
     }
     assert.deepEqual(Object.keys(bundleZh).sort(), [...keys].sort());
   });
+  it('separates list items with the Chinese enumeration comma and groups of facts with a full-width semicolon', () => {
+    assert.deepEqual([bundleZh[', '], bundleZh[' · ']], ['、', '；']);
+  });
 });

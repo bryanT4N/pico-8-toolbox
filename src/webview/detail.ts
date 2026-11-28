@@ -3,15 +3,13 @@ import type { GraphicsAnalysis, SfxUsage, SoundAnalysis } from '../analysis/usag
 import type { WebviewStrings } from '../view/protocol';
 import { mapTile, spriteFlags } from '../cart/memory';
 import { sfxHeader, sfxLoop } from '../analysis/sfx';
-import { channelOn, isDefaultPattern, patternAt } from '../analysis/music';
+import { channelOn, channelSfx, isDefaultPattern, patternAt } from '../analysis/music';
 import { format } from './draw';
 import { MusicSelection, songFacts, songIndexOf, songTitle } from './music';
 import { stateText } from './sfx';
 import { spriteSelectable } from './sprites';
 
 export type GraphicsSelection = { kind: 'sprite'; sprite: number } | { kind: 'cell'; column: number; row: number };
-
-const list = (numbers: readonly number[]) => numbers.join(', ');
 
 function block(heading: string, lines: string[]): HTMLElement {
   const section = document.createElement('section');
@@ -46,7 +44,7 @@ function spriteBlock(sprite: number, input: GraphicsDetailInput): HTMLElement {
   const flags = spriteFlags(input.memory, sprite);
   const set = [0, 1, 2, 3, 4, 5, 6, 7].filter(i => (flags >> i) & 1);
   return block(format(strings.sprite, sprite), [
-    set.length > 0 ? format(strings.flagList, set.join(', ')) : strings.noFlags,
+    set.length > 0 ? format(strings.flagList, set.join(strings.listSeparator)) : strings.noFlags,
     format(strings.mapCells, graphics.mapCells[sprite], graphics.mapRows - 1),
     strings.codeNotChecked,
   ]);
@@ -87,7 +85,7 @@ function patternLines(usage: SfxUsage, { sound, strings }: SoundDetailInput): st
   const order = (song: number) => (song < 0 ? Infinity : song);
   return [...bySong]
     .sort(([a], [b]) => order(a) - order(b))
-    .map(([song, items]) => (song < 0 ? format(strings.outsideSongs, items.join(', ')) : format(strings.inSong, song, items.join(', '))));
+    .map(([song, items]) => (song < 0 ? format(strings.outsideSongs, items.join(strings.listSeparator)) : format(strings.inSong, song, items.join(strings.listSeparator))));
 }
 
 export function renderSfxDetail(panel: HTMLElement, input: SoundDetailInput & { sfx: number | undefined }): void {
@@ -104,8 +102,8 @@ export function renderSfxDetail(panel: HTMLElement, input: SoundDetailInput & { 
     format(strings.speed, header.speed),
     loop.kind === 'loop' ? format(strings.loop, loop.start, loop.end) : loop.kind === 'length' ? format(strings.length, loop.notes) : strings.noLoop,
     ...(header.waveform ? [strings.waveformInstrument] : []),
-    usage.instruments.length > 0 ? format(strings.instruments, list(usage.instruments)) : strings.noInstruments,
-    ...(usage.usedAsInstrumentBy.length > 0 ? [format(strings.usedAsInstrumentBy, list(usage.usedAsInstrumentBy))] : []),
+    usage.instruments.length > 0 ? format(strings.instruments, usage.instruments.join(strings.listSeparator)) : strings.noInstruments,
+    ...(usage.usedAsInstrumentBy.length > 0 ? [format(strings.usedAsInstrumentBy, usage.usedAsInstrumentBy.join(strings.listSeparator))] : []),
   ];
   panel.replaceChildren(block(format(strings.sfx, sfx), facts), block(strings.patterns, [...patternLines(usage, input), strings.codeNotChecked]));
 }
@@ -116,11 +114,11 @@ function patternBlock(p: number, { memory, sound, strings }: SoundDetailInput): 
     lines.push(strings.emptyPattern);
   } else {
     const pattern = patternAt(memory, p);
-    pattern.channels.forEach((c, i) => lines.push(format(strings.channel, i, channelOn(c) ? c & 0x3f : format(strings.muted, c & 0x3f))));
+    pattern.channels.forEach((c, i) => lines.push(format(strings.channel, i, channelOn(c) ? channelSfx(c) : format(strings.muted, channelSfx(c)))));
     const flags = ([[pattern.loopStart, strings.loopStart], [pattern.loopEnd, strings.loopEnd], [pattern.stop, strings.stop]] as const)
       .filter(([set]) => set)
       .map(([, name]) => name);
-    lines.push(flags.length > 0 ? format(strings.flagList, flags.join(', ')) : strings.noFlags);
+    lines.push(flags.length > 0 ? format(strings.flagList, flags.join(strings.listSeparator)) : strings.noFlags);
   }
   const song = songIndexOf(sound.songs, p);
   lines.push(song < 0 ? strings.notInSong : songTitle(song, sound.songs[song], strings));

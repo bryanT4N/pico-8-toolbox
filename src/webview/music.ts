@@ -1,6 +1,6 @@
 import type { SoundAnalysis } from '../analysis/usage';
 import type { WebviewStrings } from '../view/protocol';
-import { channelOn, isDefaultPattern, patternAt, Song, songOf } from '../analysis/music';
+import { channelOn, channelSfx, isDefaultPattern, patternAt, Song, songOf } from '../analysis/music';
 import { format } from './draw';
 
 export type MusicSelection = { kind: 'song'; song: number } | { kind: 'pattern'; pattern: number };
@@ -23,8 +23,8 @@ export function songFacts(index: number, sound: SoundAnalysis, strings: WebviewS
   const instruments = sound.songInstruments[index];
   return [
     sound.songs[index].loops ? strings.loops : strings.stops,
-    format(strings.songSfx, sound.songSfx[index].join(', ')),
-    instruments.length > 0 ? format(strings.instruments, instruments.join(', ')) : strings.noInstruments,
+    format(strings.songSfx, sound.songSfx[index].join(strings.listSeparator)),
+    instruments.length > 0 ? format(strings.instruments, instruments.join(strings.listSeparator)) : strings.noInstruments,
   ];
 }
 
@@ -93,7 +93,7 @@ export class MusicTab {
     this.songButtons = sound.songs.map((song, k) => {
       const button = document.createElement('button');
       button.className = `song song-${k % SONG_COLOURS}`;
-      button.append(span('title', songTitle(k, song, this.strings)), span('facts', songFacts(k, sound, this.strings).join(' · ')));
+      button.append(span('title', songTitle(k, song, this.strings)), span('facts', songFacts(k, sound, this.strings).join(this.strings.factSeparator)));
       button.addEventListener('click', () => this.events.select({ kind: 'song', song: k }));
       return button;
     });
@@ -111,7 +111,7 @@ export class MusicTab {
       return;
     }
     const pattern = patternAt(memory, p);
-    const cells = pattern.channels.map(c => span(channelOn(c) ? 'channel' : 'channel off', String(c & 0x3f)));
+    const cells = pattern.channels.map(c => span(channelOn(c) ? 'channel' : 'channel off', String(channelSfx(c))));
     const markers = span('markers');
     const flags: [boolean, string, string][] = [
       [pattern.loopStart, '▸', this.strings.loopStart], [pattern.loopEnd, '◂', this.strings.loopEnd], [pattern.stop, '■', this.strings.stop],
