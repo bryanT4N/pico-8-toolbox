@@ -1,12 +1,12 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { Cart, DataSection, firstUnreadable, GRAPHICS_SECTIONS, SOUND_SECTIONS } from '../cart/cart';
+import { Cart, DataSection, firstUnreadable, GRAPHICS_SECTIONS, isSharedRegion, SOUND_SECTIONS } from '../cart/cart';
 import { cartViewHtml } from './html';
 import { CartPanels } from './panels';
-import { HostMessage, ViewData, ViewMessage } from './protocol';
+import { HostMessage, ViewData, ViewMessage, WebviewStrings } from './protocol';
 import { RecentCarts } from './recent';
 import { SharedRegionStore } from './sharedRegion';
-import { unreadableNotice, webviewStrings } from './strings';
+import { readErrorMessage, unreadableNotice, webviewStrings } from './strings';
 import { buildViewData } from './viewData';
 
 export type LoadedCart = { kind: 'cart'; cart: Cart; png?: Uint8Array } | { kind: 'notCart'; message: string };
@@ -64,17 +64,9 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
   let latest = 0;
   const post = (message: HostMessage) => void webview.postMessage(message);
 
-  // A load that finishes after a later one has started would show older text, so only the latest posts.
-  const send = async () => {
-    if (!ready) return;
-    const request = ++latest;
+  const hostMessage = async (strings: WebviewStrings): Promise<HostMessage> => {
     const loaded = await source.load();
-    if (disposed || request !== latest) return;
-    const strings = webviewStrings();
-    if (loaded.kind === 'notCart') {
-      post({ type: 'notCart', message: loaded.message, strings });
-      return;
-    }
+    if (loaded.kind === 'notCart') return { type: 'notCart', message: loaded.message, strings };
     const data = buildViewData({
       fileName: path.posix.basename(source.uri.path),
       cart: loaded.cart,
@@ -82,7 +74,22 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
       png: loaded.png,
       notices: noticesOf(loaded.cart),
     });
-    post({ type: 'show', data, strings });
+    return { type: 'show', data, strings };
+  };
+
+  // A load that finishes after a later one has started would show older text, so only the latest posts.
+  const send = async () => {
+    if (!ready) return;
+    const request = ++latest;
+    const strings = webviewStrings();
+    let reply: HostMessage;
+    try {
+      reply = await hostMessage(strings);
+    } catch (error) {
+      reply = { type: 'notCart', message: readErrorMessage(error), strings };
+    }
+    if (disposed || request !== latest) return;
+    post(reply);
   };
 
   const subscriptions = [
@@ -96,7 +103,9 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
           void send();
           break;
         case 'setShared':
-          void deps.shared.set(source.uri, message.shared);
+          if (!isSharedRegion(message.shared)) break;
+          // The select already shows the new value, so a failed store sends the stored value back to it.
+          void deps.shared.set(source.uri, message.shared).then(undefined, () => send());
           break;
         case 'showCode':
           if (source.document) void showCode(source.document);

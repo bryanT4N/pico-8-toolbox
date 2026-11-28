@@ -10,20 +10,10 @@ export const CART_IMAGE_VIEW = 'pico-8-toolbox.cartImage';
 
 const REFRESH_DELAY = 200;
 
-async function fileStartsWithBom(uri: vscode.Uri): Promise<boolean> {
-  try {
-    const bytes = await vscode.workspace.fs.readFile(uri);
-    return bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
-  } catch {
-    return false;
-  }
-}
-
-// TextDocument.getText() leaves out a leading BOM, so the reader gets it back from the file on disk. The offsets of
-// the layout then count the BOM as one character before the document's text.
-async function loadP8(document: vscode.TextDocument): Promise<LoadedCart> {
-  const bom = await fileStartsWithBom(document.uri);
-  const read = readP8((bom ? '﻿' : '') + document.getText());
+// getText() leaves out a BOM, so the layout indexes the document's text. VS Code keeps a file's BOM when it saves
+// the document, so the view need not know about it.
+export function loadP8(document: Pick<vscode.TextDocument, 'getText'>): LoadedCart {
+  const read = readP8(document.getText());
   return read.kind === 'cart' ? { kind: 'cart', cart: read.cart } : { kind: 'notCart', message: notCartMessage(read) };
 }
 
@@ -54,7 +44,7 @@ export class CartTextEditorProvider implements vscode.CustomTextEditorProvider {
       subscription.dispose();
       changed.dispose();
     });
-    showCartView(panel, { uri: document.uri, format: 'p8', document, load: () => loadP8(document), onDidChange: changed.event }, this.deps);
+    showCartView(panel, { uri: document.uri, format: 'p8', document, load: async () => loadP8(document), onDidChange: changed.event }, this.deps);
   }
 }
 

@@ -26,6 +26,12 @@ export interface Cart {
 
 export type SharedRegion = 'sprites' | 'map' | 'undecided';
 
+const SHARED_REGIONS: Record<SharedRegion, true> = { sprites: true, map: true, undecided: true };
+
+export function isSharedRegion(value: unknown): value is SharedRegion {
+  return typeof value === 'string' && Object.hasOwn(SHARED_REGIONS, value);
+}
+
 export const GRAPHICS_SECTIONS: readonly DataSection[] = ['gfx', 'gff', 'map'];
 export const SOUND_SECTIONS: readonly DataSection[] = ['sfx', 'music'];
 

@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { SharedRegion } from '../cart/cart';
+import { isSharedRegion, SharedRegion } from '../cart/cart';
 
 const KEY = 'pico-8-toolbox.sharedRegion:';
 
@@ -10,7 +10,8 @@ export class SharedRegionStore implements vscode.Disposable {
   constructor(private readonly state: vscode.Memento) {}
 
   get(uri: vscode.Uri): SharedRegion {
-    return this.state.get<SharedRegion>(KEY + uri.toString()) ?? 'undecided';
+    const stored = this.state.get<unknown>(KEY + uri.toString());
+    return isSharedRegion(stored) ? stored : 'undecided';
   }
 
   set(uri: vscode.Uri, value: SharedRegion): Thenable<void> {
