@@ -1,5 +1,6 @@
 export type DataSection = 'gfx' | 'label' | 'gff' | 'map' | 'sfx' | 'music';
-export type SectionName = 'lua' | DataSection | 'changeMask' | 'meta';
+// 'end' holds the ##end_p8 line and every line after it.
+export type SectionName = 'lua' | DataSection | 'changeMask' | 'meta' | 'end';
 
 // Offsets into the text: end stops before the line break, next is where the next line starts.
 export interface TextLine { start: number; end: number; next: number }

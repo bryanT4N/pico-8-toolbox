@@ -96,10 +96,15 @@ function versionOf(second: string | undefined): number | undefined {
 
 // From the third line on, PICO-8 0.2.7 starts a section at any line that begins with a section name, so
 // "__map__x" starts the map, while " __gff__", "__GFF__" and "__foo__" are rows of the section they are in.
+// It reads nothing from a line that begins with ##end_p8 on.
 function sectionsOf(lineCount: number, lineText: (index: number) => string): SectionSpan[] {
   const sections: SectionSpan[] = [];
   for (let i = 2; i < lineCount; i++) {
     const text = lineText(i);
+    if (text.startsWith('##end_p8')) {
+      sections.push({ name: 'end', header: i, rows: Array.from({ length: lineCount - i - 1 }, (_, k) => i + 1 + k) });
+      break;
+    }
     const header = HEADERS.find(([prefix]) => text.startsWith(prefix));
     if (header) sections.push({ name: header[1], header: i, rows: [] });
     else sections.at(-1)?.rows.push(i);
