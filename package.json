@@ -109,12 +109,12 @@
         {
           "command": "pico-8-toolbox.openCartView",
           "group": "navigation",
-          "when": "resourceExtname == .p8 && activeCustomEditorId != pico-8-toolbox.cart"
+          "when": "resourceFilename =~ /\\.p8$/i && activeCustomEditorId != pico-8-toolbox.cart"
         },
         {
           "command": "pico-8-toolbox.openCartView",
           "group": "navigation",
-          "when": "resourceExtname == .lua && pico-8-toolbox.active"
+          "when": "resourceFilename =~ /\\.lua$/i && pico-8-toolbox.active"
         }
       ],
       "explorer/context": [
