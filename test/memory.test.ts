@@ -9,7 +9,8 @@ describe('memory', () => {
     assert.ok(m.subarray(0, 0x3100).every(b => b === 0));
     assert.equal(hex(m.subarray(0x3100, 0x3104)), '41424344');
     assert.equal(hex(m.subarray(0x31fc, 0x3200)), '41424344');
-    assert.equal(hex(m.subarray(0x3240, 0x3244)), '00100000');
+    assert.equal(hex(m.subarray(0x3240, 0x3244)), '00010000');
+    assert.equal(hex(m.subarray(0x3284, 0x3288)), '00100000');
     assert.equal(hex(m.subarray(0x42fc, 0x4300)), '00100000');
     assert.ok(m.subarray(0x3200, 0x3240).every(b => b === 0));
   });

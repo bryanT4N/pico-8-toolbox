@@ -67,6 +67,43 @@ describe('.p8 reader', () => {
     assert.equal(second.memory[0], 0);
     assert.deepEqual(second.layout!.sections, []);
   });
+  it('starts a section at a line that begins with any section name PICO-8 0.2.7 knows', () => {
+    const names = [['__lua__', 'lua'], ['__gfx__', 'gfx'], ['__gff__', 'gff'], ['__map__', 'map'], ['__sfx__', 'sfx'],
+      ['__music__', 'music'], ['__label__', 'label'], ['__change_mask__', 'changeMask'], ['__meta:', 'meta']];
+    for (const [header, name] of names)
+      assert.deepEqual(cartOf(cartText([[header + 'x', ['']]])).layout!.sections.map(s => [s.name, s.header, s.rows]), [[name, 2, [3]]], header);
+  });
+  it('reads no data from the rows of a change mask section, as PICO-8 does', () => {
+    for (const header of ['__change_mask__', '__change_mask__x']) {
+      const cart = cartOf(cartText([['__music__', ['01 01020304']], [header, ['fa', '02 05060708']]]));
+      assert.deepEqual(cart.unreadable, [], header);
+      assert.equal(hex(cart.memory.subarray(0x3100, 0x3108)), '8102030441424344', header);
+    }
+  });
+  it('reads a missing or blank sfx 0 with speed 1 and any other missing sfx with speed 16, as PICO-8 does', () => {
+    const speeds = (sections: [string, string[]][]) => { const m = cartOf(cartText(sections)).memory; return [m[0x3241], m[0x3285]]; };
+    const row = ('00100000' + '24730').padEnd(168, '0');
+    assert.deepEqual(speeds([['__gfx__', ['1'.repeat(128)]]]), [1, 16]);
+    assert.deepEqual(speeds([['__sfx__', []], ['__gfx__', ['1'.repeat(128)]]]), [1, 16]);
+    assert.deepEqual(speeds([['__sfx__', ['', row]]]), [1, 16]);
+    assert.deepEqual(speeds([['__sfx__', [row, '', row]]]), [16, 16]);
+    assert.deepEqual(speeds([['__sfx__', ['00100000'.padEnd(168, '0')]]]), [16, 16]);
+  });
+  it('takes the slide off silent notes when the cart is version 10 or older, as PICO-8 does', () => {
+    const slide = ('00100000' + '16301' + '16371' + '00001').padEnd(168, '0');
+    const kept = 'd610d61e0010', cleared = 'd600d61e0000';
+    const notes = (second: string, more: string[] = []) =>
+      hex(cartOf(cartText([['__sfx__', [slide, ...more]]]).replace('version 42', second)).memory.subarray(0x3200, 0x3206));
+    for (const second of ['version 11', 'version11', 'version\t11', 'version 11x', 'version 011', 'version +11', 'version 300'])
+      assert.equal(notes(second), kept, second);
+    for (const second of ['version 10', 'version 8', '-- no version line', 'version x', ' version 11', 'Version 11', 'version -11', 'version 0x0b'])
+      assert.equal(notes(second), cleared, second);
+    const sfx = (header: string, note: string) => (header + note).padEnd(168, '0');
+    for (const more of [[sfx('00104000', '24730')], [sfx('00100040', '24730')], [...Array(62).fill(''), sfx('00100000', '24830')]])
+      assert.equal(notes('version 8', more), kept, more.at(-1));
+    for (const more of [[sfx('00103f00', '24730')], [sfx('00100021', '24730')], [sfx('80100000', '24730')], [sfx('00800000', '24730')]])
+      assert.equal(notes('version 8', more), cleared, more.at(-1));
+  });
   it('has a label when a row line follows __label__', () => {
     assert.equal(cartOf(cartText([['__label__', []]])).hasLabel, false);
     assert.equal(cartOf(cartText([['__label__', []]])).label, undefined);
