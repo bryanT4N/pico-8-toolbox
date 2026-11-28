@@ -70,6 +70,7 @@ export const host = {
   settings: new Map<string, unknown>(),
   settingError: undefined as Error | undefined,
   openError: undefined as Error | undefined,
+  commandError: undefined as Error | undefined,
   executed: [] as unknown[][],
   messages: [] as string[],
   notifications: [] as Notification[],
@@ -95,6 +96,7 @@ export function resetHost(): void {
   host.settings.clear();
   host.settingError = undefined;
   host.openError = undefined;
+  host.commandError = undefined;
   host.executed = [];
   host.messages = [];
   host.notifications = [];
@@ -193,7 +195,10 @@ const vscode = {
     registerCustomEditorProvider: (viewType: string) => { host.customEditors.push(viewType); return registration(); },
   },
   commands: {
-    executeCommand: async (...args: unknown[]) => { host.executed.push(args); },
+    executeCommand: async (...args: unknown[]) => {
+      host.executed.push(args);
+      if (host.commandError) throw host.commandError;
+    },
     registerCommand: (id: string, run: (...args: unknown[]) => unknown) => { host.commands.set(id, run); return registration(); },
   },
   languages: {

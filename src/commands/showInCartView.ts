@@ -16,5 +16,11 @@ export async function showInCartView(panels: CartPanels, cartUri: unknown, targe
   const key = uri.toString();
   if (panels.reveal(key, target)) return;
   panels.revealWhenReady(key, target);
-  await openCart(uri, cart[1] ? CART_IMAGE_VIEW : CART_VIEW);
+  try {
+    await openCart(uri, cart[1] ? CART_IMAGE_VIEW : CART_VIEW);
+  } catch (error) {
+    // No view of the cart opened to take the target, so a view opened later by hand would select it.
+    panels.takePendingReveal(key);
+    throw error;
+  }
 }

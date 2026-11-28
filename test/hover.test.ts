@@ -172,6 +172,13 @@ describe('Show in Cart View', () => {
     await showInCartView(panels, 'file:///carts/basic.p8.png', { tab: 'sprites', sprite: 3 });
     assert.deepEqual(opened(), [['vscode.openWith', 'file:///carts/basic.p8.png', 'pico-8-toolbox.cartImage', 3]]);
   });
+  it('forgets the item when the cart view cannot be opened, so that the next view of the cart does not select it, and passes the error on', async () => {
+    const panels = new CartPanels();
+    host.commandError = new Error('the file does not exist');
+    await assert.rejects(showInCartView(panels, 'file:///carts/gone.p8', sfx8), /the file does not exist/);
+    assert.deepEqual([opened(), panels.takePendingReveal('file:///carts/gone.p8')],
+      [[['vscode.openWith', 'file:///carts/gone.p8', 'pico-8-toolbox.cart', -2]], undefined]);
+  });
   it('does nothing for arguments that are not a cart uri and a target in range', async () => {
     const panels = new CartPanels();
     await showInCartView(panels, 42, sfx8);
