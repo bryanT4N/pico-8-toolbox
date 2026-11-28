@@ -10,12 +10,13 @@ import { RecentCarts } from '../view/recent';
 import { SharedRegionStore } from '../view/sharedRegion';
 import { HoverPreview, previewFor } from './preview';
 
-// The languages are those of PICO-8-LS; the file patterns give the hover without it.
+// The languages are those of PICO-8-LS; the file patterns give the hover without it. VS Code matches a pattern
+// against the path in its case, so each letter of an extension takes both cases.
 export const HOVER_SELECTOR: vscode.DocumentFilter[] = [
   { language: 'pico-8' },
   { language: 'pico-8-lua' },
-  { scheme: 'file', pattern: '**/*.p8' },
-  { scheme: 'file', pattern: '**/*.lua' },
+  { scheme: 'file', pattern: '**/*.[pP]8' },
+  { scheme: 'file', pattern: '**/*.[lL][uU][aA]' },
 ];
 
 // Markdown lets every ASCII punctuation character be escaped, so a file name or a translation shows as written.

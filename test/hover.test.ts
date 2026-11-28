@@ -6,7 +6,7 @@ import type * as vscode from 'vscode';
 import { openCartView } from '../src/commands/openCartView';
 import { showInCartView } from '../src/commands/showInCartView';
 import { activate } from '../src/extension';
-import { CartHoverProvider } from '../src/hover/hoverProvider';
+import { CartHoverProvider, HOVER_SELECTOR } from '../src/hover/hoverProvider';
 import { sfxPng, spritePng } from '../src/hover/preview';
 import { CartPanels } from '../src/view/panels';
 import { HostMessage, RevealTarget } from '../src/view/protocol';
@@ -34,6 +34,17 @@ const shown = (hover: Hover) => hover.contents.value.split('\n\n').map(p => (LIN
 // VS Code parses the link as a uri, which decodes its query, and then decodes the query again to read the arguments.
 const linkArgs = (paragraph: string) => JSON.parse(decodeURIComponent(decodeURIComponent(LINK.exec(paragraph)![1])));
 const image = (png: Buffer) => `![](data:image/png;base64,${png.toString('base64')})`;
+
+// How VS Code 1.85 matches the pattern of a document filter against the path of a file: ** spans any folders, *
+// any characters within a name, [...] one character of the set, and every other character only itself, in its case.
+function globMatches(pattern: string, file: string): boolean {
+  const source = pattern.replace(/\*\*\/|\*|\[[^\]]+\]|[^*[]/g, part => {
+    if (part === '**/') return '(?:.*[/\\\\])?';
+    if (part === '*') return '[^/\\\\]*';
+    return part.startsWith('[') ? part : part.replace(/[.+?^${}()|\]\\]/g, '\\$&');
+  });
+  return new RegExp(`^${source}$`).test(file);
+}
 
 async function hoverAt(document: ReturnType<typeof textDocument>, line: number, character: number,
   options: { shared?: vscode.Memento; recent?: RecentCarts } = {}): Promise<Hover | undefined> {
@@ -120,6 +131,14 @@ describe('hover in the code', () => {
     recent.touch('/carts/c.p8');
     assert.deepEqual(await cartOf(), ['Flags: 0, 1, 2', 'Cart: c.p8', 'file:///carts/c.p8']);
     assert.equal(await hoverAt(textDocument('/carts/other.lua', 'spr(1)\n'), 0, 4, { recent }), undefined);
+  });
+  it('is given for .p8 and .lua files on disk whose extension has any case, as VS Code matches the file patterns', () => {
+    const paths = ['/carts/game.p8', 'C:\\Carts\\GAME.P8', '/carts/Game.P8', '/carts/game.p8.png', '/carts/game.p88',
+      '/carts/main.lua', 'C:\\Carts\\MAIN.LUA', '/carts/main.Lua', '/carts/game.p8.lua', '/carts/notes.txt'];
+    const patterns = HOVER_SELECTOR.flatMap(filter => (typeof filter.pattern === 'string' ? [filter.pattern] : []));
+    assert.deepEqual(patterns.map(pattern => paths.filter(file => globMatches(pattern, file))), [
+      ['/carts/game.p8', 'C:\\Carts\\GAME.P8', '/carts/Game.P8'],
+      ['/carts/main.lua', 'C:\\Carts\\MAIN.LUA', '/carts/main.Lua', '/carts/game.p8.lua']]);
   });
 });
 
@@ -231,7 +250,7 @@ describe('activation', () => {
     assert.deepEqual(host.executed, [['setContext', 'pico-8-toolbox.active', true]]);
     host.executed = [];
     assert.deepEqual(host.hoverProviders.map(h => h.selector), [[
-      { language: 'pico-8' }, { language: 'pico-8-lua' }, { scheme: 'file', pattern: '**/*.p8' }, { scheme: 'file', pattern: '**/*.lua' }]]);
+      { language: 'pico-8' }, { language: 'pico-8-lua' }, { scheme: 'file', pattern: '**/*.[pP]8' }, { scheme: 'file', pattern: '**/*.[lL][uU][aA]' }]]);
     assert.equal(host.hoverProviders[0].provider instanceof CartHoverProvider, true);
     const manifest = JSON.parse(fs.readFileSync(repoFile('package.json'), 'utf8'));
     assert.deepEqual([...host.commands.keys()].sort(), manifest.contributes.commands.map((c: { command: string }) => c.command).sort());
