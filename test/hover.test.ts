@@ -1,0 +1,217 @@
+// The stub goes first, so that the glue below finds it in place of the vscode module.
+import { disk, EventEmitter, Hover, host, resetHost, stubUri, TabInputCustom, tabGroup } from './vscodeStub';
+import * as assert from 'assert';
+import * as fs from 'fs';
+import type * as vscode from 'vscode';
+import { openCartView } from '../src/commands/openCartView';
+import { showInCartView } from '../src/commands/showInCartView';
+import { activate } from '../src/extension';
+import { CartHoverProvider } from '../src/hover/hoverProvider';
+import { sfxPng, spritePng } from '../src/hover/preview';
+import { CartPanels } from '../src/view/panels';
+import { HostMessage, RevealTarget } from '../src/view/protocol';
+import { RecentCarts } from '../src/view/recent';
+import { SharedRegionStore } from '../src/view/sharedRegion';
+import { basicCart, cartText, fixture, repoFile, sfxLine, sfxRows } from './helpers';
+
+const BASIC = fs.readFileSync(fixture('basic.p8'), 'latin1');
+const BASIC_CODE = 'spr(1,0,0)\nsfx(8)\nmusic(0)';
+const SHOW = 'pico-8-toolbox.showInCartView';
+const LINK = /^\[Show in Cart View\]\(command:pico-8-toolbox\.showInCartView\?([^()\s]*)\)$/;
+
+function textDocument(path: string, text: string) {
+  const lines = text.split(/\r?\n/);
+  return { uri: stubUri(path), getText: () => text, lineAt: (line: number) => ({ text: lines[line] }) };
+}
+
+function memento(values: Record<string, unknown> = {}): vscode.Memento {
+  const stored = new Map(Object.entries(values));
+  return { get: (key: string) => stored.get(key), update: async (key: string, value: unknown) => { stored.set(key, value); } } as unknown as vscode.Memento;
+}
+
+// The hover's paragraphs with the backslash escapes taken out, so that a test reads the text as it shows.
+const shown = (hover: Hover) => hover.contents.value.split('\n\n').map(p => (LINK.test(p) ? p : p.replace(/\\(.)/g, '$1')));
+// VS Code parses the link as a uri, which decodes its query, and then decodes the query again to read the arguments.
+const linkArgs = (paragraph: string) => JSON.parse(decodeURIComponent(decodeURIComponent(LINK.exec(paragraph)![1])));
+const image = (png: Buffer) => `![](data:image/png;base64,${png.toString('base64')})`;
+
+async function hoverAt(document: ReturnType<typeof textDocument>, line: number, character: number,
+  options: { shared?: vscode.Memento; recent?: RecentCarts } = {}): Promise<Hover | undefined> {
+  const provider = new CartHoverProvider(new SharedRegionStore(options.shared ?? memento()), options.recent ?? new RecentCarts());
+  const hover = await provider.provideHover(document as unknown as vscode.TextDocument, { line, character } as vscode.Position);
+  return hover as unknown as Hover | undefined;
+}
+
+describe('hover in the code', () => {
+  afterEach(resetHost);
+
+  it('previews the sprite, the sfx and the song that a literal in a .p8 names, with a link that shows it in the cart view', async () => {
+    const document = textDocument('/carts/basic.p8', BASIC);
+    const memory = basicCart().memory;
+    const sprite = (await hoverAt(document, 4, 4))!;
+    assert.deepEqual(shown(sprite).slice(0, -1), ['**Sprite 1**', image(spritePng(memory, 1)), 'Flags: 0']);
+    assert.deepEqual(linkArgs(shown(sprite).at(-1)!), ['file:///carts/basic.p8', { tab: 'sprites', sprite: 1 }]);
+    assert.deepEqual(sprite.range, { startLine: 4, startCharacter: 4, endLine: 4, endCharacter: 5 });
+    assert.deepEqual(sprite.contents.isTrusted, { enabledCommands: [SHOW] });
+    const sfx = (await hoverAt(document, 5, 4))!;
+    assert.deepEqual(shown(sfx).slice(0, -1), ['**SFX 8** · Speed 16', image(sfxPng(memory, 8))]);
+    assert.deepEqual(linkArgs(shown(sfx).at(-1)!), ['file:///carts/basic.p8', { tab: 'sfx', sfx: 8 }]);
+    const music = (await hoverAt(document, 6, 6))!;
+    assert.deepEqual(shown(music).slice(0, -1), ['**Pattern 0**', 'Song: patterns 0–2, loops']);
+    assert.deepEqual(linkArgs(shown(music).at(-1)!), ['file:///carts/basic.p8', { tab: 'music', pattern: 0 }]);
+  });
+  it('gives the loop or length of an sfx, says when it is a waveform instrument, and gives the song or the silence of a pattern', async () => {
+    const lines = ['spr(2)', 'sfx(0)', 'music(3)', 'music(4)', 'music(60)'];
+    const basic = textDocument('/carts/basic.p8', BASIC.replace(BASIC_CODE, lines.join('\n')));
+    const texts = async (document: ReturnType<typeof textDocument>, line: number, character: number) =>
+      shown((await hoverAt(document, line, character))!).slice(0, -1);
+    assert.deepEqual((await texts(basic, 4, 4)).at(-1), 'Flags: 0, 2, 7');
+    assert.deepEqual(await texts(basic, 5, 4), ['**SFX 0** · Speed 1', 'Waveform instrument']);
+    assert.deepEqual(await texts(basic, 6, 6), ['**Pattern 3**', 'No channel of pattern 3 is on.']);
+    assert.deepEqual(await texts(basic, 7, 6), ['**Pattern 4**', 'Song: pattern 4, stops']);
+    assert.deepEqual(await texts(basic, 8, 6), ['**Pattern 60**', 'Song: patterns 60–63, stops']);
+    const loops = textDocument('/carts/loops.p8', cartText([
+      ['__lua__', ['sfx(1)', 'sfx(2)']],
+      ['__sfx__', sfxRows({ 1: sfxLine('00100208', ['18070']), 2: sfxLine('00100400', ['18070']) })],
+    ]));
+    assert.deepEqual((await texts(loops, 3, 4))[0], '**SFX 1** · Speed 16 · Loop 2–8');
+    assert.deepEqual((await texts(loops, 4, 4))[0], '**SFX 2** · Speed 16 · Length 4');
+  });
+  it('gives no link for a sprite in a shared region set to Map, nor for a section it cannot read, and escapes the cart name', async () => {
+    const shared = memento({ 'pico-8-toolbox.sharedRegion:file:///carts/basic.p8': 'map' });
+    const basic = textDocument('/carts/basic.p8', BASIC.replace(BASIC_CODE, 'spr(200)'));
+    assert.deepEqual(shown((await hoverAt(basic, 4, 4, { shared }))!),
+      ['Sprite 200 is in the shared region, which is set to Map for this cart (map rows 32–63).']);
+    assert.equal((await hoverAt(basic, 4, 4))!.contents.value.startsWith('**Sprite 200**'), true);
+    const bad = BASIC.replace('0001800000c07', '0001800000C07');
+    const deaf = (await hoverAt(textDocument('/carts/[x]_y*.p8', bad), 5, 4))!;
+    assert.equal(deaf.contents.value,
+      'The \\_\\_sfx\\_\\_ section of \\[x\\]\\_y\\*\\.p8 has a line that PICO\\-8 Toolbox cannot read \\(line 303\\)\\.');
+    assert.equal(shown((await hoverAt(textDocument('/carts/[x]_y*.p8', bad), 4, 4))!)[0], '**Sprite 1**');
+  });
+  it('passes the cart uri to the command as it is, whatever characters it holds', async () => {
+    const link = shown((await hoverAt(textDocument('/carts/a (1) 100%25.p8', BASIC), 4, 4))!).at(-1)!;
+    assert.deepEqual(linkArgs(link), ['file:///carts/a (1) 100%25.p8', { tab: 'sprites', sprite: 1 }]);
+  });
+  it('gives no hover off a number, in a file that is not a cart, nor in a .lua that is not a file on disk', async () => {
+    const basic = textDocument('/carts/basic.p8', BASIC);
+    assert.deepEqual(await Promise.all([hoverAt(basic, 4, 1), hoverAt(basic, 4, 5), hoverAt(basic, 3, 4)]), [undefined, undefined, undefined]);
+    assert.equal(await hoverAt(textDocument('/carts/notes.p8', 'spr(1)\n'), 0, 4), undefined);
+    disk.set('file:///carts/main.p8', Buffer.from(BASIC.replace(BASIC_CODE, '#include game.lua')));
+    const lua = textDocument('/carts/game.lua', 'spr(1)\n');
+    assert.notEqual(await hoverAt(lua, 0, 4), undefined);
+    assert.equal(await hoverAt({ ...lua, uri: { ...lua.uri, scheme: 'git' } }, 0, 4), undefined);
+  });
+  it('previews from the cart that includes a .lua, the one viewed most recently, with unsaved changes, and names the cart', async () => {
+    const including = (flags: string) => BASIC.replace(BASIC_CODE, '#include game.lua').replace('00018500', flags);
+    disk.set('file:///carts/a.p8', Buffer.from(including('00018500')));
+    disk.set('file:///carts/b.p8', Buffer.from(including('00038500')));
+    disk.set('file:///carts/c.p8', Buffer.from(BASIC));
+    const lua = textDocument('/carts/game.lua', 'spr(1)\n');
+    const recent = new RecentCarts();
+    const cartOf = async () => {
+      const paragraphs = shown((await hoverAt(lua, 0, 4, { recent }))!);
+      return [paragraphs.at(-3), paragraphs.at(-2), linkArgs(paragraphs.at(-1)!)[0]];
+    };
+    assert.deepEqual(await cartOf(), ['Flags: 0', 'Cart: a.p8', 'file:///carts/a.p8']);
+    recent.touch('/carts/b.p8');
+    assert.deepEqual(await cartOf(), ['Flags: 0, 1', 'Cart: b.p8', 'file:///carts/b.p8']);
+    host.documents = [textDocument('/carts/c.p8', including('00078500'))];
+    recent.touch('/carts/c.p8');
+    assert.deepEqual(await cartOf(), ['Flags: 0, 1, 2', 'Cart: c.p8', 'file:///carts/c.p8']);
+    assert.equal(await hoverAt(textDocument('/carts/other.lua', 'spr(1)\n'), 0, 4, { recent }), undefined);
+  });
+});
+
+describe('Show in Cart View', () => {
+  afterEach(resetHost);
+  const sfx8: RevealTarget = { tab: 'sfx', sfx: 8 };
+  const opened = () => host.executed.map(([command, uri, viewType, column]) => [command, String(uri), viewType, column]);
+
+  it('reveals the item in the cart view of the cart when one is open', async () => {
+    const panels = new CartPanels();
+    const posted: HostMessage[] = [];
+    const panel = {
+      visible: true,
+      active: true,
+      revealed: 0,
+      reveal() { panel.revealed++; },
+      webview: { postMessage: async (message: HostMessage) => { posted.push(message); return true; } },
+      onDidChangeViewState: new EventEmitter<void>().event,
+    };
+    panels.register('file:///carts/basic.p8', panel as unknown as vscode.WebviewPanel);
+    await showInCartView(panels, 'file:///carts/basic.p8', sfx8);
+    assert.deepEqual([posted, panel.revealed, host.executed], [[{ type: 'reveal', target: sfx8 }], 1, []]);
+  });
+  it('opens the cart view beside, or in the group of a cart view tab not loaded yet, and leaves the item for the view to reveal once ready', async () => {
+    const panels = new CartPanels();
+    await showInCartView(panels, 'file:///carts/basic.p8', sfx8);
+    assert.deepEqual(opened(), [['vscode.openWith', 'file:///carts/basic.p8', 'pico-8-toolbox.cart', -2]]);
+    assert.deepEqual(panels.takePendingReveal('file:///carts/basic.p8'), sfx8);
+    host.executed = [];
+    host.tabGroups = [tabGroup(3, [new TabInputCustom(stubUri('/carts/basic.p8.png'), 'pico-8-toolbox.cartImage')])];
+    await showInCartView(panels, 'file:///carts/basic.p8.png', { tab: 'sprites', sprite: 3 });
+    assert.deepEqual(opened(), [['vscode.openWith', 'file:///carts/basic.p8.png', 'pico-8-toolbox.cartImage', 3]]);
+  });
+  it('does nothing for arguments that are not a cart uri and a target in range', async () => {
+    const panels = new CartPanels();
+    await showInCartView(panels, 42, sfx8);
+    await showInCartView(panels, 'file:///carts/basic.p8', { tab: 'sfx', sfx: 64 });
+    await showInCartView(panels, 'file:///carts/basic.p8', undefined);
+    assert.deepEqual([host.executed, panels.takePendingReveal('file:///carts/basic.p8')], [[], undefined]);
+  });
+});
+
+describe('Open Cart View on a .lua', () => {
+  afterEach(resetHost);
+  const lua = stubUri('/carts/game.lua') as unknown as vscode.Uri;
+  const includes = Buffer.from(BASIC.replace(BASIC_CODE, '#include game.lua'));
+  const opened = () => host.executed.map(([command, uri, viewType]) => [command, String(uri), viewType]);
+
+  it('says so when no cart in the folder includes the file', async () => {
+    disk.set('file:///carts/basic.p8', Buffer.from(BASIC));
+    await openCartView(lua, new RecentCarts());
+    assert.deepEqual([host.messages, host.executed], [['No .p8 file in the folder of game.lua includes it with #include.'], []]);
+  });
+  it('opens the cart that includes the file', async () => {
+    disk.set('file:///carts/basic.p8', Buffer.from(BASIC));
+    disk.set('file:///carts/main.p8', includes);
+    await openCartView(lua, new RecentCarts());
+    assert.deepEqual([opened(), host.quickPicks], [[['vscode.openWith', 'file:///carts/main.p8', 'pico-8-toolbox.cart']], []]);
+  });
+  it('lets the user pick one of several carts, the most recently viewed first', async () => {
+    for (const name of ['a', 'b', 'c']) disk.set(`file:///carts/${name}.p8`, includes);
+    const recent = new RecentCarts();
+    recent.touch('/carts/b.p8');
+    recent.touch('/carts/c.p8');
+    host.pick = items => items[2];
+    await openCartView(lua, recent);
+    const [{ items, options }] = host.quickPicks;
+    assert.deepEqual([(items as { label: string }[]).map(item => item.label), options], [['c.p8', 'b.p8', 'a.p8'], { placeHolder: 'Select a cart that includes game.lua' }]);
+    assert.deepEqual(opened(), [['vscode.openWith', 'file:///carts/a.p8', 'pico-8-toolbox.cart']]);
+    host.pick = () => undefined;
+    await openCartView(lua, recent);
+    assert.equal(host.executed.length, 1);
+  });
+  it('asks for a .p8 or an included .lua file when given another file', async () => {
+    await openCartView(stubUri('/carts/notes.txt') as unknown as vscode.Uri, new RecentCarts());
+    assert.deepEqual(host.messages, ['Open a .p8 file, or a .lua file that a .p8 file includes, to open its cart view.']);
+  });
+});
+
+describe('activation', () => {
+  afterEach(resetHost);
+
+  it('registers the hover once for the documents of PICO-8-LS and for .p8 and .lua files, and the commands that the manifest contributes', async () => {
+    const context = { subscriptions: [] as unknown[], workspaceState: memento(), extensionUri: stubUri('/extension') };
+    activate(context as unknown as vscode.ExtensionContext);
+    assert.deepEqual(host.hoverProviders.map(h => h.selector), [[
+      { language: 'pico-8' }, { language: 'pico-8-lua' }, { scheme: 'file', pattern: '**/*.p8' }, { scheme: 'file', pattern: '**/*.lua' }]]);
+    assert.equal(host.hoverProviders[0].provider instanceof CartHoverProvider, true);
+    const manifest = JSON.parse(fs.readFileSync(repoFile('package.json'), 'utf8'));
+    assert.deepEqual([...host.commands.keys()].sort(), manifest.contributes.commands.map((c: { command: string }) => c.command).sort());
+    assert.deepEqual(host.customEditors, ['pico-8-toolbox.cart', 'pico-8-toolbox.cartImage']);
+    await host.commands.get(SHOW)!('file:///carts/basic.p8', { tab: 'music', pattern: 4 });
+    assert.deepEqual(host.executed.map(([command, uri]) => [command, String(uri)]), [['vscode.openWith', 'file:///carts/basic.p8']]);
+  });
+});

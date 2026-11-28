@@ -66,5 +66,16 @@
   "This file is not a PICO-8 cart image: it does not read as a PNG image.": "这个文件不是 PICO-8 卡带图片：它不能作为 PNG 图片读取。",
   "This image is not a PICO-8 cart: it is {0}×{1} pixels, and a cart image is {2}×{3}.": "这张图片不是 PICO-8 卡带：它是 {0}×{1} 像素，而卡带图片是 {2}×{3}。",
   "The file cannot be read: {0}": "无法读取文件：{0}",
-  "Open a .p8 file to open its cart view.": "请先打开一个 .p8 文件，再打开它的卡带视图。"
+  "Open a .p8 file, or a .lua file that a .p8 file includes, to open its cart view.": "请先打开一个 .p8 文件，或被 .p8 文件包含的 .lua 文件，再打开卡带视图。",
+  "No .p8 file in the folder of {0} includes it with #include.": "{0} 所在的文件夹中没有用 #include 包含它的 .p8 文件。",
+  "Select a cart that includes {0}": "选择一个包含 {0} 的卡带",
+  "No channel of pattern {0} is on.": "模式 {0} 的声道全部静音。",
+  "Song: pattern {0}, loops": "歌：模式 {0}，循环",
+  "Song: pattern {0}, stops": "歌：模式 {0}，停止",
+  "Song: patterns {0}–{1}, loops": "歌：模式 {0}–{1}，循环",
+  "Song: patterns {0}–{1}, stops": "歌：模式 {0}–{1}，停止",
+  "Sprite {0} is in the shared region, which is set to Map for this cart (map rows 32–63).": "精灵 {0} 在共享区中，而这个卡带的共享区设为地图（地图第 32–63 行）。",
+  "The {0} section of {1} has a line that PICO-8 Toolbox cannot read (line {2}).": "{1} 的 {0} 段有一行 PICO-8 Toolbox 无法读取（第 {2} 行）。",
+  "Cart: {0}": "卡带：{0}",
+  "Show in Cart View": "在卡带视图中显示"
 }

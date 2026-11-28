@@ -1,5 +1,6 @@
 {
   "description": "PICO-8 卡带视图和代码中的预览，并调用 PICO-8 运行、导出和转换卡带。",
   "customEditor.cart": "PICO-8 卡带视图",
-  "command.openCartView": "打开卡带视图"
+  "command.openCartView": "打开卡带视图",
+  "command.showInCartView": "在卡带视图中显示"
 }

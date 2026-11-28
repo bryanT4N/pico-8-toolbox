@@ -15,6 +15,11 @@
     "Visualization",
     "Other"
   ],
+  "activationEvents": [
+    "onLanguage:pico-8",
+    "onLanguage:pico-8-lua",
+    "workspaceContains:**/*.p8"
+  ],
   "main": "./dist/extension.js",
   "l10n": "./l10n",
   "capabilities": {
@@ -51,14 +56,30 @@
         "title": "%command.openCartView%",
         "icon": "$(preview)",
         "category": "PICO-8"
+      },
+      {
+        "command": "pico-8-toolbox.showInCartView",
+        "title": "%command.showInCartView%",
+        "category": "PICO-8"
       }
     ],
     "menus": {
+      "commandPalette": [
+        {
+          "command": "pico-8-toolbox.showInCartView",
+          "when": "false"
+        }
+      ],
       "editor/title": [
         {
           "command": "pico-8-toolbox.openCartView",
           "group": "navigation",
           "when": "resourceExtname == .p8 && activeCustomEditorId != pico-8-toolbox.cart"
+        },
+        {
+          "command": "pico-8-toolbox.openCartView",
+          "group": "navigation",
+          "when": "resourceExtname == .lua"
         }
       ]
     }
