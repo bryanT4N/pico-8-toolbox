@@ -31,6 +31,16 @@ describe('music', () => {
     assert.equal(nextPattern(toOff, 6), undefined);
     assert.equal(nextPattern(toOff, 5), 6);
   });
+  it('stops at a pattern with both a stop and a loop end', () => {
+    const rows = { 0: '01 00424344', 1: '06 00424344' };
+    assert.equal(nextPattern(memoryOf([['__music__', musicRows(rows)]]), 1), undefined);
+    assert.deepEqual(songs(rows), [song(0, 1, [0], false)]);
+  });
+  it('loops back to the nearest loop start, and keeps the intro before it in the song', () => {
+    const rows = { 0: '00 00424344', 1: '01 00424344', 2: '00 00424344', 3: '01 00424344', 4: '02 00424344' };
+    assert.equal(nextPattern(memoryOf([['__music__', musicRows(rows)]]), 4), 3);
+    assert.deepEqual(songs(rows), [song(0, 4, [0], true)]);
+  });
   it('finds no song in default music', () => assert.deepEqual(songs({}), []));
   it('finds a looping song, a stopping song and a song that runs to pattern 63', () => {
     assert.deepEqual(songs({ 0: '01 08444444', 1: '00 08444444', 2: '02 08444444', 4: '04 0a444444',
@@ -41,7 +51,7 @@ describe('music', () => {
     assert.deepEqual(songs({ 0: '01 00424344', 1: '04 00424344', 3: '00 00424344', 4: '02 00424344' }),
       [song(0, 4, [0, 3], false)]);
   });
-  it('ends a loop to pattern 0 when pattern 0 has no channel on', () => {
+  it('takes a loop end with no loop start back to pattern 0, and stops there when pattern 0 has no channel on', () => {
     assert.deepEqual(songs({ 5: '00 00424344', 6: '02 00424344' }), [song(5, 6, [5], false)]);
     assert.deepEqual(songs({ 0: '00 00424344', 1: '02 00424344' }), [song(0, 1, [0], true)]);
   });

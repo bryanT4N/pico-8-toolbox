@@ -24,15 +24,15 @@ export function allChannelsOff(memory: Uint8Array, pattern: number): boolean {
   return patternAt(memory, pattern).channels.every(c => !channelOn(c));
 }
 
-// PICO-8 0.2.7 reads a missing music row as 41 42 43 44, which names no sfx; any other pattern with every
-// channel off still holds the sfx numbers it had.
+// PICO-8 0.2.7 fills every music row that a cart leaves out with 41 42 43 44.
 export function isDefaultPattern(memory: Uint8Array, pattern: number): boolean {
   const at = MUSIC + pattern * 4;
   return memory[at] === 0x41 && memory[at + 1] === 0x42 && memory[at + 2] === 0x43 && memory[at + 3] === 0x44;
 }
 
-// In PICO-8 0.2.7 a loop end jumps back to the nearest pattern at or before it with loop start, else to
-// pattern 0, and music stops when it comes to a pattern with no channel on or goes past pattern 63.
+// In PICO-8 0.2.7 a stop flag wins over a loop end on the same pattern. A loop end jumps back to the nearest
+// pattern at or before it with loop start, else to pattern 0. Music stops when it comes to a pattern with no
+// channel on or goes past pattern 63.
 export function nextPattern(memory: Uint8Array, pattern: number): number | undefined {
   const { stop, loopEnd } = patternAt(memory, pattern);
   if (stop) return undefined;
@@ -44,8 +44,9 @@ export function nextPattern(memory: Uint8Array, pattern: number): number | undef
   return pattern + 1 > 63 || allChannelsOff(memory, pattern + 1) ? undefined : pattern + 1;
 }
 
-// A loop end can jump back before the pattern a song starts at, into the song there, so the patterns that
-// playback from each start reaches are joined into one song wherever they overlap.
+// A loop end can jump back before the pattern that playback started at. Each start therefore gives the span
+// from the lowest to the highest pattern that playback from it reaches, and overlapping spans become one
+// song, including a span that lies wholly inside another.
 export function detectSongs(memory: Uint8Array): Song[] {
   const ranges: Song[] = [];
   for (let s = 0; s < 64; s++) {
