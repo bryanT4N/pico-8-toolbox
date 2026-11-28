@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { Cart } from '../src/cart/cart';
 import { readP8 } from '../src/cart/p8';
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -37,6 +38,13 @@ export function memoryOf(sections: [string, string[]][]): Uint8Array {
   if (read.kind !== 'cart') throw new Error('cartText did not make a cart');
   if (read.cart.unreadable.length > 0) throw new Error('unreadable: ' + JSON.stringify(read.cart.unreadable));
   return read.cart.memory;
+}
+
+export function basicCart(): Cart {
+  const read = readP8(fs.readFileSync(fixture('basic.p8'), 'latin1'));
+  if (read.kind !== 'cart') throw new Error('basic.p8 is not a cart');
+  if (read.cart.unreadable.length > 0) throw new Error('unreadable: ' + JSON.stringify(read.cart.unreadable));
+  return read.cart;
 }
 
 function rowsUpTo(rows: Record<number, string>, missing: string): string[] {
