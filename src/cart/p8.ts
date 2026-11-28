@@ -1,11 +1,12 @@
 import { Cart, DataSection, P8Layout, SectionName, SectionSpan, TextLine, Unreadable } from './cart';
-import { blankMemory, FLAGS, LABEL_DIGITS, MAP, MUSIC, SFX, SFX_SIZE } from './memory';
+import { blankMemory, clearSilentSlides, FLAGS, LABEL_DIGITS, MAP, MUSIC, SFX, SFX_SIZE } from './memory';
 
 export type P8Read = { kind: 'cart'; cart: Cart } | { kind: 'notCart' };
 
+// The section names of PICO-8 0.2.7. It reads no data from the rows of a change mask section.
 const HEADERS: readonly [string, SectionName][] = [
-  ['__lua__', 'lua'], ['__gfx__', 'gfx'], ['__gff__', 'gff'], ['__label__', 'label'],
-  ['__map__', 'map'], ['__sfx__', 'sfx'], ['__music__', 'music'], ['__meta:', 'meta'],
+  ['__lua__', 'lua'], ['__gfx__', 'gfx'], ['__gff__', 'gff'], ['__label__', 'label'], ['__map__', 'map'],
+  ['__sfx__', 'sfx'], ['__music__', 'music'], ['__change_mask__', 'changeMask'], ['__meta:', 'meta'],
 ];
 
 interface RowFormat {
@@ -86,6 +87,13 @@ function isCartHeader(first: string): boolean {
   return p >= 0 && first.startsWith('pico-8 cartridge', p);
 }
 
+// PICO-8 0.2.7 reads the version from the second line: "version", optional white space, then an optional sign and
+// digits. "version11" and "version 11x" read as 11; " version 11" and "Version 11" have no version.
+function versionOf(second: string | undefined): number | undefined {
+  const match = second === undefined ? null : /^version[ \t\v\f\r]*([+-]?[0-9]+)/.exec(second);
+  return match ? Number(match[1]) : undefined;
+}
+
 // From the third line on, PICO-8 0.2.7 starts a section at any line that begins with a section name, so
 // "__map__x" starts the map, while " __gff__", "__GFF__" and "__foo__" are rows of the section they are in.
 function sectionsOf(lineCount: number, lineText: (index: number) => string): SectionSpan[] {
@@ -139,6 +147,7 @@ export function readP8(text: string): P8Read {
     else if (section === 'label') label = target;
     else memory.set(target);
   }
+  clearSilentSlides(memory, versionOf(lines.length > 1 ? lineText(1) : undefined));
   unreadable.sort((a, b) => a.line - b.line);
   const hasLabel = sections.some(s => s.name === 'label' && s.rows.length > 0);
 

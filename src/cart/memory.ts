@@ -7,7 +7,8 @@ export const SFX = 0x3200;
 export const SFX_SIZE = 68;
 
 // PICO-8 0.2.7 reads a missing music row as the pattern 41 42 43 44.
-// PICO-8 0.2.7 reads a missing sfx row with the header 00 10 00 00, which sits in bytes 64–67 of the sfx.
+// PICO-8 0.2.7 reads a missing sfx 0 row with the header 00 01 00 00 and any other missing sfx row with the
+// header 00 10 00 00. The header sits in bytes 64–67 of the sfx.
 export function blankMemory(): Uint8Array {
   const m = new Uint8Array(MEMORY_SIZE);
   for (let i = MUSIC; i < SFX; i += 4) {
@@ -15,9 +16,26 @@ export function blankMemory(): Uint8Array {
   }
   for (let i = 0; i < 64; i++) {
     const base = SFX + i * SFX_SIZE;
-    m[base + 65] = 0x10;
+    m[base + 65] = i === 0 ? 0x01 : 0x10;
   }
   return m;
+}
+
+// PICO-8 0.2.7 takes effect 1 (slide) off every note with volume 0 when it loads a cart of version 10 or older,
+// or one without a version, unless a note of any sfx has bit 15 set or byte 66 or 67 of any sfx is 0x40 or more.
+// The high byte of a note holds the volume in bits 1–3, the effect in bits 4–6 and note bit 15 in bit 7.
+export function clearSilentSlides(memory: Uint8Array, version: number | undefined): void {
+  if (version !== undefined && version > 10) return;
+  for (let base = SFX; base < MEMORY_SIZE; base += SFX_SIZE) {
+    if (memory[base + 66] >= 0x40 || memory[base + 67] >= 0x40) return;
+    for (let k = 1; k < 64; k += 2) if (memory[base + k] & 0x80) return;
+  }
+  for (let base = SFX; base < MEMORY_SIZE; base += SFX_SIZE) {
+    for (let k = 1; k < 64; k += 2) {
+      const high = memory[base + k];
+      if ((high & 0x0e) === 0 && (high & 0x70) === 0x10) memory[base + k] = high & ~0x70;
+    }
+  }
 }
 
 export function spritePixel(memory: Uint8Array, sprite: number, x: number, y: number): number {

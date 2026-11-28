@@ -1,5 +1,5 @@
 export type DataSection = 'gfx' | 'label' | 'gff' | 'map' | 'sfx' | 'music';
-export type SectionName = 'lua' | DataSection | 'meta';
+export type SectionName = 'lua' | DataSection | 'changeMask' | 'meta';
 
 // Offsets into the text: end stops before the line break, next is where the next line starts.
 export interface TextLine { start: number; end: number; next: number }
