@@ -1,0 +1,87 @@
+import * as assert from 'assert';
+import * as fs from 'fs';
+import { Cart, firstUnreadable, GRAPHICS_SECTIONS, SOUND_SECTIONS, Unreadable } from '../src/cart/cart';
+import { LABEL_DIGITS } from '../src/cart/memory';
+import { readP8, sectionLines } from '../src/cart/p8';
+import { cartText, fixture, hex, readDump } from './helpers';
+
+const cartOf = (text: string) => { const r = readP8(text); assert.equal(r.kind, 'cart'); return (r as { cart: Cart }).cart; };
+
+describe('.p8 reader', () => {
+  it('reads the memory PICO-8 0.2.7 reads from rows.p8', () => {
+    const text = fs.readFileSync(fixture('rows.p8'), 'latin1');
+    const cart = cartOf(text);
+    const dump = readDump(fixture('rows.pico8.txt'));
+    assert.equal(dump.size, 268);
+    for (const [address, bytes] of dump) assert.equal(hex(cart.memory.subarray(address, address + 64)), bytes, address.toString(16));
+    assert.deepEqual(cart.unreadable, []);
+  });
+  it('reads CRLF line breaks and a BOM as it reads LF', () => {
+    const lf = fs.readFileSync(fixture('rows.p8'), 'latin1');
+    const crlf = cartOf('﻿' + lf.replace(/\n/g, '\r\n'));
+    assert.deepEqual(crlf.memory, cartOf(lf).memory);
+    assert.equal(crlf.layout!.bom, true); assert.equal(crlf.layout!.eol, '\r\n');
+    assert.equal(cartOf(lf).layout!.bom, false); assert.equal(cartOf(lf).layout!.eol, '\n');
+  });
+  it('marks a section unreadable at its first bad line', () => {
+    const cases: [[string, string[]][], Unreadable][] = [
+      [[['__gfx__', ['1'.repeat(128), 'A'.repeat(128)]]], { section: 'gfx', line: 5, reason: 'character' }],
+      [[['__gfx__', ['0'.repeat(127)]]], { section: 'gfx', line: 4, reason: 'length' }],
+      [[['__gfx__', ['0'.repeat(129)]]], { section: 'gfx', line: 4, reason: 'length' }],
+      [[['__gfx__', ['0'.repeat(64) + ' ' + '0'.repeat(63)]]], { section: 'gfx', line: 4, reason: 'character' }],
+      [[['__gfx__', ['__foo__']]], { section: 'gfx', line: 4, reason: 'length' }],
+      [[['__music__', ['01 0102030']]], { section: 'music', line: 4, reason: 'length' }],
+      [[['__music__', ['01 010203040']]], { section: 'music', line: 4, reason: 'length' }],
+      [[['__music__', ['01-01020304']]], { section: 'music', line: 4, reason: 'character' }],
+      [[['__label__', ['w'.repeat(128)]]], { section: 'label', line: 4, reason: 'character' }],
+      [[['__gff__', ['0'.repeat(256), '0'.repeat(256), '0'.repeat(256)]]], { section: 'gff', line: 6, reason: 'extraLine' }],
+      [[['__gfx__', []], ['__gfx__', []]], { section: 'gfx', line: 4, reason: 'repeatedSection' }],
+      [[['__map__', ['00\r' + '0'.repeat(253)]]], { section: 'map', line: 4, reason: 'character' }],
+    ];
+    for (const [sections, expected] of cases) assert.deepEqual(cartOf(cartText(sections)).unreadable, [expected]);
+  });
+  it('keeps the defaults of an unreadable section and reads the others', () => {
+    const cart = cartOf(cartText([['__gfx__', ['1'.repeat(128), 'A'.repeat(128)]], ['__music__', ['01 01020304']]]));
+    assert.equal(cart.memory[0], 0);
+    assert.equal(hex(cart.memory.subarray(0x3100, 0x3104)), '81020304');
+    assert.deepEqual(firstUnreadable(cart, GRAPHICS_SECTIONS), { section: 'gfx', line: 5, reason: 'character' });
+    assert.equal(firstUnreadable(cart, SOUND_SECTIONS), undefined);
+  });
+  it('reads trailing blank lines past the last row without complaint', () => {
+    assert.deepEqual(cartOf(cartText([['__gff__', ['0'.repeat(256), '0'.repeat(256), '', '']]])).unreadable, []);
+  });
+  it('starts a section at a line that begins with its name, as PICO-8 does', () => {
+    const cart = cartOf(cartText([['__map__x', ['33'.repeat(128)]]]));
+    assert.equal(cart.memory[0x2000], 0x33);
+    assert.deepEqual(cart.unreadable, []);
+    for (const line of [' __gff__', '__GFF__'])
+      assert.deepEqual(cartOf(cartText([['__map__', [line]]])).unreadable, [{ section: 'map', line: 4, reason: 'length' }]);
+    const second = cartOf('pico-8 cartridge // http://www.pico-8.com\n__gfx__\n' + '1'.repeat(128) + '\n');
+    assert.equal(second.memory[0], 0);
+    assert.deepEqual(second.layout!.sections, []);
+  });
+  it('has a label when a row line follows __label__', () => {
+    assert.equal(cartOf(cartText([['__label__', []]])).hasLabel, false);
+    assert.equal(cartOf(cartText([['__label__', []]])).label, undefined);
+    const blank = cartOf(cartText([['__label__', ['']]]));
+    assert.equal(blank.hasLabel, true); assert.equal(blank.label!.length, 16384); assert.ok(blank.label!.every(c => c === 0));
+    const row = cartOf(cartText([['__label__', [LABEL_DIGITS.repeat(4)]]]));
+    assert.equal(row.label![31], 31); assert.equal(row.label![128], 0);
+  });
+  it('is a cart when its first line, from its first p, starts with pico-8 cartridge', () => {
+    assert.equal(readP8('').kind, 'notCart');
+    assert.equal(readP8('hello\n').kind, 'notCart');
+    assert.equal(readP8('PICO-8 cartridge // http://www.pico-8.com\n').kind, 'notCart');
+    assert.equal(readP8('p pico-8 cartridge // http://www.pico-8.com\n').kind, 'notCart');
+    assert.equal(readP8('xx pico-8 cartridge // http://www.pico-8.com\nversion 42\n').kind, 'cart');
+  });
+  it('records the lines of each section', () => {
+    const text = 'pico-8 cartridge // http://www.pico-8.com\nversion 42\n__lua__\nx=1\n__gfx__\n00\n\n__meta:t__\nm\n__lua__\ny=2\n';
+    const layout = cartOf(text).layout!;
+    assert.deepEqual(layout.sections.map(s => [s.name, s.header, s.rows]),
+      [['lua', 2, [3]], ['gfx', 4, [5, 6]], ['meta', 7, [8]], ['lua', 9, [10]]]);
+    assert.deepEqual(layout.lines[5], { start: text.indexOf('00\n'), end: text.indexOf('00\n') + 2, next: text.indexOf('00\n') + 3 });
+    assert.equal(layout.lines.length, 11);
+    assert.deepEqual(sectionLines(text, layout, 'lua'), ['x=1', 'y=2']);
+  });
+});
