@@ -1,0 +1,22 @@
+{
+  "name": "pico-8-toolbox",
+  "displayName": "PICO-8 Toolbox",
+  "version": "0.1.0",
+  "publisher": "bryanT4N",
+  "author": "Bryan Tan",
+  "license": "MIT",
+  "repository": "https://github.com/bryanT4N/pico-8-toolbox",
+  "private": true,
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "scripts": {
+    "test": "tsc -p tsconfig.json && mocha"
+  },
+  "devDependencies": {
+    "typescript": "^5.4",
+    "mocha": "^10",
+    "@types/mocha": "^10",
+    "@types/node": "^18"
+  }
+}
