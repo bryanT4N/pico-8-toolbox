@@ -47,8 +47,8 @@ function skipOver(code: string, i: number, open: string): number {
   return lineEnd(code, i);
 }
 
-// Steps from from over the strings and comments of the code. It returns to when to is outside them, else the end of
-// the string or comment that holds to.
+// Scans the code from `from`, stepping over strings and comments. Returns `to` when `to` lies outside them, else the
+// end of the string or comment that holds `to`.
 function codeTo(code: string, from: number, to: number): number {
   let i = from;
   for (;;) {
