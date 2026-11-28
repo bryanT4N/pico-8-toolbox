@@ -1,0 +1,113 @@
+import * as path from 'path';
+import * as vscode from 'vscode';
+import { Cart, DataSection, firstUnreadable, GRAPHICS_SECTIONS, SOUND_SECTIONS } from '../cart/cart';
+import { cartViewHtml } from './html';
+import { CartPanels } from './panels';
+import { HostMessage, ViewData, ViewMessage } from './protocol';
+import { RecentCarts } from './recent';
+import { SharedRegionStore } from './sharedRegion';
+import { unreadableNotice, webviewStrings } from './strings';
+import { buildViewData } from './viewData';
+
+export type LoadedCart = { kind: 'cart'; cart: Cart; png?: Uint8Array } | { kind: 'notCart'; message: string };
+
+export interface CartSource {
+  uri: vscode.Uri;
+  format: 'p8' | 'p8png';
+  document: vscode.TextDocument | undefined;
+  load(): Promise<LoadedCart>;
+  readonly onDidChange: vscode.Event<void>;
+}
+
+export interface CartViewDeps {
+  extensionUri: vscode.Uri;
+  panels: CartPanels;
+  shared: SharedRegionStore;
+  recent: RecentCarts;
+}
+
+function noticesOf(cart: Cart): ViewData['notices'] {
+  const notices: ViewData['notices'] = {};
+  const groups: [keyof ViewData['notices'], readonly DataSection[]][] = [
+    ['graphics', GRAPHICS_SECTIONS], ['sound', SOUND_SECTIONS], ['label', ['label']],
+  ];
+  for (const [group, sections] of groups) {
+    const unreadable = firstUnreadable(cart, sections);
+    if (unreadable) notices[group] = unreadableNotice(unreadable);
+  }
+  return notices;
+}
+
+async function showCode(document: vscode.TextDocument): Promise<void> {
+  const key = document.uri.toString();
+  for (const group of vscode.window.tabGroups.all) {
+    const tab = group.tabs.find(t => t.input instanceof vscode.TabInputText && t.input.uri.toString() === key);
+    if (tab) {
+      await vscode.window.showTextDocument(document, { viewColumn: group.viewColumn });
+      return;
+    }
+  }
+  await vscode.window.showTextDocument(document, { viewColumn: vscode.ViewColumn.Beside });
+}
+
+export function showCartView(panel: vscode.WebviewPanel, source: CartSource, deps: CartViewDeps): void {
+  const webview = panel.webview;
+  const key = source.uri.toString();
+  webview.options = {
+    enableScripts: true,
+    localResourceRoots: [vscode.Uri.joinPath(deps.extensionUri, 'dist'), vscode.Uri.joinPath(deps.extensionUri, 'media')],
+  };
+  webview.html = cartViewHtml(webview, deps.extensionUri);
+
+  let ready = false;
+  let disposed = false;
+  let latest = 0;
+  const post = (message: HostMessage) => void webview.postMessage(message);
+
+  // A load that finishes after a later one has started would show older text, so only the latest posts.
+  const send = async () => {
+    if (!ready) return;
+    const request = ++latest;
+    const loaded = await source.load();
+    if (disposed || request !== latest) return;
+    const strings = webviewStrings();
+    if (loaded.kind === 'notCart') {
+      post({ type: 'notCart', message: loaded.message, strings });
+      return;
+    }
+    const data = buildViewData({
+      fileName: path.posix.basename(source.uri.path),
+      cart: loaded.cart,
+      shared: deps.shared.get(source.uri),
+      png: loaded.png,
+      notices: noticesOf(loaded.cart),
+    });
+    post({ type: 'show', data, strings });
+  };
+
+  const subscriptions = [
+    deps.panels.register(key, panel),
+    deps.panels.onDidRefresh(refreshed => { if (refreshed === key) void send(); }),
+    source.onDidChange(() => void send()),
+    webview.onDidReceiveMessage((message: ViewMessage) => {
+      switch (message.type) {
+        case 'ready':
+          ready = true;
+          void send();
+          break;
+        case 'setShared':
+          void deps.shared.set(source.uri, message.shared);
+          break;
+        case 'showCode':
+          if (source.document) void showCode(source.document);
+          break;
+      }
+    }),
+    panel.onDidChangeViewState(() => { if (panel.active) deps.recent.touch(source.uri.fsPath); }),
+  ];
+  panel.onDidDispose(() => {
+    disposed = true;
+    subscriptions.forEach(s => s.dispose());
+  });
+  deps.recent.touch(source.uri.fsPath);
+}

@@ -1,0 +1,147 @@
+html, body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--vscode-editor-background);
+  color: var(--vscode-foreground);
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size);
+}
+
+[hidden] {
+  display: none !important;
+}
+
+button {
+  padding: 4px 10px;
+  border: 1px solid var(--vscode-button-border, transparent);
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+  font: inherit;
+  cursor: pointer;
+}
+
+button:hover {
+  background: var(--vscode-button-hoverBackground);
+}
+
+select {
+  padding: 2px 4px;
+  border: 1px solid var(--vscode-dropdown-border, transparent);
+  background: var(--vscode-dropdown-background);
+  color: var(--vscode-dropdown-foreground);
+  font: inherit;
+}
+
+button:focus-visible, select:focus-visible, input:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 2px;
+}
+
+.toolbar, .controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 12px;
+}
+
+.file-name, .hover {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.hover {
+  font-variant-numeric: tabular-nums;
+}
+
+.tabs {
+  display: flex;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--vscode-panel-border, transparent);
+}
+
+.tabs .tab-button {
+  padding: 6px 12px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--vscode-foreground);
+  opacity: 0.7;
+}
+
+.tabs .tab-button[aria-selected="true"] {
+  border-bottom-color: var(--vscode-focusBorder);
+  opacity: 1;
+}
+
+.main {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tab {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.scroll {
+  position: relative;
+  flex: 1;
+  overflow: auto;
+  padding: 0 12px 12px;
+}
+
+canvas {
+  display: block;
+  image-rendering: pixelated;
+}
+
+.map canvas {
+  cursor: grab;
+}
+
+.map canvas.dragging {
+  cursor: grabbing;
+}
+
+.detail {
+  width: 240px;
+  flex-shrink: 0;
+  overflow: auto;
+  padding: 6px 12px;
+  border-left: 1px solid var(--vscode-panel-border, transparent);
+}
+
+.detail h3 {
+  margin: 8px 0 4px;
+  font-size: inherit;
+}
+
+.detail p {
+  margin: 2px 0;
+}
+
+.detail .hint {
+  opacity: 0.7;
+}
+
+.notice {
+  margin: 0;
+  padding: 12px;
+}

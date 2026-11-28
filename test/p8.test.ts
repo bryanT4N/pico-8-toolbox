@@ -1,8 +1,8 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
-import { Cart, firstUnreadable, GRAPHICS_SECTIONS, SOUND_SECTIONS, Unreadable } from '../src/cart/cart';
+import { Cart, DataSection, firstUnreadable, GRAPHICS_SECTIONS, SOUND_SECTIONS, Unreadable } from '../src/cart/cart';
 import { LABEL_DIGITS } from '../src/cart/memory';
-import { readP8, sectionLines } from '../src/cart/p8';
+import { readP8, rowShape, sectionLines } from '../src/cart/p8';
 import { cartText, fixture, hex, readDump } from './helpers';
 
 const cartOf = (text: string) => { const r = readP8(text); assert.equal(r.kind, 'cart'); return (r as { cart: Cart }).cart; };
@@ -159,5 +159,17 @@ describe('.p8 reader', () => {
     assert.deepEqual(layout.lines[5], { start: text.indexOf('00\n'), end: text.indexOf('00\n') + 2, next: text.indexOf('00\n') + 3 });
     assert.equal(layout.lines.length, 11);
     assert.deepEqual(sectionLines(text, layout, 'lua'), ['x=1', 'y=2']);
+  });
+  it('gives the row length and the row count it reads for each data section', () => {
+    const shapes = { gfx: [128, 128], label: [128, 128], gff: [256, 2], map: [256, 32], sfx: [168, 64], music: [11, 64] };
+    for (const [section, shape] of Object.entries(shapes) as [DataSection, number[]][]) {
+      const { width, capacity } = rowShape(section);
+      assert.deepEqual([width, capacity], shape, section);
+      const row = section === 'music' ? '00 41424344' : '0'.repeat(width);
+      const read = (rows: string[]) => cartOf(cartText([[`__${section}__`, rows]])).unreadable.map(u => u.reason);
+      assert.deepEqual(read(Array(capacity).fill(row)), [], section);
+      assert.deepEqual(read([row.slice(1)]), ['length'], section);
+      assert.deepEqual(read([...Array(capacity).fill(''), row]), ['extraLine'], section);
+    }
   });
 });

@@ -66,6 +66,12 @@ const FORMATS: Record<DataSection, RowFormat> = {
   },
 };
 
+// width is the length of a row line and capacity the number of rows of the section.
+export function rowShape(section: DataSection): { width: number; capacity: number } {
+  const { width, capacity } = FORMATS[section];
+  return { width, capacity };
+}
+
 function lineMap(text: string, from: number): TextLine[] {
   const lines: TextLine[] = [];
   let i = from;

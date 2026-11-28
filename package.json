@@ -1,6 +1,7 @@
 {
   "name": "pico-8-toolbox",
   "displayName": "PICO-8 Toolbox",
+  "description": "%description%",
   "version": "0.1.0",
   "publisher": "bryanT4N",
   "author": "Bryan Tan",
@@ -10,13 +11,70 @@
   "engines": {
     "vscode": "^1.85.0"
   },
+  "categories": [
+    "Visualization",
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "l10n": "./l10n",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    }
+  },
+  "contributes": {
+    "customEditors": [
+      {
+        "viewType": "pico-8-toolbox.cart",
+        "displayName": "%customEditor.cart%",
+        "selector": [
+          {
+            "filenamePattern": "*.p8"
+          }
+        ],
+        "priority": "option"
+      },
+      {
+        "viewType": "pico-8-toolbox.cartImage",
+        "displayName": "%customEditor.cart%",
+        "selector": [
+          {
+            "filenamePattern": "*.p8.png"
+          }
+        ],
+        "priority": "default"
+      }
+    ],
+    "commands": [
+      {
+        "command": "pico-8-toolbox.openCartView",
+        "title": "%command.openCartView%",
+        "icon": "$(preview)",
+        "category": "PICO-8"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "pico-8-toolbox.openCartView",
+          "group": "navigation",
+          "when": "resourceExtname == .p8 && activeCustomEditorId != pico-8-toolbox.cart"
+        }
+      ]
+    }
+  },
   "scripts": {
+    "build": "node esbuild.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.webview.json",
+    "vscode:prepublish": "node esbuild.mjs --production",
     "test": "tsc -p tsconfig.json && mocha"
   },
   "devDependencies": {
     "@types/mocha": "^10",
     "@types/node": "^18",
     "@types/pngjs": "^6.0.5",
+    "@types/vscode": "~1.85.0",
+    "esbuild": "^0.28.2",
     "mocha": "^10",
     "typescript": "^5.4"
   },
