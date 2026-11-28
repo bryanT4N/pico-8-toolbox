@@ -69,6 +69,7 @@ export const host = {
   saveDialog: (options: unknown): unknown => undefined,
   settings: new Map<string, unknown>(),
   settingError: undefined as Error | undefined,
+  openError: undefined as Error | undefined,
   executed: [] as unknown[][],
   messages: [] as string[],
   notifications: [] as Notification[],
@@ -93,6 +94,7 @@ export function resetHost(): void {
   host.saveDialog = () => undefined;
   host.settings.clear();
   host.settingError = undefined;
+  host.openError = undefined;
   host.executed = [];
   host.messages = [];
   host.notifications = [];
@@ -176,7 +178,10 @@ const vscode = {
     showErrorMessage: notify('error'),
     showOpenDialog: async (options: unknown) => { host.dialogs.push({ kind: 'open', options }); return host.openDialog(options); },
     showSaveDialog: async (options: unknown) => { host.dialogs.push({ kind: 'save', options }); return host.saveDialog(options); },
-    showTextDocument: async (target: unknown) => { host.shownDocuments.push(target); },
+    showTextDocument: async (target: unknown) => {
+      if (host.openError) throw host.openError;
+      host.shownDocuments.push(target);
+    },
     withProgress: async (options: { title: string }, task: (progress: { report(value: unknown): void }) => Promise<unknown>) => {
       host.progress.push(options.title);
       return task({ report: () => undefined });

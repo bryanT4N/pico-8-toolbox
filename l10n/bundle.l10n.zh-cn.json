@@ -87,7 +87,8 @@
   "Sprite sheet": "精灵表",
   "Convert to .p8": "转换为 .p8",
   "PICO-8 was not found in its usual locations. Select the PICO-8 executable to run, export and convert carts.": "在 PICO-8 的常见安装位置找不到 PICO-8。请选择 PICO-8 可执行文件，以便运行、导出和转换卡带。",
-  "The file named in the setting pico-8-toolbox.pico8Path does not exist: {0}": "设置项 pico-8-toolbox.pico8Path 指定的文件不存在：{0}",
+  "The setting pico-8-toolbox.pico8Path must be an absolute path: {0}": "设置项 pico-8-toolbox.pico8Path 必须是绝对路径：{0}",
+  "The setting pico-8-toolbox.pico8Path does not name a file: {0}": "设置项 pico-8-toolbox.pico8Path 没有指向文件：{0}",
   "Select PICO-8…": "选择 PICO-8…",
   "The setting pico-8-toolbox.pico8Path could not be written: {0}": "无法写入设置项 pico-8-toolbox.pico8Path：{0}",
   "PICO-8 can only open carts saved on this computer.": "PICO-8 只能打开保存在这台计算机上的卡带。",
@@ -113,5 +114,10 @@
   "Save As…": "另存为…",
   "The old file could not be removed and is still at {0}.": "无法删除旧文件，它仍在 {0}。",
   "Open a .p8 or .p8.png file to run it in PICO-8.": "请先打开一个 .p8 或 .p8.png 文件，再在 PICO-8 中运行它。",
-  "Open a .p8.png file to convert it to .p8.": "请先打开一个 .p8.png 文件，再把它转换为 .p8。"
+  "Open a .p8.png file to convert it to .p8.": "请先打开一个 .p8.png 文件，再把它转换为 .p8。",
+  "Export Here": "导出到这里",
+  "Converting {0} with PICO-8…": "正在用 PICO-8 转换 {0}…",
+  "PICO-8 did not finish the conversion within 2 minutes.": "PICO-8 没有在 2 分钟内完成转换。",
+  "Save or close {0} first.": "请先保存或关闭 {0}。",
+  "{0} was written, but it could not be opened: {1}": "已写入 {0}，但无法打开它：{1}"
 }

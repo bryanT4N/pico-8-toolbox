@@ -29,6 +29,14 @@ export function exportBaseName(format: ExportFormat, chosenFileName: string): st
   return /^[\x21-\x7e]+$/.test(base) && !base.includes(',') && !base.startsWith('-') ? base : undefined;
 }
 
+// Under the formats that keep their names, each character that exportBaseName refuses becomes _, so that the name
+// offered for an export is one it accepts.
+export function defaultExportName(format: ExportFormat, cartBase: string): string {
+  const name = cartBase === '' ? 'cart' : cartBase;
+  const base = keepsNames(format) ? [...name].map(c => /[\x21-\x7e]/.test(c) && c !== ',' ? c : '_').join('').replace(/^-/, '_') : name;
+  return base + EXPORT_EXTENSIONS[format];
+}
+
 export function exportTargets(format: ExportFormat, base: string, destination: string): string[] {
   return keepsNames(format) ? pico8Outputs(format, base).map(o => path.join(path.dirname(destination), o)) : [destination];
 }

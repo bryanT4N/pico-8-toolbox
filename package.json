@@ -97,7 +97,7 @@
         },
         {
           "command": "pico-8-toolbox.run",
-          "when": "resourceExtname == .p8 || resourceFilename =~ /\\.p8\\.png$/i"
+          "when": "resourceFilename =~ /\\.p8(\\.png)?$/i"
         },
         {
           "command": "pico-8-toolbox.convert",
@@ -120,17 +120,17 @@
         {
           "command": "pico-8-toolbox.run",
           "group": "pico-8-toolbox@1",
-          "when": "resourceExtname == .p8 || resourceFilename =~ /\\.p8\\.png$/i"
+          "when": "resourceFilename =~ /\\.p8(\\.png)?$/i && !explorerResourceIsFolder"
         },
         {
           "command": "pico-8-toolbox.convert",
           "group": "pico-8-toolbox@2",
-          "when": "resourceFilename =~ /\\.p8\\.png$/i"
+          "when": "resourceFilename =~ /\\.p8\\.png$/i && !explorerResourceIsFolder"
         },
         {
           "command": "pico-8-toolbox.openCartView",
           "group": "pico-8-toolbox@3",
-          "when": "resourceExtname == .p8"
+          "when": "resourceFilename =~ /\\.p8$/i && !explorerResourceIsFolder"
         }
       ]
     }

@@ -4,7 +4,7 @@ import { once } from 'events';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { ExportFormat, ExportOutcome, ExportRequest, exportBaseName, exportTargets, exportWithPico8, interpretExport, pico8Outputs } from '../src/pico8/export';
+import { defaultExportName, ExportFormat, ExportOutcome, ExportRequest, exportBaseName, exportTargets, exportWithPico8, interpretExport, pico8Outputs } from '../src/pico8/export';
 import { fixture, repoFile } from './helpers';
 
 // Replaces a method for the length of a run. The export module looks the method up on the same object at each call.
@@ -54,6 +54,16 @@ describe('export', () => {
     assert.deepEqual(exportTargets('html', 'game', d('game.htm')), [d('game.html'), d('game.js')]);
     assert.deepEqual(exportTargets('bin', 'game', d('game.exe')), [d('game.bin')]);
     assert.deepEqual(exportTargets('p8png', 'cart', d('my cart.p8.png')), [d('my cart.p8.png')]);
+  });
+  it('offers a name for HTML and a binary that PICO-8 accepts, and the name of the cart for the other formats', () => {
+    const carts = ['basic', 'my game', 'a,b', '-g', '游戏', 'my.game', 'x-1', ''];
+    assert.deepEqual(carts.map(cart => defaultExportName('html', cart)),
+      ['basic.html', 'my_game.html', 'a_b.html', '_g.html', '__.html', 'my.game.html', 'x-1.html', 'cart.html']);
+    for (const format of ['html', 'bin'] as const) {
+      for (const cart of carts) assert.notEqual(exportBaseName(format, defaultExportName(format, cart)), undefined, `${format} ${cart}`);
+    }
+    assert.deepEqual(['my game', '游戏', ''].map(cart => defaultExportName('p8png', cart)), ['my game.p8.png', '游戏.p8.png', 'cart.p8.png']);
+    assert.equal(defaultExportName('sheet', 'my game'), 'my game.png');
   });
   it('exports HTML into a folder whose path has spaces and non-ASCII characters', async () => {
     const dest = path.join(destRoot, 'a b 中文', 'game.html'); fs.mkdirSync(path.dirname(dest));

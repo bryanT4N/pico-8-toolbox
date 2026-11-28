@@ -6,5 +6,5 @@
   "command.run": "Run in PICO-8",
   "command.convert": "Convert to .p8",
   "command.selectPico8": "Select PICO-8…",
-  "config.pico8Path": "Path of the PICO-8 executable, such as `C:/Program Files/pico-8/pico8.exe`. When it is empty, PICO-8 Toolbox looks in the usual install locations of PICO-8."
+  "config.pico8Path": "Absolute path of the PICO-8 executable, such as `C:/Program Files/pico-8/pico8.exe`. When it is empty, PICO-8 Toolbox looks in the usual install locations of PICO-8."
 }
