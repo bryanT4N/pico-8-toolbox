@@ -1,0 +1,77 @@
+import { MUSIC } from '../cart/memory';
+
+export interface Pattern { channels: number[]; loopStart: boolean; loopEnd: boolean; stop: boolean }
+
+export interface Song { first: number; last: number; starts: number[]; loops: boolean }
+
+export function patternAt(memory: Uint8Array, pattern: number): Pattern {
+  const at = MUSIC + pattern * 4;
+  return {
+    channels: Array.from(memory.subarray(at, at + 4), b => b & 0x7f),
+    loopStart: (memory[at] & 0x80) !== 0,
+    loopEnd: (memory[at + 1] & 0x80) !== 0,
+    stop: (memory[at + 2] & 0x80) !== 0,
+  };
+}
+
+// PICO-8 turns a channel off by adding 0x40 and keeps the sfx number, which plays again when the channel is
+// turned back on.
+export function channelOn(channel: number): boolean {
+  return (channel & 0x40) === 0;
+}
+
+export function allChannelsOff(memory: Uint8Array, pattern: number): boolean {
+  return patternAt(memory, pattern).channels.every(c => !channelOn(c));
+}
+
+// PICO-8 0.2.7 reads a missing music row as 41 42 43 44, which names no sfx; any other pattern with every
+// channel off still holds the sfx numbers it had.
+export function isDefaultPattern(memory: Uint8Array, pattern: number): boolean {
+  const at = MUSIC + pattern * 4;
+  return memory[at] === 0x41 && memory[at + 1] === 0x42 && memory[at + 2] === 0x43 && memory[at + 3] === 0x44;
+}
+
+// In PICO-8 0.2.7 a loop end jumps back to the nearest pattern at or before it with loop start, else to
+// pattern 0, and music stops when it comes to a pattern with no channel on or goes past pattern 63.
+export function nextPattern(memory: Uint8Array, pattern: number): number | undefined {
+  const { stop, loopEnd } = patternAt(memory, pattern);
+  if (stop) return undefined;
+  if (loopEnd) {
+    let target = 0;
+    for (let q = pattern; q >= 0; q--) if (patternAt(memory, q).loopStart) { target = q; break; }
+    return allChannelsOff(memory, target) ? undefined : target;
+  }
+  return pattern + 1 > 63 || allChannelsOff(memory, pattern + 1) ? undefined : pattern + 1;
+}
+
+// A loop end can jump back before the pattern a song starts at, into the song there, so the patterns that
+// playback from each start reaches are joined into one song wherever they overlap.
+export function detectSongs(memory: Uint8Array): Song[] {
+  const ranges: Song[] = [];
+  for (let s = 0; s < 64; s++) {
+    if (allChannelsOff(memory, s)) continue;
+    if (s > 0) {
+      const before = patternAt(memory, s - 1);
+      if (!allChannelsOff(memory, s - 1) && !before.stop && !before.loopEnd) continue;
+    }
+    const seen = new Set<number>();
+    let p: number | undefined = s;
+    while (p !== undefined && !seen.has(p)) { seen.add(p); p = nextPattern(memory, p); }
+    ranges.push({ first: Math.min(...seen), last: Math.max(...seen), starts: [s], loops: p !== undefined });
+  }
+  ranges.sort((a, b) => a.first - b.first);
+  const songs: Song[] = [];
+  for (const r of ranges) {
+    const last = songs[songs.length - 1];
+    if (last && r.first <= last.last) {
+      last.last = Math.max(last.last, r.last);
+      last.starts = [...last.starts, ...r.starts].sort((a, b) => a - b);
+      last.loops ||= r.loops;
+    } else songs.push({ ...r, starts: [...r.starts] });
+  }
+  return songs;
+}
+
+export function songOf(songs: readonly Song[], pattern: number): Song | undefined {
+  return songs.find(s => s.first <= pattern && pattern <= s.last);
+}
