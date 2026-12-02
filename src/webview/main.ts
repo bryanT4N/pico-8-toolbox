@@ -56,8 +56,10 @@ function buildUi(strings: WebviewStrings): Ui {
     tab: tab => change(() => { state.tab = tab; }),
     shared: shared => vscode.postMessage({ type: 'setShared', shared }),
   });
-  const sprites = new SpriteTab(strings, { zoom: state.sprites.zoom }, {
+  const sprites = new SpriteTab(strings, shell.content, {
     zoom: zoom => change(() => { state.sprites.zoom = zoom; }),
+    grid: grid => change(() => { state.sprites.grid = grid; }),
+    flag: flag => change(() => { state.flag = flag; }),
     select: selection => change(() => { state.sprites.selection = selection; }),
   });
   const map = new MapTab(strings, { zoom: state.map.zoom }, {
@@ -73,38 +75,44 @@ function buildUi(strings: WebviewStrings): Ui {
   return { shell, notice, sprites, map, sfx, music, label };
 }
 
-// A tab is shown before it draws, since a hidden element has no layout to scroll or to keep the middle of the map by.
-function renderTab(ui: Ui, { data, memory }: Shown, scroll: boolean): string | undefined {
+// The notice of the shown tab when its section cannot be read, or else the drawing of the tab. A tab is shown before it
+// draws, since a hidden element has no layout to scroll or to keep the middle of the map by.
+function tabView(ui: Ui, { data, memory }: Shown, scroll: boolean): string | (() => void) {
   const { graphics, sound } = data.analysis;
   switch (state.tab) {
     case 'sprites':
       if (data.notices.graphics !== undefined || !graphics) return data.notices.graphics ?? '';
-      ui.sprites.element.hidden = false;
-      ui.sprites.render({ memory, shared: data.shared, selection: state.sprites.selection, zoom: state.sprites.zoom });
-      if (scroll) ui.sprites.scrollToSelected();
-      return undefined;
+      return () => {
+        ui.sprites.element.hidden = false;
+        ui.sprites.render({ memory, shared: data.shared, state: state.sprites, flag: state.flag, dpr: devicePixelRatio });
+        if (scroll) ui.sprites.scrollToSelected();
+      };
     case 'map':
       if (data.notices.graphics !== undefined || !graphics) return data.notices.graphics ?? '';
-      ui.map.element.hidden = false;
-      ui.map.render({ memory, rows: graphics.mapRows, selection: state.map.selection, zoom: state.map.zoom });
-      return undefined;
+      return () => {
+        ui.map.element.hidden = false;
+        ui.map.render({ memory, rows: graphics.mapRows, selection: state.map.selection, zoom: state.map.zoom });
+      };
     case 'sfx':
       if (data.notices.sound !== undefined || !sound) return data.notices.sound ?? '';
-      ui.sfx.element.hidden = false;
-      ui.sfx.render({ memory, sound, selected: state.sfx.selection });
-      if (scroll) ui.sfx.scrollToSelected();
-      return undefined;
+      return () => {
+        ui.sfx.element.hidden = false;
+        ui.sfx.render({ memory, sound, selected: state.sfx.selection });
+        if (scroll) ui.sfx.scrollToSelected();
+      };
     case 'music':
       if (data.notices.sound !== undefined || !sound) return data.notices.sound ?? '';
-      ui.music.element.hidden = false;
-      ui.music.render({ memory, sound, selected: state.music.selection });
-      if (scroll) ui.music.scrollToSelected();
-      return undefined;
+      return () => {
+        ui.music.element.hidden = false;
+        ui.music.render({ memory, sound, selected: state.music.selection });
+        if (scroll) ui.music.scrollToSelected();
+      };
     case 'label':
       if (data.label.kind === 'unreadable') return data.notices.label ?? '';
-      ui.label.element.hidden = false;
-      ui.label.render({ label: data.label, zoom: state.label.zoom });
-      return undefined;
+      return () => {
+        ui.label.element.hidden = false;
+        ui.label.render({ label: data.label, zoom: state.label.zoom });
+      };
   }
 }
 
@@ -131,7 +139,8 @@ function render(): void {
   for (const pane of [ui.notice, ui.sprites.element, ui.map.element, ui.sfx.element, ui.music.element, ui.label.element]) pane.hidden = true;
   const scroll = scrollToSelection;
   scrollToSelection = false;
-  const notice = renderTab(ui, shown, scroll);
+  const view = tabView(ui, shown, scroll);
+  const notice = typeof view === 'string' ? view : undefined;
   if (notice !== undefined) {
     ui.notice.hidden = false;
     ui.notice.textContent = notice;
@@ -141,6 +150,8 @@ function render(): void {
   shell.showInfo(notice === undefined ? infoOf(shown) : undefined, infoEvents);
   const showsShared = notice === undefined && (state.tab === 'sprites' || state.tab === 'map');
   shell.showShared(showsShared ? shown.data.shared : undefined);
+  // The header and the info line take their height first, so that a tab fits and scrolls in the room they leave.
+  if (typeof view === 'function') view();
 }
 
 // A target can come before the first show, so it only sets the tab and the selection, and the next render scrolls.
@@ -187,6 +198,20 @@ function disposeUi({ sprites, map, sfx, music, label }: Ui): void {
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && !event.defaultPrevented && ui && shown) change(() => clearSelection(state.tab));
 });
+
+// A window moved to a screen of another pixel density can keep its size in CSS pixels, which the ResizeObserver of a
+// tab watches, so only this query sees the change.
+function watchPixelRatio(): void {
+  matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change', () => {
+    watchPixelRatio();
+    render();
+  }, { once: true });
+}
+
+watchPixelRatio();
+
+// VS Code sets the colours of a new theme on the html element, and the canvases are drawn with them.
+new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
 
 window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
   const message = event.data;

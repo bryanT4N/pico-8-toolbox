@@ -201,6 +201,36 @@ svg {
   text-align: center;
 }
 
+.flagbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 26px;
+  border-radius: 4px;
+}
+
+.flagbtn:hover {
+  background: var(--hover);
+}
+
+.flagbtn span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--flag);
+  border-radius: 50%;
+  color: var(--fg);
+  font: 600 9px/1 var(--mono);
+}
+
+.flagbtn[aria-pressed="true"] span {
+  background: var(--flag);
+  color: #141414;
+}
+
 .dot {
   display: inline-block;
   flex: none;
@@ -520,13 +550,118 @@ select {
   display: none;
 }
 
-.pane.sprites .scroll, .pane.map .scroll, .pane.label .scroll {
+.pane.map .scroll, .pane.label .scroll {
   background: var(--well);
 }
 
 canvas {
   display: block;
   image-rendering: pixelated;
+}
+
+.pane.sprites {
+  background: var(--well);
+}
+
+.scroller {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  overflow: auto;
+  scrollbar-width: none;
+}
+
+.scroller::-webkit-scrollbar {
+  display: none;
+}
+
+/* The paddings hold the numbers of the columns and the rows; sprites.ts fits the sheet in what the content leaves. */
+.sheetbox {
+  margin: auto;
+  padding: 26px 20px 18px 44px;
+}
+
+.sheet {
+  position: relative;
+  user-select: none;
+}
+
+.sheet canvas {
+  cursor: pointer;
+  touch-action: none;
+}
+
+.sheet canvas.locked {
+  cursor: default;
+}
+
+.colnums {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  display: grid;
+  grid-template-columns: repeat(16, minmax(0, 1fr));
+  align-items: end;
+  height: 22px;
+  padding-bottom: 5px;
+  color: var(--fg3);
+  font-family: var(--mono);
+  font-size: min(10.5px, var(--cell, 10.5px));
+  line-height: 1;
+  text-align: center;
+}
+
+.rownums {
+  position: absolute;
+  top: 0;
+  right: 100%;
+  bottom: 0;
+  display: grid;
+  grid-template-rows: repeat(16, minmax(0, 1fr));
+  align-items: center;
+  justify-items: end;
+  width: 44px;
+  padding-right: 8px;
+  color: var(--fg3);
+  font-family: var(--mono);
+  /* At the smallest zooms a row is lower than 10.5 px; the numbers get smaller to stay inside their rows, and the
+     column numbers with them. */
+  font-size: min(10.5px, var(--cell, 10.5px));
+  line-height: 1;
+}
+
+.rownums .sh {
+  color: var(--shared);
+}
+
+.bnote {
+  position: absolute;
+  width: 150px;
+  margin-left: 18px;
+  color: var(--fg2);
+  font-size: 11.5px;
+  line-height: 1.45;
+  transform: translateY(-50%);
+}
+
+.bnote b {
+  display: block;
+  color: var(--shared);
+  font-weight: 600;
+}
+
+@container (width < 1060px) {
+  .bnote {
+    display: none;
+  }
+}
+
+.hcell {
+  position: absolute;
+  outline: 1px solid #ffffffc8;
+  outline-offset: -1px;
+  pointer-events: none;
 }
 
 .pane.map canvas {

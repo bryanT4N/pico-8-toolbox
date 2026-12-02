@@ -21,6 +21,9 @@ const ICONS = {
   copy: { size: 13, box: 16, stroke: 1.4, shapes: [rect(5.5, 5.5, 8, 8, 1.2), path('M10.5 3.5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v6.5a1 1 0 0 0 1 1h.5')] },
   check: { size: 13, box: 16, stroke: 1.6, shapes: [path('M3 8.5l3 3 7-7')] },
   chevronUp: { size: 12, box: 12, stroke: 1.3, shapes: [path('M3 7.5l3-3 3 3')] },
+  grid: { size: 14, box: 14, stroke: 1.2, shapes: [rect(1.5, 1.5, 11, 11), path('M1.5 5.2h11M1.5 8.8h11M5.2 1.5v11M8.8 1.5v11')] },
+  zoomOut: { size: 14, box: 14, stroke: 1.4, shapes: [path('M3 7h8')] },
+  zoomIn: { size: 14, box: 14, stroke: 1.4, shapes: [path('M3 7h8M7 3v8')] },
 };
 
 export type IconName = keyof typeof ICONS;
