@@ -752,6 +752,10 @@ canvas {
   box-shadow: 0 4px 16px var(--shadow);
 }
 
+.minimap.compact {
+  padding: 4px;
+}
+
 .mmimg {
   position: relative;
   cursor: pointer;

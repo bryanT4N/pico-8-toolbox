@@ -33,8 +33,10 @@ export interface MapTabEvents {
 const SCROLL_SAVE_MS = 200;
 // A notch of a mouse wheel comes as one Ctrl+wheel event of about 100 px, a trackpad pinch as many of a few px.
 const WHEEL_STEP = 50;
-// In a content narrower than this, the minimap takes 1.5 CSS px a cell instead of 2.
+// The minimap takes its narrow form in a content narrower than this, and its compact form, which leaves more of the
+// view to the map, in a viewport lower than SHORT.
 const NARROW = 560;
+const SHORT = 320;
 
 interface Theme { accent: string; sameSprite: string; sameSpriteLine: string; ruler: RulerStyle }
 
@@ -179,8 +181,9 @@ export class MapTab {
     const keep = before !== undefined && before !== scale ? anchor ?? this.pointAt(before) : undefined;
     this.scale = scale;
     this.readTheme();
-    this.minimap.paint(this.image.canvas, rows, this.content.clientWidth < NARROW ? 1.5 : 2, dpr);
-    // The minimap is measured with its caption in.
+    const form = viewport.clientHeight < SHORT ? 'compact' : this.content.clientWidth < NARROW ? 'narrow' : 'wide';
+    this.minimap.paint(this.image.canvas, rows, form, dpr);
+    // The minimap is measured in the form it takes, with its caption in.
     this.showMinimap(input);
     const minimap = this.minimap.element.getBoundingClientRect(), offset = parseFloat(getComputedStyle(this.minimap.element).bottom);
     this.strip.hidden = rows !== 32;
