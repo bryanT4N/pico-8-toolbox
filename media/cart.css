@@ -27,6 +27,9 @@
   --instrument: var(--vscode-charts-purple, #b180d7);
   --unused: var(--vscode-charts-orange, #d18616);
   --empty: var(--vscode-disabledForeground, #cccccc80);
+  --shared: var(--vscode-charts-blue, #59a4f9);
+  --same-sprite: var(--vscode-editor-findMatchHighlightBackground, #ea5c0055);
+  --same-sprite-line: var(--vscode-editor-findMatchHighlightBorder, var(--vscode-editor-findMatchBorder, var(--vscode-editorOverviewRuler-findMatchForeground, #d186167e)));
   --ui: var(--vscode-font-family, system-ui, sans-serif);
   --mono: var(--vscode-editor-font-family, monospace);
 }
