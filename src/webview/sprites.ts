@@ -224,11 +224,14 @@ export class SpriteTab {
     context.fillStyle = BOUNDARY_EDGE;
     for (let x = 0; x < size; x += 8 * line) context.fillRect(x, boundary + line, 4 * line, 1);
     if (state.selection) {
-      const { x, y, w, h } = state.selection;
+      // The ring lies outside the selected sprites, so that they show as they are, but inside the canvas at its edges.
+      const { x, y, w, h } = state.selection, ring = this.zoom === 1 ? 1 : 2;
+      const left = Math.max(0, x * cell - ring), top = Math.max(0, y * cell - ring);
+      const right = Math.min(size, (x + w) * cell + ring), bottom = Math.min(size, (y + h) * cell + ring);
       context.fillStyle = SHADE;
-      frame(context, x * cell - line, y * cell - line, w * cell + 2 * line, h * cell + 2 * line, line);
+      frame(context, left - 1, top - 1, right - left + 2, bottom - top + 2, 1);
       context.fillStyle = themeColour('--accent', '#0078d4');
-      frame(context, x * cell, y * cell, w * cell, h * cell, 2 * line);
+      frame(context, left, top, right - left, bottom - top, ring);
     }
   }
 
