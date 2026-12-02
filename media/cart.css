@@ -505,6 +505,11 @@ select {
   min-height: 0;
   overflow: auto;
   padding: 0 12px 12px;
+  scrollbar-width: none;
+}
+
+.scroll::-webkit-scrollbar {
+  display: none;
 }
 
 .pane.sprites .scroll, .pane.map .scroll, .pane.label .scroll {
