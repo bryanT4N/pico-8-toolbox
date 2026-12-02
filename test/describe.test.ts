@@ -42,6 +42,12 @@ describe('the info line', () => {
       parts: [text('2 × 2'), text('x 0, y 16, 16 × 16 px')],
       code: 'spr(32, x, y, 2, 2)',
     });
+    assert.deepStrictEqual(describeSprites({ x: 3, y: 1, w: 2, h: 3 }, design), {
+      kind: 'item',
+      title: 'Sprites 19 to 52',
+      parts: [text('2 × 3'), text('x 24, y 8, 16 × 24 px')],
+      code: 'spr(19, x, y, 2, 3)',
+    });
   });
 
   it('says that map() leaves sprite 0 empty, and that a sprite with no pixels and no flags is empty', () => {
@@ -248,6 +254,28 @@ describe('the info line', () => {
     cart.memory[MUSIC + 4] |= 0x80;
     const info = describeMusic({ kind: 'song', song: 0 }, inputOf(cart));
     assert.deepStrictEqual(info.kind === 'item' && info.parts[0], text('patterns 0–3, then back to 1'));
+  });
+
+  it('leaves the default patterns inside a song out of the muted channels of the song', () => {
+    const cart = designCart();
+    // Pattern 20 has a loop start and pattern 24 a loop end; 21 and 22 keep the default 41 42 43 44.
+    cart.memory.set([0x80 | 8, 9, 10, 0x40 | 11], MUSIC + 20 * 4);
+    cart.memory.set([8, 9, 10, 11], MUSIC + 23 * 4);
+    cart.memory.set([8, 0x80 | 9, 10, 11], MUSIC + 24 * 4);
+    const input = inputOf(cart);
+    assert.deepStrictEqual(input.analysis.sound!.songs[3], { first: 20, last: 24, starts: [20, 23], loopTo: null });
+    assert.deepStrictEqual(describeMusic({ kind: 'song', song: 3 }, input), {
+      kind: 'item',
+      title: 'Song at pattern 20',
+      parts: [
+        text('patterns 20–24, then stops'),
+        text('channels 0–3'),
+        text('channel 3 muted in pattern 20'),
+        link('SFX 8, 9, 10, 11', { tab: 'sfx', sfx: 8 }),
+        link('instrument SFX 6', { tab: 'sfx', sfx: 6 }),
+      ],
+      code: 'music(20)',
+    });
   });
 
   it('describes a pattern in a song, and an empty pattern without code', () => {
