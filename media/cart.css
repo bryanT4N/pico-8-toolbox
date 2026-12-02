@@ -68,8 +68,9 @@ body {
   display: none !important;
 }
 
-/* Chromium 114, the engine of VS Code 1.85, gives a button align-items: flex-start, which would leave the parts of a
-   flex or grid button, such as .tin in a tile, the height of their content. */
+/* Chromium 114, which the UI check runs as a stricter bound than the Chromium 122 of VS Code 1.90, gives a button
+   align-items: flex-start, which would leave the parts of a flex or grid button, such as .tin in a tile, the height of
+   their content. */
 button {
   margin: 0;
   padding: 0;

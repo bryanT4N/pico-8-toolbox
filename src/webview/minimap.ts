@@ -58,9 +58,9 @@ export class Minimap {
     canvas.width = width;
     canvas.height = height;
     const context = canvas.getContext('2d')!;
-    // Chromium 114, the engine of VS Code 1.85, overshoots when it shrinks a large canvas at 'high': a map of grey
-    // bricks comes out lighter than its lightest brick. 'medium' averages the pixels there, and later versions shrink
-    // alike at 'medium' and 'high'.
+    // Chromium 114, which the UI check runs as a stricter bound than the Chromium 122 of VS Code 1.90, overshoots when
+    // it shrinks a large canvas at 'high': a map of grey bricks comes out lighter than its lightest brick. 'medium'
+    // averages the pixels there, and Chromium 148 shrinks alike at 'medium' and 'high'.
     context.imageSmoothingEnabled = true;
     context.imageSmoothingQuality = 'medium';
     context.drawImage(image, 0, 0, width, height);

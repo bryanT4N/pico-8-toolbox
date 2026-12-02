@@ -68,10 +68,11 @@ export function fromBase64(text: string): Uint8Array {
   return bytes;
 }
 
-// Chromium 114, the engine of VS Code 1.85, floors a scroll offset to the grid of device pixels, where later versions
-// round it to the nearest device pixel. A zoom or a rebuilt view that keeps a point in place reads the scroll back, and
-// would move up and left there by up to a device pixel each time. The offset is rounded here and set a quarter of a
-// device pixel past the grid, which both flooring and rounding bring back to the same device pixel.
+// Chromium 114, which the UI check runs as a stricter bound than the Chromium 122 of VS Code 1.90, floors a scroll offset
+// to the grid of device pixels, where Chromium 148 rounds it to the nearest device pixel. A zoom or a rebuilt view that
+// keeps a point in place reads the scroll back, and would move up and left there by up to a device pixel each time. The
+// offset is rounded here and set a quarter of a device pixel past the grid, which both flooring and rounding bring back
+// to the same device pixel.
 export function scrollToOffset(scroll: HTMLElement, left: number, top: number, dpr: number): void {
   const onGrid = (offset: number) => (Math.round(offset * dpr) + 0.25) / dpr;
   scroll.scrollLeft = onGrid(left);

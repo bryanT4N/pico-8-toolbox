@@ -36,7 +36,7 @@ const shown = (hover: Hover) => hover.contents.value.split('\n\n').map(p => (LIN
 const linkArgs = (paragraph: string) => JSON.parse(decodeURIComponent(decodeURIComponent(LINK.exec(paragraph)![1])));
 const image = (png: Buffer) => `![](data:image/png;base64,${png.toString('base64')})`;
 
-// How VS Code 1.85 matches the pattern of a document filter against the path of a file: ** spans any folders, *
+// How VS Code 1.90 matches the pattern of a document filter against the path of a file: ** spans any folders, *
 // any characters within a name, [...] one character of the set, and every other character only itself, in its case.
 function globMatches(pattern: string, file: string): boolean {
   const source = pattern.replace(/\*\*\/|\*|\[[^\]]+\]|[^*[]/g, part => {
