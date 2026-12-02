@@ -7,6 +7,8 @@ export function element<K extends keyof HTMLElementTagNameMap>(tag: K, className
 
 export const px = (value: number) => `${value}px`;
 
+export const overflows = (el: HTMLElement) => el.scrollWidth > el.clientWidth + 0.5;
+
 export const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 
 type Shape = ['path' | 'rect' | 'circle', Record<string, number | string>];

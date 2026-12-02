@@ -5,7 +5,7 @@ import type { ViewState } from '../view/viewState';
 import { channelOn, channelSfx, isDefaultPattern, patternAt, songIndexOf } from '../analysis/music';
 import { format } from '../view/describe';
 import { ARROW_STEPS } from '../view/viewState';
-import { element, icon } from './dom';
+import { element, icon, overflows } from './dom';
 import { PopupMenu } from './menu';
 import { SlotGrid } from './slots';
 
@@ -123,16 +123,15 @@ export class MusicTab {
     if (this.fittedFor === key) return;
     this.fittedFor = key;
     const { chips } = this, wrap = this.more.element;
-    const overflows = () => row.scrollWidth > row.clientWidth + 0.5;
     for (const chip of chips) chip.hidden = false;
     wrap.hidden = true;
     let shown = chips.length;
-    if (shown > 0 && overflows()) {
+    if (shown > 0 && overflows(row)) {
       wrap.hidden = false;
       do {
         chips[--shown].hidden = true;
         this.moreCount.textContent = `+${chips.length - shown}`;
-      } while (shown > 0 && overflows());
+      } while (shown > 0 && overflows(row));
       this.moreChip.setAttribute('aria-label', format(this.strings.moreSongs, chips.length - shown));
     }
     this.shown = shown;

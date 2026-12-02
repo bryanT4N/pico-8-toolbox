@@ -133,7 +133,7 @@ svg {
 }
 
 /* The steps of the tabs in shell.ts, in their order. At 4 px of padding every tab is still at least 24 px across, the
-   smallest target WCAG asks for, and the names of two tabs stay 10 px apart, as far as the groups of tools. */
+   smallest target WCAG asks for, and the names of two tabs stay 10 px apart. */
 .tabs-compact .tab > svg {
   display: none;
 }
@@ -286,8 +286,11 @@ svg {
   color: var(--pressed-fg);
 }
 
+/* The level holds the widest it can show, five characters such as 1600%, so that the tools keep their width and their
+   steps, and nothing moves under the pointer, as the zoom changes. */
 .zlvl {
-  min-width: 30px;
+  flex: none;
+  width: 5ch;
   font: 12px var(--mono);
   text-align: center;
 }

@@ -3,7 +3,7 @@ import type { TabId, WebviewStrings } from '../view/protocol';
 import type { Info, InfoPart, InfoTarget } from '../view/describe';
 import type { TabCounts } from '../view/viewState';
 import { format, partText } from '../view/describe';
-import { element, icon } from './dom';
+import { element, icon, overflows } from './dom';
 import { PopupMenu } from './menu';
 
 export interface ShellEvents {
@@ -46,11 +46,11 @@ const TAB_STEPS = ['tabs-compact', 'tabs-narrow', 'tabs-no-counts'] as const;
 // The steps that make the tools smaller, in this order, while they overflow their row, each with what it acts on: the
 // SFX state chips drop their names, the Flags label goes, and Fit shows its icon in place of its word. Then comes the
 // tab's own step, and last TIGHT, which narrows the gaps between the groups of tools and the flag buttons, and drops the
-// separators. A step with nothing to act on in the tools of the shown tab is not taken: the steps before the tab's own
-// one are measured against the fit it kept from an earlier render, so on Music, whose tools none of them acts on, they
-// would come and go from one render to the next.
+// separators, in tools of more than one group. A step with nothing to act on in the tools of the shown tab is not taken:
+// the steps before the tab's own one are measured against the fit it kept from an earlier render, so on Music, whose
+// tools none of them acts on, they would come and go from one render to the next.
 const TOOL_STEPS = [['f-names', '.chip .cname'], ['f-label', '.group.flags .glabel'], ['f-fit', '.fitbtn']] as const;
-const TIGHT = 'f-tight';
+const TIGHT = ['f-tight', ':scope > * + *'] as const;
 
 function noticeParts({ glyph, title, text, button }: NoticeView): HTMLElement[] {
   const parts: HTMLElement[] = [element('div', `nglyph ${glyph}`, icon(glyph)), element('h2', 'ntitle', title), element('p', 'ntext', text)];
@@ -105,8 +105,6 @@ function sharedStatus(strings: WebviewStrings, pick: (shared: SharedRegion) => v
   status.setItems(items, title);
   return { element: status.element, show };
 }
-
-const overflows = (el: HTMLElement) => el.scrollWidth > el.clientWidth + 0.5;
 
 // The words of a template around {0}, with the nodes at {0}.
 function around(template: string, ...nodes: (Node | string)[]): (Node | string)[] {
@@ -244,14 +242,15 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
       if (!overflows(tabList)) break;
       head.classList.add(step);
     }
-    tools.classList.remove(...TOOL_STEPS.map(([step]) => step), TIGHT);
+    tools.classList.remove(...[...TOOL_STEPS, TIGHT].map(([step]) => step));
     for (const [step, target] of TOOL_STEPS) {
       if (!overflows(tools)) break;
       if (tools.querySelector(target)) tools.classList.add(step);
     }
     // The tab's own step shows all it can again before it fits.
     tabStep?.();
-    if (overflows(tools)) tools.classList.add(TIGHT);
+    const [tight, groups] = TIGHT;
+    if (overflows(tools) && tools.querySelector(groups)) tools.classList.add(tight);
   };
 
   return {
