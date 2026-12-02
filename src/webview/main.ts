@@ -116,7 +116,7 @@ function tabView(ui: Ui, { data, memory }: Shown, scroll: { selection: boolean; 
       if (data.notices.sound !== undefined || !sound) return data.notices.sound ?? '';
       return () => {
         ui.sfx.element.hidden = false;
-        ui.sfx.render({ memory, sound, state: state.sfx });
+        ui.sfx.render({ memory, sound, state: state.sfx, dpr: devicePixelRatio });
       };
     case 'music':
       if (data.notices.sound !== undefined || !sound) return data.notices.sound ?? '';

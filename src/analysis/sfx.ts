@@ -29,6 +29,32 @@ export function pitchColour(note: Note): number {
   return note.custom ? 7 : 8 + note.waveform;
 }
 
+// colour is an index into the palette.
+export interface GraphMark { x: number; y: number; width: number; height: number; colour: number }
+
+// The cart view draws an sfx in the layout of milestone 1's 64 × 40 graph, scaled to a box of width × height device
+// pixels: 32 note columns; the pitch of a note in the top 32/40 at row 31 - (pitch >> 1); a gap of 1/40; its volume as
+// a bar up from the bottom, in the bottom 7/40, in the left half of its column. In a box under 64 × 40 neighbouring
+// pitches may share a row of pixels, but every audible note keeps a pixel of pitch and of volume in its own column, as
+// long as the box is at least 32 pixels wide; a narrower one lets neighbouring notes share columns.
+export function sfxGraphMarks(memory: Uint8Array, sfx: number, width: number, height: number): GraphMark[] {
+  const pitchArea = Math.floor(height * 32 / 40), volumeArea = Math.floor(height * 7 / 40);
+  const marks: GraphMark[] = [];
+  for (let n = 0; n < 32; n++) {
+    const note = noteAt(memory, sfx, n);
+    if (note.volume === 0) continue;
+    const left = Math.floor(n * width / 32), right = Math.max(left + 1, Math.floor((n + 1) * width / 32));
+    const row = 31 - (note.pitch >> 1);
+    const top = Math.floor(row * pitchArea / 32), bottom = Math.max(top + 1, Math.floor((row + 1) * pitchArea / 32));
+    const bar = Math.max(1, Math.round(note.volume * volumeArea / 7));
+    marks.push(
+      { x: left, y: top, width: right - left, height: bottom - top, colour: pitchColour(note) },
+      { x: left, y: height - bar, width: Math.max(1, Math.floor((right - left) / 2)), height: bar, colour: SFX_GRAPH_COLOURS.volume },
+    );
+  }
+  return marks;
+}
+
 // In PICO-8 0.2.7, bit 7 of byte 66 of sfx 0–7 makes the sfx a waveform instrument: a note that uses it as an
 // instrument plays its 64 note bytes as samples.
 export function sfxHeader(memory: Uint8Array, sfx: number): SfxHeader {

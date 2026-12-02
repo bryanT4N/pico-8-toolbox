@@ -1,16 +1,17 @@
 import type { SfxState, SoundAnalysis } from '../analysis/usage';
 import type { WebviewStrings } from '../view/protocol';
 import type { SfxFilter, ViewState } from '../view/viewState';
-import { noteAt, pitchColour, SFX_GRAPH_COLOURS, sfxHeader } from '../analysis/sfx';
+import { SFX_GRAPH_COLOURS, sfxGraphMarks, sfxHeader } from '../analysis/sfx';
 import { format } from '../view/describe';
 import { ARROW_STEPS } from '../view/viewState';
-import { element } from './dom';
-import { PixelImage } from './draw';
+import { element, icon } from './dom';
+import { paletteColour } from './draw';
 
 export interface SfxTabInput {
   memory: Uint8Array;
   sound: SoundAnalysis;
   state: ViewState['sfx'];
+  dpr: number;
 }
 
 export interface SfxTabEvents {
@@ -21,18 +22,26 @@ export interface SfxTabEvents {
 const SFX_COUNT = 64;
 const FILTERS: readonly SfxFilter[] = ['all', 'music', 'instrument', 'unused', 'empty'];
 
-function graph(memory: Uint8Array, sfx: number): HTMLCanvasElement {
-  const image = new PixelImage(64, 40, SFX_GRAPH_COLOURS.background);
-  for (let n = 0; n < 32; n++) {
-    const note = noteAt(memory, sfx, n);
-    if (note.volume === 0) continue;
-    const colour = pitchColour(note);
-    const y = 31 - (note.pitch >> 1);
-    image.set(2 * n, y, colour);
-    image.set(2 * n + 1, y, colour);
-    for (let v = 0; v < note.volume; v++) image.set(2 * n, 39 - v, SFX_GRAPH_COLOURS.volume);
+function drawGraph(canvas: HTMLCanvasElement, memory: Uint8Array, sfx: number): void {
+  const context = canvas.getContext('2d')!;
+  context.fillStyle = paletteColour(SFX_GRAPH_COLOURS.background);
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  for (const { x, y, width, height, colour } of sfxGraphMarks(memory, sfx, canvas.width, canvas.height)) {
+    context.fillStyle = paletteColour(colour);
+    context.fillRect(x, y, width, height);
   }
-  return image.done();
+}
+
+// The name of a waveform instrument goes beside its wave, or else under it, on one or two lines, where it fits whole.
+function fitName(wave: HTMLElement): void {
+  const name = wave.lastElementChild as HTMLElement;
+  name.hidden = false;
+  for (const under of [false, true]) {
+    wave.classList.toggle('under', under);
+    const lines = Math.round(name.offsetHeight / parseFloat(getComputedStyle(name).lineHeight));
+    if (lines <= 2 && wave.scrollWidth <= wave.clientWidth && wave.scrollHeight <= wave.clientHeight) return;
+  }
+  name.hidden = true;
 }
 
 export class SfxTab {
@@ -44,10 +53,13 @@ export class SfxTab {
   private readonly chips: { filter: SfxFilter; button: HTMLButtonElement; count: HTMLElement }[];
   private readonly grid = element('div', 'sgrid');
   private readonly tiles: HTMLButtonElement[] = [];
+  // The boxes of the graphs and of the waveform icons with their names.
+  private readonly boxes = new ResizeObserver(entries => this.resized(entries));
   private readonly onKey = (event: KeyboardEvent) => this.key(event);
   private input: SfxTabInput | undefined;
-  // The memory and the analysis that the tiles show.
+  // The memory and the analysis that the tiles show, and the pixel ratio the boxes were last observed at.
   private filled: { memory: Uint8Array; sound: SoundAnalysis } | undefined;
+  private dpr = 0;
 
   constructor(strings: WebviewStrings, content: HTMLElement, events: SfxTabEvents) {
     this.strings = strings;
@@ -89,9 +101,16 @@ export class SfxTab {
   render(input: SfxTabInput): void {
     this.input = input;
     const { memory, sound, state } = input;
-    if (this.filled?.memory !== memory || this.filled.sound !== sound) {
+    const refill = this.filled?.memory !== memory || this.filled.sound !== sound;
+    if (refill) {
       this.filled = { memory, sound };
       this.tiles.forEach((tile, n) => this.fill(tile, n, memory, sound.sfx[n].state));
+    }
+    // A new pixel ratio leaves every box its size in CSS pixels, and the observer may not report it; observing the boxes
+    // again reports their sizes in device pixels at once.
+    if (refill || input.dpr !== this.dpr) {
+      this.dpr = input.dpr;
+      this.observeBoxes();
     }
     const counts: Record<SfxFilter, number> = { all: SFX_COUNT, music: 0, instrument: 0, unused: 0, empty: 0 };
     for (const usage of sound.sfx) counts[usage.state]++;
@@ -106,21 +125,52 @@ export class SfxTab {
   }
 
   dispose(): void {
+    this.boxes.disconnect();
     this.content.removeEventListener('keydown', this.onKey);
   }
 
+  // The stylesheet lays out what a tile holds, .tin, by the size of the tile.
   private fill(tile: HTMLButtonElement, sfx: number, memory: Uint8Array, state: SfxState): void {
     tile.className = state === 'empty' ? 'tile empty' : 'tile';
-    tile.setAttribute('aria-label', format(this.strings.pair, format(this.strings.sfx, sfx), this.names[state]));
+    const label = format(this.strings.pair, format(this.strings.sfx, sfx), this.names[state]);
     const number = element('span', '', String(sfx));
     if (state === 'empty') {
-      tile.replaceChildren(element('span', 'th', number));
+      tile.setAttribute('aria-label', label);
+      tile.replaceChildren(element('span', 'tin', element('span', 'th', number)));
       return;
     }
-    const picture = sfxHeader(memory, sfx).waveform
-      ? element('span', 'wave', element('span', '', this.strings.waveformInstrument))
-      : element('span', 'gr', graph(memory, sfx));
-    tile.replaceChildren(element('span', 'th', number, element('span', `dot st-${state}`)), picture);
+    const name = this.strings.waveformInstrument, waveform = sfxHeader(memory, sfx).waveform;
+    tile.setAttribute('aria-label', waveform ? format(this.strings.pair, label, name) : label);
+    const picture = waveform ? element('span', 'wave', icon('wave', 16, name), element('span', '', name)) : element('span', 'gr', element('canvas'));
+    tile.replaceChildren(element('span', 'tin', element('span', 'th', number, element('span', `dot st-${state}`)), picture));
+  }
+
+  private observeBoxes(): void {
+    this.boxes.disconnect();
+    this.grid.querySelectorAll('canvas').forEach(canvas => this.boxes.observe(canvas, { box: 'device-pixel-content-box' }));
+    this.grid.querySelectorAll('.wave').forEach(wave => this.boxes.observe(wave));
+  }
+
+  // A graph is drawn at the size of its box in device pixels. The browser gives that size where it can; the content box
+  // times the pixel ratio can be a pixel off, and a pixel scaled would blur.
+  private resized(entries: readonly ResizeObserverEntry[]): void {
+    const memory = this.filled?.memory;
+    if (!memory) return;
+    for (const entry of entries) {
+      const target = entry.target;
+      if (!(target instanceof HTMLCanvasElement)) {
+        fitName(target as HTMLElement);
+        continue;
+      }
+      const device = entry.devicePixelContentBoxSize?.[0], box = entry.contentBoxSize[0];
+      const width = device ? device.inlineSize : Math.round(box.inlineSize * devicePixelRatio);
+      const height = device ? device.blockSize : Math.round(box.blockSize * devicePixelRatio);
+      // A hidden tab or a compact tile has no box, and the graph keeps what it drew.
+      if (width === 0 || height === 0) continue;
+      target.width = width;
+      target.height = height;
+      drawGraph(target, memory, this.tiles.indexOf(target.closest('.tile') as HTMLButtonElement));
+    }
   }
 
   // Left and right step in reading order, and up and down by a row of the grid as the stylesheet lays it out. A step

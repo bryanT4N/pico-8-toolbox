@@ -1,6 +1,8 @@
 import * as assert from 'assert';
 import { blankMemory } from '../src/cart/memory';
-import { noteAt, sfxHeader, sfxLoop, isEmptySfx, instrumentsOf, instrumentClosure, pitchColour, SFX_GRAPH_COLOURS } from '../src/analysis/sfx';
+import {
+  noteAt, sfxHeader, sfxLoop, isEmptySfx, instrumentsOf, instrumentClosure, pitchColour, SFX_GRAPH_COLOURS, sfxGraphMarks,
+} from '../src/analysis/sfx';
 import { memoryOf, sfxRows, sfxLine } from './helpers';
 
 describe('sfx', () => {
@@ -13,6 +15,41 @@ describe('sfx', () => {
     const m = memoryOf([['__sfx__', sfxRows({ 1: sfxLine('00100000', notes) })]]);
     assert.deepEqual(notes.map((_, n) => pitchColour(noteAt(m, 1, n))), [8, 9, 10, 11, 12, 13, 14, 15, 7, 7]);
     assert.deepEqual(SFX_GRAPH_COLOURS, { background: 0, volume: 6 });
+  });
+  it('lays an sfx out as milestone 1 did at 64 × 40, and at any size keeps a pixel of every note in its column', () => {
+    // Note n plays pitch 2n + (n & 1), from 0 to 63, on waveform n & 7 at volume n % 7 + 1; note 5 is silent.
+    const hex = (value: number) => value.toString(16).padStart(2, '0');
+    const notes = Array.from({ length: 32 }, (_, n) => `${hex(2 * n + (n & 1))}${n & 7}${n === 5 ? 0 : n % 7 + 1}0`);
+    const m = memoryOf([['__sfx__', sfxRows({ 1: sfxLine('00100000', notes) })]]);
+    const audible = Array.from({ length: 32 }, (_, n) => n).filter(n => n !== 5);
+    assert.deepEqual(sfxGraphMarks(m, 1, 64, 40), audible.flatMap(n => {
+      const note = noteAt(m, 1, n);
+      return [
+        { x: 2 * n, y: 31 - (note.pitch >> 1), width: 2, height: 1, colour: pitchColour(note) },
+        { x: 2 * n, y: 40 - note.volume, width: 1, height: note.volume, colour: SFX_GRAPH_COLOURS.volume },
+      ];
+    }));
+    for (const width of [32, 33, 43, 58, 64, 77, 138, 207]) {
+      for (const height of [16, 20, 26, 32, 40, 51, 76]) {
+        const marks = sfxGraphMarks(m, 1, width, height);
+        assert.equal(marks.length, 2 * audible.length);
+        audible.forEach((n, i) => {
+          const pitch = marks[2 * i], volume = marks[2 * i + 1], where = `note ${n} at ${width} × ${height}`;
+          const left = Math.floor(n * width / 32), right = Math.floor((n + 1) * width / 32);
+          assert.ok(pitch.width >= 1 && pitch.height >= 1, `${where}: no pixel of pitch`);
+          assert.ok(pitch.x >= left && pitch.x + pitch.width <= right, `${where}: pitch outside its column`);
+          assert.ok(pitch.y >= 0 && pitch.y + pitch.height <= height * 32 / 40, `${where}: pitch outside the top 32/40`);
+          assert.ok(volume.width >= 1 && volume.height >= 1, `${where}: no pixel of volume`);
+          assert.ok(volume.x >= left && volume.x + volume.width <= left + Math.ceil((right - left) / 2), `${where}: volume outside the left half of its column`);
+          assert.ok(volume.y >= height * 33 / 40 && volume.y + volume.height === height, `${where}: volume outside the bottom 7/40`);
+          // A higher pitch is never lower down, and a louder note never has a shorter bar.
+          if (i > 0) assert.ok(pitch.y <= marks[2 * i - 2].y, `${where}: higher than note ${audible[i - 1]} but drawn lower`);
+          audible.forEach((other, j) => {
+            if (noteAt(m, 1, other).volume < noteAt(m, 1, n).volume) assert.ok(marks[2 * j + 1].height <= volume.height, `${where}: bar shorter than note ${other}'s`);
+          });
+        });
+      }
+    }
   });
   it('reads the waveform flag only for sfx 0 to 7', () => {
     const m = memoryOf([['__sfx__', sfxRows({ 3: sfxLine('00108800', []), 9: sfxLine('00108800', []) })]]);

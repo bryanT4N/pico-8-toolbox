@@ -28,17 +28,20 @@ const ICONS = {
   grid: { size: 14, box: 14, stroke: 1.2, shapes: [rect(1.5, 1.5, 11, 11), path('M1.5 5.2h11M1.5 8.8h11M5.2 1.5v11M8.8 1.5v11')] },
   zoomOut: { size: 14, box: 14, stroke: 1.4, shapes: [path('M3 7h8')] },
   zoomIn: { size: 14, box: 14, stroke: 1.4, shapes: [path('M3 7h8M7 3v8')] },
+  wave: { size: 16, box: 16, stroke: 1.3, shapes: [path('M2 8c1.5-4.5 2.5-4.5 4 0s2.5 4.5 4 0 2.5-4.5 4 0')] },
 };
 
 export type IconName = keyof typeof ICONS;
 
 const SVG = 'http://www.w3.org/2000/svg';
 
-export function icon(name: IconName, size: number = ICONS[name].size): SVGSVGElement {
+// A title shows as the icon's tooltip; screen readers skip the icon and read the label of what holds it.
+export function icon(name: IconName, size: number = ICONS[name].size, title?: string): SVGSVGElement {
   const { box, stroke, shapes } = ICONS[name];
   const svg = document.createElementNS(SVG, 'svg');
   const attributes = { width: size, height: size, viewBox: `0 0 ${box} ${box}`, fill: 'none', stroke: 'currentColor', 'stroke-width': stroke, 'aria-hidden': 'true' };
   for (const [key, value] of Object.entries(attributes)) svg.setAttribute(key, String(value));
+  if (title !== undefined) svg.append(Object.assign(document.createElementNS(SVG, 'title'), { textContent: title }));
   for (const [tag, values] of shapes) {
     const shape = document.createElementNS(SVG, tag);
     for (const [key, value] of Object.entries(values)) shape.setAttribute(key, String(value));

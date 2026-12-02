@@ -33,6 +33,8 @@ export class PixelImage {
   }
 }
 
+export const paletteColour = (colour: number) => `#${PALETTE[colour].toString(16).padStart(6, '0')}`;
+
 export function paintScaled(target: HTMLCanvasElement, source: HTMLCanvasElement, zoom: number): CanvasRenderingContext2D {
   const width = Math.round(source.width * zoom);
   const height = Math.round(source.height * zoom);

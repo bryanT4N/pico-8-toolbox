@@ -823,11 +823,10 @@ canvas {
   }
 }
 
-/* The parts of a tile hold its padding as margins, which the container query below can change. */
+/* A container query can lay out what a tile holds, .tin, but not the tile itself. */
 .tile {
   container: tile / size;
   display: flex;
-  flex-direction: column;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -856,12 +855,20 @@ canvas {
   opacity: 0.28;
 }
 
+.tin {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px 6px 6px;
+}
+
 .th {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 4px;
-  margin: 5px 6px 0;
   color: var(--fg2);
   font: 11px/14px var(--mono);
 }
@@ -872,39 +879,70 @@ canvas {
 
 .gr, .wave {
   flex: 1;
+  min-width: 0;
   min-height: 0;
-  margin: 4px 6px 6px;
   overflow: hidden;
   border-radius: 2px;
 }
 
+/* sfx.ts sizes the canvas to its box in device pixels, so that it fills the box unscaled. */
+.gr {
+  position: relative;
+}
+
 .gr canvas {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
 }
 
-/* The name of a waveform instrument takes up to two lines, and its longer English word is about 5 em wide, so its font
-   shrinks to fit a narrow or a low box. */
+/* A waveform instrument shows a wave in place of a graph, and sfx.ts puts its name beside the wave or under it where the
+   name fits whole. Beside the wave the name narrows to the room left, down to its longest word. */
 .wave {
-  container-type: size;
   display: flex;
-  color: var(--fg2);
-  line-height: 1.2;
-  text-align: center;
-  overflow-wrap: anywhere;
+  align-items: center;
+  justify-content: center;
+  gap: 2px 6px;
+  color: var(--fg);
 }
 
-/* Auto margins centre the name and, unlike align-items, keep its first line in view if it still does not fit. */
+.wave.under {
+  flex-direction: column;
+}
+
 .wave span {
-  margin: auto;
-  font-size: clamp(7px, min(100cqw / 5, 100cqh / 2.4), 11px);
+  color: var(--fg2);
+  font-size: 11px;
+  line-height: 14px;
+  text-align: center;
 }
 
-/* A tile under 49 px inside would leave its graph under 20 px high, where the stretched image of 40 rows loses more than
-   half of them; it shows its number and its dot only. */
-@container tile (height < 49px) {
+/* A tile stacks its number and dot over the graph while the graph gets at least 40 × 20 px, in a tile 52 × 49 px inside.
+   A lower tile puts the number over its dot in a column at its left and the graph beside them, while the graph gets at
+   least 40 × 16 px and the column its 26 px, in a tile 72 × 37 px inside. Any other tile shows its number and dot only. */
+@container tile (37px <= height < 49px) and (width >= 72px) {
+  .tin {
+    flex-direction: row;
+    gap: 6px;
+  }
+
   .th {
-    margin: auto 6px;
+    flex: none;
+    flex-direction: column;
+    justify-content: flex-start;
+    width: 2ch;
+  }
+}
+
+@container tile (height < 37px) or (width < 52px) or ((height < 49px) and (width < 72px)) {
+  .tin {
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+
+  .th {
+    margin: auto 0;
   }
 
   .gr, .wave {
