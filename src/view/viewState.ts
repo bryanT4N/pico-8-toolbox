@@ -3,9 +3,9 @@ import type { CartAnalysis, SfxState } from '../analysis/usage';
 import type { InfoTarget } from './describe';
 import type { MusicSelection, Rect, RevealTarget, TabId } from './protocol';
 import { blankSprite, FIRST_SHARED_SPRITE, spriteFlags } from '../cart/memory';
-import { MAP_LEVELS } from './zoom';
+import { MAP_LEVELS, MAX_ZOOM } from './zoom';
 
-// A number is device pixels per PICO-8 pixel, 1–16.
+// A number is device pixels per PICO-8 pixel, 1 to MAX_ZOOM.
 export type ZoomSetting = 'fit' | number;
 
 export type SfxFilter = 'all' | SfxState;
@@ -56,7 +56,7 @@ function isIndex(value: unknown, count: number): value is number {
 }
 
 function isZoom(value: unknown): value is number {
-  return isInteger(value) && value >= 1 && value <= 16;
+  return isInteger(value) && value >= 1 && value <= MAX_ZOOM;
 }
 
 function rectIn(value: unknown, columns: number, rows: number): Rect | undefined {

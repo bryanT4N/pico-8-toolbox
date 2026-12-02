@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { fitZoom, MAP_LEVELS, mapFitLevel, nearestLevel, zoomPercent } from '../src/view/zoom';
+import { fitZoom, MAP_LEVELS, mapFitLevel, MAX_ZOOM, nearestLevel, zoomPercent } from '../src/view/zoom';
 
 describe('zoom levels', () => {
   it('fits the largest whole number of device pixels per PICO-8 pixel, and 1 when even 1 does not fit', () => {
@@ -7,6 +7,13 @@ describe('zoom levels', () => {
     assert.equal(fitZoom({ width: 600, height: 560 }, sheet, 1), 4);
     assert.equal(fitZoom({ width: 600, height: 560 }, sheet, 1.5), 6);
     assert.equal(fitZoom({ width: 100, height: 100 }, sheet, 1), 1);
+  });
+
+  it('fits at most 16 device pixels per PICO-8 pixel, the most that Zoom in reaches and a saved zoom keeps', () => {
+    // A 2560 × 1440 CSS px content at dpr 2 would fit 22.
+    assert.equal(MAX_ZOOM, 16);
+    assert.equal(fitZoom({ width: 2560, height: 1440 }, { width: 128, height: 128 }, 2), 16);
+    assert.equal(fitZoom({ width: 2560, height: 1440 }, { width: 160, height: 205 }, 2), 14);
   });
 
   it('fits the map at the largest level whose width and height fit, and at 0.5 when none does', () => {

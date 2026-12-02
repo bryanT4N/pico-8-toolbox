@@ -641,7 +641,8 @@ svg {
 }
 
 /* In a low content a notice is tighter, and the frame of a missing label takes less room, then none, so that the steps,
-   the button and the note keep theirs. */
+   the button and the note keep theirs inside the padding. With the small frame the parts take about 300 px in English,
+   where the steps wrap most, so with the padding the frame keeps its place down to 340 px of content. */
 @container (height < 560px) {
   .notice {
     gap: 10px;
@@ -654,7 +655,7 @@ svg {
   }
 }
 
-@container (height < 440px) {
+@container (height < 340px) {
   .nframe {
     display: none;
   }
@@ -1299,4 +1300,9 @@ canvas {
 .labelcap {
   color: var(--fg2);
   font: 12px var(--mono);
+}
+
+/* The zoom of a label whose image has not loaded keeps its room in the header; label.ts says why. */
+.group.waiting {
+  visibility: hidden;
 }

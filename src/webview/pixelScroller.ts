@@ -1,11 +1,10 @@
 import type { ZoomSetting } from '../view/viewState';
-import { fitZoom } from '../view/zoom';
+import { fitZoom, MAX_ZOOM } from '../view/zoom';
 import { element } from './dom';
 
 type Point = { x: number; y: number };
 type Size = { width: number; height: number };
 
-const MAX_ZOOM = 16;
 // As on the map, the scroll is saved once it has been still this long.
 const SCROLL_SAVE_MS = 200;
 

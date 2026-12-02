@@ -90,12 +90,16 @@ export class LabelTab {
     this.scroller.dispose();
   }
 
-  // The fit leaves room for the caption under the picture.
+  // The fit leaves room for the caption under the picture. A picture without a size yet, an image that has not loaded,
+  // shows nothing, and no zoom; the zoom keeps its room in the header, since a header of another height would resize the
+  // content, which this layout follows, inside the ResizeObserver callback that may have called it.
   private layout(): void {
     const { input, picture } = this;
     if (!input || input.label.kind === 'none' || !picture || this.element.hidden) return;
     const { image } = picture;
     const size = image instanceof HTMLImageElement ? { width: image.naturalWidth, height: image.naturalHeight } : { width: image.width, height: image.height };
+    this.box.hidden = size.width === 0;
+    this.zoomTools.element.classList.toggle('waiting', size.width === 0);
     if (size.width === 0) return;
     const { state, dpr } = input;
     this.caption.textContent = format(this.strings.size, size.width, size.height);

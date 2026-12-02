@@ -22,7 +22,7 @@ async function loadP8Png(uri: vscode.Uri): Promise<LoadedCart> {
   try {
     bytes = await vscode.workspace.fs.readFile(uri);
   } catch (error) {
-    return { kind: 'notCart', message: readErrorMessage(error) };
+    return { kind: 'readError', message: readErrorMessage(error) };
   }
   const read = readP8Png(bytes);
   return read.kind === 'cart' ? { kind: 'cart', cart: read.cart, png: bytes } : { kind: 'notCart', message: notCartMessage(read) };
@@ -41,7 +41,7 @@ export async function loadCart(uri: vscode.Uri): Promise<LoadedCart> {
   try {
     text = await textOf(uri);
   } catch (error) {
-    return { kind: 'notCart', message: readErrorMessage(error) };
+    return { kind: 'readError', message: readErrorMessage(error) };
   }
   return loadP8({ getText: () => text });
 }

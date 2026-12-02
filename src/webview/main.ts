@@ -231,6 +231,15 @@ function disposeUi({ sprites, map, sfx, music, label }: Ui): void {
   for (const tab of [sprites, map, sfx, music, label]) tab.dispose();
 }
 
+// A file that is not a cart, or cannot be read, has no tabs to show: its notice takes the whole view.
+function showInstead(notice: NoticeView): void {
+  if (ui) disposeUi(ui);
+  ui = undefined;
+  shown = undefined;
+  toolsOf = undefined;
+  document.body.replaceChildren(noticePanel(notice));
+}
+
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && !event.defaultPrevented && ui && shown) change(() => clearSelection(state.tab));
 });
@@ -261,19 +270,18 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       break;
     }
     case 'notCart': {
-      if (ui) disposeUi(ui);
-      ui = undefined;
-      shown = undefined;
-      toolsOf = undefined;
       const { strings } = message;
-      document.body.replaceChildren(noticePanel({
+      showInstead({
         glyph: 'fileX',
         title: strings.notCartTitle,
         text: message.message,
         button: message.format === 'p8' ? { text: strings.openAsText, secondary: true, press: () => vscode.postMessage({ type: 'openAsText' }) } : undefined,
-      }));
+      });
       break;
     }
+    case 'readError':
+      showInstead({ glyph: 'warning', title: message.strings.readErrorTitle, text: message.message });
+      break;
     case 'reveal':
       open(message.target);
       break;

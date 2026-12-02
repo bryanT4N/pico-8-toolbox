@@ -156,13 +156,15 @@ export type StringKey =
   | 'labelUnreadable'
   | 'goToLine'
   | 'notCartTitle'
-  | 'openAsText';
+  | 'openAsText'
+  | 'readErrorTitle';
 
 export type WebviewStrings = Record<StringKey, string>;
 
 export type HostMessage =
   | { type: 'show'; data: ViewData; strings: WebviewStrings }
   | { type: 'notCart'; message: string; format: ViewData['format']; strings: WebviewStrings }
+  | { type: 'readError'; message: string; strings: WebviewStrings }
   | { type: 'reveal'; target: RevealTarget };
 
 // run, goToLine and openAsText come from the buttons of the empty label and of the notices; line counts from 1.

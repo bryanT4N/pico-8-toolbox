@@ -118,6 +118,7 @@ export function webviewStrings(): WebviewStrings {
     goToLine: vscode.l10n.t('Go to line {0}'),
     notCartTitle: vscode.l10n.t('This file isn\'t a PICO-8 cart'),
     openAsText: vscode.l10n.t('Open as text'),
+    readErrorTitle: vscode.l10n.t('This file can\'t be read'),
   };
 }
 

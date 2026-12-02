@@ -113,6 +113,7 @@
   "Go to line {0}": "跳到第 {0} 行",
   "This file isn't a PICO-8 cart": "这个文件不是 PICO-8 卡带",
   "Open as text": "作为文本打开",
+  "This file can't be read": "无法读取这个文件",
   "This part of the cart is not shown: line {0}, in {1}, does not have {2} characters.": "卡带的这一部分不显示：第 {0} 行（{1}）不是 {2} 个字符。",
   "This part of the cart is not shown: line {0}, in {1}, comes after the {2} rows of the section.": "卡带的这一部分不显示：第 {0} 行（{1}）在这一段的 {2} 行之后。",
   "This part of the cart is not shown: line {0}, in {1}, has a character other than 0–9 and a–v.": "卡带的这一部分不显示：第 {0} 行（{1}）含有 0–9 和 a–v 以外的字符。",

@@ -11,7 +11,7 @@ import type { ExportFormat } from '../src/pico8/export';
 import { CartSource, CartViewDeps, LoadedCart, showCartView } from '../src/view/cartView';
 import { CartPanels } from '../src/view/panels';
 import { HostMessage, RevealTarget, ViewMessage } from '../src/view/protocol';
-import { loadP8 } from '../src/view/providers';
+import { loadCart, loadP8 } from '../src/view/providers';
 import { RecentCarts } from '../src/view/recent';
 import { SharedRegionStore } from '../src/view/sharedRegion';
 import { basicCart, cartText, fixture } from './helpers';
@@ -123,13 +123,22 @@ describe('cart view host', () => {
     const read = (value: unknown) => new SharedRegionStore(memento({ [KEY]: value }).state).get(uri);
     assert.deepEqual(['bogus', 64, undefined, 'map', 'sprites'].map(read), ['undecided', 'undecided', 'undecided', 'map', 'sprites']);
   });
-  it('shows a load that fails as a message in the view, with the format of the file', async () => {
-    const fail = async () => { throw new Error('disk gone'); };
-    const views = [open(fail, memento().state), open(fail, memento().state, { format: 'p8png' })];
+  it('posts a file that cannot be read as readError, and a file that is not a cart as notCart with its format', async () => {
+    const gone = stubUri('/carts/gone.p8.png') as unknown as vscode.Uri;
+    disk.set(imageUri.toString(), Buffer.from('pico-8 cartridge'));
+    const views = [
+      open(() => loadCart(gone), memento().state, { format: 'p8png' }),
+      open(async () => { throw new Error('disk gone'); }, memento().state),
+      open(() => loadCart(imageUri), memento().state, { format: 'p8png' }),
+      open(async () => loadP8({ getText: () => 'hello\n' }), memento().state),
+    ];
     await flush();
-    assert.deepEqual(views.map(({ posted }) => posted.map(m => (m.type === 'notCart' ? [m.type, m.message, m.format] : [m.type]))), [
-      [['notCart', 'The file cannot be read: disk gone', 'p8']],
-      [['notCart', 'The file cannot be read: disk gone', 'p8png']]]);
+    const said = (m: HostMessage) => (m.type === 'readError' ? [m.type, m.message] : m.type === 'notCart' ? [m.type, m.message, m.format] : [m.type]);
+    assert.deepEqual(views.map(({ posted }) => posted.map(said)), [
+      [['readError', 'The file cannot be read: no file file:///carts/gone.p8.png']],
+      [['readError', 'The file cannot be read: disk gone']],
+      [['notCart', 'This file is not a PICO-8 cart image: it does not read as a PNG image.', 'p8png']],
+      [['notCart', 'This file is not a PICO-8 cart: its first line does not begin with "pico-8 cartridge".', 'p8']]]);
   });
   it('ignores every message other than ready, setShared, copy, run, goToLine and openAsText', async () => {
     const { stored, state } = memento();
@@ -319,13 +328,19 @@ describe('reveal in the cart view', () => {
     await flush();
     assert.deepEqual(shown(view.posted), [['show'], ['reveal', sfx8]]);
   });
-  it('forgets the pending target when the answer to ready says the file is not a cart', async () => {
-    const panels = new CartPanels();
-    panels.revealWhenReady(key, sfx8);
-    const view = open(async () => ({ kind: 'notCart' as const, message: 'not a cart' }), memento().state, { panels });
-    await flush();
-    assert.deepEqual(shown(view.posted), [['notCart']]);
-    assert.equal(panels.takePendingReveal(key), undefined);
+  it('forgets the pending target when the answer to ready says the file is not a cart or cannot be read', async () => {
+    const answers: [string, CartSource['load']][] = [
+      ['notCart', async () => ({ kind: 'notCart', message: 'not a cart' })],
+      ['readError', async () => ({ kind: 'readError', message: 'The file cannot be read: gone' })],
+    ];
+    for (const [type, load] of answers) {
+      const panels = new CartPanels();
+      panels.revealWhenReady(key, sfx8);
+      const view = open(load, memento().state, { panels });
+      await flush();
+      assert.deepEqual(shown(view.posted), [[type]]);
+      assert.equal(panels.takePendingReveal(key), undefined);
+    }
   });
   it('posts a target to a visible panel that has not sent ready, and drops the target that was waiting for ready', async () => {
     const panels = new CartPanels();
@@ -363,13 +378,13 @@ describe('Export from the title bar', () => {
       ['file:///carts/basic.p8', 'p8', 'bin', false],
       ['file:///carts/basic.p8.png', 'p8png', 'sheet', true]]);
   });
-  it('loads a .p8 or a .p8.png that cannot be read as a message that says why', async () => {
+  it('loads a .p8 or a .p8.png that cannot be read as a read error that says why', async () => {
     const loads: LoadedCart[] = [];
     const actions = { export: async (cart: Pick<CartSource, 'load'>) => { loads.push(await cart.load()); } };
     for (const file of ['/carts/gone.p8', '/carts/gone.p8.png']) await exportCommand(actions, stubUri(file) as unknown as vscode.Uri, 'html');
     assert.deepEqual(loads, [
-      { kind: 'notCart', message: 'The file cannot be read: no file file:///carts/gone.p8' },
-      { kind: 'notCart', message: 'The file cannot be read: no file file:///carts/gone.p8.png' }]);
+      { kind: 'readError', message: 'The file cannot be read: no file file:///carts/gone.p8' },
+      { kind: 'readError', message: 'The file cannot be read: no file file:///carts/gone.p8.png' }]);
   });
 });
 

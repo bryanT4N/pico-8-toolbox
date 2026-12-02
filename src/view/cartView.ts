@@ -10,7 +10,10 @@ import { SharedRegionStore } from './sharedRegion';
 import { readErrorMessage, unreadableNotice, webviewStrings } from './strings';
 import { buildViewData } from './viewData';
 
-export type LoadedCart = { kind: 'cart'; cart: Cart; png?: Uint8Array } | { kind: 'notCart'; message: string };
+export type LoadedCart =
+  | { kind: 'cart'; cart: Cart; png?: Uint8Array }
+  | { kind: 'notCart'; message: string }
+  | { kind: 'readError'; message: string };
 
 // The webview copies only the call shown in its info line, which is far shorter.
 const MAX_COPY = 200;
@@ -62,11 +65,10 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
   let latest = 0;
   const post = (message: HostMessage) => void webview.postMessage(message);
 
-  const notCart = (message: string, strings: WebviewStrings): HostMessage => ({ type: 'notCart', message, format: source.format, strings });
-
   const hostMessage = async (strings: WebviewStrings): Promise<HostMessage> => {
     const loaded = await source.load();
-    if (loaded.kind === 'notCart') return notCart(loaded.message, strings);
+    if (loaded.kind === 'notCart') return { type: 'notCart', message: loaded.message, format: source.format, strings };
+    if (loaded.kind === 'readError') return { type: 'readError', message: loaded.message, strings };
     const data = buildViewData({
       fileName: path.posix.basename(source.uri.path),
       cart: loaded.cart,
@@ -86,7 +88,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
     try {
       reply = await hostMessage(strings);
     } catch (error) {
-      reply = notCart(readErrorMessage(error), strings);
+      reply = { type: 'readError', message: readErrorMessage(error), strings };
     }
     if (disposed || request !== latest) return;
     post(reply);
