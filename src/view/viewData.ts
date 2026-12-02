@@ -1,8 +1,12 @@
-import { Cart, SharedRegion } from '../cart/cart';
+import { Cart, DataSection, firstUnreadable, GRAPHICS_SECTIONS, SharedRegion, SOUND_SECTIONS, Unreadable } from '../cart/cart';
 import { analyzeCart } from '../analysis/usage';
 import { LabelData, ViewData } from './protocol';
 
 const base64 = (bytes: Uint8Array) => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
+
+const NOTICE_GROUPS: [keyof ViewData['notices'], readonly DataSection[]][] = [
+  ['graphics', GRAPHICS_SECTIONS], ['sound', SOUND_SECTIONS], ['label', ['label']],
+];
 
 function labelOf(cart: Cart, png: Uint8Array | undefined): LabelData {
   if (png) return { kind: 'image', dataUri: 'data:image/png;base64,' + base64(png) };
@@ -10,14 +14,25 @@ function labelOf(cart: Cart, png: Uint8Array | undefined): LabelData {
   return cart.hasLabel ? { kind: 'unreadable' } : { kind: 'none' };
 }
 
-export function buildViewData(input: { fileName: string; cart: Cart; shared: SharedRegion; png?: Uint8Array; notices: ViewData['notices'] }): ViewData {
-  const { fileName, cart, shared, png, notices } = input;
+// Each group of sections with one that cannot be read gets the notice of the first such section.
+function noticesOf(cart: Cart, notice: (unreadable: Unreadable) => string): ViewData['notices'] {
+  const notices: ViewData['notices'] = {};
+  for (const [group, sections] of NOTICE_GROUPS) {
+    const unreadable = firstUnreadable(cart, sections);
+    if (unreadable) notices[group] = { text: notice(unreadable), line: unreadable.line };
+  }
+  return notices;
+}
+
+// This module never imports vscode, so notice, from the host, words the notice of a section in the language of VS Code.
+export function buildViewData(input: { fileName: string; cart: Cart; shared: SharedRegion; png?: Uint8Array; notice: (unreadable: Unreadable) => string }): ViewData {
+  const { fileName, cart, shared, png, notice } = input;
   return {
     fileName,
     format: cart.format,
     memory: base64(cart.memory),
     label: labelOf(cart, png),
-    notices,
+    notices: noticesOf(cart, notice),
     shared,
     analysis: analyzeCart(cart, shared),
   };

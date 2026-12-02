@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import type { Pico8Actions } from '../pico8/actions';
 import type { ExportFormat } from '../pico8/export';
 import type { CartSource } from '../view/cartView';
+import { showCode } from '../view/cartView';
 import { loadCart } from '../view/providers';
 import type { RecentCarts } from '../view/recent';
 import { activeTabUri, chooseIncluder } from './openCartView';
@@ -36,18 +37,6 @@ export async function exportCommand(actions: Pick<Pico8Actions, 'export'>, uri: 
   const format = target && cartFormat(target);
   if (target && format) return actions.export({ uri: target, format, load: () => loadCart(target) }, exportFormat);
   void vscode.window.showInformationMessage(vscode.l10n.t('Open a .p8 or .p8.png file to export it.'));
-}
-
-async function showCode(document: vscode.TextDocument): Promise<void> {
-  const key = document.uri.toString();
-  for (const group of vscode.window.tabGroups.all) {
-    const tab = group.tabs.find(t => t.input instanceof vscode.TabInputText && t.input.uri.toString() === key);
-    if (tab) {
-      await vscode.window.showTextDocument(document, { viewColumn: group.viewColumn });
-      return;
-    }
-  }
-  await vscode.window.showTextDocument(document, { viewColumn: vscode.ViewColumn.Beside });
 }
 
 export async function showCodeCommand(uri: vscode.Uri | undefined): Promise<void> {

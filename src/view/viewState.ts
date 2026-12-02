@@ -11,7 +11,7 @@ export type ZoomSetting = 'fit' | number;
 export type SfxFilter = 'all' | SfxState;
 
 // flag is the flag filter that Sprites and Map share. A map zoom is one of MAP_LEVELS, and null is the level nearest
-// 200 %. The scroll of the sprite sheet counts its pixels, and that of the map counts cells.
+// 200 %. The scroll of the sprite sheet and of the label counts their pixels, and that of the map counts cells.
 export interface ViewState {
   tab: TabId;
   flag: number | null;
@@ -19,7 +19,7 @@ export interface ViewState {
   map: { zoom: number | null; grid: boolean; selection?: Rect; highlight: number | null; scroll: { x: number; y: number } };
   sfx: { filter: SfxFilter; selection?: number };
   music: { selection?: MusicSelection };
-  label: { zoom: ZoomSetting };
+  label: { zoom: ZoomSetting; scroll: { x: number; y: number } };
 }
 
 const TABS: readonly TabId[] = ['sprites', 'map', 'sfx', 'music', 'label'];
@@ -33,7 +33,7 @@ export function defaultViewState(): ViewState {
     map: { zoom: null, grid: false, highlight: null, scroll: { x: 0, y: 0 } },
     sfx: { filter: 'all' },
     music: {},
-    label: { zoom: 'fit' },
+    label: { zoom: 'fit', scroll: { x: 0, y: 0 } },
   };
 }
 
@@ -105,6 +105,7 @@ export function parseViewState(saved: unknown): ViewState {
   if (selection) parsed.music.selection = selection;
 
   if (isZoom(label.zoom)) parsed.label.zoom = label.zoom;
+  parsed.label.scroll = scrollOffset(label.scroll);
   return parsed;
 }
 

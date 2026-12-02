@@ -19,7 +19,6 @@
   "Loop start": "循环开始",
   "Loop end": "循环结束",
   "Stop": "停止",
-  "This cart has no label. To capture one, run the cart in PICO-8, press CTRL-7, then save the cart.": "这个卡带没有标签。要截取标签，请在 PICO-8 中运行卡带，按 CTRL-7，然后保存卡带。",
   ", ": "、",
   " · ": "；",
   "Flag {0}": "标志 {0}",

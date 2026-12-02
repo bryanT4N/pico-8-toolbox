@@ -30,7 +30,6 @@ export function webviewStrings(): WebviewStrings {
     loopStart: vscode.l10n.t('Loop start'),
     loopEnd: vscode.l10n.t('Loop end'),
     stop: vscode.l10n.t('Stop'),
-    noLabel: vscode.l10n.t('This cart has no label. To capture one, run the cart in PICO-8, press CTRL-7, then save the cart.'),
     listSeparator: vscode.l10n.t(', '),
     factSeparator: vscode.l10n.t(' · '),
     flag: vscode.l10n.t('Flag {0}'),

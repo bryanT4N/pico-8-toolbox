@@ -5,9 +5,10 @@ import { FIRST_SHARED_SPRITE, spriteFlags, spritePixel } from '../cart/memory';
 import {
   ARROW_STEPS, clampCell, cornersRect, growSelection, moveSelection, rectCorners, selectionCorners, spriteBound, spriteSelectable,
 } from '../view/viewState';
-import { fitZoom, zoomPercent } from '../view/zoom';
+import { zoomPercent } from '../view/zoom';
 import { clamp, element, px } from './dom';
 import { DIM, GRID, PixelImage, ringWidth, scrollBoxIntoView, selectionRing, themeColour } from './draw';
+import { PixelScroller } from './pixelScroller';
 import { artTools, ArtTools } from './tools';
 
 export interface SpriteTabInput {
@@ -28,9 +29,6 @@ export interface SpriteTabEvents {
 }
 
 const SHEET = { width: 128, height: 128 };
-const MAX_ZOOM = 16;
-// As on the map, the scroll is saved once it has been still this long.
-const SCROLL_SAVE_MS = 200;
 const BOUNDARY_ROW = FIRST_SHARED_SPRITE >> 4;
 // The blue of a light theme is too dark to see on black art, so the boundary over the sheet is PICO-8 blue, with a
 // black line under it that shows on light art.
@@ -70,7 +68,7 @@ export class SpriteTab {
   private readonly content: HTMLElement;
   private readonly events: SpriteTabEvents;
   private readonly toolbar: ArtTools;
-  private readonly scroller = element('div', 'scroller');
+  private readonly scroller: PixelScroller;
   private readonly sheetbox = element('div', 'sheetbox');
   private readonly sheet = element('div', 'sheet');
   private readonly canvas = element('canvas');
@@ -81,11 +79,6 @@ export class SpriteTab {
   private readonly resize = new ResizeObserver(() => this.layout());
   private readonly onKey = (event: KeyboardEvent) => this.key(event);
   private input: SpriteTabInput | undefined;
-  // Device pixels per PICO-8 pixel, as shown.
-  private zoom = 1;
-  // CSS pixels per pixel of the sheet at the last layout, and none before the first.
-  private scale: number | undefined;
-  private scrollSave: ReturnType<typeof setTimeout> | undefined;
   private image: { memory: Uint8Array; canvas: HTMLCanvasElement } | undefined;
   private hatch: HTMLCanvasElement | undefined;
   private corners: Corners | undefined;
@@ -101,10 +94,11 @@ export class SpriteTab {
     this.toolbar = artTools(strings, {
       flag: flag => events.flag(flag),
       grid: grid => events.grid(grid),
-      zoomOut: () => events.zoom(Math.max(1, this.zoom - 1)),
-      zoomIn: () => events.zoom(Math.min(MAX_ZOOM, this.zoom + 1)),
+      zoomOut: () => events.zoom(this.scroller.zoomedOut()),
+      zoomIn: () => events.zoom(this.scroller.zoomedIn()),
       fit: () => events.zoom('fit'),
     });
+    this.scroller = new PixelScroller(this.sheet, scroll => events.scroll(scroll));
 
     const columns = element('div', 'colnums', ...Array.from({ length: 16 }, (_, x) => element('span', '', x.toString(16).toUpperCase())));
     const rows = element('div', 'rownums', ...Array.from({ length: 16 }, (_, y) => element('span', y >= BOUNDARY_ROW ? 'sh' : '', String(y * 16))));
@@ -113,11 +107,11 @@ export class SpriteTab {
     this.sheet.append(this.canvas, columns, rows);
     this.sheetbox.append(this.sheet);
     this.note.append(element('b', '', strings.boundaryTitle), this.noteText);
-    this.scroller.append(this.sheetbox, this.note);
+    this.scroller.element.append(this.sheetbox, this.note);
     this.hoverCell.hidden = true;
     this.tag.hidden = true;
     this.tag.setAttribute('aria-hidden', 'true');
-    this.element.append(this.scroller, this.hoverCell, this.tag);
+    this.element.append(this.scroller.element, this.hoverCell, this.tag);
 
     this.canvas.addEventListener('pointerdown', event => this.press(event));
     const release = () => {
@@ -138,13 +132,7 @@ export class SpriteTab {
       this.pointer = undefined;
       this.showHover();
     });
-    this.scroller.addEventListener('scroll', () => {
-      this.showHover();
-      clearTimeout(this.scrollSave);
-      this.scrollSave = setTimeout(() => {
-        if (this.scale) events.scroll({ x: this.scroller.scrollLeft / this.scale, y: this.scroller.scrollTop / this.scale });
-      }, SCROLL_SAVE_MS);
-    });
+    this.scroller.element.addEventListener('scroll', () => this.showHover());
     content.addEventListener('keydown', this.onKey);
     this.resize.observe(content);
   }
@@ -167,55 +155,36 @@ export class SpriteTab {
   dispose(): void {
     this.resize.disconnect();
     this.content.removeEventListener('keydown', this.onKey);
-    clearTimeout(this.scrollSave);
+    this.scroller.dispose();
   }
 
-  // The fit is the largest whole zoom at which the sheet and its numbers fit in the content.
+  // The fit is the largest whole zoom at which the sheet and its numbers, in the padding of its box, fit in the content.
+  // A change of zoom keeps the selection in view.
   private layout(): void {
     const input = this.input;
     if (!input || this.element.hidden) return;
-    const { scroller, sheet } = this;
-    const padding = getComputedStyle(this.sheetbox);
-    const area = {
-      width: scroller.clientWidth - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight),
-      height: scroller.clientHeight - parseFloat(padding.paddingTop) - parseFloat(padding.paddingBottom),
-    };
-    this.zoom = input.state.zoom === 'fit' ? fitZoom(area, SHEET, input.dpr) : input.state.zoom;
-    const scale = this.zoom / input.dpr, before = this.scale;
-    // The point of the sheet in the middle of the view, where a change of zoom keeps it when nothing is selected.
-    const middle = before !== undefined && before !== scale ? {
-      x: (scroller.scrollLeft + scroller.clientWidth / 2 - sheet.offsetLeft) / before,
-      y: (scroller.scrollTop + scroller.clientHeight / 2 - sheet.offsetTop) / before,
-    } : undefined;
-    this.scale = scale;
-    this.toolbar.show({ flag: input.flag, grid: input.state.grid, zoom: zoomPercent(this.zoom, input.dpr), fitting: input.state.zoom === 'fit' });
-    this.draw(input);
-    this.canvas.style.width = this.canvas.style.height = px(128 * scale);
-    sheet.style.setProperty('--cell', px(8 * scale));
-    if (before === undefined && input.state.zoom !== 'fit') {
-      // VS Code builds the view again when its tab is shown again, and the view opens where the sheet was scrolled.
-      scroller.scrollLeft = input.state.scroll.x * scale;
-      scroller.scrollTop = input.state.scroll.y * scale;
-    } else if (middle && input.state.selection) {
-      this.bringIntoView(input.state.selection);
-    } else if (middle) {
-      scroller.scrollLeft = sheet.offsetLeft + middle.x * scale - scroller.clientWidth / 2;
-      scroller.scrollTop = sheet.offsetTop + middle.y * scale - scroller.clientHeight / 2;
-    }
+    const { state, dpr } = input, { selection } = state;
+    this.scroller.layout({ zoom: state.zoom, room: this.scroller.room(this.sheetbox), size: SHEET, dpr, scroll: state.scroll }, scale => {
+      this.toolbar.show({ flag: input.flag, grid: state.grid, zoom: zoomPercent(this.scroller.zoom, dpr), fitting: state.zoom === 'fit' });
+      this.draw(input);
+      this.canvas.style.width = this.canvas.style.height = px(128 * scale);
+      this.sheet.style.setProperty('--cell', px(8 * scale));
+    }, selection ? () => this.bringIntoView(selection) : undefined);
     this.placeNote();
     this.showHover();
   }
 
   // Scrolls the least that brings a block of sprites into view, with the ring around it.
   private bringIntoView({ x, y, w, h }: Rect): void {
-    if (!this.scale || !this.input) return;
-    const size = 8 * this.scale, margin = (ringWidth(this.zoom) + 1) / this.input.dpr;
+    const { scale, zoom, element: scroller } = this.scroller;
+    if (!scale || !this.input) return;
+    const size = 8 * scale, margin = (ringWidth(zoom) + 1) / this.input.dpr;
     const { offsetLeft, offsetTop } = this.sheet;
-    scrollBoxIntoView(this.scroller, offsetLeft + x * size - margin, offsetTop + y * size - margin, w * size + 2 * margin, h * size + 2 * margin);
+    scrollBoxIntoView(scroller, offsetLeft + x * size - margin, offsetTop + y * size - margin, w * size + 2 * margin, h * size + 2 * margin);
   }
 
   private draw({ memory, shared, state, flag, dpr }: SpriteTabInput): void {
-    const canvas = this.canvas, size = 128 * this.zoom, cell = 8 * this.zoom;
+    const canvas = this.canvas, size = 128 * this.scroller.zoom, cell = 8 * this.scroller.zoom;
     if (canvas.width !== size) {
       canvas.width = size;
       canvas.height = size;
@@ -254,7 +223,7 @@ export class SpriteTab {
     if (state.selection) {
       const { x, y, w, h } = state.selection;
       const box = { x: x * cell, y: y * cell, w: w * cell, h: h * cell };
-      selectionRing(context, box, { width: size, height: size }, ringWidth(this.zoom), themeColour('--accent', '#0078d4'));
+      selectionRing(context, box, { width: size, height: size }, ringWidth(this.scroller.zoom), themeColour('--accent', '#0078d4'));
     }
   }
 
@@ -264,7 +233,7 @@ export class SpriteTab {
     note.hidden = false;
     note.style.left = px(sheet.offsetLeft + sheet.offsetWidth);
     note.style.top = px(sheet.offsetTop + sheet.offsetHeight / 2);
-    note.hidden = note.offsetLeft + note.offsetWidth > this.scroller.clientWidth;
+    note.hidden = note.offsetLeft + note.offsetWidth > this.scroller.element.clientWidth;
   }
 
   // The column and row under a point of the window, which may lie outside the sheet.

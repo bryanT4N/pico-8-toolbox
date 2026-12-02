@@ -35,18 +35,6 @@ export class PixelImage {
 
 export const paletteColour = (colour: number) => `#${PALETTE[colour].toString(16).padStart(6, '0')}`;
 
-export function paintScaled(target: HTMLCanvasElement, source: HTMLCanvasElement, zoom: number): CanvasRenderingContext2D {
-  const width = Math.round(source.width * zoom);
-  const height = Math.round(source.height * zoom);
-  if (target.width !== width) target.width = width;
-  if (target.height !== height) target.height = height;
-  const context = target.getContext('2d')!;
-  context.imageSmoothingEnabled = false;
-  context.clearRect(0, 0, width, height);
-  context.drawImage(source, 0, 0, width, height);
-  return context;
-}
-
 export function themeColour(variable: string, fallback: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(variable).trim() || fallback;
 }
@@ -86,13 +74,4 @@ export function scrollBoxIntoView(scroll: HTMLElement, left: number, top: number
   else if (left + width > scroll.scrollLeft + scroll.clientWidth) scroll.scrollLeft = left + width - scroll.clientWidth;
   if (top < scroll.scrollTop) scroll.scrollTop = top;
   else if (top + height > scroll.scrollTop + scroll.clientHeight) scroll.scrollTop = top + height - scroll.clientHeight;
-}
-
-export function zoomSelect(zooms: readonly number[], value: number, label: string, onChange: (zoom: number) => void): HTMLElement {
-  const wrapper = document.createElement('label');
-  const select = document.createElement('select');
-  for (const zoom of zooms) select.add(new Option(`${zoom}×`, String(zoom), false, zoom === value));
-  select.addEventListener('change', () => onChange(Number(select.value)));
-  wrapper.append(label + ' ', select);
-  return wrapper;
 }

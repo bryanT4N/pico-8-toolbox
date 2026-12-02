@@ -34,6 +34,8 @@ export class Hover {
   constructor(readonly contents: MarkdownString, readonly range?: Range) {}
 }
 
+export const TextEditorRevealType = { Default: 0, InCenter: 1, InCenterIfOutsideViewport: 2, AtTop: 3 };
+
 export class TabInputText {
   constructor(readonly uri: StubUri) {}
 }
@@ -43,6 +45,17 @@ export class TabInputCustom {
 }
 
 export interface StubDocument { uri: StubUri; getText(): string; isDirty?: boolean; save?(): Promise<boolean> }
+
+// A document of the text, with its lines as VS Code counts them: a text that ends in a line break has an empty last line.
+export function textDocument(uri: StubUri, text: string) {
+  const lines = text.split(/\r?\n/);
+  return {
+    uri,
+    getText: () => text,
+    lineCount: lines.length,
+    lineAt: (line: number) => ({ text: lines[line], range: new Range(line, 0, line, lines[line].length) }),
+  };
+}
 
 export interface Notification { kind: 'information' | 'warning' | 'error'; message: string; modal: boolean; items: string[] }
 
@@ -78,6 +91,7 @@ export const host = {
   settingWrites: [] as unknown[][],
   progress: [] as string[],
   shownDocuments: [] as { target: unknown; options: unknown }[],
+  revealed: [] as { range: unknown; type: unknown }[],
   quickPicks: [] as { items: readonly unknown[]; options: unknown }[],
   commands: new Map<string, (...args: unknown[]) => unknown>(),
   hoverProviders: [] as { selector: unknown; provider: unknown }[],
@@ -105,6 +119,7 @@ export function resetHost(): void {
   host.settingWrites = [];
   host.progress = [];
   host.shownDocuments = [];
+  host.revealed = [];
   host.quickPicks = [];
   host.commands.clear();
   host.hoverProviders = [];
@@ -135,6 +150,7 @@ const vscode = {
   TabInputCustom,
   TabInputText,
   ViewColumn: { Beside: -2 },
+  TextEditorRevealType,
   ConfigurationTarget: { Global: 1, Workspace: 2, WorkspaceFolder: 3 },
   ProgressLocation: { SourceControl: 1, Window: 10, Notification: 15 },
   Uri: {
@@ -192,6 +208,7 @@ const vscode = {
     showTextDocument: async (target: unknown, options?: unknown) => {
       if (host.openError) throw host.openError;
       host.shownDocuments.push({ target, options });
+      return { document: target, revealRange: (range: unknown, type: unknown) => { host.revealed.push({ range, type }); } };
     },
     withProgress: async (options: { title: string }, task: (progress: { report(value: unknown): void }) => Promise<unknown>) => {
       host.progress.push(options.title);

@@ -30,6 +30,15 @@
   --shared: var(--vscode-charts-blue, #59a4f9);
   --same-sprite: var(--vscode-editor-findMatchHighlightBackground, #ea5c0055);
   --same-sprite-line: var(--vscode-editor-findMatchHighlightBorder, var(--vscode-editor-findMatchBorder, var(--vscode-editorOverviewRuler-findMatchForeground, #d186167e)));
+  --raised: var(--vscode-input-background, #313131);
+  --warn: var(--vscode-editorWarning-foreground, #cca700);
+  --button: var(--vscode-button-background, #0078d4);
+  --button-fg: var(--vscode-button-foreground, #ffffff);
+  --button-hover: var(--vscode-button-hoverBackground, #026ec1);
+  --button-border: var(--vscode-button-border, #ffffff1a);
+  --button2: var(--vscode-button-secondaryBackground, #00000000);
+  --button2-fg: var(--vscode-button-secondaryForeground, #cccccc);
+  --button2-hover: var(--vscode-button-secondaryHoverBackground, #2b2b2b);
   --ui: var(--vscode-font-family, system-ui, sans-serif);
   --mono: var(--vscode-editor-font-family, monospace);
 }
@@ -501,9 +510,154 @@ svg {
   transform: translateY(-100%);
 }
 
+/* A notice takes the place of what cannot be shown: a tab whose section cannot be read, the label of a cart without one,
+   or the whole view of a file that is not a cart. Its texts wrap, inside a long path too. */
 .notice {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 32px;
+  line-height: 1.5;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.nglyph {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border: 1px solid var(--line2);
+  border-radius: 12px;
+  background: var(--raised);
+  color: var(--fg2);
+}
+
+.nglyph.warning {
+  color: var(--warn);
+}
+
+.ntitle {
   margin: 0;
-  padding: 12px;
+  color: var(--fg);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.ntext {
+  max-width: 300px;
+  margin: 0;
+  color: var(--fg2);
+}
+
+.nnote {
+  margin: 0;
+  color: var(--fg3);
+  font-size: 12px;
+}
+
+.nframe {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 168px;
+  height: 168px;
+  border: 1.5px dashed color-mix(in srgb, var(--fg) 25%, transparent);
+  border-radius: 6px;
+  color: var(--fg3);
+}
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  max-width: 300px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+
+.step {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.num {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--line2);
+  border-radius: 50%;
+  color: var(--fg);
+  font: 12px var(--mono);
+}
+
+/* The buttons of VS Code, in its colours. */
+.btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 4px 12px;
+  border: 1px solid var(--button-border);
+  border-radius: 4px;
+  background: var(--button);
+  color: var(--button-fg);
+  line-height: 16px;
+}
+
+.btn:hover {
+  background: var(--button-hover);
+}
+
+.btn.secondary {
+  background: var(--button2);
+  color: var(--button2-fg);
+}
+
+.btn.secondary:hover {
+  background: var(--button2-hover);
+}
+
+/* A ring of the focus colour would not show on a button of nearly that colour, so it goes outside, as in VS Code. */
+.btn:focus-visible {
+  outline-offset: 2px;
+}
+
+/* In a low content a notice is tighter, and the frame of a missing label takes less room, then none, so that the steps,
+   the button and the note keep theirs. */
+@container (height < 560px) {
+  .notice {
+    gap: 10px;
+    padding: 16px;
+  }
+
+  .nframe {
+    width: 96px;
+    height: 96px;
+  }
+}
+
+@container (height < 440px) {
+  .nframe {
+    display: none;
+  }
 }
 
 .pane {
@@ -511,41 +665,6 @@ svg {
   inset: 0;
   display: flex;
   flex-direction: column;
-}
-
-.controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 12px;
-  padding: 6px 12px;
-}
-
-select {
-  height: 24px;
-  padding: 0 4px;
-  border: 1px solid var(--line2);
-  border-radius: 4px;
-  background: var(--bg);
-  color: var(--fg);
-  font: inherit;
-}
-
-.scroll {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 0 12px 12px;
-  scrollbar-width: none;
-}
-
-.scroll::-webkit-scrollbar {
-  display: none;
-}
-
-.pane.label .scroll {
-  background: var(--well);
 }
 
 canvas {
@@ -1159,12 +1278,25 @@ canvas {
   }
 }
 
-.pane.label img {
-  display: block;
-  image-rendering: pixelated;
+.pane.label .scroller {
+  background: var(--well);
 }
 
-.pane.label .message {
-  margin: 0;
-  padding: 6px 0;
+/* label.ts fits the label in what the content leaves around it: the padding, the gap and the caption. */
+.labelbox {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin: auto;
+  padding: 20px;
+}
+
+.labelbox canvas {
+  box-shadow: 0 0 0 1px var(--line2), 0 12px 32px var(--shadow);
+}
+
+.labelcap {
+  color: var(--fg2);
+  font: 12px var(--mono);
 }

@@ -1,9 +1,10 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { Cart, DataSection, firstUnreadable, GRAPHICS_SECTIONS, isSharedRegion, SOUND_SECTIONS } from '../cart/cart';
+import { Cart, isSharedRegion } from '../cart/cart';
+import type { Pico8Actions } from '../pico8/actions';
 import { cartViewHtml } from './html';
 import { CartPanels } from './panels';
-import { HostMessage, ViewData, ViewMessage, WebviewStrings } from './protocol';
+import { HostMessage, ViewMessage, WebviewStrings } from './protocol';
 import { RecentCarts } from './recent';
 import { SharedRegionStore } from './sharedRegion';
 import { readErrorMessage, unreadableNotice, webviewStrings } from './strings';
@@ -26,18 +27,24 @@ export interface CartViewDeps {
   panels: CartPanels;
   shared: SharedRegionStore;
   recent: RecentCarts;
+  actions: Pick<Pico8Actions, 'run'>;
 }
 
-function noticesOf(cart: Cart): ViewData['notices'] {
-  const notices: ViewData['notices'] = {};
-  const groups: [keyof ViewData['notices'], readonly DataSection[]][] = [
-    ['graphics', GRAPHICS_SECTIONS], ['sound', SOUND_SECTIONS], ['label', ['label']],
-  ];
-  for (const [group, sections] of groups) {
-    const unreadable = firstUnreadable(cart, sections);
-    if (unreadable) notices[group] = unreadableNotice(unreadable);
-  }
-  return notices;
+// Shows the text of a .p8 in the group that has it open, else beside, with the selection in the middle of the view. A
+// tab finds the group, since a text that is open but not shown has no editor.
+export async function showCode(document: vscode.TextDocument, selection?: vscode.Range): Promise<void> {
+  const key = document.uri.toString();
+  const group = vscode.window.tabGroups.all.find(g => g.tabs.some(tab => tab.input instanceof vscode.TabInputText && tab.input.uri.toString() === key));
+  const viewColumn = group ? group.viewColumn : vscode.ViewColumn.Beside;
+  const editor = await vscode.window.showTextDocument(document, selection ? { viewColumn, selection } : { viewColumn });
+  // VS Code reveals the selection as it sees fit; Go to Line puts the line in the middle, and so does this.
+  if (selection) editor.revealRange(selection, vscode.TextEditorRevealType.InCenter);
+}
+
+// A line that the text no longer has, after an edit, is ignored.
+async function goToLine(uri: vscode.Uri, line: number): Promise<void> {
+  const document = await vscode.workspace.openTextDocument(uri);
+  if (line >= 1 && line <= document.lineCount) await showCode(document, document.lineAt(line - 1).range);
 }
 
 export function showCartView(panel: vscode.WebviewPanel, source: CartSource, deps: CartViewDeps): void {
@@ -55,15 +62,17 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
   let latest = 0;
   const post = (message: HostMessage) => void webview.postMessage(message);
 
+  const notCart = (message: string, strings: WebviewStrings): HostMessage => ({ type: 'notCart', message, format: source.format, strings });
+
   const hostMessage = async (strings: WebviewStrings): Promise<HostMessage> => {
     const loaded = await source.load();
-    if (loaded.kind === 'notCart') return { type: 'notCart', message: loaded.message, strings };
+    if (loaded.kind === 'notCart') return notCart(loaded.message, strings);
     const data = buildViewData({
       fileName: path.posix.basename(source.uri.path),
       cart: loaded.cart,
       shared: deps.shared.get(source.uri),
       png: loaded.png,
-      notices: noticesOf(loaded.cart),
+      notice: unreadableNotice,
     });
     return { type: 'show', data, strings };
   };
@@ -77,7 +86,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
     try {
       reply = await hostMessage(strings);
     } catch (error) {
-      reply = { type: 'notCart', message: readErrorMessage(error), strings };
+      reply = notCart(readErrorMessage(error), strings);
     }
     if (disposed || request !== latest) return;
     post(reply);
@@ -106,6 +115,17 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
           break;
         case 'copy':
           if (typeof message.text === 'string' && message.text.length <= MAX_COPY) void vscode.env.clipboard.writeText(message.text);
+          break;
+        // The same run as the Run of the title bar.
+        case 'run':
+          void deps.actions.run(source);
+          break;
+        // A .p8.png has no text to go to or to open.
+        case 'goToLine':
+          if (source.format === 'p8' && Number.isInteger(message.line)) void goToLine(source.uri, message.line);
+          break;
+        case 'openAsText':
+          if (source.format === 'p8') void vscode.commands.executeCommand('vscode.openWith', source.uri, 'default');
           break;
       }
     }),

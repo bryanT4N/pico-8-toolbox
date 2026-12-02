@@ -3,16 +3,24 @@ import { format } from '../view/describe';
 import { element, icon, IconName } from './dom';
 
 // Each tab that shows pixel art picks its own next zoom.
-export interface ArtToolEvents {
-  flag(flag: number | null): void;
-  grid(grid: boolean): void;
+export interface ZoomToolEvents {
   zoomOut(): void;
   zoomIn(): void;
   fit(): void;
 }
 
+export interface ArtToolEvents extends ZoomToolEvents {
+  flag(flag: number | null): void;
+  grid(grid: boolean): void;
+}
+
 // zoom is the text of the zoom level.
 export interface ArtToolState { flag: number | null; grid: boolean; zoom: string; fitting: boolean }
+
+export interface ZoomTools {
+  readonly element: HTMLElement;
+  show(zoom: string, fitting: boolean): void;
+}
 
 export interface ArtTools {
   readonly elements: HTMLElement[];
@@ -27,6 +35,24 @@ function iconButton(name: IconName, label: string, click: () => void): HTMLButto
   button.setAttribute('aria-label', label);
   button.addEventListener('click', click);
   return button;
+}
+
+// The zoom of a tab that shows pixel art: zoom out, the level, zoom in and Fit.
+export function zoomTools(strings: WebviewStrings, events: ZoomToolEvents): ZoomTools {
+  const level = element('span', 'zlvl');
+  const fit = element('button', 'tbtn', strings.fit);
+  fit.addEventListener('click', () => events.fit());
+  const group = element('div', 'group', iconButton('zoomOut', strings.zoomOut, () => events.zoomOut()), level,
+    iconButton('zoomIn', strings.zoomIn, () => events.zoomIn()), fit);
+  group.setAttribute('role', 'group');
+  group.setAttribute('aria-label', strings.zoom);
+  return {
+    element: group,
+    show(zoom, fitting) {
+      level.textContent = zoom;
+      fit.setAttribute('aria-pressed', String(fitting));
+    },
+  };
 }
 
 // The tools of the Sprites and the Map tabs: the flag filter, the grid and the zoom.
@@ -45,19 +71,14 @@ export function artTools(strings: WebviewStrings, events: ArtToolEvents): ArtToo
   flagGroup.setAttribute('role', 'group');
   flagGroup.setAttribute('aria-labelledby', label.id);
   const grid = iconButton('grid', strings.grid, () => events.grid(!shown?.grid));
-  const level = element('span', 'zlvl');
-  const fit = element('button', 'tbtn', strings.fit);
-  fit.addEventListener('click', () => events.fit());
-  const zoomOut = iconButton('zoomOut', strings.zoomOut, () => events.zoomOut());
-  const zoomIn = iconButton('zoomIn', strings.zoomIn, () => events.zoomIn());
+  const zoom = zoomTools(strings, events);
   return {
-    elements: [flagGroup, element('div', 'vsep'), grid, element('div', 'vsep'), element('div', 'group', zoomOut, level, zoomIn, fit)],
+    elements: [flagGroup, element('div', 'vsep'), grid, element('div', 'vsep'), zoom.element],
     show(state) {
       shown = state;
       flags.forEach((button, flag) => button.setAttribute('aria-pressed', String(state.flag === flag)));
       grid.setAttribute('aria-pressed', String(state.grid));
-      level.textContent = state.zoom;
-      fit.setAttribute('aria-pressed', String(state.fitting));
+      zoom.show(state.zoom, state.fitting);
     },
   };
 }

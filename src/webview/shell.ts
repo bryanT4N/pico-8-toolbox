@@ -17,15 +17,38 @@ export interface InfoEvents {
   copy(text: string): void;
 }
 
+// What cannot be shown, why, and the button that helps, if any.
+export interface NoticeView {
+  glyph: 'warning' | 'fileX';
+  title: string;
+  text: string;
+  button?: { text: string; secondary?: boolean; press(): void };
+}
+
 export interface Shell {
   readonly tools: HTMLElement;
   readonly content: HTMLElement;
   setTabs(active: TabId, counts: TabCounts): void;
+  showNotice(notice: NoticeView | undefined): void;
   showInfo(info: Info | undefined, events: InfoEvents): void;
   showShared(shared: SharedRegion | undefined): void;
 }
 
 const COPIED_MS = 1200;
+
+function noticeParts({ glyph, title, text, button }: NoticeView): HTMLElement[] {
+  const parts: HTMLElement[] = [element('div', `nglyph ${glyph}`, icon(glyph)), element('h2', 'ntitle', title), element('p', 'ntext', text)];
+  if (button) {
+    const node = element('button', button.secondary ? 'btn secondary' : 'btn', button.text);
+    node.addEventListener('click', () => button.press());
+    parts.push(node);
+  }
+  return parts;
+}
+
+export function noticePanel(notice: NoticeView): HTMLElement {
+  return element('div', 'notice', ...noticeParts(notice));
+}
 
 function sharedStatus(strings: WebviewStrings, pick: (shared: SharedRegion) => void) {
   const regionText: Record<SharedRegion, string> = { undecided: strings.sharedUndecided, sprites: strings.sharedSprites, map: strings.sharedMap };
@@ -79,7 +102,10 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
   });
   const tools = element('div', 'tools');
 
-  const content = element('div', 'content');
+  // A notice takes the place of a tab whose section cannot be read.
+  const notice = element('div', 'notice');
+  notice.hidden = true;
+  const content = element('div', 'content', notice);
   content.tabIndex = 0;
   content.setAttribute('role', 'tabpanel');
 
@@ -92,6 +118,7 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
   // The parts call the latest events, since an unchanged info line is not built again.
   let infoEvents: InfoEvents | undefined;
   let shownInfo = '';
+  let shownNotice = '';
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 
   const codeButton = (code: string) => {
@@ -150,6 +177,14 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
         count.textContent = n === undefined ? '' : String(n);
       }
       content.setAttribute('aria-labelledby', `tab-${active}`);
+    },
+    // As with the info line, a notice is built again only when it changes, which keeps the focus on its button.
+    showNotice(value) {
+      notice.hidden = value === undefined;
+      const key = JSON.stringify(value) ?? '';
+      if (key === shownNotice) return;
+      shownNotice = key;
+      notice.replaceChildren(...(value === undefined ? [] : noticeParts(value)));
     },
     // Building the line again would announce it again and drop the focus from a link in it.
     showInfo(value, events) {

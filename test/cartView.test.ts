@@ -1,5 +1,7 @@
 // The stub goes first, so that the glue below finds it in place of the vscode module.
-import { disk, EventEmitter, host, resetHost, StubDocument, stubUri, TabInputCustom, TabInputText, tabGroup } from './vscodeStub';
+import {
+  disk, EventEmitter, host, Range, resetHost, StubDocument, stubUri, TabInputCustom, TabInputText, tabGroup, TextEditorRevealType, textDocument,
+} from './vscodeStub';
 import * as assert from 'assert';
 import * as fs from 'fs';
 import type * as vscode from 'vscode';
@@ -15,9 +17,11 @@ import { SharedRegionStore } from '../src/view/sharedRegion';
 import { basicCart, cartText, fixture } from './helpers';
 
 const uri = stubUri('/carts/basic.p8') as unknown as vscode.Uri;
+const imageUri = stubUri('/carts/basic.p8.png') as unknown as vscode.Uri;
 const KEY = 'pico-8-toolbox.sharedRegion:' + uri.toString();
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const cartLoad = async () => ({ kind: 'cart' as const, cart: basicCart() });
+const noActions: CartViewDeps['actions'] = { run: async () => undefined };
 
 function memento(values: Record<string, unknown> = {}, options: { failUpdate?: boolean } = {}) {
   const stored = new Map(Object.entries(values));
@@ -32,8 +36,9 @@ function memento(values: Record<string, unknown> = {}, options: { failUpdate?: b
 }
 
 // Opens a cart view on a panel that records what the host posts and how often it is revealed, and sends ready from the
-// webview unless told not to.
-function open(load: CartSource['load'], state: vscode.Memento, options: { panels?: CartPanels; visible?: boolean; ready?: boolean } = {}) {
+// webview unless told not to. The view is of basic.p8, or of basic.p8.png when the format says so.
+interface OpenOptions { panels?: CartPanels; visible?: boolean; ready?: boolean; actions?: CartViewDeps['actions']; format?: CartSource['format'] }
+function open(load: CartSource['load'], state: vscode.Memento, options: OpenOptions = {}) {
   const receive = new EventEmitter<ViewMessage>();
   const viewState = new EventEmitter<void>();
   const disposed = new EventEmitter<void>();
@@ -60,8 +65,10 @@ function open(load: CartSource['load'], state: vscode.Memento, options: { panels
     panels: options.panels ?? new CartPanels(),
     shared: new SharedRegionStore(state),
     recent: new RecentCarts(),
+    actions: options.actions ?? noActions,
   };
-  const source: CartSource = { uri, format: 'p8', load, onDidChange: changed.event };
+  const format = options.format ?? 'p8';
+  const source: CartSource = { uri: format === 'p8' ? uri : imageUri, format, load, onDidChange: changed.event };
   showCartView(panel as unknown as vscode.WebviewPanel, source, deps);
   if (options.ready ?? true) receive.fire({ type: 'ready' });
   const activate = () => { panel.active = true; viewState.fire(); };
@@ -69,6 +76,21 @@ function open(load: CartSource['load'], state: vscode.Memento, options: { panels
 }
 
 const shown = (posted: HostMessage[]) => posted.map(m => (m.type === 'reveal' ? ['reveal', m.target] : [m.type]));
+
+// The rejections that nothing handled while the steps ran, which VS Code would log as errors of the extension.
+async function unhandledDuring(steps: () => void): Promise<unknown[]> {
+  const rejections: unknown[] = [];
+  const record = (reason: unknown) => { rejections.push(reason); };
+  process.on('unhandledRejection', record);
+  try {
+    steps();
+    await flush();
+    await flush();
+  } finally {
+    process.off('unhandledRejection', record);
+  }
+  return rejections;
+}
 
 describe('cart view host', () => {
   afterEach(resetHost);
@@ -101,19 +123,23 @@ describe('cart view host', () => {
     const read = (value: unknown) => new SharedRegionStore(memento({ [KEY]: value }).state).get(uri);
     assert.deepEqual(['bogus', 64, undefined, 'map', 'sprites'].map(read), ['undecided', 'undecided', 'undecided', 'map', 'sprites']);
   });
-  it('shows a load that fails as a message in the view', async () => {
-    const { posted } = open(async () => { throw new Error('disk gone'); }, memento().state);
+  it('shows a load that fails as a message in the view, with the format of the file', async () => {
+    const fail = async () => { throw new Error('disk gone'); };
+    const views = [open(fail, memento().state), open(fail, memento().state, { format: 'p8png' })];
     await flush();
-    assert.deepEqual(posted.map(m => [m.type, m.type === 'notCart' ? m.message : '']), [['notCart', 'The file cannot be read: disk gone']]);
+    assert.deepEqual(views.map(({ posted }) => posted.map(m => (m.type === 'notCart' ? [m.type, m.message, m.format] : [m.type]))), [
+      [['notCart', 'The file cannot be read: disk gone', 'p8']],
+      [['notCart', 'The file cannot be read: disk gone', 'p8png']]]);
   });
-  it('ignores every message other than ready, setShared and copy', async () => {
+  it('ignores every message other than ready, setShared, copy, run, goToLine and openAsText', async () => {
     const { stored, state } = memento();
-    const { posted, receive } = open(cartLoad, state);
+    const runs: unknown[] = [];
+    const { posted, receive } = open(cartLoad, state, { actions: { run: async cart => { runs.push(cart); } } });
     await flush();
     posted.length = 0;
-    for (const type of ['showCode', 'run', 'export', 'convert', 'bogus']) receive.fire({ type, format: 'html', text: 'spr(1, x, y)' } as unknown as ViewMessage);
+    for (const type of ['showCode', 'export', 'convert', 'bogus']) receive.fire({ type, format: 'html', text: 'spr(1, x, y)', line: 1 } as unknown as ViewMessage);
     await flush();
-    assert.deepEqual([posted, [...stored.keys()], host.clipboard], [[], [], []]);
+    assert.deepEqual([posted, [...stored.keys()], host.clipboard, runs, host.shownDocuments, host.executed], [[], [], [], [], [], []]);
   });
   it('copies the text of a copy message to the clipboard, and ignores one that is not a string of at most 200 characters', async () => {
     const { receive } = open(cartLoad, memento().state);
@@ -151,6 +177,53 @@ describe('cart view host', () => {
     receive.fire({ type: 'setShared', shared: 'map' });
     await flush();
     assert.deepEqual(posted.map(m => m.type === 'show' ? m.data.shared : m.type), ['undecided', 'undecided']);
+  });
+});
+
+describe('the buttons of the notices and the empty label', () => {
+  afterEach(resetHost);
+
+  it('runs the cart for a run message', async () => {
+    const runs: unknown[][] = [];
+    const actions: CartViewDeps['actions'] = { run: async cart => { runs.push([String(cart.uri), cart.format]); } };
+    const views = [open(cartLoad, memento().state, { actions }), open(cartLoad, memento().state, { actions, format: 'p8png' })];
+    await flush();
+    for (const view of views) view.receive.fire({ type: 'run' });
+    await flush();
+    assert.deepEqual(runs, [['file:///carts/basic.p8', 'p8'], ['file:///carts/basic.p8.png', 'p8png']]);
+  });
+  it('selects the line of a goToLine message in the text of a .p8, and ignores it for a .p8.png or a line outside the document', async () => {
+    const cart = stubUri('/carts/basic.p8');
+    // Line 4 has 129 digits, and the text ends in a line break, so that its last line, 5, is empty.
+    const document = textDocument(cart, cartText([['__gfx__', ['0'.repeat(129)]]]));
+    host.documents = [document];
+    host.tabGroups = [tabGroup(1, [new TabInputCustom(cart, 'pico-8-toolbox.cart')])];
+    const view = open(cartLoad, memento().state);
+    const image = open(cartLoad, memento().state, { format: 'p8png' });
+    await flush();
+    const rejected = await unhandledDuring(() => {
+      for (const line of [0, 6, 2.5, '4', undefined]) view.receive.fire({ type: 'goToLine', line } as unknown as ViewMessage);
+      image.receive.fire({ type: 'goToLine', line: 4 });
+    });
+    const ignored = [...host.shownDocuments];
+    view.receive.fire({ type: 'goToLine', line: 4 });
+    await flush();
+    host.tabGroups.push(tabGroup(3, [new TabInputText(cart)]));
+    view.receive.fire({ type: 'goToLine', line: 5 });
+    await flush();
+    const line4 = new Range(3, 0, 3, 129), line5 = new Range(4, 0, 4, 0);
+    assert.deepEqual([ignored, rejected], [[], []]);
+    assert.deepEqual(host.shownDocuments.map(({ target, options }) => [target === document, options]),
+      [[true, { viewColumn: -2, selection: line4 }], [true, { viewColumn: 3, selection: line5 }]]);
+    assert.deepEqual(host.revealed, [{ range: line4, type: TextEditorRevealType.InCenter }, { range: line5, type: TextEditorRevealType.InCenter }]);
+  });
+  it('reopens a .p8 in the text editor for openAsText', async () => {
+    const notCart = async () => ({ kind: 'notCart' as const, message: 'not a cart' });
+    const views = [open(notCart, memento().state), open(notCart, memento().state, { format: 'p8png' })];
+    await flush();
+    for (const view of views) view.receive.fire({ type: 'openAsText' });
+    await flush();
+    assert.deepEqual(host.executed, [['vscode.openWith', uri, 'default']]);
   });
 });
 

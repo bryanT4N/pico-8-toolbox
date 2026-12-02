@@ -1,15 +1,14 @@
-import type { HostMessage, RevealTarget, TabId, ViewData, ViewMessage, WebviewStrings } from '../view/protocol';
+import type { HostMessage, Notice, RevealTarget, TabId, ViewData, ViewMessage, WebviewStrings } from '../view/protocol';
 import type { Info, InfoTarget } from '../view/describe';
 import { mapTile } from '../cart/memory';
-import { describeCells, describeMusic, describeSfx, describeSprites } from '../view/describe';
+import { describeCells, describeMusic, describeSfx, describeSprites, format } from '../view/describe';
 import { dropStaleSelections, openTarget, parseViewState, TabCounts, tabCounts } from '../view/viewState';
-import { element } from './dom';
 import { fromBase64 } from './draw';
 import { LabelTab } from './label';
 import { MapTab } from './map';
 import { MusicTab } from './music';
 import { SfxTab } from './sfx';
-import { createShell, InfoEvents, Shell } from './shell';
+import { createShell, InfoEvents, noticePanel, NoticeView, Shell } from './shell';
 import { SpriteTab } from './sprites';
 
 interface VsCodeApi {
@@ -22,7 +21,6 @@ declare function acquireVsCodeApi(): VsCodeApi;
 
 interface Ui {
   shell: Shell;
-  notice: HTMLElement;
   sprites: SpriteTab;
   map: MapTab;
   sfx: SfxTab;
@@ -86,50 +84,71 @@ function buildUi(strings: WebviewStrings): Ui {
     select: n => change(() => { state.sfx.selection = n; }),
   });
   const music = new MusicTab(strings, shell.content, { select: selection => change(() => { state.music.selection = selection; }) });
-  const label = new LabelTab(strings, { zoom: state.label.zoom }, { zoom: zoom => change(() => { state.label.zoom = zoom; }) });
+  const label = new LabelTab(strings, shell.content, {
+    zoom: zoom => change(() => { state.label.zoom = zoom; }),
+    scroll: scroll => {
+      state.label.scroll = scroll;
+      save();
+    },
+    run: () => vscode.postMessage({ type: 'run' }),
+  });
   // The tabs stay in the page while hidden, since an element taken out of the page loses its scroll position.
-  const notice = element('p', 'notice');
-  shell.content.append(notice, sprites.element, map.element, sfx.element, music.element, label.element);
-  return { shell, notice, sprites, map, sfx, music, label };
+  shell.content.append(sprites.element, map.element, sfx.element, music.element, label.element);
+  return { shell, sprites, map, sfx, music, label };
+}
+
+// The notice of a section that cannot be read; the button shows its line in the text of a .p8, which a .p8.png lacks.
+function unreadable(title: string, notice: Notice | undefined, { data, strings }: Shown): NoticeView {
+  const line = notice?.line;
+  return {
+    glyph: 'warning',
+    title,
+    text: notice?.text ?? '',
+    button: line !== undefined && data.format === 'p8'
+      ? { text: format(strings.goToLine, line), press: () => vscode.postMessage({ type: 'goToLine', line }) } : undefined,
+  };
 }
 
 // The notice of the shown tab when its section cannot be read, or else the drawing of the tab. A tab is shown before it
 // draws, since a hidden element has no layout to scroll or to keep the middle of the map by.
-function tabView(ui: Ui, { data, memory }: Shown, scroll: { selection: boolean; highlight: boolean }): string | (() => void) {
+function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: boolean }): NoticeView | (() => void) {
+  const { data, memory, strings } = shown;
   const { graphics, sound } = data.analysis;
   switch (state.tab) {
     case 'sprites':
-      if (data.notices.graphics !== undefined || !graphics) return data.notices.graphics ?? '';
+      if (data.notices.graphics || !graphics) return unreadable(strings.graphicsUnreadable, data.notices.graphics, shown);
       return () => {
         ui.sprites.element.hidden = false;
         ui.sprites.render({ memory, shared: data.shared, state: state.sprites, flag: state.flag, dpr: devicePixelRatio });
         if (scroll.selection) ui.sprites.scrollToSelected();
       };
     case 'map':
-      if (data.notices.graphics !== undefined || !graphics) return data.notices.graphics ?? '';
+      if (data.notices.graphics || !graphics) return unreadable(strings.graphicsUnreadable, data.notices.graphics, shown);
       return () => {
         ui.map.element.hidden = false;
         ui.map.render({ memory, rows: graphics.mapRows, state: state.map, flag: state.flag, dpr: devicePixelRatio });
         if (scroll.highlight) ui.map.scrollToHighlight();
       };
     case 'sfx':
-      if (data.notices.sound !== undefined || !sound) return data.notices.sound ?? '';
+      if (data.notices.sound || !sound) return unreadable(strings.soundUnreadable, data.notices.sound, shown);
       return () => {
         ui.sfx.element.hidden = false;
         ui.sfx.render({ memory, sound, state: state.sfx, dpr: devicePixelRatio });
       };
     case 'music':
-      if (data.notices.sound !== undefined || !sound) return data.notices.sound ?? '';
+      if (data.notices.sound || !sound) return unreadable(strings.soundUnreadable, data.notices.sound, shown);
       return () => {
         ui.music.element.hidden = false;
         ui.music.render({ memory, sound, state: state.music });
       };
-    case 'label':
-      if (data.label.kind === 'unreadable') return data.notices.label ?? '';
+    case 'label': {
+      const label = data.label;
+      if (label.kind === 'unreadable') return unreadable(strings.labelUnreadable, data.notices.label, shown);
       return () => {
         ui.label.element.hidden = false;
-        ui.label.render({ label: data.label, zoom: state.label.zoom });
+        ui.label.render({ label, state: state.label, dpr: devicePixelRatio });
       };
+    }
   }
 }
 
@@ -140,7 +159,8 @@ function infoOf({ data, memory, strings }: Shown): Info | undefined {
     case 'map': return describeCells(state.map.selection, state.map.highlight, input);
     case 'sfx': return describeSfx(state.sfx.selection, input);
     case 'music': return describeMusic(state.music.selection, input);
-    case 'label': return undefined;
+    // The steps that the Label tab shows for a cart without a label leave the line nothing to add.
+    case 'label': return data.label.kind === 'none' ? undefined : { kind: 'hint', text: strings.labelHint };
   }
 }
 
@@ -153,17 +173,14 @@ function render(): void {
     toolsOf = state.tab;
     shell.tools.replaceChildren(...ui[state.tab].tools());
   }
-  for (const pane of [ui.notice, ui.sprites.element, ui.map.element, ui.sfx.element, ui.music.element, ui.label.element]) pane.hidden = true;
+  for (const pane of [ui.sprites.element, ui.map.element, ui.sfx.element, ui.music.element, ui.label.element]) pane.hidden = true;
   const scroll = { selection: scrollToSelection, highlight: scrollToHighlight };
   scrollToSelection = scrollToHighlight = false;
   const view = tabView(ui, shown, scroll);
-  const notice = typeof view === 'string' ? view : undefined;
-  if (notice !== undefined) {
-    ui.notice.hidden = false;
-    ui.notice.textContent = notice;
-  }
-  // A tab whose section cannot be read has nothing for its tools to act on.
-  shell.tools.hidden = notice !== undefined;
+  const notice = typeof view === 'function' ? undefined : view;
+  shell.showNotice(notice);
+  // A tab whose section cannot be read, and the Label tab of a cart without a label, have nothing for the tools to act on.
+  shell.tools.hidden = notice !== undefined || (state.tab === 'label' && shown.data.label.kind === 'none');
   shell.showInfo(notice === undefined ? infoOf(shown) : undefined, infoEvents);
   const showsShared = notice === undefined && (state.tab === 'sprites' || state.tab === 'map');
   shell.showShared(showsShared ? shown.data.shared : undefined);
@@ -243,13 +260,20 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       change(() => dropStaleSelections(state, data.analysis, data.shared));
       break;
     }
-    case 'notCart':
+    case 'notCart': {
       if (ui) disposeUi(ui);
       ui = undefined;
       shown = undefined;
       toolsOf = undefined;
-      document.body.replaceChildren(element('p', 'notice', message.message));
+      const { strings } = message;
+      document.body.replaceChildren(noticePanel({
+        glyph: 'fileX',
+        title: strings.notCartTitle,
+        text: message.message,
+        button: message.format === 'p8' ? { text: strings.openAsText, secondary: true, press: () => vscode.postMessage({ type: 'openAsText' }) } : undefined,
+      }));
       break;
+    }
     case 'reveal':
       open(message.target);
       break;

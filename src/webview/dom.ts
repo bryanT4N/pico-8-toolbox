@@ -34,6 +34,10 @@ const ICONS = {
   stop: { size: 12, box: 12, stroke: 1.3, shapes: [solid(rect(2.5, 2.5, 7, 7, 1))] },
   loopStart: { size: 12, box: 12, stroke: 1.3, shapes: [path('M2.5 2v8'), path('M5 6h5M7.5 3.5L10 6 7.5 8.5')] },
   loopEnd: { size: 12, box: 12, stroke: 1.3, shapes: [path('M9.5 2v8'), path('M7 6H2M4.5 3.5L2 6l2.5 2.5')] },
+  play: { size: 12, box: 12, stroke: 1, shapes: [solid(path('M3 1.5l7.5 4.5L3 10.5z'))] },
+  warning: { size: 28, box: 28, stroke: 1.8, shapes: [path('M14 4L26 24H2z'), path('M14 11v6M14 20.5v.5')] },
+  fileX: { size: 28, box: 28, stroke: 1.8, shapes: [path('M7 3h10l5 5v17H7z'), path('M17 3v5h5M11 15l6 6M17 15l-6 6')] },
+  camera: { size: 40, box: 40, stroke: 1.8, shapes: [rect(5, 11, 30, 21, 3), circle(20, 21.5, 6), path('M14 11l2.5-4h7l2.5 4')] },
 };
 
 export type IconName = keyof typeof ICONS;

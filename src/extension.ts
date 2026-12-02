@@ -15,7 +15,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const shared = new SharedRegionStore(context.workspaceState);
   const recent = new RecentCarts();
   const actions = new Pico8Actions();
-  const deps: CartViewDeps = { extensionUri: context.extensionUri, panels, shared, recent };
+  const deps: CartViewDeps = { extensionUri: context.extensionUri, panels, shared, recent, actions };
   context.subscriptions.push(
     panels,
     shared,

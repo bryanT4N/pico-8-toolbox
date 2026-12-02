@@ -29,13 +29,16 @@ export function isRevealTarget(value: unknown): value is RevealTarget {
 
 export type LabelData = { kind: 'indexes'; data: string } | { kind: 'image'; dataUri: string } | { kind: 'none' } | { kind: 'unreadable' };
 
+// Why a section cannot be read, and its line in the .p8, counted from 1.
+export type Notice = { text: string; line: number };
+
 // memory and the indexes of a label are base64.
 export interface ViewData {
   fileName: string;
   format: 'p8' | 'p8png';
   memory: string;
   label: LabelData;
-  notices: { graphics?: string; sound?: string; label?: string };
+  notices: { graphics?: Notice; sound?: Notice; label?: Notice };
   shared: SharedRegion;
   analysis: CartAnalysis;
 }
@@ -66,7 +69,6 @@ export type StringKey =
   | 'loopStart'
   | 'loopEnd'
   | 'stop'
-  | 'noLabel'
   | 'listSeparator'
   | 'factSeparator'
   | 'flag'
@@ -160,10 +162,14 @@ export type WebviewStrings = Record<StringKey, string>;
 
 export type HostMessage =
   | { type: 'show'; data: ViewData; strings: WebviewStrings }
-  | { type: 'notCart'; message: string; strings: WebviewStrings }
+  | { type: 'notCart'; message: string; format: ViewData['format']; strings: WebviewStrings }
   | { type: 'reveal'; target: RevealTarget };
 
+// run, goToLine and openAsText come from the buttons of the empty label and of the notices; line counts from 1.
 export type ViewMessage =
   | { type: 'ready' }
   | { type: 'setShared'; shared: SharedRegion }
-  | { type: 'copy'; text: string };
+  | { type: 'copy'; text: string }
+  | { type: 'run' }
+  | { type: 'goToLine'; line: number }
+  | { type: 'openAsText' };
