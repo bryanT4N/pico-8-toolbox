@@ -32,7 +32,9 @@ function exportCart() {
 
 const mode = process.env.FAKE_PICO8;
 if (cart === '-run') {
-  fs.writeFileSync('ran.json', JSON.stringify(process.argv.slice(2)));
+  // A test reads ran.json as soon as it exists, so it is written under another name and renamed when complete.
+  fs.writeFileSync('ran.json.part', JSON.stringify(process.argv.slice(2)));
+  fs.renameSync('ran.json.part', 'ran.json');
 } else if (mode === 'cannotload') {
   console.log('could not load ' + cart);
   process.exitCode = 1;
