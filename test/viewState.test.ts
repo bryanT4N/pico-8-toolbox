@@ -25,7 +25,7 @@ describe('saved view state', () => {
     };
     const defaults = defaultViewState();
     assert.deepStrictEqual(parseViewState(damaged), { ...defaults, tab: 'map', map: { ...defaults.map, scroll: { x: 0, y: 2 } } });
-    assert.deepStrictEqual(parseViewState({ sprites: { zoom: 0 }, label: { zoom: 17 } }), defaults);
+    assert.deepStrictEqual(parseViewState({ tab: 'code', flag: 1.5, sprites: { zoom: 0 }, map: { zoom: '2' }, label: { zoom: 17 } }), defaults);
   });
 
   it('drops a selection that does not fit the sheet or the map, and a pattern outside 0–63', () => {

@@ -2,7 +2,7 @@
 import './vscodeStub';
 import * as assert from 'assert';
 import { Cart, SharedRegion } from '../src/cart/cart';
-import { MUSIC, SFX, SFX_SIZE } from '../src/cart/memory';
+import { FLAGS, MAP, MUSIC, SFX, SFX_SIZE } from '../src/cart/memory';
 import { analyzeCart } from '../src/analysis/usage';
 import { describeCells, DescribeInput, describeMusic, describeSfx, describeSprites, InfoPart, InfoTarget, ranges } from '../src/view/describe';
 import { webviewStrings } from '../src/view/strings';
@@ -56,6 +56,19 @@ describe('the info line', () => {
     });
     assert.deepStrictEqual(describeCells(one(0, 0), null, design), {
       kind: 'item', title: 'Cell 0, 0', parts: [text('sprite 0, drawn as empty')], code: 'mget(0, 0)',
+    });
+    const cart = designCart();
+    cart.memory[FLAGS] = 1;
+    cart.memory[MAP + 5] = 5;
+    const input = inputOf(cart);
+    assert.deepStrictEqual(describeSprites(one(0, 0), input), {
+      kind: 'item',
+      title: 'Sprite 0',
+      parts: [text('x 0, y 0'), text('map() leaves cells with sprite 0 empty'), { kind: 'flags', text: 'flags', flags: [0] }],
+      code: 'spr(0, x, y)',
+    });
+    assert.deepStrictEqual(describeSprites(one(5, 0), input), {
+      kind: 'item', title: 'Sprite 5', parts: [text('x 40, y 0'), text('empty'), link('1 map cell', { tab: 'map', highlight: 5 })], code: 'spr(5, x, y)',
     });
   });
 
@@ -246,6 +259,17 @@ describe('the info line', () => {
     };
     assert.deepStrictEqual([last(8), last(11)], [text('loop start'), text('loop end')]);
     assert.deepStrictEqual(describeMusic({ kind: 'pattern', pattern: 30 }, design), { kind: 'item', title: 'Pattern 30', parts: [text('empty')] });
+  });
+
+  it('lists only the muted channels of a pattern that has every channel off and is not empty', () => {
+    const cart = designCart();
+    cart.memory.set([0x69, 0x6a, 0x43, 0x44], MUSIC + 20 * 4);
+    assert.deepStrictEqual(describeMusic({ kind: 'pattern', pattern: 20 }, inputOf(cart)), {
+      kind: 'item',
+      title: 'Pattern 20',
+      parts: [text('channel 0 muted (SFX 41)'), text('channel 1 muted (SFX 42)'), text('channel 2 muted (SFX 3)'), text('channel 3 muted (SFX 4)')],
+      code: 'music(20)',
+    });
   });
 
   it('gives a hint for each tab when nothing is selected', () => {
