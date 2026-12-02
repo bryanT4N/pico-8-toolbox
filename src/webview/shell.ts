@@ -39,10 +39,17 @@ export interface Shell {
 
 const COPIED_MS = 1200;
 
-// The steps that make the tools smaller, in this order, while they overflow their row: the SFX state chips drop their
-// names, the Flags label goes, and Fit shows its icon in place of its word. Then comes the tab's own step, and last
-// TIGHT, which narrows the gaps between the groups of tools and the flag buttons, and drops the separators.
-const TOOL_STEPS = ['f-names', 'f-label', 'f-fit'] as const;
+// The steps that make the tabs smaller, in this order, while they overflow their row: they leave out their icons, their
+// padding narrows, and their counts go, which stay in their tooltips and labels.
+const TAB_STEPS = ['tabs-compact', 'tabs-narrow', 'tabs-no-counts'] as const;
+
+// The steps that make the tools smaller, in this order, while they overflow their row, each with what it acts on: the
+// SFX state chips drop their names, the Flags label goes, and Fit shows its icon in place of its word. Then comes the
+// tab's own step, and last TIGHT, which narrows the gaps between the groups of tools and the flag buttons, and drops the
+// separators. A step with nothing to act on in the tools of the shown tab is not taken: the steps before the tab's own
+// one are measured against the fit it kept from an earlier render, so on Music, whose tools none of them acts on, they
+// would come and go from one render to the next.
+const TOOL_STEPS = [['f-names', '.chip .cname'], ['f-label', '.group.flags .glabel'], ['f-fit', '.fitbtn']] as const;
 const TIGHT = 'f-tight';
 
 function noticeParts({ glyph, title, text, button }: NoticeView): HTMLElement[] {
@@ -120,7 +127,7 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
     button.setAttribute('role', 'tab');
     button.addEventListener('click', () => events.tab(id));
     tabList.append(button);
-    return { id, button, count };
+    return { id, name, button, count };
   });
   const tools = element('div', 'tools');
 
@@ -231,14 +238,16 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
     }
   };
 
-  // The tabs leave out their icons, and keep their names and counts, where they do not fit their row.
   const fitTools = (tabStep?: () => void) => {
-    head.classList.remove('tabs-compact');
-    if (overflows(tabList)) head.classList.add('tabs-compact');
-    tools.classList.remove(...TOOL_STEPS, TIGHT);
-    for (const step of TOOL_STEPS) {
+    head.classList.remove(...TAB_STEPS);
+    for (const step of TAB_STEPS) {
+      if (!overflows(tabList)) break;
+      head.classList.add(step);
+    }
+    tools.classList.remove(...TOOL_STEPS.map(([step]) => step), TIGHT);
+    for (const [step, target] of TOOL_STEPS) {
       if (!overflows(tools)) break;
-      tools.classList.add(step);
+      if (tools.querySelector(target)) tools.classList.add(step);
     }
     // The tab's own step shows all it can again before it fits.
     tabStep?.();
@@ -249,11 +258,18 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
     tools,
     content,
     setTabs(active, counts) {
-      for (const { id, button, count } of tabs) {
+      for (const { id, name, button, count } of tabs) {
         button.setAttribute('aria-selected', String(id === active));
         const n = id === 'map' || id === 'label' ? undefined : counts[id];
         count.hidden = n === undefined;
         count.textContent = n === undefined ? '' : String(n);
+        if (n === undefined) {
+          button.removeAttribute('title');
+          button.removeAttribute('aria-label');
+        } else {
+          button.title = format(strings.pair, name, n);
+          button.setAttribute('aria-label', button.title);
+        }
       }
       content.setAttribute('aria-labelledby', `tab-${active}`);
     },

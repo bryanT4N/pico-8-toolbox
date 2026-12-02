@@ -93,8 +93,7 @@ svg {
 
 /* The header: the tabs on one row and the tools of the shown tab on a second, from the left, each a line that never
    wraps, so that the header has one height on every tab. From 960 px across, the tools share the row of the tabs, at its
-   right. shell.ts makes the tools smaller, step by step, until they fit their row, and leaves out the icons of the tabs
-   where the tabs do not fit theirs. */
+   right. shell.ts makes the tabs and the tools smaller, step by step, until they fit their rows. */
 .vhead {
   flex: none;
   display: flex;
@@ -133,7 +132,17 @@ svg {
   color: var(--fg);
 }
 
+/* The steps of the tabs in shell.ts, in their order. At 4 px of padding every tab is still at least 24 px across, the
+   smallest target WCAG asks for, and the names of two tabs stay 10 px apart, as far as the groups of tools. */
 .tabs-compact .tab > svg {
+  display: none;
+}
+
+.tabs-narrow .tab {
+  padding: 0 4px;
+}
+
+.tabs-no-counts .tab .n {
   display: none;
 }
 
