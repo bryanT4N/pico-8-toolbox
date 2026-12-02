@@ -29,9 +29,9 @@ function songText(preview: Extract<HoverPreview, { kind: 'music' }>): string | u
   const song = preview.song;
   if (!song) return undefined;
   if (song.first === song.last) {
-    return song.loops ? vscode.l10n.t('Song: pattern {0}, loops', song.first) : vscode.l10n.t('Song: pattern {0}, stops', song.first);
+    return song.loopTo !== null ? vscode.l10n.t('Song: pattern {0}, loops', song.first) : vscode.l10n.t('Song: pattern {0}, stops', song.first);
   }
-  return song.loops
+  return song.loopTo !== null
     ? vscode.l10n.t('Song: patterns {0}–{1}, loops', song.first, song.last)
     : vscode.l10n.t('Song: patterns {0}–{1}, stops', song.first, song.last);
 }

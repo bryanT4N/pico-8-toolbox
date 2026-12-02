@@ -2,7 +2,9 @@ import { MUSIC } from '../cart/memory';
 
 export interface Pattern { channels: number[]; loopStart: boolean; loopEnd: boolean; stop: boolean }
 
-export interface Song { first: number; last: number; starts: number[]; loops: boolean }
+// loopTo is the pattern that the loop end sends playback back to, and null when playback stops; null rather than
+// undefined, since the cart view receives the analysis as JSON, which drops a key whose value is undefined.
+export interface Song { first: number; last: number; starts: number[]; loopTo: number | null }
 
 export function patternAt(memory: Uint8Array, pattern: number): Pattern {
   const at = MUSIC + pattern * 4;
@@ -62,7 +64,8 @@ export function detectSongs(memory: Uint8Array): Song[] {
     const seen = new Set<number>();
     let p: number | undefined = s;
     while (p !== undefined && !seen.has(p)) { seen.add(p); p = nextPattern(memory, p); }
-    ranges.push({ first: Math.min(...seen), last: Math.max(...seen), starts: [s], loops: p !== undefined });
+    // Playback that does not stop comes back to a pattern it has played, the one that its loop end sends it to.
+    ranges.push({ first: Math.min(...seen), last: Math.max(...seen), starts: [s], loopTo: p ?? null });
   }
   ranges.sort((a, b) => a.first - b.first);
   const songs: Song[] = [];
@@ -71,7 +74,7 @@ export function detectSongs(memory: Uint8Array): Song[] {
     if (last && r.first <= last.last) {
       last.last = Math.max(last.last, r.last);
       last.starts = [...last.starts, ...r.starts].sort((a, b) => a - b);
-      last.loops ||= r.loops;
+      last.loopTo ??= r.loopTo;
     } else songs.push({ ...r, starts: [...r.starts] });
   }
   return songs;

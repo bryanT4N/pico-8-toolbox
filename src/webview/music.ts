@@ -20,7 +20,7 @@ export function songTitle(index: number, song: Song, strings: WebviewStrings): s
 export function songFacts(index: number, sound: SoundAnalysis, strings: WebviewStrings): string[] {
   const instruments = sound.songInstruments[index];
   return [
-    sound.songs[index].loops ? strings.loops : strings.stops,
+    sound.songs[index].loopTo !== null ? strings.loops : strings.stops,
     format(strings.songSfx, sound.songSfx[index].join(strings.listSeparator)),
     instruments.length > 0 ? format(strings.instruments, instruments.join(strings.listSeparator)) : strings.noInstruments,
   ];

@@ -17,7 +17,7 @@ describe('cart analysis', () => {
   });
   it('lists the sfx and instruments of each song of basic.p8', () => {
     const sound = analyzeCart(basicCart(), 'undecided').sound!;
-    assert.deepEqual(sound.songs.map(s => [s.first, s.last, s.loops]), [[0, 2, true], [4, 4, false], [60, 63, false]]);
+    assert.deepStrictEqual(sound.songs.map(s => [s.first, s.last, s.loopTo]), [[0, 2, 0], [4, 4, null], [60, 63, null]]);
     assert.deepEqual(sound.songSfx, [[4, 8], [4, 10], [4, 10]]);
     assert.deepEqual(sound.songInstruments, [[1, 2], [], []]);
   });

@@ -3,7 +3,7 @@ import type { CartAnalysis, GraphicsAnalysis, SfxState, SoundAnalysis } from '..
 import type { MusicSelection, Rect, StringKey, WebviewStrings } from './protocol';
 import { FIRST_SHARED_SPRITE, mapTile, spriteFlags, spritePixel } from '../cart/memory';
 import { isEmptySfx, sfxHeader, sfxLoop } from '../analysis/sfx';
-import { channelOn, channelSfx, isDefaultPattern, nextPattern, patternAt, Song, songOf } from '../analysis/music';
+import { channelOn, channelSfx, isDefaultPattern, patternAt, Song, songOf } from '../analysis/music';
 
 // A link to the map opens it with every cell of the sprite highlighted.
 export type InfoTarget =
@@ -190,30 +190,14 @@ export function songChannels(memory: Uint8Array, song: Song): { on: number[]; mu
   return { on, muted: on.filter(channel => off[channel].length > 0).map(channel => ({ channel, patterns: off[channel] })) };
 }
 
-// The pattern that playback goes back to at the loop end, from the first start of the song whose playback loops.
-// Playback from every start stops when the song does not loop.
-function loopTarget(memory: Uint8Array, song: Song): number | undefined {
-  for (const start of song.starts) {
-    const seen = new Set<number>();
-    let p: number | undefined = start;
-    while (p !== undefined && !seen.has(p)) {
-      seen.add(p);
-      p = nextPattern(memory, p);
-    }
-    if (p !== undefined) return p;
-  }
-  return undefined;
-}
-
 function describeSong(index: number, sound: SoundAnalysis, { memory, strings }: DescribeInput): Info {
   const song = sound.songs[index];
   const span = patternsText(Array.from({ length: song.last - song.first + 1 }, (_, i) => song.first + i), strings);
-  const back = loopTarget(memory, song);
   const { on, muted } = songChannels(memory, song);
   const sfx = sound.songSfx[index];
   const instruments = sound.songInstruments[index];
   const parts = [
-    text(back === undefined ? format(strings.thenStops, span) : format(strings.thenBack, span, back)),
+    text(song.loopTo === null ? format(strings.thenStops, span) : format(strings.thenBack, span, song.loopTo)),
     text(on.length === 1 ? format(strings.channelOnly, on[0]) : format(strings.channelMany, ranges(on, strings.listSeparator))),
     ...muted.map(({ channel, patterns }) => text(format(strings.channelMutedIn, channel, patternsText(patterns, strings)))),
     link(format(strings.sfxList, sfx.join(strings.listSeparator)), { tab: 'sfx', sfx: sfx[0] }),

@@ -38,7 +38,7 @@ describe('hover previews', () => {
     const wave = previewFor(cart, call('sfx', 0), 'undecided') as { png: unknown; waveform: boolean; speed: number };
     assert.deepEqual([wave.png, wave.waveform, wave.speed], [undefined, true, 1]);
     assert.deepEqual(previewFor(cart, call('music', 1), 'undecided'),
-      { kind: 'music', pattern: 1, off: false, song: { first: 0, last: 2, starts: [0], loops: true } });
+      { kind: 'music', pattern: 1, off: false, song: { first: 0, last: 2, starts: [0], loopTo: 0 } });
     assert.deepEqual(previewFor(cart, call('music', 3), 'undecided'), { kind: 'music', pattern: 3, off: true, song: undefined });
     const deaf = { ...cart, unreadable: [{ section: 'music' as const, line: 400, reason: 'length' as const }] };
     assert.deepEqual(previewFor(deaf, call('sfx', 8), 'undecided'), { kind: 'unreadable', section: 'music', line: 400 });
