@@ -45,7 +45,7 @@ describe('manifest', () => {
     assert.deepEqual(pkg.contributes.menus['pico-8-toolbox.export'].map((m: any) => m.group), ['1_export@1', '1_export@2', '1_export@3', '1_export@4']);
     assert.deepEqual(matched(LUA), ['game.p8.lua', 'GAME.LUA']);
   });
-  it('offers the exports and Show Code in the command palette only where the title bar has them', () => {
+  it('keeps Show in Cart View out of the command palette and offers Run and the exports there for a cart in the active editor, Convert only for a .p8.png, the .p8.png export only for a .p8 and Show Code only in the cart view of a .p8, in any case', () => {
     assert.deepEqual(pkg.contributes.menus.commandPalette, [
       { command: 'pico-8-toolbox.showInCartView', when: 'false' },
       { command: 'pico-8-toolbox.run', when: CART },
