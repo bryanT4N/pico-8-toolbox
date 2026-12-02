@@ -54,7 +54,7 @@ Pointing at a sprite shows its number. A click selects a sprite, and a drag sele
 
 ### Map
 
-The Map tab draws the map with its sprites, between rulers that number the columns and the rows. Cells of sprite 0 stay black, since `map()` does not draw sprite 0. The tools are those of Sprites. The flag filter dims the cells whose sprite lacks the flag, and Fit picks the largest zoom step that shows the whole map, or the smallest step where none does. The view moves over the map in these ways:
+The Map tab draws the map with its sprites, between rulers that number the columns and the rows. Cells of sprite 0 stay black, since `map()` does not draw sprite 0. The tools are those of Sprites. The flag filter dims the cells whose sprite lacks the flag. Fit picks the largest zoom step that shows the whole map, or the smallest step where none does. The view moves over the map in these ways:
 
 - The wheel and the trackpad scroll the map. Ctrl with the wheel zooms one step around the pointer.
 - A drag with the middle button, or with the left button while Space is held, pans the map.
@@ -106,7 +106,7 @@ PICO-8 does not report a data line that lacks the form it writes. It reads an un
 
 ## Previews in code
 
-Pointing at the number in a call such as `spr(1, x, y)`, `sfx(8)` or `music(0)` shows a preview with the title and the facts that the info line of the cart view gives for the same item. The preview of a sprite adds the sprite enlarged, and that of a sound effect adds the graph of its notes, which a waveform instrument does not have. For `music`, a number at which a song starts gives the song, and any other number gives the pattern.
+Pointing at the number in a call such as `spr(1, x, y)`, `sfx(8)` or `music(0)` shows a preview of the item it names. The preview gives the title and the facts of the item's info line in the cart view. The preview of a sprite adds the sprite enlarged, and that of a sound effect adds the graph of its notes, which a waveform instrument does not have. For `music`, a number at which a song starts gives the song, and any other number gives the pattern.
 
 The number must be the first argument and a literal: decimal, or hexadecimal or binary with `0x` or `0b`. A number above 255 for `spr`, or above 63 for `sfx` and `music`, gets no preview. Each preview has a Show in Cart View link, which opens the cart view and selects the item. A sprite from 128 to 255 while the shared memory is set to Map, and a call into a section that cannot be read, get a note in place of the preview, with no link. Previews read the current text of the cart, unsaved changes included.
 
@@ -134,7 +134,7 @@ On macOS and Linux, PICO-8 Toolbox knows only the usual places above, and its us
 
 ### Run
 
-Run in PICO-8 starts PICO-8 with the cart. It is in the editor title bar of the cart view and of the text editor of a `.p8` file, in the Explorer context menu of `.p8` and `.p8.png` files, and in the Command Palette while the active editor shows a `.p8` or `.p8.png` file. The Label tab of a cart without a label also offers it. On a `.lua` file, the title bar has it while PICO-8 Toolbox is active, and it runs the cart that includes the file, chosen as Open Cart View chooses it. PICO-8 reads the cart and the files it includes from the disk. When any of them has unsaved changes, PICO-8 Toolbox first asks to save them (Save All and Run).
+Run in PICO-8 starts PICO-8 with the cart. It is in the editor title bar of the cart view and of the text editor of a `.p8` file, and in the Explorer context menu of `.p8` and `.p8.png` files. The Command Palette offers it while the active editor shows a `.p8` or `.p8.png` file, and the Label tab of a cart without a label offers it as a button. On a `.lua` file, the title bar has it while PICO-8 Toolbox is active. There it runs the cart that includes the file, chosen as Open Cart View chooses it. PICO-8 reads the cart and the files it includes from the disk. When any of them has unsaved changes, PICO-8 Toolbox first asks to save them (Save All and Run).
 
 ### Export
 
@@ -157,7 +157,7 @@ On Windows, PICO-8 cannot open a cart whose path has characters outside ASCII, s
 
 ### Convert
 
-Convert to .p8 turns a `.p8.png` into a `.p8`. It is in the More Actions menu (…) of the title bar of a `.p8.png`'s cart view, in the Explorer context menu of `.p8.png` files, and in the Command Palette while the active editor shows a `.p8.png` file. PICO-8 converts the cart, and PICO-8 Toolbox writes the result to `<name>.p8` beside the `.p8.png` and opens it. When `<name>.p8` exists, PICO-8 Toolbox asks whether to replace it or to save the result under another name (Save As…). It does not replace a `.p8` that is open with unsaved changes; that file must be saved or closed first.
+Convert to .p8 turns a `.p8.png` into a `.p8`. It is in the More Actions menu (…) of the title bar of a `.p8.png`'s cart view and in the Explorer context menu of `.p8.png` files. The Command Palette offers it while the active editor shows a `.p8.png` file. PICO-8 converts the cart, and PICO-8 Toolbox writes the result to `<name>.p8` beside the `.p8.png` and opens it. When `<name>.p8` exists, PICO-8 Toolbox asks whether to replace it or to save the result under another name (Save As…). It does not replace a `.p8` that is open with unsaved changes; that file must be saved or closed first.
 
 ## Settings
 
