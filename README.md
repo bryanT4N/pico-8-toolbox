@@ -6,7 +6,7 @@ PICO-8 Toolbox is a Visual Studio Code extension for PICO-8 carts and the compan
 
 Version 0.1.0 does not edit carts. The files of an export or a conversion are made by PICO-8, and open documents are saved before a run or an export only when the user agrees.
 
-The interface is in English, and in Simplified Chinese when that is the display language of VS Code.
+PICO-8 Toolbox needs VS Code 1.90 or later. Its interface is in English, and in Simplified Chinese when that is the display language of VS Code.
 
 ## Cart view
 

@@ -24,6 +24,12 @@ function matched(when: string): string[] {
 }
 
 describe('manifest', () => {
+  it('needs VS Code 1.90 or later, the first release whose editor title bars show the actions of a cart view in a group without the focus', () => {
+    // Before 1.90 customEditors.ts bound activeCustomEditorId to the global context, from the focused editor only, so
+    // Run, Export and Show Code left the title bar of a cart view beside a focused text editor; microsoft/vscode#213398,
+    // in 1.90.0, gives each editor group its own value. A lower engine needs other when clauses for those actions.
+    assert.equal(pkg.engines.vscode, '^1.90.0');
+  });
   it('offers the cart view for .p8 as an option and opens .p8.png in it by default', () => {
     assert.deepEqual(pkg.contributes.customEditors.map((e: any) => [e.viewType, e.selector, e.priority]), [
       ['pico-8-toolbox.cart', [{ filenamePattern: '*.p8' }], 'option'],
