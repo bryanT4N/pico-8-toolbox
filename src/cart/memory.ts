@@ -50,6 +50,11 @@ export function spriteFlags(memory: Uint8Array, sprite: number): number {
   return memory[FLAGS + sprite];
 }
 
+export function blankSprite(memory: Uint8Array, sprite: number): boolean {
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) if (spritePixel(memory, sprite, x, y) !== 0) return false;
+  return true;
+}
+
 export function mapTile(memory: Uint8Array, column: number, row: number): number {
   return row < 32
     ? memory[MAP + row * 128 + column]

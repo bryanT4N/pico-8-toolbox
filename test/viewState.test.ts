@@ -1,5 +1,19 @@
 import * as assert from 'assert';
-import { defaultViewState, parseViewState, ViewState } from '../src/view/viewState';
+import { Cart, DataSection, SharedRegion, Unreadable } from '../src/cart/cart';
+import { FLAGS, SHARED } from '../src/cart/memory';
+import { analyzeCart } from '../src/analysis/usage';
+import type { InfoTarget } from '../src/view/describe';
+import type { Rect, RevealTarget } from '../src/view/protocol';
+import { defaultViewState, dropStaleSelections, openTarget, parseViewState, tabCounts, ViewState } from '../src/view/viewState';
+import { designCart } from './helpers';
+
+function stateWith(change: (state: ViewState) => void): ViewState {
+  const state = defaultViewState();
+  change(state);
+  return state;
+}
+
+const one = (x: number, y: number) => ({ x, y, w: 1, h: 1 });
 
 describe('saved view state', () => {
   it('gives the defaults for no state, a value that is not an object, and the milestone 1 state', () => {
@@ -42,5 +56,94 @@ describe('saved view state', () => {
     assert.deepStrictEqual(selections({ x: 0.5, y: 0, w: 1, h: 1 }, { x: 0, y: 0, w: 1 }, { kind: 'song', song: 1.5 }),
       [undefined, undefined, undefined]);
     assert.deepStrictEqual(parseViewState({ sfx: { selection: 64 } }).sfx, { filter: 'all' });
+  });
+});
+
+describe('a target of a link or of a hover in code', () => {
+  const selected = () => stateWith(state => {
+    state.sprites.selection = { x: 0, y: 0, w: 2, h: 2 };
+    state.map.selection = one(5, 30);
+    state.sfx.selection = 9;
+    state.music.selection = { kind: 'song', song: 0 };
+  });
+  const after = (change: (state: ViewState) => void) => {
+    const state = selected();
+    change(state);
+    return state;
+  };
+  const opened = (target: InfoTarget | RevealTarget) => after(state => openTarget(state, target));
+
+  it('opens the tab of the target and selects what it names, and leaves the other selections', () => {
+    assert.deepStrictEqual(opened({ tab: 'sprites', sprite: 37 }), after(s => { s.tab = 'sprites'; s.sprites.selection = one(5, 2); }));
+    assert.deepStrictEqual(opened({ tab: 'sprites', sprite: 255 }), after(s => { s.tab = 'sprites'; s.sprites.selection = one(15, 15); }));
+    assert.deepStrictEqual(opened({ tab: 'map', highlight: 18 }), after(s => { s.tab = 'map'; s.map.highlight = 18; }));
+    assert.deepStrictEqual(opened({ tab: 'sfx', sfx: 6 }), after(s => { s.tab = 'sfx'; s.sfx.selection = 6; }));
+    assert.deepStrictEqual(opened({ tab: 'music', selection: { kind: 'song', song: 1 } }), after(s => { s.tab = 'music'; s.music.selection = { kind: 'song', song: 1 }; }));
+  });
+
+  it('opens the pattern that a hover names as a pattern selection in Music', () => {
+    assert.deepStrictEqual(opened({ tab: 'music', pattern: 4 }), after(s => { s.tab = 'music'; s.music.selection = { kind: 'pattern', pattern: 4 }; }));
+  });
+});
+
+describe('selections the cart no longer has', () => {
+  // designCart has three songs.
+  const after = (shared: SharedRegion, change: (state: ViewState) => void, cart: Cart = designCart()) => {
+    const state = stateWith(change);
+    dropStaleSelections(state, analyzeCart(cart, shared), shared);
+    return state;
+  };
+
+  it('drops a song past the last song of the cart, and keeps the songs and patterns it has', () => {
+    const music = (selection: ViewState['music']['selection']) => after('undecided', s => { s.music.selection = selection; }).music.selection;
+    assert.deepStrictEqual([music({ kind: 'song', song: 2 }), music({ kind: 'song', song: 3 }), music({ kind: 'pattern', pattern: 63 })],
+      [{ kind: 'song', song: 2 }, undefined, { kind: 'pattern', pattern: 63 }]);
+  });
+
+  it('drops a map selection that reaches past the last row of the map, 31, or 63 while the shared region is the map', () => {
+    const map = (shared: SharedRegion, selection: Rect) => after(shared, s => { s.map.selection = selection; }).map.selection;
+    assert.deepStrictEqual([map('undecided', { x: 0, y: 30, w: 4, h: 2 }), map('sprites', one(127, 31))], [{ x: 0, y: 30, w: 4, h: 2 }, one(127, 31)]);
+    assert.deepStrictEqual([map('undecided', { x: 0, y: 31, w: 1, h: 2 }), map('sprites', one(0, 32))], [undefined, undefined]);
+    assert.deepStrictEqual([map('map', { x: 0, y: 31, w: 1, h: 2 }), map('map', one(0, 63))], [{ x: 0, y: 31, w: 1, h: 2 }, one(0, 63)]);
+  });
+
+  it('drops a sprite selection that reaches rows 8–15 and a highlight of sprite 128 or more while the shared region is the map', () => {
+    const sprites = (shared: SharedRegion, selection: Rect) => after(shared, s => { s.sprites.selection = selection; }).sprites.selection;
+    const highlight = (shared: SharedRegion, sprite: number) => after(shared, s => { s.map.highlight = sprite; }).map.highlight;
+    assert.deepStrictEqual([sprites('map', { x: 0, y: 6, w: 2, h: 2 }), sprites('map', { x: 0, y: 7, w: 1, h: 2 }), sprites('map', one(3, 8))],
+      [{ x: 0, y: 6, w: 2, h: 2 }, undefined, undefined]);
+    assert.deepStrictEqual([sprites('undecided', one(3, 8)), sprites('sprites', { x: 0, y: 7, w: 1, h: 2 })], [one(3, 8), { x: 0, y: 7, w: 1, h: 2 }]);
+    assert.deepStrictEqual([highlight('map', 127), highlight('map', 128), highlight('map', 255)], [127, null, null]);
+    assert.deepStrictEqual([highlight('undecided', 200), highlight('sprites', 128)], [200, 128]);
+  });
+
+  it('keeps the song and the map selection while their section cannot be read, since there is nothing to check them against', () => {
+    const unreadable: Unreadable[] = [{ section: 'map', line: 40, reason: 'length' }, { section: 'music', line: 50, reason: 'character' }];
+    const state = after('undecided', s => { s.music.selection = { kind: 'song', song: 7 }; s.map.selection = one(0, 40); }, { ...designCart(), unreadable });
+    assert.deepStrictEqual([state.music.selection, state.map.selection], [{ kind: 'song', song: 7 }, one(0, 40)]);
+  });
+});
+
+describe('the counts of the tabs', () => {
+  const counts = (cart: Cart, shared: SharedRegion) => tabCounts(cart.memory, analyzeCart(cart, shared), shared);
+
+  it('counts the sprites with a pixel or a flag, the sfx that are not empty and the songs', () => {
+    // designCart draws sprites 3, 18, 32, 33, 48 and 49; sprite 5 gets a flag and no pixel.
+    const cart = designCart();
+    cart.memory[FLAGS + 5] = 0x10;
+    assert.deepStrictEqual(counts(cart, 'undecided'), { sprites: 7, sfx: 9, music: 3 });
+  });
+
+  it('leaves out sprites 128–255 while the shared region is the map, since they are map data there', () => {
+    const cart = designCart();
+    cart.memory[SHARED + 8] = 0x70;
+    cart.memory[FLAGS + 200] = 1;
+    assert.deepStrictEqual([counts(cart, 'undecided').sprites, counts(cart, 'sprites').sprites, counts(cart, 'map').sprites], [8, 8, 6]);
+  });
+
+  it('gives no count for a section that cannot be read', () => {
+    const unreadable = (section: DataSection): Cart => ({ ...designCart(), unreadable: [{ section, line: 3, reason: 'length' }] });
+    assert.deepStrictEqual(counts(unreadable('gff'), 'undecided'), { sprites: undefined, sfx: 9, music: 3 });
+    assert.deepStrictEqual(counts(unreadable('sfx'), 'undecided'), { sprites: 6, sfx: undefined, music: undefined });
   });
 });

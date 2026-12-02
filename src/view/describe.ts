@@ -1,7 +1,7 @@
 import type { SharedRegion } from '../cart/cart';
 import type { CartAnalysis, GraphicsAnalysis, SfxState, SfxUsage, SoundAnalysis } from '../analysis/usage';
 import type { MusicSelection, Rect, StringKey, WebviewStrings } from './protocol';
-import { FIRST_SHARED_SPRITE, mapTile, spriteFlags, spritePixel } from '../cart/memory';
+import { blankSprite, FIRST_SHARED_SPRITE, mapTile, spriteFlags } from '../cart/memory';
 import { isEmptySfx, sfxHeader, sfxLoop } from '../analysis/sfx';
 import { channelOn, channelSfx, isDefaultPattern, patternAt, Song, songOf } from '../analysis/music';
 
@@ -57,11 +57,6 @@ function flagsPart(flags: number[], strings: WebviewStrings): InfoPart {
 
 function patternsText(patterns: readonly number[], strings: WebviewStrings): string {
   return format(patterns.length === 1 ? strings.patternOne : strings.patternMany, ranges(patterns, strings.listSeparator));
-}
-
-export function blankSprite(memory: Uint8Array, sprite: number): boolean {
-  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) if (spritePixel(memory, sprite, x, y) !== 0) return false;
-  return true;
 }
 
 // Sprite 0 and an empty sprite say what they are rather than which flags and map cells they lack.

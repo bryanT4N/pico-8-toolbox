@@ -1,5 +1,8 @@
-import type { SfxState } from '../analysis/usage';
-import type { MusicSelection, Rect, TabId } from './protocol';
+import type { SharedRegion } from '../cart/cart';
+import type { CartAnalysis, SfxState } from '../analysis/usage';
+import type { InfoTarget } from './describe';
+import type { MusicSelection, Rect, RevealTarget, TabId } from './protocol';
+import { blankSprite, FIRST_SHARED_SPRITE, spriteFlags } from '../cart/memory';
 import { MAP_LEVELS } from './zoom';
 
 // A number is device pixels per PICO-8 pixel, 1–16.
@@ -101,4 +104,56 @@ export function parseViewState(saved: unknown): ViewState {
 
   if (isZoom(label.zoom)) parsed.label.zoom = label.zoom;
   return parsed;
+}
+
+// The shared sprites are map rows 32–63 when the shared region is the map.
+export function spriteSelectable(sprite: number, shared: SharedRegion): boolean {
+  return shared !== 'map' || sprite < FIRST_SHARED_SPRITE;
+}
+
+// A link in the info line or a hover in code opens the tab it names and selects its sprite, sfx, song or pattern there;
+// a link to the map highlights every cell of a sprite.
+export function openTarget(state: ViewState, target: InfoTarget | RevealTarget): void {
+  state.tab = target.tab;
+  switch (target.tab) {
+    case 'sprites':
+      state.sprites.selection = { x: target.sprite % 16, y: target.sprite >> 4, w: 1, h: 1 };
+      break;
+    case 'map':
+      state.map.highlight = target.highlight;
+      break;
+    case 'sfx':
+      state.sfx.selection = target.sfx;
+      break;
+    case 'music':
+      state.music.selection = 'pattern' in target ? { kind: 'pattern', pattern: target.pattern } : target.selection;
+      break;
+  }
+}
+
+// A new setting of the shared region, a shorter map or fewer songs can leave a saved selection on something the cart
+// no longer shows, and describe would read past the end of the analysis. A section that cannot be read has no analysis
+// to check its selections against, and keeps them.
+export function dropStaleSelections(state: ViewState, { graphics, sound }: CartAnalysis, shared: SharedRegion): void {
+  const { sprites, map, music } = state;
+  if (music.selection?.kind === 'song' && sound && music.selection.song >= sound.songs.length) music.selection = undefined;
+  if (map.selection && graphics && map.selection.y + map.selection.h > graphics.mapRows) map.selection = undefined;
+  if (shared !== 'map') return;
+  if (sprites.selection && sprites.selection.y + sprites.selection.h > FIRST_SHARED_SPRITE >> 4) sprites.selection = undefined;
+  if (map.highlight !== null && !spriteSelectable(map.highlight, shared)) map.highlight = null;
+}
+
+export interface TabCounts { sprites?: number; sfx?: number; music?: number }
+
+// A section that cannot be read has no count.
+export function tabCounts(memory: Uint8Array, { graphics, sound }: CartAnalysis, shared: SharedRegion): TabCounts {
+  let sprites = 0;
+  for (let sprite = 0; sprite < 256; sprite++) {
+    if (spriteSelectable(sprite, shared) && (spriteFlags(memory, sprite) !== 0 || !blankSprite(memory, sprite))) sprites++;
+  }
+  return {
+    sprites: graphics ? sprites : undefined,
+    sfx: sound?.sfx.filter(usage => usage.state !== 'empty').length,
+    music: sound?.songs.length,
+  };
 }

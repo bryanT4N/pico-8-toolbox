@@ -1,19 +1,14 @@
 import type { SharedRegion } from '../cart/cart';
 import type { Rect, WebviewStrings } from '../view/protocol';
-import type { ZoomSetting } from '../view/viewState';
 import { FIRST_SHARED_SPRITE, spriteFlags, spritePixel } from '../cart/memory';
 import { format } from '../view/describe';
+import { spriteSelectable, ZoomSetting } from '../view/viewState';
 import { outline, paintScaled, PixelImage, scrollBoxIntoView, themeColour, zoomSelect } from './draw';
 
 const SPRITE_ZOOMS: readonly number[] = [2, 3, 4, 6, 8];
 const DEFAULT_ZOOM = 4;
 
 const zoomOf = (zoom: ZoomSetting) => (zoom === 'fit' ? DEFAULT_ZOOM : zoom);
-
-// The shared sprites are map rows 32–63 when the shared region is the map.
-export function spriteSelectable(sprite: number, shared: SharedRegion): boolean {
-  return shared !== 'map' || sprite < FIRST_SHARED_SPRITE;
-}
 
 export interface SpriteTabInput {
   memory: Uint8Array;

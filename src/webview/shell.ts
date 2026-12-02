@@ -1,10 +1,9 @@
 import type { SharedRegion } from '../cart/cart';
 import type { TabId, WebviewStrings } from '../view/protocol';
 import type { Info, InfoPart, InfoTarget } from '../view/describe';
+import type { TabCounts } from '../view/viewState';
 import { format } from '../view/describe';
 import { element, icon } from './dom';
-
-export interface TabCounts { sprites?: number; sfx?: number; music?: number }
 
 export interface ShellEvents {
   tab(tab: TabId): void;

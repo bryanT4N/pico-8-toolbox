@@ -1,16 +1,16 @@
-import type { HostMessage, TabId, ViewData, ViewMessage, WebviewStrings } from '../view/protocol';
+import type { HostMessage, RevealTarget, TabId, ViewData, ViewMessage, WebviewStrings } from '../view/protocol';
 import type { Info, InfoTarget } from '../view/describe';
-import { FIRST_SHARED_SPRITE, mapTile, spriteFlags } from '../cart/memory';
-import { blankSprite, describeCells, describeMusic, describeSfx, describeSprites } from '../view/describe';
-import { parseViewState } from '../view/viewState';
+import { mapTile } from '../cart/memory';
+import { describeCells, describeMusic, describeSfx, describeSprites } from '../view/describe';
+import { dropStaleSelections, openTarget, parseViewState, TabCounts, tabCounts } from '../view/viewState';
 import { element } from './dom';
 import { fromBase64 } from './draw';
 import { LabelTab } from './label';
 import { MapTab } from './map';
 import { MusicTab } from './music';
 import { SfxTab } from './sfx';
-import { createShell, InfoEvents, Shell, TabCounts } from './shell';
-import { SpriteTab, spriteSelectable } from './sprites';
+import { createShell, InfoEvents, Shell } from './shell';
+import { SpriteTab } from './sprites';
 
 interface VsCodeApi {
   postMessage(message: ViewMessage): void;
@@ -71,31 +71,6 @@ function buildUi(strings: WebviewStrings): Ui {
   const notice = element('p', 'notice');
   shell.content.append(notice, sprites.element, map.element, sfx.element, music.element, label.element);
   return { shell, notice, sprites, map, sfx, music, label };
-}
-
-// A section that cannot be read has no count.
-function tabCounts({ analysis: { graphics, sound }, shared }: ViewData, memory: Uint8Array): TabCounts {
-  let sprites = 0;
-  for (let sprite = 0; sprite < 256; sprite++) {
-    if (spriteSelectable(sprite, shared) && (spriteFlags(memory, sprite) !== 0 || !blankSprite(memory, sprite))) sprites++;
-  }
-  return {
-    sprites: graphics ? sprites : undefined,
-    sfx: sound?.sfx.filter(usage => usage.state !== 'empty').length,
-    music: sound?.songs.length,
-  };
-}
-
-// A new setting of the shared region, a shorter map or fewer songs can leave a saved selection on something the cart
-// no longer shows, and describe would read past the end of the analysis.
-function dropStaleSelections({ analysis: { graphics, sound }, shared }: ViewData): void {
-  const { sprites, map, music } = state;
-  if (music.selection?.kind === 'song' && sound && music.selection.song >= sound.songs.length) music.selection = undefined;
-  if (map.selection && graphics && map.selection.y + map.selection.h > graphics.mapRows) map.selection = undefined;
-  if (shared !== 'map') return;
-  const firstSharedRow = FIRST_SHARED_SPRITE >> 4;
-  if (sprites.selection && sprites.selection.y + sprites.selection.h > firstSharedRow) sprites.selection = undefined;
-  if (map.highlight !== null && map.highlight >= FIRST_SHARED_SPRITE) map.highlight = null;
 }
 
 // A tab is shown before it draws, since a hidden element has no layout to scroll or to keep the middle of the map by.
@@ -167,25 +142,11 @@ function render(): void {
 }
 
 // A target can come before the first show, so it only sets the tab and the selection, and the next render scrolls.
-function open(target: InfoTarget): void {
+function open(target: InfoTarget | RevealTarget): void {
   change(() => {
-    state.tab = target.tab;
-    switch (target.tab) {
-      case 'sprites':
-        state.sprites.selection = { x: target.sprite % 16, y: target.sprite >> 4, w: 1, h: 1 };
-        break;
-      case 'map':
-        state.map.highlight = target.highlight;
-        break;
-      case 'sfx':
-        state.sfx.selection = target.sfx;
-        break;
-      case 'music':
-        state.music.selection = target.selection;
-        break;
-    }
+    openTarget(state, target);
     scrollToSelection = true;
-    if (shown) dropStaleSelections(shown.data);
+    if (shown) dropStaleSelections(state, shown.data.analysis, shown.data.shared);
   });
 }
 
@@ -230,9 +191,10 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
   switch (message.type) {
     case 'show': {
       ui ??= buildUi(message.strings);
-      const memory = fromBase64(message.data.memory);
-      shown = { data: message.data, memory, strings: message.strings, counts: tabCounts(message.data, memory) };
-      change(() => dropStaleSelections(message.data));
+      const { data, strings } = message;
+      const memory = fromBase64(data.memory);
+      shown = { data, memory, strings, counts: tabCounts(memory, data.analysis, data.shared) };
+      change(() => dropStaleSelections(state, data.analysis, data.shared));
       break;
     }
     case 'notCart':
@@ -242,11 +204,9 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       toolsOf = undefined;
       document.body.replaceChildren(element('p', 'notice', message.message));
       break;
-    case 'reveal': {
-      const target = message.target;
-      open(target.tab === 'music' ? { tab: 'music', selection: { kind: 'pattern', pattern: target.pattern } } : target);
+    case 'reveal':
+      open(message.target);
       break;
-    }
   }
 });
 
