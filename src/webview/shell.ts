@@ -130,7 +130,10 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
   const line2 = element('div', 'iline l2');
   const line3 = element('div', 'iline l3');
   const info = element('div', 'info', element('div', 'iline l1', left, status.element), line2, line3);
+  // The three lines are a live region that a screen reader reads as they change. The status item and its menu change only
+  // as they are used, and the short form only with the width, so they are left out of it.
   info.setAttribute('aria-live', 'polite');
+  status.element.setAttribute('aria-live', 'off');
   document.body.replaceChildren(element('div', 'vhead', tabList, tools), content, info);
 
   // The parts call the latest events, since an unchanged info bar is not built again.

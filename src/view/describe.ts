@@ -88,8 +88,7 @@ const link = (value: string, target: InfoTarget): InfoPart => ({ kind: 'link', t
 const sfxTarget = (sfx: number): InfoTarget => ({ tab: 'sfx', sfx });
 const patternTarget = (pattern: number): InfoTarget => ({ tab: 'music', selection: { kind: 'pattern', pattern } });
 
-// A list of numbers as runs of links, or no part for no numbers. On line 3 the instruments come before every other list:
-// they are at most SFX 0–7, so a line cut at its end loses only the end of a longer list.
+// A list of numbers as runs of links, or no part for no numbers.
 function list(template: string, numbers: readonly number[], target: (first: number) => InfoTarget): InfoPart[] {
   return numbers.length > 0 ? [{ kind: 'list', template, items: listItems(numbers, target) }] : [];
 }
@@ -208,6 +207,8 @@ export function describeSfx(sfx: number | undefined, input: DescribeInput): Info
   const properties: InfoPart[] = [{ kind: 'state', state: usage.state, text: strings[STATE_TEXT[usage.state]] }];
   if (!isEmptySfx(memory, sfx)) properties.push(...headerParts(memory, sfx, strings));
   const channelsText = format(channels.length === 1 ? strings.channelOne : strings.channelMany, ranges(channels, strings.listSeparator));
+  // Here and for a song the instruments come first on line 3: they are at most SFX 0–7, so a line cut at its end loses only
+  // the end of a longer list.
   const relations = [
     ...list(strings.instrumentsList, usage.instruments, sfxTarget),
     ...list(format(strings.pair, patternsTemplate(usage.patterns.length, strings), channelsText), usage.patterns, patternTarget),
