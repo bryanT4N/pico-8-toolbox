@@ -170,7 +170,8 @@ function render(): void {
   if (typeof view === 'function') view();
 }
 
-// A target can come before the first show, so it only sets the tab and the selection, and the next render scrolls.
+// A target can come before the first show, so open only sets the state, the tab and the selection or, for a link to the
+// map, the highlight, and the next render scrolls to the selection or to the highlighted cells.
 function open(target: InfoTarget | RevealTarget): void {
   change(() => {
     openTarget(state, target);
