@@ -1,9 +1,9 @@
 import type { SharedRegion } from '../cart/cart';
 import type { Rect, WebviewStrings } from '../view/protocol';
-import type { ViewState, ZoomSetting } from '../view/viewState';
+import type { Cell, Corners, ViewState, ZoomSetting } from '../view/viewState';
 import { FIRST_SHARED_SPRITE, spriteFlags, spritePixel } from '../cart/memory';
 import { format } from '../view/describe';
-import { spriteSelectable } from '../view/viewState';
+import { clampCell, cornersRect, growSelection, moveSelection, rectCorners, spriteBound, spriteSelectable } from '../view/viewState';
 import { fitZoom, zoomPercent } from '../view/zoom';
 import { element, icon, IconName } from './dom';
 import { PixelImage, scrollBoxIntoView, themeColour } from './draw';
@@ -23,12 +23,6 @@ export interface SpriteTabEvents {
   select(selection: Rect): void;
 }
 
-// A column and a row of the sheet.
-type Cell = { x: number; y: number };
-
-// anchor is where a drag started; Shift with an arrow moves end.
-type Corners = { anchor: Cell; end: Cell };
-
 const SHEET = { width: 128, height: 128 };
 const MAX_ZOOM = 16;
 const BOUNDARY_ROW = FIRST_SHARED_SPRITE >> 4;
@@ -45,13 +39,6 @@ const STEPS: { [key: string]: Cell | undefined } = {
 
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 const px = (value: number) => `${value}px`;
-
-// While the shared region is the map, the rows from 8 on are map data, which cannot be selected.
-const selectableRows = (shared: SharedRegion) => (spriteSelectable(FIRST_SHARED_SPRITE, shared) ? 16 : BOUNDARY_ROW);
-
-function rectOf({ anchor, end }: Corners): Rect {
-  return { x: Math.min(anchor.x, end.x), y: Math.min(anchor.y, end.y), w: Math.abs(end.x - anchor.x) + 1, h: Math.abs(end.y - anchor.y) + 1 };
-}
 
 function sheetImage(memory: Uint8Array): HTMLCanvasElement {
   const image = new PixelImage(128, 128);
@@ -235,7 +222,7 @@ export class SpriteTab {
     context.imageSmoothingEnabled = false;
     if (this.image?.memory !== memory) this.image = { memory, canvas: sheetImage(memory) };
     context.drawImage(this.image.canvas, 0, 0, size, size);
-    const rows = selectableRows(shared);
+    const { rows } = spriteBound(shared);
     if (flag !== null) {
       context.fillStyle = DIM;
       for (let sprite = 0; sprite < rows * 16; sprite++) {
@@ -324,8 +311,7 @@ export class SpriteTab {
   // A block reaches only as far as the sprites that can be selected.
   private drag(event: PointerEvent): void {
     if (!this.input || !this.corners) return;
-    const cell = this.cellAt(event.clientX, event.clientY);
-    const end = { x: clamp(cell.x, 0, 15), y: clamp(cell.y, 0, selectableRows(this.input.shared) - 1) };
+    const end = clampCell(this.cellAt(event.clientX, event.clientY), spriteBound(this.input.shared));
     if (end.x !== this.corners.end.x || end.y !== this.corners.end.y) this.select({ anchor: this.corners.anchor, end });
   }
 
@@ -340,26 +326,19 @@ export class SpriteTab {
       this.select({ anchor: { x: 0, y: 0 }, end: { x: 0, y: 0 } });
       return;
     }
-    const rows = selectableRows(input.shared);
-    const { anchor, end } = this.cornersOf(selection);
-    if (event.shiftKey) {
-      this.select({ anchor, end: { x: clamp(end.x + step.x, 0, 15), y: clamp(end.y + step.y, 0, rows - 1) } });
-      return;
-    }
-    const dx = clamp(selection.x + step.x, 0, 16 - selection.w) - selection.x;
-    const dy = clamp(selection.y + step.y, 0, rows - selection.h) - selection.y;
-    this.select({ anchor: { x: anchor.x + dx, y: anchor.y + dy }, end: { x: end.x + dx, y: end.y + dy } });
+    const bound = spriteBound(input.shared), corners = this.cornersOf(selection);
+    this.select(event.shiftKey ? growSelection(corners, step, bound) : moveSelection(corners, step, bound));
   }
 
-  // A selection made elsewhere, such as by a link, has its anchor at the top left.
+  // The corners of the last selection made here, while it is still the selection.
   private cornersOf(selection: Rect): Corners {
-    const corners = this.corners, rect = corners && rectOf(corners);
+    const corners = this.corners, rect = corners && cornersRect(corners);
     if (corners && rect && rect.x === selection.x && rect.y === selection.y && rect.w === selection.w && rect.h === selection.h) return corners;
-    return { anchor: { x: selection.x, y: selection.y }, end: { x: selection.x + selection.w - 1, y: selection.y + selection.h - 1 } };
+    return rectCorners(selection);
   }
 
   private select(corners: Corners): void {
     this.corners = corners;
-    this.events.select(rectOf(corners));
+    this.events.select(cornersRect(corners));
   }
 }

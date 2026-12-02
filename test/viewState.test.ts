@@ -4,7 +4,10 @@ import { FLAGS, SHARED } from '../src/cart/memory';
 import { analyzeCart } from '../src/analysis/usage';
 import type { InfoTarget } from '../src/view/describe';
 import type { Rect, RevealTarget } from '../src/view/protocol';
-import { defaultViewState, dropStaleSelections, openTarget, parseViewState, tabCounts, ViewState } from '../src/view/viewState';
+import {
+  clampCell, cornersRect, defaultViewState, dropStaleSelections, growSelection, moveSelection, openTarget, parseViewState, rectCorners,
+  spriteBound, tabCounts, ViewState,
+} from '../src/view/viewState';
 import { designCart } from './helpers';
 
 function stateWith(change: (state: ViewState) => void): ViewState {
@@ -121,6 +124,45 @@ describe('selections the cart no longer has', () => {
     const unreadable: Unreadable[] = [{ section: 'map', line: 40, reason: 'length' }, { section: 'music', line: 50, reason: 'character' }];
     const state = after('undecided', s => { s.music.selection = { kind: 'song', song: 7 }; s.map.selection = one(0, 40); }, { ...designCart(), unreadable });
     assert.deepStrictEqual([state.music.selection, state.map.selection], [{ kind: 'song', song: 7 }, one(0, 40)]);
+  });
+});
+
+describe('a selection of sprites or cells, moved and grown by the arrows', () => {
+  const sheet = { columns: 16, rows: 16 }, mapShared = { columns: 16, rows: 8 };
+  const corners = (ax: number, ay: number, ex: number, ey: number) => ({ anchor: { x: ax, y: ay }, end: { x: ex, y: ey } });
+
+  it('spans the anchor and the end in either order, and takes the top left of a rectangle as its anchor', () => {
+    assert.deepStrictEqual(cornersRect(corners(5, 3, 2, 1)), { x: 2, y: 1, w: 4, h: 3 });
+    assert.deepStrictEqual(cornersRect(corners(2, 1, 5, 3)), { x: 2, y: 1, w: 4, h: 3 });
+    assert.deepStrictEqual(cornersRect(corners(7, 7, 7, 7)), one(7, 7));
+    assert.deepStrictEqual(rectCorners({ x: 2, y: 1, w: 4, h: 3 }), corners(2, 1, 5, 3));
+  });
+
+  it('keeps a cell inside its bound', () => {
+    assert.deepStrictEqual([clampCell({ x: -1, y: 20 }, mapShared), clampCell({ x: 16, y: -2 }, sheet), clampCell({ x: 4, y: 5 }, sheet)],
+      [{ x: 0, y: 7 }, { x: 15, y: 0 }, { x: 4, y: 5 }]);
+  });
+
+  it('moves a selection at its size as far as the bound lets it, with the anchor at the same corner', () => {
+    assert.deepStrictEqual(moveSelection(corners(3, 0, 3, 0), { x: 1, y: 0 }, sheet), corners(4, 0, 4, 0));
+    assert.deepStrictEqual(moveSelection(corners(5, 5, 3, 4), { x: -1, y: 0 }, sheet), corners(4, 5, 2, 4));
+    assert.deepStrictEqual(moveSelection(corners(14, 0, 15, 1), { x: 1, y: 0 }, sheet), corners(14, 0, 15, 1));
+    assert.deepStrictEqual(moveSelection(corners(0, 0, 1, 1), { x: 0, y: -1 }, sheet), corners(0, 0, 1, 1));
+    assert.deepStrictEqual(moveSelection(corners(2, 7, 3, 7), { x: 0, y: 1 }, mapShared), corners(2, 7, 3, 7));
+    assert.deepStrictEqual(moveSelection(corners(2, 7, 3, 7), { x: 0, y: 1 }, sheet), corners(2, 8, 3, 8));
+  });
+
+  it('grows or shrinks a selection from its anchor, inside the bound', () => {
+    assert.deepStrictEqual(growSelection(corners(4, 1, 4, 1), { x: 1, y: 0 }, sheet), corners(4, 1, 5, 1));
+    assert.deepStrictEqual(growSelection(corners(5, 5, 6, 5), { x: -1, y: 0 }, sheet), corners(5, 5, 5, 5));
+    assert.deepStrictEqual(growSelection(corners(5, 5, 5, 5), { x: -1, y: 0 }, sheet), corners(5, 5, 4, 5));
+    assert.deepStrictEqual(cornersRect(corners(5, 5, 4, 5)), { x: 4, y: 5, w: 2, h: 1 });
+    assert.deepStrictEqual(growSelection(corners(0, 6, 0, 7), { x: 0, y: 1 }, mapShared), corners(0, 6, 0, 7));
+    assert.deepStrictEqual(growSelection(corners(15, 0, 15, 0), { x: 1, y: 0 }, sheet), corners(15, 0, 15, 0));
+  });
+
+  it('bounds a selection of sprites to rows 0–7 while the shared region is the map', () => {
+    assert.deepStrictEqual([spriteBound('undecided'), spriteBound('sprites'), spriteBound('map')], [sheet, sheet, mapShared]);
   });
 });
 

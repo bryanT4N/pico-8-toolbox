@@ -111,6 +111,43 @@ export function spriteSelectable(sprite: number, shared: SharedRegion): boolean 
   return shared !== 'map' || sprite < FIRST_SHARED_SPRITE;
 }
 
+// A column and a row: of sprites on the sheet, or of cells on the map.
+export type Cell = { x: number; y: number };
+
+// The columns and rows that a selection may cover.
+export type Bound = { columns: number; rows: number };
+
+// anchor is where a drag or a selection started; end is the corner that a drag or Shift with an arrow moves.
+export interface Corners { anchor: Cell; end: Cell }
+
+export function spriteBound(shared: SharedRegion): Bound {
+  return { columns: 16, rows: spriteSelectable(FIRST_SHARED_SPRITE, shared) ? 16 : FIRST_SHARED_SPRITE >> 4 };
+}
+
+export function clampCell({ x, y }: Cell, { columns, rows }: Bound): Cell {
+  return { x: Math.max(0, Math.min(columns - 1, x)), y: Math.max(0, Math.min(rows - 1, y)) };
+}
+
+export function cornersRect({ anchor, end }: Corners): Rect {
+  return { x: Math.min(anchor.x, end.x), y: Math.min(anchor.y, end.y), w: Math.abs(end.x - anchor.x) + 1, h: Math.abs(end.y - anchor.y) + 1 };
+}
+
+// A selection made elsewhere, such as by a link or a saved state, has its anchor at the top left.
+export function rectCorners({ x, y, w, h }: Rect): Corners {
+  return { anchor: { x, y }, end: { x: x + w - 1, y: y + h - 1 } };
+}
+
+export function moveSelection({ anchor, end }: Corners, step: Cell, bound: Bound): Corners {
+  const { x, y, w, h } = cornersRect({ anchor, end });
+  const dx = Math.max(0, Math.min(bound.columns - w, x + step.x)) - x;
+  const dy = Math.max(0, Math.min(bound.rows - h, y + step.y)) - y;
+  return { anchor: { x: anchor.x + dx, y: anchor.y + dy }, end: { x: end.x + dx, y: end.y + dy } };
+}
+
+export function growSelection({ anchor, end }: Corners, step: Cell, bound: Bound): Corners {
+  return { anchor, end: clampCell({ x: end.x + step.x, y: end.y + step.y }, bound) };
+}
+
 // A link in the info line or a hover in code opens the tab it names and selects its sprite, sfx, song or pattern there;
 // a link to the map highlights every cell of a sprite.
 export function openTarget(state: ViewState, target: InfoTarget | RevealTarget): void {
