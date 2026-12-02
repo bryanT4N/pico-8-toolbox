@@ -81,6 +81,8 @@ export class MapTab {
   // The last place of the pointer over the viewport, in the coordinates of the window.
   private pointer: { x: number; y: number } | undefined;
   private spaceHeld = false;
+  // Whether the map has panned during the Space press under way, from its first keydown to its keyup.
+  private spacePanned = false;
   // The point of the map, in PICO-8 pixels, that the next change of zoom keeps at a point of the viewport.
   private anchor: { x: number; y: number; at: { x: number; y: number } } | undefined;
   // The Ctrl+wheel turn that has not yet made a step of the zoom.
@@ -330,6 +332,7 @@ export class MapTab {
     if (event.button === 1 || (event.button === 0 && this.spaceHeld)) {
       viewport.setPointerCapture(event.pointerId);
       this.drag = { x: event.clientX, y: event.clientY, left: viewport.scrollLeft, top: viewport.scrollTop };
+      if (this.spaceHeld) this.spacePanned = true;
       viewport.classList.add('panning');
       this.schedule();
       return;
@@ -474,17 +477,23 @@ export class MapTab {
     if (covered && bottom - top <= minimap.top - box.top) viewport.scrollTop += bottom - minimap.top;
   }
 
-  // Space held turns a left drag into a pan.
+  // Space held turns a left drag into a pan. The browser presses a focused button when Space comes up, and a middle drag
+  // pans without taking the focus from it, so a Space press during which the map has panned cancels its keyup and its
+  // later repeats. Its first keydown is left alone, since a press without a pan presses the button.
   private space(event: KeyboardEvent): void {
     if (event.key !== ' ') return;
     if (event.type === 'keyup') {
+      if (this.spacePanned) event.preventDefault();
+      this.spacePanned = false;
       this.holdSpace(false);
       return;
     }
+    if (!event.repeat) this.spacePanned = false;
     if (this.element.hidden) return;
     this.holdSpace(true);
-    // Space would page down a focused viewport.
-    if (event.target === this.content || event.target === this.viewport) event.preventDefault();
+    if (typeof this.drag === 'object') this.spacePanned = true;
+    // Space would also page down a focused viewport.
+    if (this.spacePanned || event.target === this.content || event.target === this.viewport) event.preventDefault();
   }
 
   private holdSpace(held: boolean): void {

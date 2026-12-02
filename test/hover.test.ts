@@ -104,11 +104,11 @@ describe('hover in the code', () => {
     assert.deepEqual(await hover(8), { texts: ['**Pattern 3**', 'empty'], target: pattern(3) });
     assert.equal(await hoverAt(basic, 9, 6), undefined);
   });
-  it('gives no link for a sprite in a shared region set to Map, nor for a section it cannot read, and escapes the cart name', async () => {
+  it('gives no link for a sprite in the shared memory set to Map, nor for a section it cannot read, and escapes the cart name', async () => {
     const shared = memento({ 'pico-8-toolbox.sharedRegion:file:///carts/basic.p8': 'map' });
     const basic = textDocument('/carts/basic.p8', BASIC.replace(BASIC_CODE, 'spr(200)'));
     assert.deepEqual(shown((await hoverAt(basic, 4, 4, { shared }))!),
-      ['Sprite 200 is in the shared region, which is set to Map for this cart (map rows 32–63).']);
+      ['Sprite 200 is in the shared memory, which is set to Map for this cart (map rows 32–63).']);
     const undecided = shown((await hoverAt(basic, 4, 4))!);
     assert.deepEqual([undecided[0], undecided[2]], ['**Sprite 200**', 'x 64, y 96 · no flags · not on the map · same memory as map rows 48–51']);
     const bad = textDocument('/carts/[x]_y*.p8', BASIC.replace('0001800000c07', '0001800000C07'));
