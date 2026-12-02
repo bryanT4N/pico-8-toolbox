@@ -288,7 +288,7 @@ describe('activation', () => {
   it('registers the hover once for the documents of PICO-8-LS and for .p8 and .lua files, and the commands that the manifest contributes', async () => {
     const context = { subscriptions: [] as unknown[], workspaceState: memento(), extensionUri: stubUri('/extension') };
     activate(context as unknown as vscode.ExtensionContext);
-    // The context key shows Open Cart View on .lua files only where the extension is active.
+    // The context key shows Open Cart View and Run on .lua files only where the extension is active.
     assert.deepEqual(host.executed, [['setContext', 'pico-8-toolbox.active', true]]);
     host.executed = [];
     assert.deepEqual(host.hoverProviders.map(h => h.selector), [[
