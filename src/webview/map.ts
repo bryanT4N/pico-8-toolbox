@@ -33,6 +33,8 @@ export interface MapTabEvents {
 const SCROLL_SAVE_MS = 200;
 // A notch of a mouse wheel comes as one Ctrl+wheel event of about 100 px, a trackpad pinch as many of a few px.
 const WHEEL_STEP = 50;
+// A wheel turn counted in lines scrolls this many CSS px a line, Chromium's line step.
+const WHEEL_LINE = 40;
 // The minimap takes its narrow form in a content narrower than this, and its compact form, which leaves more of the
 // view to the map, in a viewport lower than SHORT.
 const NARROW = 560;
@@ -117,7 +119,10 @@ export class MapTab {
     viewport.addEventListener('mousedown', event => {
       if (event.button === 1) event.preventDefault();
     });
-    viewport.addEventListener('wheel', event => this.zoomByWheel(event), { passive: false });
+    viewport.addEventListener('wheel', event => this.wheelOverView(event), { passive: false });
+    // The rulers and the minimap lie outside the viewport, where the browser would do nothing with a wheel.
+    const outside: HTMLElement[] = [this.columnRuler, this.rowRuler, this.minimap.element];
+    for (const part of outside) part.addEventListener('wheel', event => this.wheelOutside(event), { passive: false });
     viewport.addEventListener('scroll', () => this.scrolled());
     content.addEventListener('keydown', this.onKey);
     document.addEventListener('keydown', this.onSpace);
@@ -375,15 +380,35 @@ export class MapTab {
     this.scrollSave = setTimeout(() => this.events.scroll(scroll), SCROLL_SAVE_MS);
   }
 
-  // Ctrl+wheel zooms; a plain wheel and the trackpad scroll the view natively.
-  private zoomByWheel(event: WheelEvent): void {
-    if (!event.ctrlKey || this.scale === undefined) return;
+  // Over the map a plain wheel and the trackpad scroll the view natively, and Ctrl+wheel zooms around the pointer.
+  private wheelOverView(event: WheelEvent): void {
+    if (!event.ctrlKey) return;
+    const box = this.viewport.getBoundingClientRect();
+    this.zoomByWheel(event, { x: event.clientX - box.left, y: event.clientY - box.top });
+  }
+
+  // Over the rulers and the minimap a plain wheel scrolls the view by its turn, and Ctrl+wheel zooms around the middle.
+  private wheelOutside(event: WheelEvent): void {
+    if (event.ctrlKey) {
+      this.zoomByWheel(event);
+      return;
+    }
     event.preventDefault();
+    const viewport = this.viewport;
+    const unit = (page: number) => (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? WHEEL_LINE : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? page : 1);
+    viewport.scrollBy(event.deltaX * unit(viewport.clientWidth), event.deltaY * unit(viewport.clientHeight));
+  }
+
+  // Each WHEEL_STEP of turn steps the zoom one level, keeping the point of the map at `at` in place, or else the middle.
+  private zoomByWheel(event: WheelEvent, at?: { x: number; y: number }): void {
+    event.preventDefault();
+    // A pan holds the scroll at the scale it started at, so a Ctrl+wheel during one does nothing.
+    if (this.scale === undefined || typeof this.drag === 'object') return;
     this.wheel = Math.sign(event.deltaY) === Math.sign(this.wheel) ? this.wheel + event.deltaY : event.deltaY;
     if (Math.abs(this.wheel) < WHEEL_STEP) return;
-    const level = this.nextLevel(this.wheel < 0 ? 1 : -1), box = this.viewport.getBoundingClientRect();
+    const level = this.nextLevel(this.wheel < 0 ? 1 : -1);
     this.wheel = 0;
-    this.zoomTo(level, { x: event.clientX - box.left, y: event.clientY - box.top });
+    this.zoomTo(level, at);
   }
 
   private nextLevel(step: number): number {
