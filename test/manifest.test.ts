@@ -1,6 +1,7 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
 import { listFiles, PackageManager } from '@vscode/vsce';
+import { cartFormat } from '../src/cart/cart';
 import { repoFile } from './helpers';
 
 const json = (name: string) => JSON.parse(fs.readFileSync(repoFile(name), 'utf8'));
@@ -14,11 +15,12 @@ const LUA = 'resourceFilename =~ /\\.lua$/i';
 const FILE = '!explorerResourceIsFolder';
 const VIEWS = 'activeCustomEditorId == pico-8-toolbox.cart || activeCustomEditorId == pico-8-toolbox.cartImage';
 
-// The file names that the regular expression of a when clause matches, of a fixed list.
+const NAMES = ['game.p8', 'GAME.P8', 'game.p8.png', 'Game.P8.PNG', 'game.p8.lua', 'GAME.LUA', 'game.png', 'game.p8png'];
+
+// The file names of NAMES that the regular expression of a when clause matches.
 function matched(when: string): string[] {
   const [, source, flags] = /=~ \/(.*)\/(\w*)/.exec(when)!;
-  return ['game.p8', 'GAME.P8', 'game.p8.png', 'Game.P8.PNG', 'game.p8.lua', 'GAME.LUA', 'game.png', 'game.p8png']
-    .filter(name => new RegExp(source, flags).test(name));
+  return NAMES.filter(name => new RegExp(source, flags).test(name));
 }
 
 describe('manifest', () => {
@@ -57,6 +59,11 @@ describe('manifest', () => {
       { command: 'pico-8-toolbox.showCode', when: 'activeCustomEditorId == pico-8-toolbox.cart' }]);
     assert.deepEqual([P8, P8PNG, CART].map(matched), [
       ['game.p8', 'GAME.P8'], ['game.p8.png', 'Game.P8.PNG'], ['game.p8', 'GAME.P8', 'game.p8.png', 'Game.P8.PNG']]);
+  });
+  it('takes a file for a .p8 or a .p8.png cart by the end of its path, in any case, as the when clauses of the menus do', () => {
+    assert.deepEqual(NAMES.filter(name => cartFormat(name) === 'p8'), matched(P8));
+    assert.deepEqual(NAMES.filter(name => cartFormat(name) === 'p8png'), matched(P8PNG));
+    assert.deepEqual(['/c:/Carts/GAME.P8', '/carts/folder.p8/notes.txt', '/carts/art.P8.png'].map(cartFormat), ['p8', undefined, 'p8png']);
   });
   it('has a machine setting for the PICO-8 path and a Select PICO-8 command', () => {
     const setting = pkg.contributes.configuration.properties['pico-8-toolbox.pico8Path'];

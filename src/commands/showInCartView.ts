@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { cartFormat } from '../cart/cart';
 import { CartPanels } from '../view/panels';
 import { isRevealTarget } from '../view/protocol';
 import { CART_IMAGE_VIEW, CART_VIEW } from '../view/providers';
@@ -11,13 +12,13 @@ export const SHOW_IN_CART_VIEW = 'pico-8-toolbox.showInCartView';
 export async function showInCartView(panels: CartPanels, cartUri: unknown, target: unknown): Promise<void> {
   if (typeof cartUri !== 'string' || !isRevealTarget(target)) return;
   const uri = vscode.Uri.parse(cartUri);
-  const cart = /\.p8(\.png)?$/i.exec(uri.path);
-  if (!cart) return;
+  const format = cartFormat(uri.path);
+  if (!format) return;
   const key = uri.toString();
   if (panels.reveal(key, target)) return;
   panels.revealWhenReady(key, target);
   try {
-    await openCart(uri, cart[1] ? CART_IMAGE_VIEW : CART_VIEW);
+    await openCart(uri, format === 'p8png' ? CART_IMAGE_VIEW : CART_VIEW);
   } catch (error) {
     // No view of the cart opened to take the target, so a view opened later by hand would select it.
     panels.takePendingReveal(key);

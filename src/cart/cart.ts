@@ -24,6 +24,12 @@ export interface Cart {
   layout: P8Layout | undefined;
 }
 
+// The format of a cart file by the end of its name or path, in any case; undefined for any other file.
+export function cartFormat(name: string): Cart['format'] | undefined {
+  if (/\.p8\.png$/i.test(name)) return 'p8png';
+  return /\.p8$/i.test(name) ? 'p8' : undefined;
+}
+
 export type SharedRegion = 'sprites' | 'map' | 'undecided';
 
 const SHARED_REGIONS: Record<SharedRegion, true> = { sprites: true, map: true, undecided: true };

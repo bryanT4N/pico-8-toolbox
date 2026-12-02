@@ -3,7 +3,7 @@ import type { WebviewStrings } from '../view/protocol';
 import type { SfxFilter, ViewState } from '../view/viewState';
 import { SFX_GRAPH_COLOURS, sfxGraphMarks, sfxHeader } from '../analysis/sfx';
 import { format } from '../view/describe';
-import { ARROW_STEPS } from '../view/viewState';
+import { ARROW_STEPS, SFX_FILTERS } from '../view/viewState';
 import { element, icon } from './dom';
 import { paletteColour } from './draw';
 import { SLOT_COUNT, SlotGrid } from './slots';
@@ -19,8 +19,6 @@ export interface SfxTabEvents {
   filter(filter: SfxFilter): void;
   select(sfx: number): void;
 }
-
-const FILTERS: readonly SfxFilter[] = ['all', 'music', 'instrument', 'unused', 'empty'];
 
 function drawGraph(canvas: HTMLCanvasElement, memory: Uint8Array, sfx: number): void {
   const context = canvas.getContext('2d')!;
@@ -71,7 +69,7 @@ export class SfxTab {
     this.names = { all: strings.filterAll, music: strings.stateMusic, instrument: strings.stateInstrument, unused: strings.stateUnused, empty: strings.stateEmpty };
 
     // A second press on the chip that filters shows every sfx again, as All does.
-    this.chips = FILTERS.map(filter => {
+    this.chips = SFX_FILTERS.map(filter => {
       const count = element('span', 'n');
       const dot = filter === 'all' ? [] : [element('span', `dot st-${filter}`)];
       const button = element('button', 'chip', ...dot, this.names[filter], count);

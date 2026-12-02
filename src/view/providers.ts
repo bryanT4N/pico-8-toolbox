@@ -1,5 +1,6 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { cartFormat } from '../cart/cart';
 import { readP8 } from '../cart/p8';
 import { readP8Png } from '../cart/p8png';
 import { CartViewDeps, LoadedCart, showCartView } from './cartView';
@@ -36,7 +37,7 @@ export async function textOf(uri: vscode.Uri): Promise<string> {
 }
 
 export async function loadCart(uri: vscode.Uri): Promise<LoadedCart> {
-  if (/\.p8\.png$/i.test(uri.path)) return loadP8Png(uri);
+  if (cartFormat(uri.path) === 'p8png') return loadP8Png(uri);
   let text: string;
   try {
     text = await textOf(uri);

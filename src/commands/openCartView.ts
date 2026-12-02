@@ -1,5 +1,6 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { cartFormat } from '../cart/cart';
 import { chooseCart, findIncluders } from '../code/includes';
 import { CART_VIEW, textOf } from '../view/providers';
 import { RecentCarts } from '../view/recent';
@@ -63,8 +64,7 @@ async function openIncluder(file: vscode.Uri, recent: RecentCarts): Promise<void
 
 export async function openCartView(uri: vscode.Uri | undefined, recent: RecentCarts): Promise<void> {
   const target = uri ?? activeTabUri();
-  const extension = target ? path.posix.extname(target.path).toLowerCase() : undefined;
-  if (target && extension === '.p8') return openCart(target, CART_VIEW);
-  if (target && extension === '.lua' && target.scheme === 'file') return openIncluder(target, recent);
+  if (target && cartFormat(target.path) === 'p8') return openCart(target, CART_VIEW);
+  if (target && path.posix.extname(target.path).toLowerCase() === '.lua' && target.scheme === 'file') return openIncluder(target, recent);
   void vscode.window.showInformationMessage(vscode.l10n.t('Open a .p8 file, or a .lua file that a .p8 file includes, to open its cart view.'));
 }

@@ -24,7 +24,7 @@ export interface ViewState {
 }
 
 const TABS: readonly TabId[] = ['sprites', 'map', 'sfx', 'music', 'label'];
-const FILTERS: readonly SfxFilter[] = ['all', 'music', 'instrument', 'unused', 'empty'];
+export const SFX_FILTERS: readonly SfxFilter[] = ['all', 'music', 'instrument', 'unused', 'empty'];
 
 export function defaultViewState(): ViewState {
   return {
@@ -83,7 +83,7 @@ export function parseViewState(saved: unknown): ViewState {
   if (isIndex(map.highlight, 256)) parsed.map.highlight = map.highlight;
   parsed.map.scroll = scrollOffset(map.scroll);
 
-  if (isOneOf(FILTERS, sfx.filter)) parsed.sfx.filter = sfx.filter;
+  if (isOneOf(SFX_FILTERS, sfx.filter)) parsed.sfx.filter = sfx.filter;
   if (isIndex(sfx.selection, 64)) parsed.sfx.selection = sfx.selection;
   const selection = musicSelection(fields(state.music).selection);
   if (selection) parsed.music.selection = selection;
