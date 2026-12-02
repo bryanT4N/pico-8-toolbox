@@ -1,5 +1,5 @@
 import type { SharedRegion } from '../cart/cart';
-import type { CartAnalysis, GraphicsAnalysis, SfxState, SoundAnalysis } from '../analysis/usage';
+import type { CartAnalysis, GraphicsAnalysis, SfxState, SfxUsage, SoundAnalysis } from '../analysis/usage';
 import type { MusicSelection, Rect, StringKey, WebviewStrings } from './protocol';
 import { FIRST_SHARED_SPRITE, mapTile, spriteFlags, spritePixel } from '../cart/memory';
 import { isEmptySfx, sfxHeader, sfxLoop } from '../analysis/sfx';
@@ -131,21 +131,18 @@ export function describeCells(selection: Rect | undefined, highlight: number | n
   };
 }
 
-// The patterns that play the sfx and the channels they play it on, and the patterns that hold it on a channel that
-// is off. Unlike SfxUsage.mutedPatterns, muted keeps a pattern that also plays the sfx on another channel.
-function sfxPatterns(memory: Uint8Array, sfx: number): { playing: number[]; channels: number[]; muted: number[] } {
-  const playing = new Set<number>(), channels = new Set<number>(), muted = new Set<number>();
-  for (let p = 0; p < 64; p++) {
-    if (isDefaultPattern(memory, p)) continue;
+// The channels that play the sfx in usage.patterns, and the patterns that hold it on a channel that is off. Unlike
+// usage.mutedPatterns, muted keeps a pattern that also plays the sfx on another channel.
+function sfxChannels(memory: Uint8Array, sfx: number, usage: SfxUsage): { channels: number[]; muted: number[] } {
+  const channels = new Set<number>(), muted = new Set<number>();
+  for (const p of [...usage.patterns, ...usage.mutedPatterns]) {
     patternAt(memory, p).channels.forEach((c, channel) => {
       if (channelSfx(c) !== sfx) return;
-      if (channelOn(c)) {
-        playing.add(p);
-        channels.add(channel);
-      } else muted.add(p);
+      if (channelOn(c)) channels.add(channel);
+      else muted.add(p);
     });
   }
-  return { playing: [...playing], channels: [...channels], muted: [...muted] };
+  return { channels: [...channels], muted: [...muted] };
 }
 
 function headerParts(memory: Uint8Array, sfx: number, strings: WebviewStrings): InfoPart[] {
@@ -162,12 +159,12 @@ export function describeSfx(sfx: number | undefined, input: DescribeInput): Info
   const { memory, analysis: { sound }, strings } = input;
   if (sfx === undefined || !sound) return hint(strings.hintSfx);
   const usage = sound.sfx[sfx];
-  const { playing, channels, muted } = sfxPatterns(memory, sfx);
+  const { channels, muted } = sfxChannels(memory, sfx, usage);
   const parts: InfoPart[] = [{ kind: 'state', state: usage.state, text: strings[STATE_TEXT[usage.state]] }];
-  if (playing.length > 0) {
+  if (usage.patterns.length > 0) {
     const channelsText = format(channels.length === 1 ? strings.channelOne : strings.channelMany, ranges(channels, strings.listSeparator));
-    const where = format(strings.pair, patternsText(playing, strings), channelsText);
-    parts.push(link(where, { tab: 'music', selection: { kind: 'pattern', pattern: playing[0] } }));
+    const where = format(strings.pair, patternsText(usage.patterns, strings), channelsText);
+    parts.push(link(where, { tab: 'music', selection: { kind: 'pattern', pattern: usage.patterns[0] } }));
   }
   if (muted.length > 0) parts.push(text(format(strings.mutedIn, patternsText(muted, strings))));
   for (const instrument of usage.instruments) parts.push(link(format(strings.playsInstrument, instrument), { tab: 'sfx', sfx: instrument }));
