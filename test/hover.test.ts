@@ -266,13 +266,13 @@ describe('Run', () => {
     for (const name of ['a', 'b']) disk.set(`file:///carts/${name}.p8`, includes);
     const recent = new RecentCarts();
     recent.touch('/carts/b.p8');
-    host.pick = items => items[0];
+    host.pick = items => items[1];
     await runCommand(actions, recent, lua);
     const [{ items, options }] = host.quickPicks;
     assert.deepEqual([(items as { label: string }[]).map(item => item.label), options], [['b.p8', 'a.p8', 'main.p8'], { placeHolder: 'Select a cart that includes game.lua' }]);
     host.pick = () => undefined;
     await runCommand(actions, recent, lua);
-    assert.deepEqual(ran, [['file:///carts/main.p8', 'p8'], ['file:///carts/b.p8', 'p8']]);
+    assert.deepEqual(ran, [['file:///carts/main.p8', 'p8'], ['file:///carts/a.p8', 'p8']]);
   });
   it('on a .lua that no cart includes says so and runs nothing', async () => {
     const { ran, actions } = runner();
