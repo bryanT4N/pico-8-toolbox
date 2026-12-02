@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { patternAt, channelOn, channelSfx, allChannelsOff, isDefaultPattern, nextPattern, detectSongs, songOf, Song }
+import { patternAt, channelOn, channelSfx, allChannelsOff, isDefaultPattern, nextPattern, detectSongs, songOf, songIndexOf, Song }
   from '../src/analysis/music';
 import { memoryOf, musicRows } from './helpers';
 
@@ -62,8 +62,9 @@ describe('music', () => {
     assert.deepStrictEqual(songs({ 0: '04 00424344', 1: '03 00424344', 2: '00 00424344', 3: '00 696a4344', 4: '00 00424344' }),
       [song(0, 0, [0], null), song(1, 1, [1], 1), song(2, 2, [2], null), song(4, 4, [4], null)]);
   });
-  it('finds the song of a pattern', () => {
+  it('finds the song of a pattern, and its index among the songs', () => {
     const list = [song(0, 2, [0], 0), song(4, 4, [4], null)];
     assert.equal(songOf(list, 1), list[0]); assert.equal(songOf(list, 3), undefined);
+    assert.deepEqual([0, 2, 3, 4, 5].map(p => songIndexOf(list, p)), [0, 0, -1, 1, -1]);
   });
 });

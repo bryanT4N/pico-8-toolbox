@@ -189,7 +189,7 @@ svg {
   color: var(--fg);
 }
 
-.ibtn[aria-pressed="true"], .tbtn[aria-pressed="true"], .chip[aria-pressed="true"] {
+.ibtn[aria-pressed="true"], .tbtn[aria-pressed="true"], .chip[aria-pressed="true"], .chip[aria-checked="true"] {
   border-color: var(--pressed-border);
   background: var(--pressed);
   color: var(--pressed-fg);
@@ -967,12 +967,35 @@ canvas {
   }
 }
 
-/* The songs in the tools of the Music tab, a chip each, wrap onto more rows in a narrow header rather than scroll. */
+/* The songs in the tools of the Music tab, a chip each, wrap onto two rows at most rather than scroll; music.ts moves the
+   songs that two rows have no room for into the menu of the last chip, +N, which opens under the chips and lays its
+   items out in rows too. Its chips are tighter than those of the tools, so that the most songs a cart can hold, 64 of
+   one pattern each, leave a menu that fits in the window under the header at 480 × 400. */
 .songs {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 10px;
+}
+
+.more .menu {
+  top: calc(100% + 6px);
+  right: 0;
+  bottom: auto;
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  width: auto;
+  max-width: none;
+  padding: 6px;
+}
+
+.more .menu .chip {
+  gap: 4px;
+  height: 24px;
+  padding: 0 6px;
 }
 
 .chip .range {
@@ -1026,23 +1049,23 @@ canvas {
 }
 
 /* A tile shows two flag icons at most: a loop start, a loop end or both, as a loop, and a stop. An icon and the gap after
-   it shrink together, from 12 and 3 px to 8 and 1 px, so that two of them take from 27 down to 17 px. --flag is the size
-   at which two fit the room that the tile's form leaves them: beside the number, the line less the 2ch of a number of
-   two digits and the 4 px gap after it; the row forms set their own. */
+   it shrink together, from 12 and 3 px to 8 and 1 px, so that two of them take from 27 down to 17 px. --flag-icon is the
+   size at which two fit the room that the tile's form leaves them: beside the number, the line less the 2ch of a number
+   of two digits and the 4 px gap after it; the row forms set their own. */
 .music .tin {
-  --flag: clamp(8px, (100cqw - 2ch - 13px) / 2.5, 12px);
+  --flag-icon: clamp(8px, (100cqw - 2ch - 13px) / 2.5, 12px);
 }
 
 .fl {
   display: inline-flex;
   align-items: center;
-  gap: calc(var(--flag) / 2 - 3px);
+  gap: calc(var(--flag-icon) / 2 - 3px);
   color: var(--fg);
 }
 
 .fl svg {
-  width: var(--flag);
-  height: var(--flag);
+  width: var(--flag-icon);
+  height: var(--flag-icon);
 }
 
 .chs {
@@ -1098,7 +1121,7 @@ canvas {
     flex-direction: column;
     align-items: flex-start;
     justify-content: flex-start;
-    width: max(2ch, 2.5 * var(--flag) - 3px);
+    width: max(2ch, 2.5 * var(--flag-icon) - 3px);
   }
 
   .chs {
@@ -1111,13 +1134,13 @@ canvas {
    12 px need. */
 @container tile (41px <= height < 49px) {
   .music .tin {
-    --flag: clamp(8px, (100cqw - 8ch - 34px) / 2.5, 12px);
+    --flag-icon: clamp(8px, (100cqw - 8ch - 34px) / 2.5, 12px);
   }
 }
 
 @container tile (54px <= height < 72px) and (width < calc(8ch + 33px)) {
   .music .tin {
-    --flag: clamp(8px, (100cqw - 4ch - 22px) / 2.5, 12px);
+    --flag-icon: clamp(8px, (100cqw - 4ch - 22px) / 2.5, 12px);
   }
 }
 

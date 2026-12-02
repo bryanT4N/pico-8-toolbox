@@ -82,6 +82,7 @@
   "No songs": "没有歌",
   "Song at pattern {0}, loops": "从模式 {0} 开始的歌，循环",
   "Song at pattern {0}, stops": "从模式 {0} 开始的歌，停止",
+  "{0} more songs": "另外 {0} 首歌",
   "Song at pattern {0}": "从模式 {0} 开始的歌",
   "{0}, then back to {1}": "{0}，然后回到 {1}",
   "{0}, then stops": "{0}，然后停止",

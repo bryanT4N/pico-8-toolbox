@@ -86,6 +86,7 @@ export function webviewStrings(): WebviewStrings {
     songs: vscode.l10n.t('Songs'),
     songChipLoops: vscode.l10n.t('Song at pattern {0}, loops'),
     songChipStops: vscode.l10n.t('Song at pattern {0}, stops'),
+    moreSongs: vscode.l10n.t('{0} more songs'),
     songAt: vscode.l10n.t('Song at pattern {0}'),
     thenBack: vscode.l10n.t('{0}, then back to {1}'),
     thenStops: vscode.l10n.t('{0}, then stops'),

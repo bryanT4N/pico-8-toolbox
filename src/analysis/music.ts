@@ -80,6 +80,11 @@ export function detectSongs(memory: Uint8Array): Song[] {
   return songs;
 }
 
+// The index of the song that a pattern belongs to, or -1 when it belongs to none.
+export function songIndexOf(songs: readonly Song[], pattern: number): number {
+  return songs.findIndex(s => s.first <= pattern && pattern <= s.last);
+}
+
 export function songOf(songs: readonly Song[], pattern: number): Song | undefined {
-  return songs.find(s => s.first <= pattern && pattern <= s.last);
+  return songs[songIndexOf(songs, pattern)];
 }

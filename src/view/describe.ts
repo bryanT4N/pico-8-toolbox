@@ -3,7 +3,7 @@ import type { CartAnalysis, GraphicsAnalysis, SfxState, SfxUsage, SoundAnalysis 
 import type { MusicSelection, Rect, StringKey, WebviewStrings } from './protocol';
 import { blankSprite, FIRST_SHARED_SPRITE, mapTile, spriteFlags } from '../cart/memory';
 import { isEmptySfx, sfxHeader, sfxLoop } from '../analysis/sfx';
-import { channelOn, channelSfx, isDefaultPattern, patternAt, Song, songOf } from '../analysis/music';
+import { channelOn, channelSfx, isDefaultPattern, patternAt, Song, songIndexOf } from '../analysis/music';
 
 // A link to the map opens it with every cell of the sprite highlighted.
 export type InfoTarget =
@@ -205,8 +205,8 @@ function describePattern(p: number, sound: SoundAnalysis, { memory, strings }: D
   if (isDefaultPattern(memory, p)) return { kind: 'item', title, parts: [text(strings.empty)] };
   const pattern = patternAt(memory, p);
   const parts: InfoPart[] = [];
-  const song = songOf(sound.songs, p);
-  if (song) parts.push(link(format(strings.inSongAt, song.first), { tab: 'music', selection: { kind: 'song', song: sound.songs.indexOf(song) } }));
+  const song = songIndexOf(sound.songs, p);
+  if (song >= 0) parts.push(link(format(strings.inSongAt, sound.songs[song].first), { tab: 'music', selection: { kind: 'song', song } }));
   const playing = pattern.channels.filter(channelOn).map(channelSfx);
   if (playing.length > 0) parts.push(text(format(strings.sfxList, playing.join(strings.listSeparator))));
   pattern.channels.forEach((c, channel) => {

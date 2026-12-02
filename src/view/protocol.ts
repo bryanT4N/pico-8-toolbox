@@ -122,6 +122,7 @@ export type StringKey =
   | 'songs'
   | 'songChipLoops'
   | 'songChipStops'
+  | 'moreSongs'
   | 'songAt'
   | 'thenBack'
   | 'thenStops'

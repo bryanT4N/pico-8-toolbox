@@ -4,6 +4,7 @@ import type { Info, InfoPart, InfoTarget } from '../view/describe';
 import type { TabCounts } from '../view/viewState';
 import { format } from '../view/describe';
 import { element, icon } from './dom';
+import { PopupMenu } from './menu';
 
 export interface ShellEvents {
   tab(tab: TabId): void;
@@ -34,79 +35,31 @@ function sharedStatus(strings: WebviewStrings, pick: (shared: SharedRegion) => v
     ['map', strings.sharedMapItem, strings.sharedMapDesc],
   ];
   const label = element('span');
-  const button = element('button', 'sitem', label, icon('chevronUp'));
-  button.setAttribute('aria-haspopup', 'menu');
-  button.setAttribute('aria-expanded', 'false');
   const title = element('div', 'mtitle', strings.sharedMenuTitle);
   title.id = 'shared-menu-title';
-  const menu = element('div', 'menu', title);
-  menu.setAttribute('role', 'menu');
-  menu.setAttribute('aria-labelledby', title.id);
-  menu.tabIndex = -1;
-  menu.hidden = true;
-  const status = element('div', 'status', button, menu);
-  const items = choices.map(([region, name, description]) => {
+  const items = choices.map(([, name, description]) => {
     const item = element('button', 'mitem', element('span', 'ck', icon('check', 14)), element('span', '', name), element('span', 'd', description));
     item.setAttribute('role', 'menuitemradio');
-    item.tabIndex = -1;
-    menu.append(item);
-    return { region, item };
+    return item;
   });
 
-  const close = () => {
-    menu.hidden = true;
-    button.setAttribute('aria-expanded', 'false');
-  };
   const show = (shared: SharedRegion | undefined) => {
-    status.hidden = shared === undefined;
+    status.element.hidden = shared === undefined;
     if (shared === undefined) {
-      close();
+      status.close();
       return;
     }
     label.textContent = format(strings.sharedStatus, regionText[shared]);
-    for (const { region, item } of items) item.setAttribute('aria-checked', String(region === shared));
+    choices.forEach(([region], index) => items[index].setAttribute('aria-checked', String(region === shared)));
   };
-
-  for (const { region, item } of items) {
-    item.addEventListener('click', () => {
-      close();
-      button.focus();
-      show(region);
-      pick(region);
-    });
-  }
-  button.addEventListener('click', () => {
-    if (!menu.hidden) {
-      close();
-      return;
-    }
-    menu.hidden = false;
-    button.setAttribute('aria-expanded', 'true');
-    (items.find(({ item }) => item.getAttribute('aria-checked') === 'true') ?? items[0]).item.focus();
+  const status = new PopupMenu('status', element('button', 'sitem', label, icon('chevronUp')), index => {
+    const [region] = choices[index];
+    show(region);
+    pick(region);
   });
-  // A click anywhere else moves the focus out of the status item, and so does leaving the webview. A click on the title
-  // or the padding of the menu gives the focus to the menu itself, so the menu stays open.
-  status.addEventListener('focusout', event => {
-    if (!status.contains(event.relatedTarget as Node | null)) close();
-  });
-  status.addEventListener('keydown', event => {
-    if (menu.hidden) return;
-    const at = items.findIndex(({ item }) => item === document.activeElement);
-    const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
-    if (step !== 0) {
-      const next = at < 0 ? (step > 0 ? 0 : items.length - 1) : (at + step + items.length) % items.length;
-      items[next].item.focus();
-    } else if (event.key === 'Escape') {
-      close();
-      button.focus();
-      // The Escape that closes the menu does not also clear the selection.
-      event.stopPropagation();
-    } else {
-      return;
-    }
-    event.preventDefault();
-  });
-  return { element: status, show };
+  status.menu.setAttribute('aria-labelledby', title.id);
+  status.setItems(items, title);
+  return { element: status.element, show };
 }
 
 export function createShell(strings: WebviewStrings, events: ShellEvents): Shell {
