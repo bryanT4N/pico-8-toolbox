@@ -46,7 +46,7 @@ const hint = (value: string): Info => ({ kind: 'hint', text: value });
 const text = (value: string): InfoPart => ({ kind: 'text', text: value });
 const link = (value: string, target: InfoTarget): InfoPart => ({ kind: 'link', text: value, target });
 
-function setFlags(memory: Uint8Array, sprite: number): number[] {
+function flagList(memory: Uint8Array, sprite: number): number[] {
   const flags = spriteFlags(memory, sprite);
   return [0, 1, 2, 3, 4, 5, 6, 7].filter(i => (flags >> i) & 1);
 }
@@ -66,7 +66,7 @@ function blank(memory: Uint8Array, sprite: number): boolean {
 
 // Sprite 0 and an empty sprite say what they are rather than which flags and map cells they lack.
 function spriteParts(sprite: number, graphics: GraphicsAnalysis, { memory, shared, strings }: DescribeInput): InfoPart[] {
-  const flags = setFlags(memory, sprite);
+  const flags = flagList(memory, sprite);
   const empty = sprite !== 0 && flags.length === 0 && blank(memory, sprite);
   const zeroOrEmpty = sprite === 0 || empty;
   const cells = graphics.mapCells[sprite];
@@ -107,7 +107,7 @@ function cellParts(sprite: number, highlight: number | null, graphics: GraphicsA
   const name = format(strings.cellSprite, sprite);
   const parts = [
     shared === 'map' && sprite >= FIRST_SHARED_SPRITE ? text(name) : link(name, { tab: 'sprites', sprite }),
-    flagsPart(setFlags(memory, sprite), strings),
+    flagsPart(flagList(memory, sprite), strings),
     text(format(count === 1 ? strings.sameSpriteOne : strings.sameSpriteMany, count)),
   ];
   const on = highlight === sprite;
