@@ -40,7 +40,10 @@ function iconButton(name: IconName, label: string, click: () => void): HTMLButto
 // The zoom of a tab that shows pixel art: zoom out, the level, zoom in and Fit.
 export function zoomTools(strings: WebviewStrings, events: ZoomToolEvents): ZoomTools {
   const level = element('span', 'zlvl');
-  const fit = element('button', 'tbtn', strings.fit);
+  // Fit shows its icon in place of its word where the tools are short of room (Shell.fit).
+  const fit = element('button', 'tbtn fitbtn', element('span', 'ftext', strings.fit), icon('fit'));
+  fit.title = strings.fit;
+  fit.setAttribute('aria-label', strings.fit);
   fit.addEventListener('click', () => events.fit());
   const group = element('div', 'group', iconButton('zoomOut', strings.zoomOut, () => events.zoomOut()), level,
     iconButton('zoomIn', strings.zoomIn, () => events.zoomIn()), fit);
@@ -67,7 +70,7 @@ export function artTools(strings: WebviewStrings, events: ArtToolEvents): ArtToo
     button.addEventListener('click', () => events.flag(shown?.flag === flag ? null : flag));
     return button;
   });
-  const flagGroup = element('div', 'group', label, ...flags);
+  const flagGroup = element('div', 'group flags', label, ...flags);
   flagGroup.setAttribute('role', 'group');
   flagGroup.setAttribute('aria-labelledby', label.id);
   const grid = iconButton('grid', strings.grid, () => events.grid(!shown?.grid));

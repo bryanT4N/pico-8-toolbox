@@ -35,7 +35,7 @@ export class MusicTab {
   private readonly content: HTMLElement;
   private readonly events: MusicTabEvents;
   private readonly label: HTMLElement;
-  // The tools: the label, a chip for each song, and +N, the chip of the songs that two rows of chips have no room for,
+  // The tools: the label, a chip for each song, and +N, the chip of the songs that the row of the tools has no room for,
   // which opens a menu of them.
   private readonly songs: HTMLElement;
   private chips: HTMLButtonElement[] = [];
@@ -43,13 +43,12 @@ export class MusicTab {
   private readonly moreChip = element('button', 'chip', this.moreCount);
   private readonly more: PopupMenu;
   private moreItems: HTMLButtonElement[] = [];
-  // The chips of the first songs show, as many as two rows have room for, and the rest are in the menu of +N; the chips
-  // were fitted to the window at this width.
+  // The chips of the first songs show, as many as the row has room for, and the rest are in the menu of +N; the chips
+  // were fitted to the width of the window and the fonts of this key.
   private shown = 0;
-  private fittedWidth = 0;
+  private fittedFor = '';
   private readonly slots: SlotGrid;
   private readonly onKey = (event: KeyboardEvent) => this.key(event);
-  private readonly onResize = () => this.resized();
   private input: MusicTabInput | undefined;
   // The memory and the analysis that the chips and the tiles show.
   private filled: { memory: Uint8Array; sound: SoundAnalysis } | undefined;
@@ -70,8 +69,6 @@ export class MusicTab {
     this.slots.element.setAttribute('aria-multiselectable', 'true');
     this.element.append(this.slots.element);
     content.addEventListener('keydown', this.onKey);
-    // The tools take the width of the window, less that of the tabs, which changes only with a new show.
-    window.addEventListener('resize', this.onResize);
   }
 
   tools(): HTMLElement[] {
@@ -85,23 +82,13 @@ export class MusicTab {
       this.filled = { memory, sound };
       this.fillSongs(sound);
       this.slots.tiles.forEach((tile, p) => this.fill(tile, p, memory, sound));
-      this.fittedWidth = 0;
+      this.fittedFor = '';
     }
-    if (this.fittedWidth !== innerWidth) this.fit(sound);
     this.showSelection(sound);
   }
 
   dispose(): void {
     this.content.removeEventListener('keydown', this.onKey);
-    window.removeEventListener('resize', this.onResize);
-  }
-
-  // A hidden tab has no tools in the header to fit; it fits them when it shows again.
-  private resized(): void {
-    const sound = this.filled?.sound;
-    if (!sound || !this.songs.isConnected || this.fittedWidth === innerWidth) return;
-    this.fit(sound);
-    this.showSelection(sound);
   }
 
   // PICO-8 has no song numbers, and music(n) takes a pattern, so a chip names its song by the range of its patterns. The
@@ -124,25 +111,28 @@ export class MusicTab {
     this.songs.replaceChildren(this.label, ...(this.chips.length > 0 ? [...this.chips, this.more.element] : [none]));
   }
 
-  // The chips take two rows at most. Once they wrap onto more, the songs from the third row on, and as many more as +N
-  // needs room for at the end of the second, go into the menu of +N.
-  private fit(sound: SoundAnalysis): void {
-    if (!this.songs.isConnected) return;
-    this.fittedWidth = innerWidth;
+  // The tab's own step in fitting the tools to their row (Shell.fit): the chips take the one row, and the songs it has no
+  // room for go into the menu of +N, with as many more as +N needs room for.
+  fitSongs(): void {
+    const sound = this.filled?.sound, row = this.songs.parentElement;
+    if (!sound || !row) return;
+    // Fitting again closes the menu of +N, so the chips fit again only for new songs, a new width or new fonts, which a
+    // change of VS Code's settings brings without a resize.
+    const fonts = [this.label, this.moreCount].map(part => getComputedStyle(part).fontFamily).join();
+    const key = `${innerWidth} ${fonts}`;
+    if (this.fittedFor === key) return;
+    this.fittedFor = key;
     const { chips } = this, wrap = this.more.element;
+    const overflows = () => row.scrollWidth > row.clientWidth + 0.5;
     for (const chip of chips) chip.hidden = false;
     wrap.hidden = true;
-    const rows = [...new Set(chips.map(chip => chip.offsetTop))].sort((a, b) => a - b);
     let shown = chips.length;
-    if (rows.length > 2) {
-      shown = chips.findIndex(chip => chip.offsetTop > rows[1]);
-      chips.forEach((chip, k) => { chip.hidden = k >= shown; });
+    if (shown > 0 && overflows()) {
       wrap.hidden = false;
-      for (;;) {
-        this.moreCount.textContent = `+${chips.length - shown}`;
-        if (wrap.offsetTop <= rows[1] || shown === 0) break;
+      do {
         chips[--shown].hidden = true;
-      }
+        this.moreCount.textContent = `+${chips.length - shown}`;
+      } while (shown > 0 && overflows());
       this.moreChip.setAttribute('aria-label', format(this.strings.moreSongs, chips.length - shown));
     }
     this.shown = shown;
@@ -153,6 +143,7 @@ export class MusicTab {
       return item;
     });
     this.more.setItems(this.moreItems);
+    this.showSelection(sound);
   }
 
   private showSelection(sound: SoundAnalysis): void {

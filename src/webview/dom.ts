@@ -29,6 +29,7 @@ const ICONS = {
   grid: { size: 14, box: 14, stroke: 1.2, shapes: [rect(1.5, 1.5, 11, 11), path('M1.5 5.2h11M1.5 8.8h11M5.2 1.5v11M8.8 1.5v11')] },
   zoomOut: { size: 14, box: 14, stroke: 1.4, shapes: [path('M3 7h8')] },
   zoomIn: { size: 14, box: 14, stroke: 1.4, shapes: [path('M3 7h8M7 3v8')] },
+  fit: { size: 14, box: 14, stroke: 1.3, shapes: [path('M1.5 4.5v-3h3M9.5 1.5h3v3M12.5 9.5v3h-3M4.5 12.5h-3v-3'), rect(4.5, 4.5, 5, 5)] },
   wave: { size: 16, box: 16, stroke: 1.3, shapes: [path('M2 8c1.5-4.5 2.5-4.5 4 0s2.5 4.5 4 0 2.5-4.5 4 0')] },
   loop: { size: 12, box: 12, stroke: 1.3, shapes: [path('M9.6 4.6A3.6 3.6 0 1 0 10 7'), path('M10.2 2.2v2.6H7.6')] },
   stop: { size: 12, box: 12, stroke: 1.3, shapes: [solid(rect(2.5, 2.5, 7, 7, 1))] },

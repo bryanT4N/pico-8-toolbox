@@ -91,18 +91,24 @@ svg {
   flex: none;
 }
 
+/* The header: the tabs on one row and the tools of the shown tab on a second, from the left, each a line that never
+   wraps, so that the header has one height on every tab. From 960 px across, the tools share the row of the tabs, at its
+   right. shell.ts makes the tools smaller, step by step, until they fit their row, and leaves out the icons of the tabs
+   where the tabs do not fit theirs. */
 .vhead {
   flex: none;
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 14px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
   padding: 6px 10px;
   border-bottom: 1px solid var(--line);
 }
 
 .tabs {
   display: flex;
+  flex: none;
+  max-width: 100%;
   gap: 2px;
   padding: 2px;
   border: 1px solid var(--line);
@@ -127,6 +133,10 @@ svg {
   color: var(--fg);
 }
 
+.tabs-compact .tab > svg {
+  display: none;
+}
+
 .tab[aria-selected="true"] {
   background: var(--bg);
   color: var(--fg);
@@ -138,16 +148,75 @@ svg {
   font: 11px var(--mono);
 }
 
+/* The tools span their row where it is their own, and the menu of +N spans the tools. */
 .tools {
+  position: relative;
   display: flex;
-  flex-wrap: wrap;
+  flex: 0 1 auto;
+  align-self: stretch;
   align-items: center;
-  gap: 4px 10px;
-  margin-left: auto;
+  gap: 10px;
+  height: 26px;
+  min-width: 0;
+  max-width: 100%;
 }
 
-.tools:empty {
+@media (min-width: 960px) {
+  .vhead {
+    flex-direction: row;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .tools {
+    align-self: auto;
+    margin-left: auto;
+  }
+}
+
+/* Tools with nothing to act on keep their row. */
+.tools.idle {
+  visibility: hidden;
+}
+
+/* The steps of shell.ts, in their order. */
+.tools.f-names .chip .cname {
   display: none;
+}
+
+.tools.f-label .group.flags .glabel {
+  display: none;
+}
+
+.fitbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.fitbtn svg, .tools.f-fit .fitbtn .ftext {
+  display: none;
+}
+
+.tools.f-fit .fitbtn {
+  width: 26px;
+  padding: 0;
+}
+
+.tools.f-fit .fitbtn svg {
+  display: block;
+}
+
+.tools.f-tight {
+  gap: 6px;
+}
+
+.tools.f-tight .vsep {
+  display: none;
+}
+
+.tools.f-tight .flagbtn {
+  width: 20px;
 }
 
 .group {
@@ -1138,16 +1207,15 @@ canvas {
   }
 }
 
-/* The songs in the tools of the Music tab, a chip each, wrap onto two rows at most rather than scroll; music.ts moves the
-   songs that two rows have no room for into the menu of the last chip, +N, which opens under the chips and lays its
-   items out in rows too. Its chips are tighter than those of the tools, so that the most songs a cart can hold, 64 of
-   one pattern each, leave a menu that fits in the window under the header at 480 × 400. */
+/* The songs in the tools of the Music tab, a chip each, take the one row of the tools; music.ts moves the songs that the
+   row has no room for into the menu of the last chip, +N, which opens under the tools, as wide as they are, and lays its
+   items out in rows. Its chips are tighter than those of the tools, so that the most songs a cart can hold, 64 of one
+   pattern each, leave a menu that fits in the window under the header at 360 × 400. */
 .songs {
-  position: relative;
   display: flex;
-  flex-wrap: wrap;
+  flex: none;
   align-items: center;
-  gap: 4px 10px;
+  gap: 10px;
 }
 
 .more .menu {
@@ -1157,16 +1225,16 @@ canvas {
   left: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 3px;
   width: auto;
   max-width: none;
-  padding: 6px;
+  padding: 4px;
 }
 
 .more .menu .chip {
-  gap: 4px;
-  height: 24px;
-  padding: 0 6px;
+  gap: 3px;
+  height: 22px;
+  padding: 0 5px;
 }
 
 .chip .range {

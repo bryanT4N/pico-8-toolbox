@@ -32,10 +32,18 @@ export interface Shell {
   showNotice(notice: NoticeView | undefined): void;
   showInfo(info: Info | undefined, events: InfoEvents): void;
   showShared(shared: SharedRegion | undefined): void;
-  fit(): void;
+  // Fits the tabs, the tools and the info bar to the width of the window; tabStep, if given, is the shown tab's own step
+  // in fitting the tools.
+  fit(tabStep?: () => void): void;
 }
 
 const COPIED_MS = 1200;
+
+// The steps that make the tools smaller, in this order, while they overflow their row: the SFX state chips drop their
+// names, the Flags label goes, and Fit shows its icon in place of its word. Then comes the tab's own step, and last
+// TIGHT, which narrows the gaps between the groups of tools and the flag buttons, and drops the separators.
+const TOOL_STEPS = ['f-names', 'f-label', 'f-fit'] as const;
+const TIGHT = 'f-tight';
 
 function noticeParts({ glyph, title, text, button }: NoticeView): HTMLElement[] {
   const parts: HTMLElement[] = [element('div', `nglyph ${glyph}`, icon(glyph)), element('h2', 'ntitle', title), element('p', 'ntext', text)];
@@ -134,7 +142,8 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
   // as they are used, and the short form only with the width, so they are left out of it.
   info.setAttribute('aria-live', 'polite');
   status.element.setAttribute('aria-live', 'off');
-  document.body.replaceChildren(element('div', 'vhead', tabList, tools), content, info);
+  const head = element('div', 'vhead', tabList, tools);
+  document.body.replaceChildren(head, content, info);
 
   // The parts call the latest events, since an unchanged info bar is not built again.
   let infoEvents: InfoEvents | undefined;
@@ -213,13 +222,27 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
   };
 
   // The status item drops the words around its setting before the title or the call is cut.
-  const fit = () => {
+  const fitInfo = () => {
     info.classList.remove('short-status');
     if (!status.element.hidden && overflows(left)) info.classList.add('short-status');
     for (const line of [left, line2, line3]) {
       if (overflows(line)) line.title = line.dataset.text ?? '';
       else line.removeAttribute('title');
     }
+  };
+
+  // The tabs leave out their icons, and keep their names and counts, where they do not fit their row.
+  const fitTools = (tabStep?: () => void) => {
+    head.classList.remove('tabs-compact');
+    if (overflows(tabList)) head.classList.add('tabs-compact');
+    tools.classList.remove(...TOOL_STEPS, TIGHT);
+    for (const step of TOOL_STEPS) {
+      if (!overflows(tools)) break;
+      tools.classList.add(step);
+    }
+    // The tab's own step shows all it can again before it fits.
+    tabStep?.();
+    if (overflows(tools)) tools.classList.add(TIGHT);
   };
 
   return {
@@ -261,12 +284,15 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
         fill(line2, '');
         fill(line3, '');
       }
-      fit();
+      fitInfo();
     },
     showShared(shared) {
       status.show(shared);
-      fit();
+      fitInfo();
     },
-    fit,
+    fit(tabStep) {
+      fitTools(tabStep);
+      fitInfo();
+    },
   };
 }

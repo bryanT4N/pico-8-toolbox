@@ -68,11 +68,13 @@ export class SfxTab {
     this.events = events;
     this.names = { all: strings.filterAll, music: strings.stateMusic, instrument: strings.stateInstrument, unused: strings.stateUnused, empty: strings.stateEmpty };
 
-    // A second press on the chip that filters shows every sfx again, as All does.
+    // A second press on the chip that filters shows every sfx again, as All does. A state chip drops its name where the
+    // tools are short of room (Shell.fit), and keeps it as its tooltip and in its label.
     this.chips = SFX_FILTERS.map(filter => {
       const count = element('span', 'n');
-      const dot = filter === 'all' ? [] : [element('span', `dot st-${filter}`)];
-      const button = element('button', 'chip', ...dot, this.names[filter], count);
+      const all = filter === 'all';
+      const button = element('button', 'chip', ...(all ? [] : [element('span', `dot st-${filter}`)]), element('span', all ? '' : 'cname', this.names[filter]), count);
+      if (!all) button.title = this.names[filter];
       button.addEventListener('click', () => events.filter(filter === this.input?.state.filter ? 'all' : filter));
       return { filter, button, count };
     });
@@ -104,6 +106,7 @@ export class SfxTab {
     for (const usage of sound.sfx) counts[usage.state]++;
     for (const { filter, button, count } of this.chips) {
       button.setAttribute('aria-pressed', String(filter === state.filter));
+      button.setAttribute('aria-label', format(this.strings.pair, this.names[filter], counts[filter]));
       count.textContent = String(counts[filter]);
     }
     this.slots.tiles.forEach((tile, n) => {

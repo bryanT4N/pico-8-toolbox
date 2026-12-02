@@ -178,18 +178,25 @@ function render(): void {
   const view = tabView(ui, shown, scroll);
   const notice = typeof view === 'function' ? undefined : view;
   shell.showNotice(notice);
-  // A tab whose section cannot be read, and the Label tab of a cart without a label, have nothing for the tools to act on.
-  shell.tools.hidden = notice !== undefined || (state.tab === 'label' && shown.data.label.kind === 'none');
+  // A tab whose section cannot be read, and the Label tab of a cart without a label, have nothing for the tools to act on;
+  // the tools keep their row, so that the content keeps its size.
+  shell.tools.classList.toggle('idle', notice !== undefined || (state.tab === 'label' && shown.data.label.kind === 'none'));
   shell.showInfo(notice === undefined ? infoOf(shown) : undefined, infoEvents);
   const showsShared = notice === undefined && (state.tab === 'sprites' || state.tab === 'map');
   shell.showShared(showsShared ? shown.data.shared : undefined);
-  // The header and the info bar take their height first, so that a tab fits and scrolls in the room they leave.
   if (typeof view === 'function') view();
-  shell.fit();
+  fit();
 }
 
-// A cut line of the info bar has its words as its tooltip, and only at the width that cuts it.
-window.addEventListener('resize', () => ui?.shell.fit());
+// The tabs and the tools fit their rows, and a cut line of the info bar gets its words as its tooltip, after the tab has
+// drawn and at each new width.
+function fit(): void {
+  if (!ui) return;
+  const music = ui.music;
+  ui.shell.fit(state.tab === 'music' ? () => music.fitSongs() : undefined);
+}
+
+window.addEventListener('resize', fit);
 
 // A target can come before the first show, so open only sets the state, the tab and the selection or, for a link to the
 // map, the highlight, and the next render scrolls to the selection or to the highlighted cells.
