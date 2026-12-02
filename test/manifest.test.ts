@@ -30,7 +30,7 @@ describe('manifest', () => {
   it('activates for the languages of PICO-8-LS and in workspaces with carts', () => {
     assert.deepEqual(pkg.activationEvents, ['onLanguage:pico-8', 'onLanguage:pico-8-lua', 'workspaceContains:**/*.p8']);
   });
-  it('puts Run, the Export menu and Show Code in the title bar of the cart view, Run also on .p8 and included .lua files, and Convert in its overflow for a .p8.png', () => {
+  it('puts Open Cart View in the title bar of a .p8 outside its cart view and of a .lua once active, then Run on any cart and on a .lua once active, the Export menu in both cart views and Show Code in the cart view of a .p8, in that order, puts Convert in the overflow of the cart view of a .p8.png, lists HTML, Binary, .p8.png for a .p8 only and Sprite Sheet in the Export menu in that order, and matches .lua in any case', () => {
     assert.deepEqual(pkg.contributes.menus['editor/title'].map((m: any) => [m.command ?? m.submenu, m.group, m.when]), [
       ['pico-8-toolbox.openCartView', 'navigation', `${P8} && activeCustomEditorId != pico-8-toolbox.cart`],
       ['pico-8-toolbox.openCartView', 'navigation', `${LUA} && pico-8-toolbox.active`],
