@@ -6,7 +6,7 @@ import type * as vscode from 'vscode';
 import { Cart, SharedRegion } from '../src/cart/cart';
 import { exportCommand, showCodeCommand } from '../src/commands/runAndConvert';
 import type { ExportFormat } from '../src/pico8/export';
-import { CartSource, CartViewDeps, showCartView } from '../src/view/cartView';
+import { CartSource, CartViewDeps, LoadedCart, showCartView } from '../src/view/cartView';
 import { CartPanels } from '../src/view/panels';
 import { HostMessage, RevealTarget, ViewMessage } from '../src/view/protocol';
 import { loadP8 } from '../src/view/providers';
@@ -279,6 +279,14 @@ describe('Export from the title bar', () => {
       ['file:///carts/basic.p8', 'p8', 'html', true],
       ['file:///carts/basic.p8', 'p8', 'bin', false],
       ['file:///carts/basic.p8.png', 'p8png', 'sheet', true]]);
+  });
+  it('loads a .p8 or a .p8.png that cannot be read as a message that says why', async () => {
+    const loads: LoadedCart[] = [];
+    const actions = { export: async (cart: Pick<CartSource, 'load'>) => { loads.push(await cart.load()); } };
+    for (const file of ['/carts/gone.p8', '/carts/gone.p8.png']) await exportCommand(actions, stubUri(file) as unknown as vscode.Uri, 'html');
+    assert.deepEqual(loads, [
+      { kind: 'notCart', message: 'The file cannot be read: no file file:///carts/gone.p8' },
+      { kind: 'notCart', message: 'The file cannot be read: no file file:///carts/gone.p8.png' }]);
   });
 });
 

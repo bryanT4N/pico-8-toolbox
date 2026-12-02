@@ -100,8 +100,8 @@ function start(file: string, args: readonly string[], cwd: string): Promise<stri
 
 // A cart that does not load is left to PICO-8, which reports it.
 async function hasLabel(cart: Pick<CartSource, 'load'>): Promise<boolean> {
-  const loaded = await cart.load().catch(() => undefined);
-  return loaded?.kind !== 'cart' || loaded.cart.hasLabel;
+  const loaded = await cart.load();
+  return loaded.kind !== 'cart' || loaded.cart.hasLabel;
 }
 
 export class Pico8Actions {

@@ -37,7 +37,12 @@ export async function textOf(uri: vscode.Uri): Promise<string> {
 
 export async function loadCart(uri: vscode.Uri): Promise<LoadedCart> {
   if (/\.p8\.png$/i.test(uri.path)) return loadP8Png(uri);
-  const text = await textOf(uri);
+  let text: string;
+  try {
+    text = await textOf(uri);
+  } catch (error) {
+    return { kind: 'notCart', message: readErrorMessage(error) };
+  }
   return loadP8({ getText: () => text });
 }
 
