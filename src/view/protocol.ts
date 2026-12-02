@@ -55,7 +55,6 @@ export type StringKey =
   | 'sprite'
   | 'noFlags'
   | 'sfx'
-  | 'waveform'
   | 'stateEmpty'
   | 'stateMusic'
   | 'stateInstrument'

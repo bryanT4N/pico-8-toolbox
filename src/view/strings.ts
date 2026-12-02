@@ -19,7 +19,6 @@ export function webviewStrings(): WebviewStrings {
     sprite: vscode.l10n.t('Sprite {0}'),
     noFlags: vscode.l10n.t('no flags'),
     sfx: vscode.l10n.t('SFX {0}'),
-    waveform: vscode.l10n.t('Waveform'),
     stateEmpty: vscode.l10n.t('Empty'),
     stateMusic: vscode.l10n.t('In music'),
     stateInstrument: vscode.l10n.t('Instrument'),

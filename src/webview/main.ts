@@ -81,7 +81,10 @@ function buildUi(strings: WebviewStrings): Ui {
       save();
     },
   });
-  const sfx = new SfxTab(strings, { select: n => change(() => { state.sfx.selection = n; }) });
+  const sfx = new SfxTab(strings, shell.content, {
+    filter: filter => change(() => { state.sfx.filter = filter; }),
+    select: n => change(() => { state.sfx.selection = n; }),
+  });
   const music = new MusicTab(strings, { select: selection => change(() => { state.music.selection = selection; }) });
   const label = new LabelTab(strings, { zoom: state.label.zoom }, { zoom: zoom => change(() => { state.label.zoom = zoom; }) });
   // The tabs stay in the page while hidden, since an element taken out of the page loses its scroll position.
@@ -113,8 +116,7 @@ function tabView(ui: Ui, { data, memory }: Shown, scroll: { selection: boolean; 
       if (data.notices.sound !== undefined || !sound) return data.notices.sound ?? '';
       return () => {
         ui.sfx.element.hidden = false;
-        ui.sfx.render({ memory, sound, selected: state.sfx.selection });
-        if (scroll.selection) ui.sfx.scrollToSelected();
+        ui.sfx.render({ memory, sound, state: state.sfx });
       };
     case 'music':
       if (data.notices.sound !== undefined || !sound) return data.notices.sound ?? '';
