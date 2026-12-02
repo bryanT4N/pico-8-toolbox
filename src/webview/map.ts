@@ -1,11 +1,14 @@
 import type { Rect, WebviewStrings } from '../view/protocol';
 import type { Cell, Corners, ViewState } from '../view/viewState';
-import { mapTile, spriteFlags, spritePixel } from '../cart/memory';
+import { mapTile } from '../cart/memory';
 import { format } from '../view/describe';
 import { ARROW_STEPS, clampCell, cornersRect, growSelection, moveSelection, rectCorners, selectionCorners } from '../view/viewState';
 import { MAP_LEVELS, mapFitLevel, nearestLevel, zoomPercent } from '../view/zoom';
 import { clamp, element, px } from './dom';
-import { DIM, frame, GRID, PixelImage, ringWidth, scrollBoxIntoView, selectionRing, themeColour } from './draw';
+import { ringWidth, scrollBoxIntoView, themeColour } from './draw';
+import {
+  cellsInView, dimCells, drawCells, drawGrid, drawHover, drawRulers, drawSelection, highlightCells, mapImage, RulerStyle,
+} from './mapDraw';
 import { Minimap } from './minimap';
 import { artTools, ArtTools } from './tools';
 
@@ -30,32 +33,13 @@ export interface MapTabEvents {
 const SCROLL_SAVE_MS = 200;
 // A notch of a mouse wheel comes as one Ctrl+wheel event of about 100 px, a trackpad pinch as many of a few px.
 const WHEEL_STEP = 50;
-// Where a cell is smaller than this many CSS px, the rulers number every 16th column and 8th row, else every 8th and 4th.
-const SMALL_CELL = 8;
 // In a content narrower than this, the minimap takes 1.5 CSS px a cell instead of 2.
 const NARROW = 560;
-// In CSS px: a column number starts this far right of its column, above the bottom of its ruler; a row number starts
-// this far below the top of its row, left of the right of its ruler.
-const NUMBER_SPACE = { column: 3, bottom: 6, row: 3, right: 7 };
-const HOVER = '#ffffffc8';
 
-interface Theme { accent: string; sameSprite: string; sameSpriteLine: string; shared: string; numbers: string; fontSize: number; fontFamily: string }
+interface Theme { accent: string; sameSprite: string; sameSpriteLine: string; ruler: RulerStyle }
 
 // A pan keeps the map under the pointer, from where the pointer and the scroll were at its start.
 type Pan = { x: number; y: number; left: number; top: number };
-
-// map() leaves out sprite 0, so its cells stay black.
-function mapImage(memory: Uint8Array, rows: number): HTMLCanvasElement {
-  const image = new PixelImage(128 * 8, rows * 8, 0);
-  for (let row = 0; row < rows; row++) {
-    for (let column = 0; column < 128; column++) {
-      const sprite = mapTile(memory, column, row);
-      if (sprite === 0) continue;
-      for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) image.set(column * 8 + x, row * 8 + y, spritePixel(memory, sprite, x, y));
-    }
-  }
-  return image.done();
-}
 
 export class MapTab {
   readonly element = element('div', 'pane map');
@@ -85,7 +69,7 @@ export class MapTab {
   private fitLevel = MAP_LEVELS[0];
   private image: { memory: Uint8Array; rows: number; canvas: HTMLCanvasElement } | undefined;
   // What the canvases draw with, read at each layout, which a new theme brings.
-  private theme: Theme = { accent: '', sameSprite: '', sameSpriteLine: '', shared: '', numbers: '', fontSize: 0, fontFamily: '' };
+  private theme: Theme = { accent: '', sameSprite: '', sameSpriteLine: '', ruler: { colour: '', shared: '', fontSize: 0, fontFamily: '' } };
   private frameRequest = 0;
   private scrollSave: ReturnType<typeof setTimeout> | undefined;
   private corners: Corners | undefined;
@@ -228,10 +212,7 @@ export class MapTab {
       accent: themeColour('--accent', '#0078d4'),
       sameSprite: themeColour('--same-sprite', '#ea5c0055'),
       sameSpriteLine: themeColour('--same-sprite-line', '#d186167e'),
-      shared: themeColour('--shared', '#59a4f9'),
-      numbers: ruler.color,
-      fontSize: parseFloat(ruler.fontSize),
-      fontFamily: ruler.fontFamily,
+      ruler: { colour: ruler.color, shared: themeColour('--shared', '#59a4f9'), fontSize: parseFloat(ruler.fontSize), fontFamily: ruler.fontFamily },
     };
   }
 
@@ -257,93 +238,29 @@ export class MapTab {
     this.frameRequest = 0;
     const input = this.input;
     if (!input || this.element.hidden || this.scale === undefined) return;
-    this.drawMap(input);
-    this.drawRulers(input);
+    this.drawView(input);
+    const { scrollLeft, scrollTop } = this.viewport, size = 8 * this.scale;
+    drawRulers(this.columnRuler.getContext('2d')!, this.rowRuler.getContext('2d')!, { size, scrollLeft, scrollTop, rows: input.rows, dpr: input.dpr }, this.theme.ruler);
     this.showHover(input);
     this.showMinimap(input);
   }
 
-  // The canvas shows the world's device pixels from those at the scroll on, of the cells in view only.
-  private drawMap({ memory, rows, state, flag, dpr }: MapTabInput): void {
+  // The view canvas shows the world's device pixels from those at the scroll on.
+  private drawView({ memory, rows, state, flag, dpr }: MapTabInput): void {
     const canvas = this.canvas, context = canvas.getContext('2d')!, cell = 8 * this.level;
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.clearRect(0, 0, canvas.width, canvas.height);
-    const x0 = Math.round(this.viewport.scrollLeft * dpr), y0 = Math.round(this.viewport.scrollTop * dpr);
-    const left = Math.max(0, Math.floor(x0 / cell)), right = Math.min(128, Math.ceil((x0 + canvas.width) / cell));
-    const top = Math.max(0, Math.floor(y0 / cell)), bottom = Math.min(rows, Math.ceil((y0 + canvas.height) / cell));
-    if (!this.image || left >= right || top >= bottom) return;
-    context.setTransform(1, 0, 0, 1, -x0, -y0);
-    context.imageSmoothingEnabled = false;
-    context.drawImage(this.image.canvas, left * 8, top * 8, (right - left) * 8, (bottom - top) * 8,
-      left * cell, top * cell, (right - left) * cell, (bottom - top) * cell);
-    if (flag !== null) {
-      const dimmed = new Path2D();
-      for (let row = top; row < bottom; row++) {
-        for (let column = left; column < right; column++) {
-          if (!((spriteFlags(memory, mapTile(memory, column, row)) >> flag) & 1)) dimmed.rect(column * cell, row * cell, cell, cell);
-        }
-      }
-      context.fillStyle = DIM;
-      context.fill(dimmed);
-    }
-    if (state.grid) {
-      context.fillStyle = GRID;
-      for (let column = Math.max(1, left); column < right; column++) context.fillRect(column * cell, top * cell, 1, (bottom - top) * cell);
-      for (let row = Math.max(1, top); row < bottom; row++) context.fillRect(left * cell, row * cell, (right - left) * cell, 1);
-    }
-    if (state.highlight !== null) {
-      // The cells of the sprite are filled, with a line along the edges they share with other cells.
-      const sprite = state.highlight, line = ringWidth(this.level), fill = new Path2D(), edges = new Path2D();
-      const same = (column: number, row: number) => column >= 0 && column < 128 && row >= 0 && row < rows && mapTile(memory, column, row) === sprite;
-      for (let row = top; row < bottom; row++) {
-        for (let column = left; column < right; column++) {
-          if (!same(column, row)) continue;
-          const x = column * cell, y = row * cell;
-          fill.rect(x, y, cell, cell);
-          if (!same(column, row - 1)) edges.rect(x, y, cell, line);
-          if (!same(column, row + 1)) edges.rect(x, y + cell - line, cell, line);
-          if (!same(column - 1, row)) edges.rect(x, y, line, cell);
-          if (!same(column + 1, row)) edges.rect(x + cell - line, y, line, cell);
-        }
-      }
-      context.fillStyle = this.theme.sameSprite;
-      context.fill(fill);
-      context.fillStyle = this.theme.sameSpriteLine;
-      context.fill(edges);
-    }
-    if (state.selection) {
-      const { x, y, w, h } = state.selection;
-      const box = { x: x * cell, y: y * cell, w: w * cell, h: h * cell };
-      selectionRing(context, box, { width: 128 * cell, height: rows * cell }, ringWidth(this.level), this.theme.accent);
-    }
+    const x = Math.round(this.viewport.scrollLeft * dpr), y = Math.round(this.viewport.scrollTop * dpr);
+    const span = cellsInView(x, y, canvas.width, canvas.height, cell, rows);
+    if (!this.image || !span) return;
+    context.setTransform(1, 0, 0, 1, -x, -y);
+    drawCells(context, this.image.canvas, span, cell);
+    if (flag !== null) dimCells(context, memory, span, cell, flag);
+    if (state.grid) drawGrid(context, span, cell);
+    if (state.highlight !== null) highlightCells(context, memory, rows, span, cell, state.highlight, this.theme.sameSprite, this.theme.sameSpriteLine);
+    if (state.selection) drawSelection(context, state.selection, rows, cell, this.theme.accent);
     const hovered = this.hovered();
-    if (hovered) {
-      context.fillStyle = HOVER;
-      frame(context, hovered.x * cell, hovered.y * cell, cell, cell, Math.max(1, Math.round(dpr)));
-    }
-  }
-
-  // The numbers of rows 32–63 are in the colour of the shared memory, as those of sprites 128–255 are on the sheet.
-  private drawRulers({ rows, dpr }: MapTabInput): void {
-    const size = 8 * this.scale!, small = size < SMALL_CELL, { scrollLeft, scrollTop } = this.viewport;
-    const columns = this.columnRuler.getContext('2d')!, numbers = this.rowRuler.getContext('2d')!;
-    for (const context of [columns, numbers]) {
-      context.clearRect(0, 0, context.canvas.width, context.canvas.height);
-      context.font = `${this.theme.fontSize * dpr}px ${this.theme.fontFamily}`;
-      context.fillStyle = this.theme.numbers;
-    }
-    columns.textBaseline = 'bottom';
-    const baseline = columns.canvas.height - Math.round(NUMBER_SPACE.bottom * dpr);
-    for (let column = 0; column < 128; column += small ? 16 : 8) {
-      columns.fillText(String(column), Math.round((column * size - scrollLeft + NUMBER_SPACE.column) * dpr), baseline);
-    }
-    numbers.textBaseline = 'top';
-    numbers.textAlign = 'right';
-    const right = numbers.canvas.width - Math.round(NUMBER_SPACE.right * dpr);
-    for (let row = 0; row < rows; row += small ? 8 : 4) {
-      numbers.fillStyle = row < 32 ? this.theme.numbers : this.theme.shared;
-      numbers.fillText(String(row), right, Math.round((row * size - scrollTop + NUMBER_SPACE.row) * dpr));
-    }
+    if (hovered) drawHover(context, hovered, cell, dpr);
   }
 
   // The tag stands above the hovered cell, or under it at the top of the view, and inside the viewport.
