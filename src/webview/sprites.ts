@@ -2,10 +2,12 @@ import type { SharedRegion } from '../cart/cart';
 import type { Rect, WebviewStrings } from '../view/protocol';
 import type { Cell, Corners, ViewState, ZoomSetting } from '../view/viewState';
 import { FIRST_SHARED_SPRITE, spriteFlags, spritePixel } from '../cart/memory';
-import { clampCell, cornersRect, growSelection, moveSelection, rectCorners, spriteBound, spriteSelectable } from '../view/viewState';
+import {
+  ARROW_STEPS, clampCell, cornersRect, growSelection, moveSelection, rectCorners, selectionCorners, spriteBound, spriteSelectable,
+} from '../view/viewState';
 import { fitZoom, zoomPercent } from '../view/zoom';
-import { element } from './dom';
-import { PixelImage, scrollBoxIntoView, themeColour } from './draw';
+import { clamp, element, px } from './dom';
+import { DIM, GRID, PixelImage, ringWidth, scrollBoxIntoView, selectionRing, themeColour } from './draw';
 import { artTools, ArtTools } from './tools';
 
 export interface SpriteTabInput {
@@ -30,21 +32,10 @@ const MAX_ZOOM = 16;
 // As on the map, the scroll is saved once it has been still this long.
 const SCROLL_SAVE_MS = 200;
 const BOUNDARY_ROW = FIRST_SHARED_SPRITE >> 4;
-const GRID = 'rgba(255,255,255,0.1)';
-const DIM = 'rgba(0,0,0,0.66)';
-const SHADE = 'rgba(0,0,0,0.63)';
 // The blue of a light theme is too dark to see on black art, so the boundary over the sheet is PICO-8 blue, with a
 // black line under it that shows on light art.
 const BOUNDARY = '#29adff';
 const BOUNDARY_EDGE = '#000000';
-const STEPS: { [key: string]: Cell | undefined } = {
-  ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 }, ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 },
-};
-
-const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
-const px = (value: number) => `${value}px`;
-// The width of the selection ring in device pixels; its dark edge adds 1 more.
-const ringWidth = (zoom: number) => (zoom === 1 ? 1 : 2);
 
 function sheetImage(memory: Uint8Array): HTMLCanvasElement {
   const image = new PixelImage(128, 128);
@@ -71,14 +62,6 @@ function hatchTile(): HTMLCanvasElement {
   tile.width = tile.height = period;
   tile.getContext('2d')!.putImageData(image, 0, 0);
   return tile;
-}
-
-// A frame of the given thickness just inside the box.
-function frame(context: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, thickness: number): void {
-  context.fillRect(x, y, w, thickness);
-  context.fillRect(x, y + h - thickness, w, thickness);
-  context.fillRect(x, y + thickness, thickness, h - 2 * thickness);
-  context.fillRect(x + w - thickness, y + thickness, thickness, h - 2 * thickness);
 }
 
 export class SpriteTab {
@@ -269,14 +252,9 @@ export class SpriteTab {
     context.fillStyle = BOUNDARY_EDGE;
     for (let x = 0; x < size; x += 8 * line) context.fillRect(x, boundary + line, 4 * line, 1);
     if (state.selection) {
-      // The ring lies outside the selected sprites, so that they show as they are, but inside the canvas at its edges.
-      const { x, y, w, h } = state.selection, ring = ringWidth(this.zoom);
-      const left = Math.max(0, x * cell - ring), top = Math.max(0, y * cell - ring);
-      const right = Math.min(size, (x + w) * cell + ring), bottom = Math.min(size, (y + h) * cell + ring);
-      context.fillStyle = SHADE;
-      frame(context, left - 1, top - 1, right - left + 2, bottom - top + 2, 1);
-      context.fillStyle = themeColour('--accent', '#0078d4');
-      frame(context, left, top, right - left, bottom - top, ring);
+      const { x, y, w, h } = state.selection;
+      const box = { x: x * cell, y: y * cell, w: w * cell, h: h * cell };
+      selectionRing(context, box, { width: size, height: size }, ringWidth(this.zoom), themeColour('--accent', '#0078d4'));
     }
   }
 
@@ -346,24 +324,17 @@ export class SpriteTab {
 
   // The arrows move the selection and keep its size; with Shift they move the corner opposite the anchor.
   private key(event: KeyboardEvent): void {
-    const step = STEPS[event.key], input = this.input;
+    const step = ARROW_STEPS[event.key], input = this.input;
     if (!step || !input || this.element.hidden || event.target !== this.content || event.defaultPrevented) return;
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     event.preventDefault();
     const selection = input.state.selection, bound = spriteBound(input.shared);
-    const corners = selection ? this.cornersOf(selection) : undefined;
+    const corners = selection ? selectionCorners(this.corners, selection) : undefined;
     const next = !corners ? rectCorners({ x: 0, y: 0, w: 1, h: 1 })
       : event.shiftKey ? growSelection(corners, step, bound) : moveSelection(corners, step, bound);
     this.select(next);
     // The view follows the block, or with Shift the corner that moved.
     this.bringIntoView(event.shiftKey ? { ...next.end, w: 1, h: 1 } : cornersRect(next));
-  }
-
-  // The corners of the last selection made here, while it is still the selection.
-  private cornersOf(selection: Rect): Corners {
-    const corners = this.corners, rect = corners && cornersRect(corners);
-    if (corners && rect && rect.x === selection.x && rect.y === selection.y && rect.w === selection.w && rect.h === selection.h) return corners;
-    return rectCorners(selection);
   }
 
   private select(corners: Corners): void {

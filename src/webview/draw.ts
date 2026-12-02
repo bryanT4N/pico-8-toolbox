@@ -1,4 +1,10 @@
+import type { Rect } from '../view/protocol';
 import { PALETTE } from '../cart/memory';
+
+// The grid lines, the dimming of what the flag filter leaves out, and the dark edge of a selection ring, over pixel art.
+export const GRID = 'rgba(255,255,255,0.1)';
+export const DIM = 'rgba(0,0,0,0.66)';
+export const SHADE = 'rgba(0,0,0,0.63)';
 
 export class PixelImage {
   readonly canvas = document.createElement('canvas');
@@ -41,6 +47,28 @@ export function paintScaled(target: HTMLCanvasElement, source: HTMLCanvasElement
 
 export function themeColour(variable: string, fallback: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(variable).trim() || fallback;
+}
+
+// A frame of the given thickness just inside the box.
+export function frame(context: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, thickness: number): void {
+  context.fillRect(x, y, w, thickness);
+  context.fillRect(x, y + h - thickness, w, thickness);
+  context.fillRect(x, y + thickness, thickness, h - 2 * thickness);
+  context.fillRect(x + w - thickness, y + thickness, thickness, h - 2 * thickness);
+}
+
+// The width in device pixels of a selection ring at k device pixels per PICO-8 pixel; its dark edge adds 1 more.
+export const ringWidth = (k: number) => (k <= 1 ? 1 : 2);
+
+// The ring lies outside the selected box, so that the art in it shows as it is, but inside the bounds at their edges.
+// The box and the bounds are in device pixels.
+export function selectionRing(context: CanvasRenderingContext2D, box: Rect, bounds: { width: number; height: number }, ring: number, colour: string): void {
+  const left = Math.max(0, box.x - ring), top = Math.max(0, box.y - ring);
+  const right = Math.min(bounds.width, box.x + box.w + ring), bottom = Math.min(bounds.height, box.y + box.h + ring);
+  context.fillStyle = SHADE;
+  frame(context, left - 1, top - 1, right - left + 2, bottom - top + 2, 1);
+  context.fillStyle = colour;
+  frame(context, left, top, right - left, bottom - top, ring);
 }
 
 export function outline(context: CanvasRenderingContext2D, x: number, y: number, width: number, height: number): void {

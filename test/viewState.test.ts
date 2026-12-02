@@ -6,7 +6,7 @@ import type { InfoTarget } from '../src/view/describe';
 import type { Rect, RevealTarget } from '../src/view/protocol';
 import {
   clampCell, cornersRect, defaultViewState, dropStaleSelections, growSelection, moveSelection, openTarget, parseViewState, rectCorners,
-  spriteBound, tabCounts, ViewState,
+  selectionCorners, spriteBound, tabCounts, ViewState,
 } from '../src/view/viewState';
 import { designCart } from './helpers';
 
@@ -168,6 +168,13 @@ describe('a selection of sprites or cells, moved and grown by the arrows', () =>
     assert.deepStrictEqual(cornersRect(corners(5, 5, 4, 5)), { x: 4, y: 5, w: 2, h: 1 });
     assert.deepStrictEqual(growSelection(corners(0, 6, 0, 7), { x: 0, y: 1 }, mapShared), corners(0, 6, 0, 7));
     assert.deepStrictEqual(growSelection(corners(15, 0, 15, 0), { x: 1, y: 0 }, sheet), corners(15, 0, 15, 0));
+  });
+
+  it('keeps the corners of the last selection while it is still the selection, and else anchors the selection at its top left', () => {
+    const dragged = corners(5, 6, 3, 4);
+    assert.deepStrictEqual(selectionCorners(dragged, { x: 3, y: 4, w: 3, h: 3 }), dragged);
+    assert.deepStrictEqual(selectionCorners(dragged, { x: 3, y: 4, w: 2, h: 3 }), corners(3, 4, 4, 6));
+    assert.deepStrictEqual(selectionCorners(undefined, { x: 3, y: 4, w: 2, h: 3 }), corners(3, 4, 4, 6));
   });
 
   it('bounds a selection of sprites to rows 0–7 while the shared region is the map', () => {

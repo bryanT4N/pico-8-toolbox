@@ -122,6 +122,10 @@ export type Bound = { columns: number; rows: number };
 // anchor is where a drag or a selection started; end is the corner that a drag or Shift with an arrow moves.
 export interface Corners { anchor: Cell; end: Cell }
 
+export const ARROW_STEPS: { readonly [key: string]: Cell | undefined } = {
+  ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 }, ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 },
+};
+
 export function spriteBound(shared: SharedRegion): Bound {
   return { columns: 16, rows: spriteSelectable(FIRST_SHARED_SPRITE, shared) ? 16 : FIRST_SHARED_SPRITE >> 4 };
 }
@@ -137,6 +141,14 @@ export function cornersRect({ anchor, end }: Corners): Rect {
 // A selection made elsewhere, such as by a link or a saved state, has its anchor at the top left.
 export function rectCorners({ x, y, w, h }: Rect): Corners {
   return { anchor: { x, y }, end: { x: x + w - 1, y: y + h - 1 } };
+}
+
+// The last selection a tab made keeps its anchor while it is still the selection; one made elsewhere since then is
+// anchored at its top left.
+export function selectionCorners(last: Corners | undefined, selection: Rect): Corners {
+  if (!last) return rectCorners(selection);
+  const { x, y, w, h } = cornersRect(last);
+  return x === selection.x && y === selection.y && w === selection.w && h === selection.h ? last : rectCorners(selection);
 }
 
 export function moveSelection({ anchor, end }: Corners, step: Cell, bound: Bound): Corners {

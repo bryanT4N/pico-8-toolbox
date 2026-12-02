@@ -5,6 +5,10 @@ export function element<K extends keyof HTMLElementTagNameMap>(tag: K, className
   return node;
 }
 
+export const px = (value: number) => `${value}px`;
+
+export const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
+
 type Shape = ['path' | 'rect' | 'circle', Record<string, number | string>];
 
 const path = (d: string): Shape => ['path', { d }];
