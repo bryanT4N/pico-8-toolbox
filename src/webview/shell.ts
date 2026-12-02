@@ -42,6 +42,7 @@ function sharedStatus(strings: WebviewStrings, pick: (shared: SharedRegion) => v
   const menu = element('div', 'menu', title);
   menu.setAttribute('role', 'menu');
   menu.setAttribute('aria-labelledby', title.id);
+  menu.tabIndex = -1;
   menu.hidden = true;
   const status = element('div', 'status', button, menu);
   const items = choices.map(([region, name, description]) => {
@@ -83,7 +84,8 @@ function sharedStatus(strings: WebviewStrings, pick: (shared: SharedRegion) => v
     button.setAttribute('aria-expanded', 'true');
     (items.find(({ item }) => item.getAttribute('aria-checked') === 'true') ?? items[0]).item.focus();
   });
-  // A click anywhere else moves the focus out of the status item, and so does leaving the webview.
+  // A click anywhere else moves the focus out of the status item, and so does leaving the webview. A click on the title
+  // or the padding of the menu gives the focus to the menu itself, so the menu stays open.
   status.addEventListener('focusout', event => {
     if (!status.contains(event.relatedTarget as Node | null)) close();
   });
@@ -164,14 +166,21 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
         return element('span', 'fdots', element('span', '', part.text), ...part.flags.map(flag => element('span', `fdot flag-${flag}`, String(flag))));
       case 'state':
         return element('span', 'state', element('span', `dot st-${part.state}`), part.text);
+      // Following a link or toggling the highlight builds the line again, which takes the focus from the button.
       case 'link': {
         const link = element('button', 'linkbtn', part.text);
-        link.addEventListener('click', () => infoEvents?.link(part.target));
+        link.addEventListener('click', () => {
+          infoEvents?.link(part.target);
+          content.focus({ preventScroll: true });
+        });
         return link;
       }
       case 'highlight': {
         const toggle = element('button', 'lbtn', part.text);
-        toggle.addEventListener('click', () => infoEvents?.highlight());
+        toggle.addEventListener('click', () => {
+          infoEvents?.highlight();
+          facts.querySelector<HTMLElement>('.lbtn')?.focus();
+        });
         return toggle;
       }
     }

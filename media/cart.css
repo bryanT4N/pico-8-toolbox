@@ -409,6 +409,11 @@ svg {
   box-shadow: 0 6px 18px var(--shadow);
 }
 
+/* The menu itself takes the focus only from a click on its title or its padding, which keeps it open. */
+.menu:focus {
+  outline: none;
+}
+
 .mtitle {
   padding: 8px 10px;
   color: var(--fg2);
