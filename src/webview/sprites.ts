@@ -2,11 +2,11 @@ import type { SharedRegion } from '../cart/cart';
 import type { Rect, WebviewStrings } from '../view/protocol';
 import type { Cell, Corners, ViewState, ZoomSetting } from '../view/viewState';
 import { FIRST_SHARED_SPRITE, spriteFlags, spritePixel } from '../cart/memory';
-import { format } from '../view/describe';
 import { clampCell, cornersRect, growSelection, moveSelection, rectCorners, spriteBound, spriteSelectable } from '../view/viewState';
 import { fitZoom, zoomPercent } from '../view/zoom';
-import { element, icon, IconName } from './dom';
+import { element } from './dom';
 import { PixelImage, scrollBoxIntoView, themeColour } from './draw';
+import { artTools, ArtTools } from './tools';
 
 export interface SpriteTabInput {
   memory: Uint8Array;
@@ -75,24 +75,12 @@ function frame(context: CanvasRenderingContext2D, x: number, y: number, w: numbe
   context.fillRect(x + w - thickness, y + thickness, thickness, h - 2 * thickness);
 }
 
-function iconButton(name: IconName, label: string, click: () => void): HTMLButtonElement {
-  const button = element('button', 'ibtn', icon(name));
-  button.title = label;
-  button.setAttribute('aria-label', label);
-  button.addEventListener('click', click);
-  return button;
-}
-
 export class SpriteTab {
   readonly element = element('div', 'pane sprites');
   private readonly strings: WebviewStrings;
   private readonly content: HTMLElement;
   private readonly events: SpriteTabEvents;
-  private readonly toolbar: HTMLElement[];
-  private readonly flagButtons: HTMLButtonElement[];
-  private readonly gridButton: HTMLButtonElement;
-  private readonly fitButton: HTMLButtonElement;
-  private readonly level = element('span', 'zlvl');
+  private readonly toolbar: ArtTools;
   private readonly scroller = element('div', 'scroller');
   private readonly sheetbox = element('div', 'sheetbox');
   private readonly sheet = element('div', 'sheet');
@@ -118,24 +106,13 @@ export class SpriteTab {
     this.content = content;
     this.events = events;
 
-    const flagsLabel = element('span', 'glabel', strings.flags);
-    flagsLabel.id = 'sprite-flags';
-    this.flagButtons = [0, 1, 2, 3, 4, 5, 6, 7].map(flag => {
-      const button = element('button', `flagbtn flag-${flag}`, element('span', '', String(flag)));
-      button.title = format(strings.flag, flag);
-      button.setAttribute('aria-label', button.title);
-      button.addEventListener('click', () => events.flag(this.input?.flag === flag ? null : flag));
-      return button;
+    this.toolbar = artTools(strings, {
+      flag: flag => events.flag(flag),
+      grid: grid => events.grid(grid),
+      zoomOut: () => events.zoom(Math.max(1, this.zoom - 1)),
+      zoomIn: () => events.zoom(Math.min(MAX_ZOOM, this.zoom + 1)),
+      fit: () => events.zoom('fit'),
     });
-    const flags = element('div', 'group', flagsLabel, ...this.flagButtons);
-    flags.setAttribute('role', 'group');
-    flags.setAttribute('aria-labelledby', flagsLabel.id);
-    this.gridButton = iconButton('grid', strings.grid, () => events.grid(!this.input?.state.grid));
-    const zoomOut = iconButton('zoomOut', strings.zoomOut, () => events.zoom(Math.max(1, this.zoom - 1)));
-    const zoomIn = iconButton('zoomIn', strings.zoomIn, () => events.zoom(Math.min(MAX_ZOOM, this.zoom + 1)));
-    this.fitButton = element('button', 'tbtn', strings.fit);
-    this.fitButton.addEventListener('click', () => events.zoom('fit'));
-    this.toolbar = [flags, element('div', 'vsep'), this.gridButton, element('div', 'vsep'), element('div', 'group', zoomOut, this.level, zoomIn, this.fitButton)];
 
     const columns = element('div', 'colnums', ...Array.from({ length: 16 }, (_, x) => element('span', '', x.toString(16).toUpperCase())));
     const rows = element('div', 'rownums', ...Array.from({ length: 16 }, (_, y) => element('span', y >= BOUNDARY_ROW ? 'sh' : '', String(y * 16))));
@@ -169,14 +146,11 @@ export class SpriteTab {
   }
 
   tools(): HTMLElement[] {
-    return this.toolbar;
+    return this.toolbar.elements;
   }
 
   render(input: SpriteTabInput): void {
     this.input = input;
-    this.flagButtons.forEach((button, flag) => button.setAttribute('aria-pressed', String(input.flag === flag)));
-    this.gridButton.setAttribute('aria-pressed', String(input.state.grid));
-    this.fitButton.setAttribute('aria-pressed', String(input.state.zoom === 'fit'));
     this.noteText.textContent = input.shared === 'map' ? this.strings.boundaryMap : this.strings.boundaryShared;
     this.layout();
   }
@@ -204,7 +178,7 @@ export class SpriteTab {
       height: this.scroller.clientHeight - parseFloat(padding.paddingTop) - parseFloat(padding.paddingBottom),
     };
     this.zoom = input.state.zoom === 'fit' ? fitZoom(area, SHEET, input.dpr) : input.state.zoom;
-    this.level.textContent = zoomPercent(this.zoom, input.dpr);
+    this.toolbar.show({ flag: input.flag, grid: input.state.grid, zoom: zoomPercent(this.zoom, input.dpr), fitting: input.state.zoom === 'fit' });
     this.draw(input);
     this.canvas.style.width = this.canvas.style.height = px(128 * this.zoom / input.dpr);
     this.sheet.style.setProperty('--cell', px(8 * this.zoom / input.dpr));
