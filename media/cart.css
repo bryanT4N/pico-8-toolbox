@@ -781,8 +781,12 @@ canvas {
   pointer-events: none;
 }
 
+/* A drag on the map selects cells, pans or moves the view by the minimap, and selects no text: Chromium would carry a
+   text selection begun here over the band's sentence and on to the header. The press still moves the focus into the
+   content, as a cancelled mousedown would not. */
 .pane.map {
   background: var(--well);
+  user-select: none;
 }
 
 /* map.ts draws the numbers of the columns and the rows on the rulers as the view scrolls. */
