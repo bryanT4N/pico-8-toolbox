@@ -136,6 +136,8 @@ function render(): void {
     ui.notice.hidden = false;
     ui.notice.textContent = notice;
   }
+  // A tab whose section cannot be read has nothing for its tools to act on.
+  shell.tools.hidden = notice !== undefined;
   shell.showInfo(notice === undefined ? infoOf(shown) : undefined, infoEvents);
   const showsShared = notice === undefined && (state.tab === 'sprites' || state.tab === 'map');
   shell.showShared(showsShared ? shown.data.shared : undefined);
