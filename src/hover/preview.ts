@@ -1,9 +1,12 @@
 import { PNG } from 'pngjs';
-import { allChannelsOff, detectSongs, Song, songOf } from '../analysis/music';
-import { noteAt, pitchColour, SFX_GRAPH_COLOURS, sfxHeader, SfxLoop, sfxLoop } from '../analysis/sfx';
+import { detectSongs } from '../analysis/music';
+import { noteAt, pitchColour, SFX_GRAPH_COLOURS, sfxHeader } from '../analysis/sfx';
+import { analyzeCart } from '../analysis/usage';
 import { Cart, DataSection, firstUnreadable, GRAPHICS_SECTIONS, SharedRegion, SOUND_SECTIONS } from '../cart/cart';
-import { FIRST_SHARED_SPRITE, PALETTE, spriteFlags, spritePixel } from '../cart/memory';
+import { FIRST_SHARED_SPRITE, PALETTE, spritePixel } from '../cart/memory';
 import { CallAt } from '../code/calls';
+import { DescribeInput, describeMusic, describeSfx, describeSprites, Info, InfoPart } from '../view/describe';
+import { MusicSelection, RevealTarget, WebviewStrings } from '../view/protocol';
 
 const SPRITE_SCALE = 8;
 const NOTES = 32;
@@ -46,33 +49,54 @@ export function sfxPng(memory: Uint8Array, sfx: number): Buffer {
   return PNG.sync.write(png);
 }
 
+// An item has the title and the facts of its info line in the cart view, and the target that Show in Cart View selects.
+// A waveform instrument has no graph, since its note bytes are the samples of a wave.
 export type HoverPreview =
-  | { kind: 'sprite'; sprite: number; png: Buffer; flags: number }
+  | { kind: 'item'; title: string; png: Buffer | undefined; facts: string[]; target: RevealTarget }
   | { kind: 'spriteShared'; sprite: number }
-  | { kind: 'sfx'; sfx: number; png: Buffer | undefined; speed: number; loop: SfxLoop; waveform: boolean }
-  | { kind: 'music'; pattern: number; off: boolean; song: Song | undefined }
   | { kind: 'unreadable'; section: DataSection; line: number };
 
-export function previewFor(cart: Cart, call: CallAt, shared: SharedRegion): HoverPreview {
+// A link of the info line is plain text here, where the only link is Show in Cart View. The info line shows the
+// numbers of the flags on coloured dots after the text of a flags part, and its highlight part is a button of the map,
+// not a fact.
+function factOf(part: InfoPart, strings: WebviewStrings): string[] {
+  switch (part.kind) {
+    case 'text':
+    case 'state':
+    case 'link':
+      return [part.text];
+    case 'flags':
+      return [`${part.text} ${part.flags.join(strings.listSeparator)}`];
+    case 'highlight':
+      return [];
+  }
+}
+
+// describe gives a hint only with nothing selected or with no analysis of the section, and a call names one item of a
+// section that reads.
+function itemPreview(info: Info, png: Buffer | undefined, target: RevealTarget, strings: WebviewStrings): HoverPreview {
+  if (info.kind === 'hint') throw new Error(`no item to preview: ${info.text}`);
+  return { kind: 'item', title: info.title, png, facts: info.parts.flatMap(part => factOf(part, strings)), target };
+}
+
+export function previewFor(cart: Cart, call: CallAt, shared: SharedRegion, strings: WebviewStrings): HoverPreview {
   const unreadable = firstUnreadable(cart, call.kind === 'spr' ? GRAPHICS_SECTIONS : SOUND_SECTIONS);
   if (unreadable) return { kind: 'unreadable', section: unreadable.section, line: unreadable.line };
-  const memory = cart.memory;
+  const n = call.value;
+  if (call.kind === 'spr' && n >= FIRST_SHARED_SPRITE && shared === 'map') return { kind: 'spriteShared', sprite: n };
+  const { memory } = cart;
+  const input: DescribeInput = { memory, analysis: analyzeCart(cart, shared), shared, strings };
   switch (call.kind) {
     case 'spr':
-      if (call.value >= FIRST_SHARED_SPRITE && shared === 'map') return { kind: 'spriteShared', sprite: call.value };
-      return { kind: 'sprite', sprite: call.value, png: spritePng(memory, call.value), flags: spriteFlags(memory, call.value) };
-    case 'sfx': {
-      const header = sfxHeader(memory, call.value);
-      return {
-        kind: 'sfx',
-        sfx: call.value,
-        png: header.waveform ? undefined : sfxPng(memory, call.value),
-        speed: header.speed,
-        loop: sfxLoop(header),
-        waveform: header.waveform,
-      };
+      return itemPreview(describeSprites({ x: n & 15, y: n >> 4, w: 1, h: 1 }, input), spritePng(memory, n), { tab: 'sprites', sprite: n }, strings);
+    case 'sfx':
+      return itemPreview(describeSfx(n, input), sfxHeader(memory, n).waveform ? undefined : sfxPng(memory, n), { tab: 'sfx', sfx: n }, strings);
+    case 'music': {
+      // A song may start at more than one of its patterns. From any other pattern music(n) starts in the middle of a
+      // song or plays nothing, and the hover describes the pattern. The analysis lists its songs as detectSongs does.
+      const song = detectSongs(memory).findIndex(s => s.starts.includes(n));
+      const selection: MusicSelection = song >= 0 ? { kind: 'song', song } : { kind: 'pattern', pattern: n };
+      return itemPreview(describeMusic(selection, input), undefined, { tab: 'music', selection }, strings);
     }
-    case 'music':
-      return { kind: 'music', pattern: call.value, off: allChannelsOff(memory, call.value), song: songOf(detectSongs(memory), call.value) };
   }
 }

@@ -3,6 +3,7 @@ import type { CartAnalysis, SfxState } from '../analysis/usage';
 import type { InfoTarget } from './describe';
 import type { MusicSelection, Rect, RevealTarget, TabId } from './protocol';
 import { blankSprite, FIRST_SHARED_SPRITE, spriteFlags } from '../cart/memory';
+import { musicSelection } from './protocol';
 import { MAP_LEVELS, MAX_ZOOM } from './zoom';
 
 // A number is device pixels per PICO-8 pixel, 1 to MAX_ZOOM.
@@ -63,13 +64,6 @@ function rectIn(value: unknown, columns: number, rows: number): Rect | undefined
   const { x, y, w, h } = fields(value);
   if (!isIndex(x, columns) || !isIndex(y, rows) || !isInteger(w) || !isInteger(h)) return undefined;
   return w >= 1 && h >= 1 && x + w <= columns && y + h <= rows ? { x, y, w, h } : undefined;
-}
-
-function musicSelection(value: unknown): MusicSelection | undefined {
-  const { kind, song, pattern } = fields(value);
-  if (kind === 'song' && isIndex(song, 64)) return { kind, song };
-  if (kind === 'pattern' && isIndex(pattern, 64)) return { kind, pattern };
-  return undefined;
 }
 
 function scrollOffset(value: unknown): { x: number; y: number } {
@@ -178,7 +172,7 @@ export function openTarget(state: ViewState, target: InfoTarget | RevealTarget):
       state.sfx.selection = target.sfx;
       break;
     case 'music':
-      state.music.selection = 'pattern' in target ? { kind: 'pattern', pattern: target.pattern } : target.selection;
+      state.music.selection = target.selection;
       break;
   }
 }

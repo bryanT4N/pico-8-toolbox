@@ -8,23 +8,32 @@ export type Rect = { x: number; y: number; w: number; h: number };
 
 export type MusicSelection = { kind: 'song'; song: number } | { kind: 'pattern'; pattern: number };
 
-export type RevealTarget = { tab: 'sprites'; sprite: number } | { tab: 'sfx'; sfx: number } | { tab: 'music'; pattern: number };
+export type RevealTarget = { tab: 'sprites'; sprite: number } | { tab: 'sfx'; sfx: number } | { tab: 'music'; selection: MusicSelection };
 
-type RevealField<T extends RevealTarget['tab']> = Exclude<keyof Extract<RevealTarget, { tab: T }>, 'tab'>;
+function isIndex(value: unknown, count: number): value is number {
+  return Number.isInteger(value) && (value as number) >= 0 && (value as number) < count;
+}
 
-const REVEAL_RANGES: { [T in RevealTarget['tab']]: { field: RevealField<T>; count: number } } = {
-  sprites: { field: 'sprite', count: 256 },
-  sfx: { field: 'sfx', count: 64 },
-  music: { field: 'pattern', count: 64 },
-};
+function fields(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null ? value as Record<string, unknown> : {};
+}
+
+// A command link and a saved view state can hold any value, so a selection from either is checked and copied.
+export function musicSelection(value: unknown): MusicSelection | undefined {
+  const { kind, song, pattern } = fields(value);
+  if (kind === 'song' && isIndex(song, 64)) return { kind, song };
+  if (kind === 'pattern' && isIndex(pattern, 64)) return { kind, pattern };
+  return undefined;
+}
 
 export function isRevealTarget(value: unknown): value is RevealTarget {
-  if (typeof value !== 'object' || value === null) return false;
-  const target = value as Record<string, unknown>;
-  if (typeof target.tab !== 'string' || !Object.hasOwn(REVEAL_RANGES, target.tab)) return false;
-  const { field, count } = REVEAL_RANGES[target.tab as RevealTarget['tab']];
-  const index = target[field];
-  return Number.isInteger(index) && (index as number) >= 0 && (index as number) < count;
+  const target = fields(value);
+  switch (target.tab) {
+    case 'sprites': return isIndex(target.sprite, 256);
+    case 'sfx': return isIndex(target.sfx, 64);
+    case 'music': return musicSelection(target.selection) !== undefined;
+    default: return false;
+  }
 }
 
 export type LabelData = { kind: 'indexes'; data: string } | { kind: 'image'; dataUri: string } | { kind: 'none' } | { kind: 'unreadable' };
@@ -70,7 +79,6 @@ export type StringKey =
   | 'loopEnd'
   | 'stop'
   | 'listSeparator'
-  | 'factSeparator'
   | 'flag'
   | 'grid'
   | 'zoomOut'

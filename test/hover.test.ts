@@ -57,49 +57,64 @@ async function hoverAt(document: ReturnType<typeof textDocument>, line: number, 
 describe('hover in the code', () => {
   afterEach(resetHost);
 
-  it('previews the sprite, the sfx and the song that a literal in a .p8 names, with a link that shows it in the cart view', async () => {
+  it('previews the sprite, the sfx and the song that a literal in a .p8 names, with the facts of the info line and a link that shows it in the cart view', async () => {
     const document = textDocument('/carts/basic.p8', BASIC);
     const memory = basicCart().memory;
     const sprite = (await hoverAt(document, 4, 4))!;
-    assert.deepEqual(shown(sprite).slice(0, -1), ['**Sprite 1**', image(spritePng(memory, 1)), 'Flags: 0']);
+    assert.deepEqual(shown(sprite).slice(0, -1), ['**Sprite 1**', image(spritePng(memory, 1)), 'x 8, y 0 · flags 0 · 1 map cell']);
     assert.deepEqual(linkArgs(shown(sprite).at(-1)!), ['file:///carts/basic.p8', { tab: 'sprites', sprite: 1 }]);
     assert.deepEqual(sprite.range, { startLine: 4, startCharacter: 4, endLine: 4, endCharacter: 5 });
     assert.deepEqual(sprite.contents.isTrusted, { enabledCommands: [SHOW] });
     const sfx = (await hoverAt(document, 5, 4))!;
-    assert.deepEqual(shown(sfx).slice(0, -1), ['**SFX 8** · Speed 16', image(sfxPng(memory, 8))]);
+    assert.deepEqual(shown(sfx).slice(0, -1),
+      ['**SFX 8**', image(sfxPng(memory, 8)), 'In music · patterns 0–2, channel 0 · plays SFX 1 as its instrument · speed 16']);
     assert.deepEqual(linkArgs(shown(sfx).at(-1)!), ['file:///carts/basic.p8', { tab: 'sfx', sfx: 8 }]);
     const music = (await hoverAt(document, 6, 6))!;
-    assert.deepEqual(shown(music).slice(0, -1), ['**Pattern 0**', 'Song: patterns 0–2, loops']);
-    assert.deepEqual(linkArgs(shown(music).at(-1)!), ['file:///carts/basic.p8', { tab: 'music', pattern: 0 }]);
+    assert.deepEqual(shown(music).slice(0, -1),
+      ['**Song at pattern 0**', 'patterns 0–2, then back to 0 · channel 0 only · SFX 4, 8 · instrument SFX 1, 2']);
+    assert.deepEqual(linkArgs(shown(music).at(-1)!), ['file:///carts/basic.p8', { tab: 'music', selection: { kind: 'song', song: 0 } }]);
   });
-  it('gives the loop or length of an sfx, says when it is a waveform instrument, and gives the song or the silence of a pattern', async () => {
-    const lines = ['spr(2)', 'sfx(0)', 'music(3)', 'music(4)', 'music(60)'];
-    const basic = textDocument('/carts/basic.p8', BASIC.replace(BASIC_CODE, lines.join('\n')));
+  it('names the flags of a sprite, the loop or length of an sfx and a waveform instrument, which has no graph', async () => {
+    const basic = textDocument('/carts/basic.p8', BASIC.replace(BASIC_CODE, 'spr(2)\nsfx(0)'));
     const texts = async (document: ReturnType<typeof textDocument>, line: number, character: number) =>
       shown((await hoverAt(document, line, character))!).slice(0, -1);
-    assert.deepEqual((await texts(basic, 4, 4)).at(-1), 'Flags: 0, 2, 7');
-    assert.deepEqual(await texts(basic, 5, 4), ['**SFX 0** · Speed 1', 'Waveform instrument']);
-    assert.deepEqual(await texts(basic, 6, 6), ['**Pattern 3**', 'No channel of pattern 3 is on.']);
-    assert.deepEqual(await texts(basic, 7, 6), ['**Pattern 4**', 'Song: pattern 4, stops']);
-    assert.deepEqual(await texts(basic, 8, 6), ['**Pattern 60**', 'Song: patterns 60–63, stops']);
+    assert.deepEqual((await texts(basic, 4, 4)).at(-1), 'x 16, y 0 · flags 0, 2, 7 · 2 map cells');
+    assert.deepEqual(await texts(basic, 5, 4), ['**SFX 0**', 'Not in music · speed 1 · waveform instrument']);
     const loops = textDocument('/carts/loops.p8', cartText([
       ['__lua__', ['sfx(1)', 'sfx(2)']],
       ['__sfx__', sfxRows({ 1: sfxLine('00100208', ['18070']), 2: sfxLine('00100400', ['18070']) })],
     ]));
-    assert.deepEqual((await texts(loops, 3, 4))[0], '**SFX 1** · Speed 16 · Loop 2–8');
-    assert.deepEqual((await texts(loops, 4, 4))[0], '**SFX 2** · Speed 16 · Length 4');
+    assert.deepEqual((await texts(loops, 3, 4)).at(-1), 'Not in music · speed 16 · loop 2–8');
+    assert.deepEqual((await texts(loops, 4, 4)).at(-1), 'Not in music · speed 16 · length 4');
+  });
+  it('describes the song that music(n) starts, and the pattern for any other n up to 63, and links to the song or the pattern', async () => {
+    const lines = ['music(4)', 'music(60)', 'music(1)', 'music(61)', 'music(3)', 'music(64)'];
+    const basic = textDocument('/carts/basic.p8', BASIC.replace(BASIC_CODE, lines.join('\n')));
+    const hover = async (line: number) => {
+      const paragraphs = shown((await hoverAt(basic, line, 6))!);
+      return { texts: paragraphs.slice(0, -1), target: linkArgs(paragraphs.at(-1)!)[1] };
+    };
+    const song = (n: number) => ({ tab: 'music', selection: { kind: 'song', song: n } });
+    const pattern = (n: number) => ({ tab: 'music', selection: { kind: 'pattern', pattern: n } });
+    const muted = 'channel 1 muted (SFX 4) · channel 2 muted (SFX 4) · channel 3 muted (SFX 4)';
+    assert.deepEqual(await hover(4), { texts: ['**Song at pattern 4**', 'pattern 4, then stops · channel 0 only · SFX 4, 10'], target: song(1) });
+    assert.deepEqual(await hover(5), { texts: ['**Song at pattern 60**', 'patterns 60–63, then stops · channel 0 only · SFX 4, 10'], target: song(2) });
+    assert.deepEqual(await hover(6), { texts: ['**Pattern 1**', `in the song at 0 · SFX 8 · ${muted}`], target: pattern(1) });
+    assert.deepEqual(await hover(7), { texts: ['**Pattern 61**', `in the song at 60 · SFX 10 · ${muted}`], target: pattern(61) });
+    assert.deepEqual(await hover(8), { texts: ['**Pattern 3**', 'empty'], target: pattern(3) });
+    assert.equal(await hoverAt(basic, 9, 6), undefined);
   });
   it('gives no link for a sprite in a shared region set to Map, nor for a section it cannot read, and escapes the cart name', async () => {
     const shared = memento({ 'pico-8-toolbox.sharedRegion:file:///carts/basic.p8': 'map' });
     const basic = textDocument('/carts/basic.p8', BASIC.replace(BASIC_CODE, 'spr(200)'));
     assert.deepEqual(shown((await hoverAt(basic, 4, 4, { shared }))!),
       ['Sprite 200 is in the shared region, which is set to Map for this cart (map rows 32–63).']);
-    assert.equal((await hoverAt(basic, 4, 4))!.contents.value.startsWith('**Sprite 200**'), true);
-    const bad = BASIC.replace('0001800000c07', '0001800000C07');
-    const deaf = (await hoverAt(textDocument('/carts/[x]_y*.p8', bad), 5, 4))!;
-    assert.equal(deaf.contents.value,
-      'The \\_\\_sfx\\_\\_ section of \\[x\\]\\_y\\*\\.p8 has a line that PICO\\-8 Toolbox cannot read \\(line 303\\)\\.');
-    assert.equal(shown((await hoverAt(textDocument('/carts/[x]_y*.p8', bad), 4, 4))!)[0], '**Sprite 1**');
+    const undecided = shown((await hoverAt(basic, 4, 4))!);
+    assert.deepEqual([undecided[0], undecided[2]], ['**Sprite 200**', 'x 64, y 96 · no flags · not on the map · same memory as map rows 48–51']);
+    const bad = textDocument('/carts/[x]_y*.p8', BASIC.replace('0001800000c07', '0001800000C07'));
+    const deaf = 'The \\_\\_sfx\\_\\_ section of \\[x\\]\\_y\\*\\.p8 has a line that PICO\\-8 Toolbox cannot read \\(line 303\\)\\.';
+    assert.deepEqual([(await hoverAt(bad, 5, 4))!.contents.value, (await hoverAt(bad, 6, 6))!.contents.value], [deaf, deaf]);
+    assert.equal(shown((await hoverAt(bad, 4, 4))!)[0], '**Sprite 1**');
   });
   it('passes the cart uri to the command as it is, whatever characters it holds', async () => {
     const link = shown((await hoverAt(textDocument('/carts/a (1) 100%25.p8', BASIC), 4, 4))!).at(-1)!;
@@ -125,12 +140,12 @@ describe('hover in the code', () => {
       const paragraphs = shown((await hoverAt(lua, 0, 4, { recent }))!);
       return [paragraphs.at(-3), paragraphs.at(-2), linkArgs(paragraphs.at(-1)!)[0]];
     };
-    assert.deepEqual(await cartOf(), ['Flags: 0', 'Cart: a.p8', 'file:///carts/a.p8']);
+    assert.deepEqual(await cartOf(), ['x 8, y 0 · flags 0 · 1 map cell', 'Cart: a.p8', 'file:///carts/a.p8']);
     recent.touch('/carts/b.p8');
-    assert.deepEqual(await cartOf(), ['Flags: 0, 1', 'Cart: b.p8', 'file:///carts/b.p8']);
+    assert.deepEqual(await cartOf(), ['x 8, y 0 · flags 0, 1 · 1 map cell', 'Cart: b.p8', 'file:///carts/b.p8']);
     host.documents = [textDocument('/carts/c.p8', including('00078500'))];
     recent.touch('/carts/c.p8');
-    assert.deepEqual(await cartOf(), ['Flags: 0, 1, 2', 'Cart: c.p8', 'file:///carts/c.p8']);
+    assert.deepEqual(await cartOf(), ['x 8, y 0 · flags 0, 1, 2 · 1 map cell', 'Cart: c.p8', 'file:///carts/c.p8']);
     assert.equal(await hoverAt(textDocument('/carts/other.lua', 'spr(1)\n'), 0, 4, { recent }), undefined);
   });
   it('is given for .p8 and .lua files on disk whose extension has any case, as VS Code matches the file patterns', () => {
@@ -297,7 +312,7 @@ describe('activation', () => {
     const manifest = JSON.parse(fs.readFileSync(repoFile('package.json'), 'utf8'));
     assert.deepEqual([...host.commands.keys()].sort(), manifest.contributes.commands.map((c: { command: string }) => c.command).sort());
     assert.deepEqual(host.customEditors, ['pico-8-toolbox.cart', 'pico-8-toolbox.cartImage']);
-    await host.commands.get(SHOW)!('file:///carts/basic.p8', { tab: 'music', pattern: 4 });
+    await host.commands.get(SHOW)!('file:///carts/basic.p8', { tab: 'music', selection: { kind: 'pattern', pattern: 4 } });
     assert.deepEqual(host.executed.map(([command, uri]) => [command, String(uri)]), [['vscode.openWith', 'file:///carts/basic.p8']]);
   });
 });

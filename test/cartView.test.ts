@@ -239,7 +239,7 @@ describe('the buttons of the notices and the empty label', () => {
 describe('reveal in the cart view', () => {
   const key = uri.toString();
   const sfx8: RevealTarget = { tab: 'sfx', sfx: 8 };
-  const pattern4: RevealTarget = { tab: 'music', pattern: 4 };
+  const pattern4: RevealTarget = { tab: 'music', selection: { kind: 'pattern', pattern: 4 } };
 
   it('reveals a target in the most recently active panel of the cart, and reports a cart that has no panel', async () => {
     const panels = new CartPanels();
@@ -268,7 +268,7 @@ describe('reveal in the cart view', () => {
     const view = open(cartLoad, memento().state, { panels });
     await flush();
     view.posted.length = 0;
-    const bad = [{ tab: 'sfx', sfx: 64 }, { tab: 'music', pattern: -1 }, { tab: 'sprites', sprite: 1.5 }, { tab: 'map', sprite: 1 }] as unknown as RevealTarget[];
+    const bad = [{ tab: 'sfx', sfx: 64 }, { tab: 'music', selection: { kind: 'pattern', pattern: -1 } }, { tab: 'sprites', sprite: 1.5 }, { tab: 'map', sprite: 1 }] as unknown as RevealTarget[];
     assert.deepEqual(bad.map(target => panels.reveal(key, target)), [false, false, false, false]);
     assert.deepEqual([view.posted, view.panel.revealed], [[], 0]);
     panels.revealWhenReady(key, sfx8);

@@ -31,7 +31,6 @@ export function webviewStrings(): WebviewStrings {
     loopEnd: vscode.l10n.t('Loop end'),
     stop: vscode.l10n.t('Stop'),
     listSeparator: vscode.l10n.t(', '),
-    factSeparator: vscode.l10n.t(' · '),
     flag: vscode.l10n.t('Flag {0}'),
     grid: vscode.l10n.t('Grid'),
     zoomOut: vscode.l10n.t('Zoom out'),

@@ -94,10 +94,8 @@ describe('a target of a link or of a hover in code', () => {
     assert.deepStrictEqual(opened({ tab: 'map', highlight: 18 }), after(s => { s.tab = 'map'; s.map.highlight = 18; }));
     assert.deepStrictEqual(opened({ tab: 'sfx', sfx: 6 }), after(s => { s.tab = 'sfx'; s.sfx.selection = 6; }));
     assert.deepStrictEqual(opened({ tab: 'music', selection: { kind: 'song', song: 1 } }), after(s => { s.tab = 'music'; s.music.selection = { kind: 'song', song: 1 }; }));
-  });
-
-  it('opens the pattern that a hover names as a pattern selection in Music', () => {
-    assert.deepStrictEqual(opened({ tab: 'music', pattern: 4 }), after(s => { s.tab = 'music'; s.music.selection = { kind: 'pattern', pattern: 4 }; }));
+    assert.deepStrictEqual(opened({ tab: 'music', selection: { kind: 'pattern', pattern: 4 } }),
+      after(s => { s.tab = 'music'; s.music.selection = { kind: 'pattern', pattern: 4 }; }));
   });
 });
 

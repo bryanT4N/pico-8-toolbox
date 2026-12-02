@@ -1,9 +1,17 @@
+// The stub goes first, so that the strings below find it in place of the vscode module.
+import './vscodeStub';
 import * as assert from 'assert';
 import { PNG } from 'pngjs';
-import { PALETTE, spritePixel } from '../src/cart/memory';
+import { Cart, SharedRegion } from '../src/cart/cart';
+import { MUSIC, PALETTE, spritePixel } from '../src/cart/memory';
 import { CallKind } from '../src/code/calls';
 import { previewFor, sfxPng, spritePng } from '../src/hover/preview';
-import { basicCart, memoryOf, sfxLine, sfxRows } from './helpers';
+import { webviewStrings } from '../src/view/strings';
+import { basicCart, designCart, memoryOf, sfxLine, sfxRows } from './helpers';
+
+const strings = webviewStrings();
+const previewOf = (cart: Cart, kind: CallKind, value: number, shared: SharedRegion = 'undecided') =>
+  previewFor(cart, { kind, value, start: 0, end: 1 }, shared, strings);
 
 describe('hover previews', () => {
   it('draws a sprite 8 times larger', () => {
@@ -28,19 +36,63 @@ describe('hover previews', () => {
     assert.equal(px(8, 53), PALETTE[7]); assert.equal(px(8, 69), PALETTE[6]); assert.equal(px(8, 68), PALETTE[0]);
     assert.equal(px(12, 31), PALETTE[13]); assert.equal(px(15, 67), PALETTE[6]); assert.equal(px(15, 66), PALETTE[0]);
   });
-  it('previews what a call names', () => {
-    const cart = basicCart(); const call = (kind: CallKind, value: number) => ({ kind, value, start: 0, end: 1 });
-    assert.equal(previewFor(cart, call('spr', 1), 'undecided').kind, 'sprite');
-    assert.equal((previewFor(cart, call('spr', 2), 'undecided') as { flags: number }).flags, 0x85);
-    assert.deepEqual(previewFor(cart, call('spr', 200), 'map'), { kind: 'spriteShared', sprite: 200 });
-    assert.deepEqual([127, 128].map(s => previewFor(cart, call('spr', s), 'map').kind), ['sprite', 'spriteShared']);
-    assert.equal(previewFor(cart, call('spr', 200), 'sprites').kind, 'sprite');
-    const wave = previewFor(cart, call('sfx', 0), 'undecided') as { png: unknown; waveform: boolean; speed: number };
-    assert.deepEqual([wave.png, wave.waveform, wave.speed], [undefined, true, 1]);
-    assert.deepEqual(previewFor(cart, call('music', 1), 'undecided'),
-      { kind: 'music', pattern: 1, off: false, song: { first: 0, last: 2, starts: [0], loopTo: 0 } });
-    assert.deepEqual(previewFor(cart, call('music', 3), 'undecided'), { kind: 'music', pattern: 3, off: true, song: undefined });
+  it('previews what a call names with the title and facts of its info line, its links as text and its flags by number', () => {
+    const cart = basicCart(), m = cart.memory;
+    const facts = (kind: CallKind, value: number) => {
+      const preview = previewOf(cart, kind, value);
+      return preview.kind === 'item' ? preview.facts : preview;
+    };
+    assert.deepEqual(previewOf(cart, 'spr', 1),
+      { kind: 'item', title: 'Sprite 1', png: spritePng(m, 1), facts: ['x 8, y 0', 'flags 0', '1 map cell'], target: { tab: 'sprites', sprite: 1 } });
+    assert.deepEqual(facts('spr', 2), ['x 16, y 0', 'flags 0, 2, 7', '2 map cells']);
+    assert.deepEqual(previewOf(cart, 'spr', 200, 'map'), { kind: 'spriteShared', sprite: 200 });
+    assert.deepEqual([127, 128].map(s => previewOf(cart, 'spr', s, 'map').kind), ['item', 'spriteShared']);
+    assert.equal(previewOf(cart, 'spr', 200, 'sprites').kind, 'item');
+    assert.deepEqual(previewOf(cart, 'sfx', 8), {
+      kind: 'item',
+      title: 'SFX 8',
+      png: sfxPng(m, 8),
+      facts: ['In music', 'patterns 0–2, channel 0', 'plays SFX 1 as its instrument', 'speed 16'],
+      target: { tab: 'sfx', sfx: 8 },
+    });
+    assert.deepEqual(previewOf(cart, 'sfx', 0),
+      { kind: 'item', title: 'SFX 0', png: undefined, facts: ['Not in music', 'speed 1', 'waveform instrument'], target: { tab: 'sfx', sfx: 0 } });
+    assert.deepEqual(previewOf(cart, 'music', 0), {
+      kind: 'item',
+      title: 'Song at pattern 0',
+      png: undefined,
+      facts: ['patterns 0–2, then back to 0', 'channel 0 only', 'SFX 4, 8', 'instrument SFX 1, 2'],
+      target: { tab: 'music', selection: { kind: 'song', song: 0 } },
+    });
+    assert.deepEqual(previewOf(cart, 'music', 1), {
+      kind: 'item',
+      title: 'Pattern 1',
+      png: undefined,
+      facts: ['in the song at 0', 'SFX 8', 'channel 1 muted (SFX 4)', 'channel 2 muted (SFX 4)', 'channel 3 muted (SFX 4)'],
+      target: { tab: 'music', selection: { kind: 'pattern', pattern: 1 } },
+    });
+    assert.deepEqual(previewOf(cart, 'music', 3),
+      { kind: 'item', title: 'Pattern 3', png: undefined, facts: ['empty'], target: { tab: 'music', selection: { kind: 'pattern', pattern: 3 } } });
     const deaf = { ...cart, unreadable: [{ section: 'music' as const, line: 400, reason: 'length' as const }] };
-    assert.deepEqual(previewFor(deaf, call('sfx', 8), 'undecided'), { kind: 'unreadable', section: 'music', line: 400 });
+    assert.deepEqual(previewOf(deaf, 'sfx', 8), { kind: 'unreadable', section: 'music', line: 400 });
+  });
+  it('previews the song from every pattern that starts it, and a pattern inside a song that does not start it as the pattern', () => {
+    // Pattern 20 has a loop start and pattern 24 a loop end; 21 and 22 keep the default 41 42 43 44, so that
+    // playback also starts the song at 23.
+    const cart = designCart();
+    cart.memory.set([0x80 | 8, 9, 10, 0x40 | 11], MUSIC + 20 * 4);
+    cart.memory.set([8, 9, 10, 11], MUSIC + 23 * 4);
+    cart.memory.set([8, 0x80 | 9, 10, 11], MUSIC + 24 * 4);
+    const music = (n: number) => {
+      const preview = previewOf(cart, 'music', n);
+      return preview.kind === 'item' ? [preview.title, preview.target] : preview;
+    };
+    const song3 = { tab: 'music', selection: { kind: 'song', song: 3 } };
+    assert.deepEqual([20, 23, 24, 21].map(music), [
+      ['Song at pattern 20', song3],
+      ['Song at pattern 20', song3],
+      ['Pattern 24', { tab: 'music', selection: { kind: 'pattern', pattern: 24 } }],
+      ['Pattern 21', { tab: 'music', selection: { kind: 'pattern', pattern: 21 } }],
+    ]);
   });
 });
