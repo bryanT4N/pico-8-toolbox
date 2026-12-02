@@ -1,6 +1,7 @@
 import type { ZoomSetting } from '../view/viewState';
 import { fitZoom, MAX_ZOOM } from '../view/zoom';
 import { element } from './dom';
+import { scrollToOffset } from './draw';
 
 type Point = { x: number; y: number };
 type Size = { width: number; height: number };
@@ -71,13 +72,13 @@ export class PixelScroller {
     resize(scale);
     if (before === undefined && input.zoom !== 'fit') {
       // VS Code builds the view again when its tab is shown again, and the view opens where the picture was scrolled.
-      scroller.scrollLeft = input.scroll.x * scale;
-      scroller.scrollTop = input.scroll.y * scale;
+      scrollToOffset(scroller, input.scroll.x * scale, input.scroll.y * scale, input.dpr);
     } else if (middle && keep) {
       keep();
     } else if (middle) {
-      scroller.scrollLeft = picture.offsetLeft + middle.x * scale - scroller.clientWidth / 2;
-      scroller.scrollTop = picture.offsetTop + middle.y * scale - scroller.clientHeight / 2;
+      const left = picture.offsetLeft + middle.x * scale - scroller.clientWidth / 2;
+      const top = picture.offsetTop + middle.y * scale - scroller.clientHeight / 2;
+      scrollToOffset(scroller, left, top, input.dpr);
     }
   }
 

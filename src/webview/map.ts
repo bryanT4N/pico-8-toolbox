@@ -5,7 +5,7 @@ import { format } from '../view/describe';
 import { ARROW_STEPS, clampCell, cornersRect, growSelection, moveSelection, rectCorners, selectionCorners } from '../view/viewState';
 import { MAP_LEVELS, mapFitLevel, nearestLevel, zoomPercent } from '../view/zoom';
 import { clamp, element, px } from './dom';
-import { ringWidth, scrollBoxIntoView, themeColour } from './draw';
+import { ringWidth, scrollBoxIntoView, scrollToOffset, themeColour } from './draw';
 import {
   cellsInView, dimCells, drawCells, drawGrid, drawHover, drawRulers, drawSelection, highlightCells, mapImage, RulerStyle,
 } from './mapDraw';
@@ -201,11 +201,9 @@ export class MapTab {
     this.sizeCanvases(dpr);
     if (before === undefined) {
       // VS Code builds the view again when its tab is shown again, and the view opens where the map was scrolled.
-      viewport.scrollLeft = state.scroll.x * size;
-      viewport.scrollTop = state.scroll.y * size;
+      scrollToOffset(viewport, state.scroll.x * size, state.scroll.y * size, dpr);
     } else if (keep) {
-      viewport.scrollLeft = keep.x * scale - keep.at.x;
-      viewport.scrollTop = keep.y * scale - keep.at.y;
+      scrollToOffset(viewport, keep.x * scale - keep.at.x, keep.y * scale - keep.at.y, dpr);
     }
     const below = this.world.getBoundingClientRect().height - rows * size;
     this.fitLevel = mapFitLevel({ width: viewport.clientWidth, height: viewport.clientHeight - below }, rows, dpr);

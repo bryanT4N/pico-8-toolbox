@@ -68,6 +68,8 @@ body {
   display: none !important;
 }
 
+/* Chromium 114, the engine of VS Code 1.85, gives a button align-items: flex-start, which would leave the parts of a
+   flex or grid button, such as .tin in a tile, the height of their content. */
 button {
   margin: 0;
   padding: 0;
@@ -75,6 +77,7 @@ button {
   background: none;
   color: inherit;
   font: inherit;
+  align-items: normal;
   cursor: pointer;
 }
 
