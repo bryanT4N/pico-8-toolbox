@@ -4,7 +4,7 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import type * as vscode from 'vscode';
 import { openCartView } from '../src/commands/openCartView';
-import { runCommand } from '../src/commands/runAndConvert';
+import { runCommand } from '../src/commands/cartCommands';
 import { showInCartView } from '../src/commands/showInCartView';
 import { activate } from '../src/extension';
 import { CartHoverProvider, HOVER_SELECTOR } from '../src/hover/hoverProvider';

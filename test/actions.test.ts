@@ -7,7 +7,7 @@ import * as os from 'os';
 import * as path from 'path';
 import type * as vscode from 'vscode';
 import { readP8Png } from '../src/cart/p8png';
-import { convertCommand, exportCommand, runCommand, showCodeCommand } from '../src/commands/runAndConvert';
+import { convertCommand, exportCommand, runCommand, showCodeCommand } from '../src/commands/cartCommands';
 import { Pico8Actions, Pico8ActionsOptions } from '../src/pico8/actions';
 import { ExportFormat } from '../src/pico8/export';
 import { defaultPico8Paths } from '../src/pico8/locate';

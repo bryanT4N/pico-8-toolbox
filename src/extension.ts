@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { openCartView } from './commands/openCartView';
-import { convertCommand, exportCommand, runCommand, showCodeCommand } from './commands/runAndConvert';
+import { convertCommand, exportCommand, runCommand, showCodeCommand } from './commands/cartCommands';
 import { SHOW_IN_CART_VIEW, showInCartView } from './commands/showInCartView';
 import { CartHoverProvider, HOVER_SELECTOR } from './hover/hoverProvider';
 import { Pico8Actions } from './pico8/actions';
