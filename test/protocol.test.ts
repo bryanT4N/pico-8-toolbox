@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { isRevealTarget, isViewExportFormat } from '../src/view/protocol';
+import { isRevealTarget } from '../src/view/protocol';
 
 describe('reveal targets', () => {
   it('accepts a sprite 0–255, an sfx 0–63 and a pattern 0–63', () => {
@@ -16,12 +16,5 @@ describe('reveal targets', () => {
       { tab: 'map', sprite: 1 }, { tab: 'label' }, { tab: 'toString', toString: 1 }, { sfx: 3 }, null, undefined, 3, 'sfx', [],
     ];
     assert.deepEqual(bad.map(isRevealTarget), bad.map(() => false));
-  });
-});
-
-describe('export formats from the view', () => {
-  it('accepts the four formats of the Export menu and nothing else', () => {
-    const values: unknown[] = ['html', 'bin', 'p8png', 'sheet', 'p8', 'toString', 'HTML', '', undefined, null, 3, {}];
-    assert.deepEqual(values.map(isViewExportFormat), [true, true, true, true, false, false, false, false, false, false, false, false]);
   });
 });

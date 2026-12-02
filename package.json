@@ -66,11 +66,38 @@
       {
         "command": "pico-8-toolbox.run",
         "title": "%command.run%",
+        "icon": "$(play)",
         "category": "PICO-8"
       },
       {
         "command": "pico-8-toolbox.convert",
         "title": "%command.convert%",
+        "category": "PICO-8"
+      },
+      {
+        "command": "pico-8-toolbox.exportHtml",
+        "title": "%command.exportHtml%",
+        "category": "PICO-8"
+      },
+      {
+        "command": "pico-8-toolbox.exportBin",
+        "title": "%command.exportBin%",
+        "category": "PICO-8"
+      },
+      {
+        "command": "pico-8-toolbox.exportP8png",
+        "title": "%command.exportP8png%",
+        "category": "PICO-8"
+      },
+      {
+        "command": "pico-8-toolbox.exportSheet",
+        "title": "%command.exportSheet%",
+        "category": "PICO-8"
+      },
+      {
+        "command": "pico-8-toolbox.showCode",
+        "title": "%command.showCode%",
+        "icon": "$(go-to-file)",
         "category": "PICO-8"
       },
       {
@@ -90,6 +117,13 @@
         }
       }
     },
+    "submenus": [
+      {
+        "id": "pico-8-toolbox.export",
+        "label": "%submenu.export%",
+        "icon": "$(export)"
+      }
+    ],
     "menus": {
       "commandPalette": [
         {
@@ -103,6 +137,26 @@
         {
           "command": "pico-8-toolbox.convert",
           "when": "resourceFilename =~ /\\.p8\\.png$/i"
+        },
+        {
+          "command": "pico-8-toolbox.exportHtml",
+          "when": "resourceFilename =~ /\\.p8(\\.png)?$/i"
+        },
+        {
+          "command": "pico-8-toolbox.exportBin",
+          "when": "resourceFilename =~ /\\.p8(\\.png)?$/i"
+        },
+        {
+          "command": "pico-8-toolbox.exportSheet",
+          "when": "resourceFilename =~ /\\.p8(\\.png)?$/i"
+        },
+        {
+          "command": "pico-8-toolbox.exportP8png",
+          "when": "resourceFilename =~ /\\.p8$/i"
+        },
+        {
+          "command": "pico-8-toolbox.showCode",
+          "when": "activeCustomEditorId == pico-8-toolbox.cart"
         }
       ],
       "editor/title": [
@@ -115,6 +169,45 @@
           "command": "pico-8-toolbox.openCartView",
           "group": "navigation",
           "when": "resourceFilename =~ /\\.lua$/i && pico-8-toolbox.active"
+        },
+        {
+          "command": "pico-8-toolbox.run",
+          "group": "navigation@1",
+          "when": "resourceFilename =~ /\\.p8(\\.png)?$/i || resourceFilename =~ /\\.lua$/i && pico-8-toolbox.active"
+        },
+        {
+          "submenu": "pico-8-toolbox.export",
+          "group": "navigation@2",
+          "when": "activeCustomEditorId == pico-8-toolbox.cart || activeCustomEditorId == pico-8-toolbox.cartImage"
+        },
+        {
+          "command": "pico-8-toolbox.showCode",
+          "group": "navigation@3",
+          "when": "activeCustomEditorId == pico-8-toolbox.cart"
+        },
+        {
+          "command": "pico-8-toolbox.convert",
+          "group": "1_cart@1",
+          "when": "activeCustomEditorId == pico-8-toolbox.cartImage"
+        }
+      ],
+      "pico-8-toolbox.export": [
+        {
+          "command": "pico-8-toolbox.exportHtml",
+          "group": "1_export@1"
+        },
+        {
+          "command": "pico-8-toolbox.exportBin",
+          "group": "1_export@2"
+        },
+        {
+          "command": "pico-8-toolbox.exportP8png",
+          "group": "1_export@3",
+          "when": "resourceFilename =~ /\\.p8$/i"
+        },
+        {
+          "command": "pico-8-toolbox.exportSheet",
+          "group": "1_export@4"
         }
       ],
       "explorer/context": [

@@ -28,6 +28,15 @@ async function loadP8Png(uri: vscode.Uri): Promise<LoadedCart> {
   return read.kind === 'cart' ? { kind: 'cart', cart: read.cart, png: bytes } : { kind: 'notCart', message: notCartMessage(read) };
 }
 
+// An open document gives its text with unsaved changes. TextDecoder leaves out a BOM, as the document text does.
+export async function loadCart(uri: vscode.Uri): Promise<LoadedCart> {
+  if (/\.p8\.png$/i.test(uri.path)) return loadP8Png(uri);
+  const key = uri.toString();
+  const open = vscode.workspace.textDocuments.find(document => document.uri.toString() === key);
+  const text = open ? open.getText() : new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
+  return loadP8({ getText: () => text });
+}
+
 export class CartTextEditorProvider implements vscode.CustomTextEditorProvider {
   constructor(private readonly deps: CartViewDeps) {}
 
@@ -44,7 +53,7 @@ export class CartTextEditorProvider implements vscode.CustomTextEditorProvider {
       subscription.dispose();
       changed.dispose();
     });
-    showCartView(panel, { uri: document.uri, format: 'p8', document, load: async () => loadP8(document), onDidChange: changed.event }, this.deps);
+    showCartView(panel, { uri: document.uri, format: 'p8', load: async () => loadP8(document), onDidChange: changed.event }, this.deps);
   }
 }
 
@@ -65,6 +74,6 @@ export class CartImageEditorProvider implements vscode.CustomReadonlyEditorProvi
     const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, globLiteral(path.posix.basename(uri.path))));
     const subscriptions = [watcher, watcher.onDidChange(() => changed.fire()), watcher.onDidCreate(() => changed.fire()), changed];
     panel.onDidDispose(() => subscriptions.forEach(s => s.dispose()));
-    showCartView(panel, { uri, format: 'p8png', document: undefined, load: () => loadP8Png(uri), onDidChange: changed.event }, this.deps);
+    showCartView(panel, { uri, format: 'p8png', load: () => loadP8Png(uri), onDidChange: changed.event }, this.deps);
   }
 }

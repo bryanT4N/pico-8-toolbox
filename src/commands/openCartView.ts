@@ -46,18 +46,23 @@ function byRecent(includers: readonly string[], recent: readonly string[]): stri
   return ordered;
 }
 
-async function openIncluder(file: vscode.Uri, recent: RecentCarts): Promise<void> {
+export async function chooseIncluder(file: vscode.Uri, recent: RecentCarts): Promise<vscode.Uri | undefined> {
   const name = path.posix.basename(file.path);
   const includers = byRecent(await includersOf(file), recent.list());
   if (includers.length === 0) {
     void vscode.window.showInformationMessage(vscode.l10n.t('No .p8 file in the folder of {0} includes it with #include.', name));
-    return;
+    return undefined;
   }
   const cart = includers.length === 1
     ? includers[0]
     : (await vscode.window.showQuickPick(includers.map(includer => ({ label: path.basename(includer), includer })),
       { placeHolder: vscode.l10n.t('Select a cart that includes {0}', name) }))?.includer;
-  if (cart !== undefined) await openCart(vscode.Uri.file(cart), CART_VIEW);
+  return cart === undefined ? undefined : vscode.Uri.file(cart);
+}
+
+async function openIncluder(file: vscode.Uri, recent: RecentCarts): Promise<void> {
+  const cart = await chooseIncluder(file, recent);
+  if (cart !== undefined) await openCart(cart, CART_VIEW);
 }
 
 export async function openCartView(uri: vscode.Uri | undefined, recent: RecentCarts): Promise<void> {

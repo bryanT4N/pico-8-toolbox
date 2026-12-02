@@ -5,6 +5,12 @@
   "command.showInCartView": "在卡带视图中显示",
   "command.run": "在 PICO-8 中运行",
   "command.convert": "转换为 .p8",
+  "command.exportHtml": "导出 HTML…",
+  "command.exportBin": "导出可执行文件…",
+  "command.exportP8png": "导出 .p8.png…",
+  "command.exportSheet": "导出精灵表…",
+  "command.showCode": "显示代码",
   "command.selectPico8": "选择 PICO-8…",
+  "submenu.export": "导出",
   "config.pico8Path": "PICO-8 可执行文件的绝对路径，例如 `C:/Program Files/pico-8/pico8.exe`。留空时，PICO-8 Toolbox 在 PICO-8 的常见安装位置查找。"
 }

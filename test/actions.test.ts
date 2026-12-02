@@ -7,12 +7,13 @@ import * as os from 'os';
 import * as path from 'path';
 import type * as vscode from 'vscode';
 import { readP8Png } from '../src/cart/p8png';
-import { convertCommand, runCommand } from '../src/commands/runAndConvert';
+import { convertCommand, exportCommand, runCommand, showCodeCommand } from '../src/commands/runAndConvert';
 import { Pico8Actions, Pico8ActionsOptions } from '../src/pico8/actions';
 import { ExportFormat } from '../src/pico8/export';
 import { defaultPico8Paths } from '../src/pico8/locate';
 import { LoadedCart } from '../src/view/cartView';
 import { loadP8 } from '../src/view/providers';
+import { RecentCarts } from '../src/view/recent';
 import { cartText, fixture, repoFile } from './helpers';
 import childProcess = require('child_process');
 
@@ -388,7 +389,7 @@ describe('PICO-8 actions', () => {
       assert.deepEqual(spawned.map(s => s.args), [[FAKE, image, '-export', 'cart.p8']]);
       assert.equal(fs.readFileSync(p8, 'utf8'), image);
       assert.deepEqual(host.progress, ['Converting Game.P8.PNG with PICO-8…']);
-      assert.deepEqual(host.shownDocuments.map(uri => (uri as vscode.Uri).fsPath), [p8]);
+      assert.deepEqual(host.shownDocuments.map(({ target }) => (target as vscode.Uri).fsPath), [p8]);
       assert.deepEqual([host.dialogs, host.notifications], [[], []]);
     });
     it('asks before it replaces a .p8, and can save the .p8 under another name', async () => {
@@ -407,7 +408,7 @@ describe('PICO-8 actions', () => {
       host.answer = answerFirst;
       await actionsWith().convert({ uri: fileUri(image) });
       assert.equal(fs.readFileSync(p8, 'utf8'), image);
-      assert.deepEqual(host.shownDocuments.map(uri => (uri as vscode.Uri).fsPath), [other, p8]);
+      assert.deepEqual(host.shownDocuments.map(({ target }) => (target as vscode.Uri).fsPath), [other, p8]);
     });
     it('names the old .p8 it could not remove, and reports a conversion that fails without opening anything', async () => {
       const image = copy('basic.p8.png', fixture('basic.p8.png'));
@@ -457,21 +458,25 @@ describe('PICO-8 actions', () => {
       const cart = copy('basic.p8');
       fs.mkdirSync(path.join(dir, 'image'));
       const image = copy(path.join('image', 'basic.p8.png'), fixture('basic.p8.png'));
-      await runCommand(actionsWith(), fileUri(image));
+      const recent = new RecentCarts();
+      await runCommand(actionsWith(), recent, fileUri(image));
       host.activeTab = new TabInputCustom(stubUri(cart.replace(/\\/g, '/'), cart), 'pico-8-toolbox.cart');
-      await runCommand(actionsWith(), undefined);
+      await runCommand(actionsWith(), recent, undefined);
       assert.deepEqual(spawned.map(s => s.args.at(-1)), [image, cart]);
       await Promise.all([ranWith(dir), ranWith(path.dirname(image))]);
       host.activeTab = undefined;
-      await runCommand(actionsWith(), undefined);
-      await runCommand(actionsWith(), fileUri(path.join(dir, 'notes.txt')));
+      await runCommand(actionsWith(), recent, undefined);
+      await runCommand(actionsWith(), recent, fileUri(path.join(dir, 'notes.txt')));
       await convertCommand(actionsWith(), fileUri(cart));
+      await exportCommand(actionsWith(), fileUri(path.join(dir, 'notes.txt')), 'html');
+      await showCodeCommand(fileUri(image));
       assert.deepEqual(said(), [
         ['information', 'Open a .p8 or .p8.png file to run it in PICO-8.'], ['information', 'Open a .p8 or .p8.png file to run it in PICO-8.'],
-        ['information', 'Open a .p8.png file to convert it to .p8.']]);
+        ['information', 'Open a .p8.png file to convert it to .p8.'], ['information', 'Open a .p8 or .p8.png file to export it.'],
+        ['information', 'Open the cart view of a .p8 file to show its code.']]);
       host.activeTab = new TabInputCustom(stubUri(image.replace(/\\/g, '/'), image), 'pico-8-toolbox.cartImage');
       await convertCommand(actionsWith(), undefined);
-      assert.deepEqual(host.shownDocuments.map(uri => (uri as vscode.Uri).fsPath), [path.join(dir, 'image', 'basic.p8')]);
+      assert.deepEqual(host.shownDocuments.map(({ target }) => (target as vscode.Uri).fsPath), [path.join(dir, 'image', 'basic.p8')]);
     });
   });
 });

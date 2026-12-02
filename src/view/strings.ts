@@ -6,7 +6,6 @@ import { WebviewStrings } from './protocol';
 
 export function webviewStrings(): WebviewStrings {
   return {
-    code: vscode.l10n.t('Code'),
     sharedRegion: vscode.l10n.t('Shared region'),
     sharedSprites: vscode.l10n.t('Sprites'),
     sharedMap: vscode.l10n.t('Map'),
@@ -64,13 +63,6 @@ export function webviewStrings(): WebviewStrings {
     stop: vscode.l10n.t('Stop'),
     notInSong: vscode.l10n.t('Not in a song.'),
     noLabel: vscode.l10n.t('This cart has no label. To capture one, run the cart in PICO-8, press CTRL-7, then save the cart.'),
-    run: vscode.l10n.t('Run'),
-    export: vscode.l10n.t('Export'),
-    exportHtml: vscode.l10n.t('HTML'),
-    exportBin: vscode.l10n.t('Binary'),
-    exportP8png: vscode.l10n.t('.p8.png'),
-    exportSheet: vscode.l10n.t('Sprite sheet'),
-    convert: vscode.l10n.t('Convert to .p8'),
     listSeparator: vscode.l10n.t(', '),
     factSeparator: vscode.l10n.t(' · '),
   };

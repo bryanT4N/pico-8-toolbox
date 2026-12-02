@@ -5,6 +5,12 @@
   "command.showInCartView": "Show in Cart View",
   "command.run": "Run in PICO-8",
   "command.convert": "Convert to .p8",
+  "command.exportHtml": "Export HTML…",
+  "command.exportBin": "Export Binary…",
+  "command.exportP8png": "Export .p8.png…",
+  "command.exportSheet": "Export Sprite Sheet…",
+  "command.showCode": "Show Code",
   "command.selectPico8": "Select PICO-8…",
+  "submenu.export": "Export",
   "config.pico8Path": "Absolute path of the PICO-8 executable, such as `C:/Program Files/pico-8/pico8.exe`. When it is empty, PICO-8 Toolbox looks in the usual install locations of PICO-8."
 }

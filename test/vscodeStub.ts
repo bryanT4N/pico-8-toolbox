@@ -77,7 +77,7 @@ export const host = {
   dialogs: [] as { kind: 'open' | 'save'; options: any }[],
   settingWrites: [] as unknown[][],
   progress: [] as string[],
-  shownDocuments: [] as unknown[],
+  shownDocuments: [] as { target: unknown; options: unknown }[],
   quickPicks: [] as { items: readonly unknown[]; options: unknown }[],
   commands: new Map<string, (...args: unknown[]) => unknown>(),
   hoverProviders: [] as { selector: unknown; provider: unknown }[],
@@ -148,6 +148,12 @@ const vscode = {
   l10n: { t: (message: string, ...values: unknown[]) => message.replace(/\{(\d+)\}/g, (match, i: string) => String(values[Number(i)] ?? match)) },
   workspace: {
     get textDocuments() { return host.documents; },
+    // VS Code would also open a document from its file; here a test opens every document that the glue asks for.
+    openTextDocument: async (uri: StubUri) => {
+      const document = host.documents.find(open => open.uri.toString() === uri.toString());
+      if (!document) throw new Error('no document ' + uri.toString());
+      return document;
+    },
     getConfiguration: (section: string) => ({
       get: (key: string) => host.settings.get(`${section}.${key}`),
       update: async (key: string, value: unknown, target: unknown) => {
@@ -180,9 +186,9 @@ const vscode = {
     showErrorMessage: notify('error'),
     showOpenDialog: async (options: unknown) => { host.dialogs.push({ kind: 'open', options }); return host.openDialog(options); },
     showSaveDialog: async (options: unknown) => { host.dialogs.push({ kind: 'save', options }); return host.saveDialog(options); },
-    showTextDocument: async (target: unknown) => {
+    showTextDocument: async (target: unknown, options?: unknown) => {
       if (host.openError) throw host.openError;
-      host.shownDocuments.push(target);
+      host.shownDocuments.push({ target, options });
     },
     withProgress: async (options: { title: string }, task: (progress: { report(value: unknown): void }) => Promise<unknown>) => {
       host.progress.push(options.title);

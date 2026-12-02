@@ -12,6 +12,7 @@ const P8PNG = 'resourceFilename =~ /\\.p8\\.png$/i';
 const CART = 'resourceFilename =~ /\\.p8(\\.png)?$/i';
 const LUA = 'resourceFilename =~ /\\.lua$/i';
 const FILE = '!explorerResourceIsFolder';
+const VIEWS = 'activeCustomEditorId == pico-8-toolbox.cart || activeCustomEditorId == pico-8-toolbox.cartImage';
 
 // The file names that the regular expression of a when clause matches, of a fixed list.
 function matched(when: string): string[] {
@@ -26,17 +27,34 @@ describe('manifest', () => {
       ['pico-8-toolbox.cart', [{ filenamePattern: '*.p8' }], 'option'],
       ['pico-8-toolbox.cartImage', [{ filenamePattern: '*.p8.png' }], 'default']]);
   });
-  it('activates for the languages of PICO-8-LS and in workspaces with carts, and offers Open Cart View on .p8 files and, once active, on .lua files, in any case', () => {
+  it('activates for the languages of PICO-8-LS and in workspaces with carts', () => {
     assert.deepEqual(pkg.activationEvents, ['onLanguage:pico-8', 'onLanguage:pico-8-lua', 'workspaceContains:**/*.p8']);
-    assert.deepEqual(pkg.contributes.menus['editor/title'].map((m: any) => m.when),
-      [`${P8} && activeCustomEditorId != pico-8-toolbox.cart`, `${LUA} && pico-8-toolbox.active`]);
+  });
+  it('puts Run, the Export menu and Show Code in the title bar of the cart view, Run also on .p8 and included .lua files, and Convert in its overflow for a .p8.png', () => {
+    assert.deepEqual(pkg.contributes.menus['editor/title'].map((m: any) => [m.command ?? m.submenu, m.group, m.when]), [
+      ['pico-8-toolbox.openCartView', 'navigation', `${P8} && activeCustomEditorId != pico-8-toolbox.cart`],
+      ['pico-8-toolbox.openCartView', 'navigation', `${LUA} && pico-8-toolbox.active`],
+      ['pico-8-toolbox.run', 'navigation@1', `${CART} || ${LUA} && pico-8-toolbox.active`],
+      ['pico-8-toolbox.export', 'navigation@2', VIEWS],
+      ['pico-8-toolbox.showCode', 'navigation@3', 'activeCustomEditorId == pico-8-toolbox.cart'],
+      ['pico-8-toolbox.convert', '1_cart@1', 'activeCustomEditorId == pico-8-toolbox.cartImage']]);
+    assert.deepEqual(pkg.contributes.menus['pico-8-toolbox.export'].map((m: any) => [m.command, m.when]), [
+      ['pico-8-toolbox.exportHtml', undefined], ['pico-8-toolbox.exportBin', undefined],
+      ['pico-8-toolbox.exportP8png', P8], ['pico-8-toolbox.exportSheet', undefined]]);
+    // VS Code orders the items of a menu group by title unless each has an order.
+    assert.deepEqual(pkg.contributes.menus['pico-8-toolbox.export'].map((m: any) => m.group), ['1_export@1', '1_export@2', '1_export@3', '1_export@4']);
     assert.deepEqual(matched(LUA), ['game.p8.lua', 'GAME.LUA']);
   });
-  it('keeps Show in Cart View, which needs a cart and an item, out of the command palette, and offers Run and Convert there only for a cart in the active editor', () => {
+  it('offers the exports and Show Code in the command palette only where the title bar has them', () => {
     assert.deepEqual(pkg.contributes.menus.commandPalette, [
       { command: 'pico-8-toolbox.showInCartView', when: 'false' },
       { command: 'pico-8-toolbox.run', when: CART },
-      { command: 'pico-8-toolbox.convert', when: P8PNG }]);
+      { command: 'pico-8-toolbox.convert', when: P8PNG },
+      { command: 'pico-8-toolbox.exportHtml', when: CART },
+      { command: 'pico-8-toolbox.exportBin', when: CART },
+      { command: 'pico-8-toolbox.exportSheet', when: CART },
+      { command: 'pico-8-toolbox.exportP8png', when: P8 },
+      { command: 'pico-8-toolbox.showCode', when: 'activeCustomEditorId == pico-8-toolbox.cart' }]);
     assert.deepEqual([P8, P8PNG, CART].map(matched), [
       ['game.p8', 'GAME.P8'], ['game.p8.png', 'Game.P8.PNG'], ['game.p8', 'GAME.P8', 'game.p8.png', 'Game.P8.PNG']]);
   });

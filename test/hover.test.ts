@@ -4,6 +4,7 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import type * as vscode from 'vscode';
 import { openCartView } from '../src/commands/openCartView';
+import { runCommand } from '../src/commands/runAndConvert';
 import { showInCartView } from '../src/commands/showInCartView';
 import { activate } from '../src/extension';
 import { CartHoverProvider, HOVER_SELECTOR } from '../src/hover/hoverProvider';
@@ -244,6 +245,40 @@ describe('Open Cart View on a .lua', () => {
   it('asks for a .p8 or an included .lua file when given another file', async () => {
     await openCartView(stubUri('/carts/notes.txt') as unknown as vscode.Uri, new RecentCarts());
     assert.deepEqual(host.messages, ['Open a .p8 file, or a .lua file that a .p8 file includes, to open its cart view.']);
+  });
+});
+
+describe('Run', () => {
+  afterEach(resetHost);
+  const lua = stubUri('/carts/game.lua') as unknown as vscode.Uri;
+  const includes = Buffer.from(BASIC.replace(BASIC_CODE, '#include game.lua'));
+  const runner = () => {
+    const ran: string[][] = [];
+    return { ran, actions: { run: async (cart: { uri: vscode.Uri; format: string }) => { ran.push([String(cart.uri), cart.format]); } } };
+  };
+
+  it('on a .lua runs the cart that includes it, the most recently viewed of several first in the list', async () => {
+    const { ran, actions } = runner();
+    disk.set('file:///carts/basic.p8', Buffer.from(BASIC));
+    disk.set('file:///carts/main.p8', includes);
+    await runCommand(actions, new RecentCarts(), lua);
+    assert.deepEqual([ran, host.quickPicks], [[['file:///carts/main.p8', 'p8']], []]);
+    for (const name of ['a', 'b']) disk.set(`file:///carts/${name}.p8`, includes);
+    const recent = new RecentCarts();
+    recent.touch('/carts/b.p8');
+    host.pick = items => items[0];
+    await runCommand(actions, recent, lua);
+    const [{ items, options }] = host.quickPicks;
+    assert.deepEqual([(items as { label: string }[]).map(item => item.label), options], [['b.p8', 'a.p8', 'main.p8'], { placeHolder: 'Select a cart that includes game.lua' }]);
+    host.pick = () => undefined;
+    await runCommand(actions, recent, lua);
+    assert.deepEqual(ran, [['file:///carts/main.p8', 'p8'], ['file:///carts/b.p8', 'p8']]);
+  });
+  it('on a .lua that no cart includes says so and runs nothing', async () => {
+    const { ran, actions } = runner();
+    disk.set('file:///carts/basic.p8', Buffer.from(BASIC));
+    await runCommand(actions, new RecentCarts(), lua);
+    assert.deepEqual([host.messages, ran], [['No .p8 file in the folder of game.lua includes it with #include.'], []]);
   });
 });
 

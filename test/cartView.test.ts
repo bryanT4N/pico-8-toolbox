@@ -1,16 +1,18 @@
 // The stub goes first, so that the glue below finds it in place of the vscode module.
-import { disk, EventEmitter, stubUri } from './vscodeStub';
+import { disk, EventEmitter, host, resetHost, StubDocument, stubUri, TabInputCustom, TabInputText, tabGroup } from './vscodeStub';
 import * as assert from 'assert';
 import * as fs from 'fs';
 import type * as vscode from 'vscode';
 import { Cart, SharedRegion } from '../src/cart/cart';
+import { exportCommand, showCodeCommand } from '../src/commands/runAndConvert';
+import type { ExportFormat } from '../src/pico8/export';
 import { CartSource, CartViewDeps, showCartView } from '../src/view/cartView';
 import { CartPanels } from '../src/view/panels';
 import { HostMessage, RevealTarget, ViewMessage } from '../src/view/protocol';
 import { loadP8 } from '../src/view/providers';
 import { RecentCarts } from '../src/view/recent';
 import { SharedRegionStore } from '../src/view/sharedRegion';
-import { basicCart, fixture } from './helpers';
+import { basicCart, cartText, fixture } from './helpers';
 
 const uri = stubUri('/carts/basic.p8') as unknown as vscode.Uri;
 const KEY = 'pico-8-toolbox.sharedRegion:' + uri.toString();
@@ -29,16 +31,14 @@ function memento(values: Record<string, unknown> = {}, options: { failUpdate?: b
   return { stored, state: state as unknown as vscode.Memento };
 }
 
-// Opens a cart view on a panel that records what the host posts and how often it is revealed, and what the view asks
-// of PICO-8, and sends ready from the webview unless told not to.
-function open(load: CartSource['load'], state: vscode.Memento,
-  options: { panels?: CartPanels; visible?: boolean; ready?: boolean; format?: CartSource['format'] } = {}) {
+// Opens a cart view on a panel that records what the host posts and how often it is revealed, and sends ready from the
+// webview unless told not to.
+function open(load: CartSource['load'], state: vscode.Memento, options: { panels?: CartPanels; visible?: boolean; ready?: boolean } = {}) {
   const receive = new EventEmitter<ViewMessage>();
   const viewState = new EventEmitter<void>();
   const disposed = new EventEmitter<void>();
   const changed = new EventEmitter<void>();
   const posted: HostMessage[] = [];
-  const asked: unknown[][] = [];
   const panel = {
     active: true,
     visible: options.visible ?? true,
@@ -60,17 +60,12 @@ function open(load: CartSource['load'], state: vscode.Memento,
     panels: options.panels ?? new CartPanels(),
     shared: new SharedRegionStore(state),
     recent: new RecentCarts(),
-    actions: {
-      run: async cart => { asked.push(['run', cart]); },
-      export: async (cart, format) => { asked.push(['export', cart, format]); },
-      convert: async cart => { asked.push(['convert', cart]); },
-    },
   };
-  const source: CartSource = { uri, format: options.format ?? 'p8', document: undefined, load, onDidChange: changed.event };
+  const source: CartSource = { uri, format: 'p8', load, onDidChange: changed.event };
   showCartView(panel as unknown as vscode.WebviewPanel, source, deps);
   if (options.ready ?? true) receive.fire({ type: 'ready' });
   const activate = () => { panel.active = true; viewState.fire(); };
-  return { posted, asked, source, receive, panel, activate, change: () => changed.fire(), close: () => disposed.fire() };
+  return { posted, receive, panel, activate, change: () => changed.fire(), close: () => disposed.fire() };
 }
 
 const shown = (posted: HostMessage[]) => posted.map(m => (m.type === 'reveal' ? ['reveal', m.target] : [m.type]));
@@ -111,17 +106,14 @@ describe('cart view host', () => {
     await flush();
     assert.deepEqual(posted.map(m => [m.type, m.type === 'notCart' ? m.message : '']), [['notCart', 'The file cannot be read: disk gone']]);
   });
-  it('passes Run, Export and Convert to the PICO-8 actions, but not an export format the view does not offer, nor Convert for a .p8', () => {
-    const p8 = open(cartLoad, memento().state);
-    const image = open(cartLoad, memento().state, { format: 'p8png' });
-    for (const view of [p8, image]) {
-      view.receive.fire({ type: 'run' });
-      view.receive.fire({ type: 'export', format: 'sheet' });
-      view.receive.fire({ type: 'export', format: 'p8' as 'html' });
-      view.receive.fire({ type: 'convert' });
-    }
-    assert.deepEqual(p8.asked, [['run', p8.source], ['export', p8.source, 'sheet']]);
-    assert.deepEqual(image.asked, [['run', image.source], ['export', image.source, 'sheet'], ['convert', image.source]]);
+  it('ignores every message other than ready and setShared', async () => {
+    const { stored, state } = memento();
+    const { posted, receive } = open(cartLoad, state);
+    await flush();
+    posted.length = 0;
+    for (const type of ['showCode', 'run', 'export', 'convert', 'bogus']) receive.fire({ type, format: 'html' } as unknown as ViewMessage);
+    await flush();
+    assert.deepEqual([posted, [...stored.keys()]], [[], []]);
   });
   it('lets the page run only its own script, by a nonce new for each page, and load only its style sheet and data images, from the dist and media folders', () => {
     const webviews = [open(cartLoad, memento().state), open(cartLoad, memento().state)].map(view => view.panel.webview);
@@ -260,5 +252,49 @@ describe('reveal in the cart view', () => {
     view.receive.fire({ type: 'ready' });
     await flush();
     assert.deepEqual(shown(view.posted), [['reveal', pattern4], ['show']]);
+  });
+});
+
+describe('Export from the title bar', () => {
+  afterEach(resetHost);
+
+  it('loads the cart of the uri, with the unsaved text of its open document', async () => {
+    const image = stubUri('/carts/basic.p8.png');
+    disk.set(uri.toString(), Buffer.from(cartText([['__label__', []]])));
+    disk.set(image.toString(), fs.readFileSync(fixture('basic.p8.png')));
+    const asked: unknown[][] = [];
+    const actions = {
+      export: async (cart: Pick<CartSource, 'uri' | 'format' | 'load'>, format: ExportFormat) => {
+        const loaded = await cart.load();
+        asked.push([String(cart.uri), cart.format, format, loaded.kind === 'cart' ? loaded.cart.hasLabel : loaded.message]);
+      },
+    };
+    host.documents = [{ uri: stubUri('/carts/basic.p8'), getText: () => cartText([['__label__', ['']]]) }];
+    await exportCommand(actions, uri, 'html');
+    host.documents = [];
+    await exportCommand(actions, uri, 'bin');
+    host.activeTab = new TabInputCustom(image, 'pico-8-toolbox.cartImage');
+    await exportCommand(actions, undefined, 'sheet');
+    assert.deepEqual(asked, [
+      ['file:///carts/basic.p8', 'p8', 'html', true],
+      ['file:///carts/basic.p8', 'p8', 'bin', false],
+      ['file:///carts/basic.p8.png', 'p8png', 'sheet', true]]);
+  });
+});
+
+describe('Show Code', () => {
+  afterEach(resetHost);
+
+  it('opens the .p8 text in the group where it is open, else beside', async () => {
+    const cart = stubUri('/carts/basic.p8');
+    const document: StubDocument = { uri: cart, getText: () => '' };
+    host.documents = [document];
+    host.tabGroups = [tabGroup(1, [new TabInputCustom(cart, 'pico-8-toolbox.cart'), new TabInputText(stubUri('/carts/other.p8'))])];
+    await showCodeCommand(uri);
+    host.tabGroups.push(tabGroup(3, [new TabInputText(cart)]));
+    host.activeTab = new TabInputCustom(cart, 'pico-8-toolbox.cart');
+    await showCodeCommand(undefined);
+    assert.deepEqual(host.shownDocuments.map(({ target, options }) => [target === document, options]),
+      [[true, { viewColumn: -2 }], [true, { viewColumn: 3 }]]);
   });
 });
