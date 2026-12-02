@@ -1,8 +1,9 @@
 // The grid of the 64 tiles of the SFX and the Music tabs, a function of the room alone. The column count is the one
-// whose exact tile, the largest within the aspect bounds before rounding, has the largest area: as a room grows in
-// either direction the exact areas cross once, so a resize changes the column count once, where whole-pixel areas can
-// cross back and forth. The gap stays fixed for the same reason, since a gap that narrows for small tiles shrinks a
-// tile as its room grows. The tile shown is then the largest whole-pixel tile within the bounds.
+// whose exact tile, the largest within the aspect bounds before rounding, has the largest area: each pair of exact
+// areas crosses at most once as a room grows in either direction, so a resize changes the column count at most once at
+// each boundary, where whole-pixel areas can cross back and forth. The gap stays fixed for the same reason, since a gap
+// that narrows for small tiles shrinks a tile as its room grows. The tile shown is then the largest whole-pixel tile
+// within the bounds.
 export const SLOT_COUNT = 64;
 export const SLOT_COLUMNS = [4, 6, 8] as const;
 export const SLOT_GAP = 6;
@@ -30,7 +31,7 @@ function candidate(columns: SlotLayout['columns'], room: Room) {
 }
 
 export function slotLayout(room: Room): SlotLayout {
-  // Areas equal but for rounding keep the fewer columns.
+  // Areas equal but for floating-point error keep the fewer columns.
   const best = SLOT_COLUMNS.map(columns => candidate(columns, room)).reduce((most, next) => (next.area > most.area + 1e-9 ? next : most));
   const widest = Math.floor(best.widest);
   const height = Math.max(0, Math.min(Math.floor(best.highest), Math.floor(widest / MIN_ASPECT)));
