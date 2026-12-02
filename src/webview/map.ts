@@ -181,8 +181,7 @@ export class MapTab {
     const keep = before !== undefined && before !== scale ? anchor ?? this.pointAt(before) : undefined;
     this.scale = scale;
     this.readTheme();
-    const form = viewport.clientHeight < SHORT ? 'compact' : this.content.clientWidth < NARROW ? 'narrow' : 'wide';
-    this.minimap.paint(this.image.canvas, rows, form, dpr);
+    this.minimap.paint(this.image.canvas, rows, { narrow: this.content.clientWidth < NARROW, compact: viewport.clientHeight < SHORT }, dpr);
     // The minimap is measured in the form it takes, with its caption in.
     this.showMinimap(input);
     const minimap = this.minimap.element.getBoundingClientRect(), offset = parseFloat(getComputedStyle(this.minimap.element).bottom);

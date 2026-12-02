@@ -3,11 +3,9 @@ import { clamp, element, px } from './dom';
 // A part of the map, in fractions of its width and height.
 export interface MapPart { left: number; top: number; right: number; bottom: number }
 
-// The compact form, for a short view, has no caption and less padding.
-export type MinimapForm = 'wide' | 'narrow' | 'compact';
-
-// CSS px a map cell.
-const CELL: Record<MinimapForm, number> = { wide: 2, narrow: 1.5, compact: 1 };
+// In a narrow content the minimap takes 1.5 CSS px a cell instead of 2, a caption on two lines and smaller margins. In a
+// short view it takes the compact form, 1 CSS px a cell with no caption and less padding.
+export interface MinimapForm { narrow: boolean; compact: boolean }
 
 // The whole map, smoothed, with a frame over the part in view. A click or a drag on it centres the view there.
 export class Minimap {
@@ -47,10 +45,11 @@ export class Minimap {
   }
 
   // The canvas is painted again only for another image or size.
-  paint(image: HTMLCanvasElement, rows: number, form: MinimapForm, dpr: number): void {
-    this.element.classList.toggle('compact', form === 'compact');
-    this.caption.hidden = form === 'compact';
-    const cell = CELL[form], canvas = this.canvas, width = Math.round(128 * cell * dpr), height = Math.round(rows * cell * dpr);
+  paint(image: HTMLCanvasElement, rows: number, { narrow, compact }: MinimapForm, dpr: number): void {
+    this.element.classList.toggle('narrow', narrow);
+    this.element.classList.toggle('compact', compact);
+    this.caption.hidden = compact;
+    const cell = compact ? 1 : narrow ? 1.5 : 2, canvas = this.canvas, width = Math.round(128 * cell * dpr), height = Math.round(rows * cell * dpr);
     this.width = 128 * cell;
     this.height = rows * cell;
     canvas.style.width = px(this.width);

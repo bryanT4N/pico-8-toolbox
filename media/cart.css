@@ -779,17 +779,15 @@ canvas {
   white-space: nowrap;
 }
 
-/* In a content under 560 px wide map.ts draws the minimap smaller. Its caption takes two lines there at any scroll, so
-   that the room under the map, which map.ts measures from the minimap, stays enough as the caption changes. */
-@container (width < 560px) {
-  .minimap {
-    right: 8px;
-    bottom: 8px;
-  }
+/* map.ts gives the minimap its narrow form in a narrow content. Its caption takes two lines there at any scroll, so that
+   the room under the map, which map.ts measures from the minimap, stays enough as the caption changes. */
+.minimap.narrow {
+  right: 8px;
+  bottom: 8px;
+}
 
-  .mmcap {
-    flex-direction: column;
-  }
+.minimap.narrow .mmcap {
+  flex-direction: column;
 }
 
 .htag.under {
