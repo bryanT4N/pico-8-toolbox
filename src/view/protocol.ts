@@ -10,11 +10,11 @@ export type MusicSelection = { kind: 'song'; song: number } | { kind: 'pattern';
 
 export type RevealTarget = { tab: 'sprites'; sprite: number } | { tab: 'sfx'; sfx: number } | { tab: 'music'; selection: MusicSelection };
 
-function isIndex(value: unknown, count: number): value is number {
+export function isIndex(value: unknown, count: number): value is number {
   return Number.isInteger(value) && (value as number) >= 0 && (value as number) < count;
 }
 
-function fields(value: unknown): Record<string, unknown> {
+export function fields(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null ? value as Record<string, unknown> : {};
 }
 

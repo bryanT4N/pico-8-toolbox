@@ -3,7 +3,7 @@ import type { CartAnalysis, SfxState } from '../analysis/usage';
 import type { InfoTarget } from './describe';
 import type { MusicSelection, Rect, RevealTarget, TabId } from './protocol';
 import { blankSprite, FIRST_SHARED_SPRITE, spriteFlags } from '../cart/memory';
-import { musicSelection } from './protocol';
+import { fields, isIndex, musicSelection } from './protocol';
 import { MAP_LEVELS, MAX_ZOOM } from './zoom';
 
 // A number is device pixels per PICO-8 pixel, 1 to MAX_ZOOM.
@@ -38,22 +38,12 @@ export function defaultViewState(): ViewState {
   };
 }
 
-type Fields = { [field: string]: unknown };
-
-function fields(value: unknown): Fields {
-  return typeof value === 'object' && value !== null ? value as Fields : {};
-}
-
 function isOneOf<T>(options: readonly T[], value: unknown): value is T {
   return options.includes(value as T);
 }
 
 function isInteger(value: unknown): value is number {
   return Number.isInteger(value);
-}
-
-function isIndex(value: unknown, count: number): value is number {
-  return isInteger(value) && value >= 0 && value < count;
 }
 
 function isZoom(value: unknown): value is number {

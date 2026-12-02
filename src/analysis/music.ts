@@ -84,7 +84,3 @@ export function detectSongs(memory: Uint8Array): Song[] {
 export function songIndexOf(songs: readonly Song[], pattern: number): number {
   return songs.findIndex(s => s.first <= pattern && pattern <= s.last);
 }
-
-export function songOf(songs: readonly Song[], pattern: number): Song | undefined {
-  return songs[songIndexOf(songs, pattern)];
-}

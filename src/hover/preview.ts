@@ -1,5 +1,4 @@
 import { PNG } from 'pngjs';
-import { detectSongs } from '../analysis/music';
 import { noteAt, pitchColour, SFX_GRAPH_COLOURS, sfxHeader } from '../analysis/sfx';
 import { analyzeCart } from '../analysis/usage';
 import { Cart, DataSection, firstUnreadable, GRAPHICS_SECTIONS, SharedRegion, SOUND_SECTIONS } from '../cart/cart';
@@ -93,8 +92,8 @@ export function previewFor(cart: Cart, call: CallAt, shared: SharedRegion, strin
       return itemPreview(describeSfx(n, input), sfxHeader(memory, n).waveform ? undefined : sfxPng(memory, n), { tab: 'sfx', sfx: n }, strings);
     case 'music': {
       // A song may start at more than one of its patterns. From any other pattern music(n) starts in the middle of a
-      // song or plays nothing, and the hover describes the pattern. The analysis lists its songs as detectSongs does.
-      const song = detectSongs(memory).findIndex(s => s.starts.includes(n));
+      // song or plays nothing, and the hover describes the pattern.
+      const song = input.analysis.sound?.songs.findIndex(s => s.starts.includes(n)) ?? -1;
       const selection: MusicSelection = song >= 0 ? { kind: 'song', song } : { kind: 'pattern', pattern: n };
       return itemPreview(describeMusic(selection, input), undefined, { tab: 'music', selection }, strings);
     }

@@ -29,10 +29,10 @@ describe('runtime strings', () => {
   it('separates list items with the Chinese enumeration comma', () => {
     assert.equal(bundleZh[', '], '、');
   });
-  // A table of keys, such as the text of each sfx state, names a key in quotes.
-  it('uses every webview string in the webview or in describe.ts, by name or in quotes', () => {
+  // A key in quotes does not count, since the same words name message types, icons, classes and tabs in these files.
+  it('uses every webview string by name in the webview or in describe.ts', () => {
     const texts = [...sourceFiles(path.join('src', 'webview')), repoFile('src', 'view', 'describe.ts')].map(file => fs.readFileSync(file, 'utf8'));
-    const used = (key: string) => texts.some(text => new RegExp(`\\bstrings\\.${key}\\b`).test(text) || text.includes(`'${key}'`));
+    const used = (key: string) => texts.some(text => new RegExp(`\\bstrings\\.${key}\\b`).test(text));
     assert.deepEqual(Object.keys(webviewStrings()).filter(key => !used(key)), []);
   });
 });
