@@ -5,7 +5,7 @@ import { format } from '../view/describe';
 import { ARROW_STEPS, clampCell, cornersRect, growSelection, moveSelection, rectCorners, selectionCorners } from '../view/viewState';
 import { MAP_LEVELS, mapFitLevel, nearestLevel, zoomPercent } from '../view/zoom';
 import { clamp, element, px } from './dom';
-import { ringWidth, scrollBoxIntoView, scrollToOffset, themeColour } from './draw';
+import { ringWidth, scrollBoxIntoView, ScrollSaver, scrollToOffset, themeColour } from './draw';
 import {
   cellsInView, dimCells, drawCells, drawGrid, drawHover, drawRulers, drawSelection, highlightCells, mapImage, RulerStyle,
 } from './mapDraw';
@@ -29,8 +29,6 @@ export interface MapTabEvents {
   scroll(scroll: { x: number; y: number }): void;
 }
 
-// As on the sprite sheet, the scroll is saved once it has been still this long.
-const SCROLL_SAVE_MS = 200;
 // A notch of a mouse wheel comes as one Ctrl+wheel event of about 100 px, a trackpad pinch as many of a few px.
 const WHEEL_STEP = 50;
 // A wheel turn counted in lines scrolls this many CSS px a line, Chromium's line step.
@@ -65,6 +63,7 @@ export class MapTab {
   private readonly onKey = (event: KeyboardEvent) => this.key(event);
   private readonly onSpace = (event: KeyboardEvent) => this.space(event);
   private readonly onBlur = () => this.holdSpace(false);
+  private readonly scrollSaver: ScrollSaver;
   private input: MapTabInput | undefined;
   // Device pixels per PICO-8 pixel, one of MAP_LEVELS, as shown.
   private level = MAP_LEVELS[0];
@@ -75,7 +74,6 @@ export class MapTab {
   // What the canvases draw with, read at each layout, which a new theme brings.
   private theme: Theme = { accent: '', sameSprite: '', sameSpriteLine: '', ruler: { colour: '', shared: '', fontSize: 0, fontFamily: '' } };
   private frameRequest = 0;
-  private scrollSave: ReturnType<typeof setTimeout> | undefined;
   private corners: Corners | undefined;
   private drag: 'select' | Pan | undefined;
   // The last place of the pointer over the viewport, in the coordinates of the window.
@@ -126,6 +124,7 @@ export class MapTab {
     const outside: HTMLElement[] = [this.columnRuler, this.rowRuler, this.minimap.element];
     for (const part of outside) part.addEventListener('wheel', event => this.wheelOutside(event), { passive: false });
     viewport.addEventListener('scroll', () => this.scrolled());
+    this.scrollSaver = new ScrollSaver(viewport, () => (this.scale === undefined ? undefined : 8 * this.scale), scroll => events.scroll(scroll));
     content.addEventListener('keydown', this.onKey);
     document.addEventListener('keydown', this.onSpace);
     document.addEventListener('keyup', this.onSpace);
@@ -169,7 +168,7 @@ export class MapTab {
     document.removeEventListener('keydown', this.onSpace);
     document.removeEventListener('keyup', this.onSpace);
     window.removeEventListener('blur', this.onBlur);
-    clearTimeout(this.scrollSave);
+    this.scrollSaver.dispose();
     cancelAnimationFrame(this.frameRequest);
   }
 
@@ -206,6 +205,7 @@ export class MapTab {
       scrollToOffset(viewport, state.scroll.x * size, state.scroll.y * size, dpr);
     } else if (keep) {
       scrollToOffset(viewport, keep.x * scale - keep.at.x, keep.y * scale - keep.at.y, dpr);
+      this.scrollSaver.saveNow();
     }
     const below = this.world.getBoundingClientRect().height - rows * size;
     this.fitLevel = mapFitLevel({ width: viewport.clientWidth, height: viewport.clientHeight - below }, rows, dpr);
@@ -374,11 +374,6 @@ export class MapTab {
     // A drag reaches the cell that the scroll brings under a pointer that stays put.
     if (this.drag === 'select') this.extend();
     this.schedule();
-    if (this.scale === undefined) return;
-    // The scroll is read now, since a viewport hidden by the time it is saved reads 0.
-    const size = 8 * this.scale, scroll = { x: this.viewport.scrollLeft / size, y: this.viewport.scrollTop / size };
-    clearTimeout(this.scrollSave);
-    this.scrollSave = setTimeout(() => this.events.scroll(scroll), SCROLL_SAVE_MS);
   }
 
   // Over the map a plain wheel and the trackpad scroll the view natively, and Ctrl+wheel zooms around the pointer.

@@ -85,3 +85,39 @@ export function scrollBoxIntoView(scroll: HTMLElement, left: number, top: number
   if (top < scroll.scrollTop) scroll.scrollTop = top;
   else if (top + height > scroll.scrollTop + scroll.clientHeight) scroll.scrollTop = top + height - scroll.clientHeight;
 }
+
+const SCROLL_SAVE_MS = 200;
+
+// Saves the scroll of a scroller in units of unit() CSS px, which gives none before the first layout. A scroll is saved
+// once it has been still for SCROLL_SAVE_MS, with the offsets read at its scroll event, since a scroller that a switch
+// of tab has hidden by the time of the save reads 0.
+export class ScrollSaver {
+  private timer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(private readonly scroller: HTMLElement, private readonly unit: () => number | undefined,
+    private readonly save: (scroll: { x: number; y: number }) => void) {
+    scroller.addEventListener('scroll', () => {
+      const scroll = this.read();
+      if (!scroll) return;
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => save(scroll), SCROLL_SAVE_MS);
+    });
+  }
+
+  // A new unit changes what the offsets mean, and a layout that leaves them as they were brings no scroll event.
+  saveNow(): void {
+    const scroll = this.read();
+    if (!scroll) return;
+    clearTimeout(this.timer);
+    this.save(scroll);
+  }
+
+  dispose(): void {
+    clearTimeout(this.timer);
+  }
+
+  private read(): { x: number; y: number } | undefined {
+    const size = this.unit();
+    return size === undefined ? undefined : { x: this.scroller.scrollLeft / size, y: this.scroller.scrollTop / size };
+  }
+}

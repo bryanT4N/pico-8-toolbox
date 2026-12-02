@@ -1,13 +1,10 @@
 import type { ZoomSetting } from '../view/viewState';
 import { fitZoom, MAX_ZOOM } from '../view/zoom';
 import { element } from './dom';
-import { scrollToOffset } from './draw';
+import { ScrollSaver, scrollToOffset } from './draw';
 
 type Point = { x: number; y: number };
 type Size = { width: number; height: number };
-
-// As on the map, the scroll is saved once it has been still this long.
-const SCROLL_SAVE_MS = 200;
 
 export interface PixelScrollerInput {
   zoom: ZoomSetting;
@@ -29,16 +26,11 @@ export class PixelScroller {
   zoom = 1;
   // CSS pixels per PICO-8 pixel at the last layout, and none before the first.
   scale: number | undefined;
-  private saveTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly saver: ScrollSaver;
 
   // picture is the element in the scroller that the picture fills.
   constructor(private readonly picture: HTMLElement, save: (scroll: Point) => void) {
-    this.element.addEventListener('scroll', () => {
-      clearTimeout(this.saveTimer);
-      this.saveTimer = setTimeout(() => {
-        if (this.scale) save({ x: this.element.scrollLeft / this.scale, y: this.element.scrollTop / this.scale });
-      }, SCROLL_SAVE_MS);
-    });
+    this.saver = new ScrollSaver(this.element, () => this.scale, save);
   }
 
   zoomedOut(): number {
@@ -59,7 +51,8 @@ export class PixelScroller {
   }
 
   // resize sizes the picture at the new scale, in CSS pixels per PICO-8 pixel. A change of zoom calls keep, which brings
-  // what it keeps into view, or without it keeps the point of the picture in the middle of the view.
+  // what it keeps into view, or without it keeps the point of the picture in the middle of the view; either way the
+  // scroll is saved at the new scale.
   layout(input: PixelScrollerInput, resize: (scale: number) => void, keep?: () => void): void {
     const { element: scroller, picture } = this;
     this.zoom = input.zoom === 'fit' ? fitZoom(input.room, input.size, input.dpr) : input.zoom;
@@ -80,9 +73,10 @@ export class PixelScroller {
       const top = picture.offsetTop + middle.y * scale - scroller.clientHeight / 2;
       scrollToOffset(scroller, left, top, input.dpr);
     }
+    if (middle) this.saver.saveNow();
   }
 
   dispose(): void {
-    clearTimeout(this.saveTimer);
+    this.saver.dispose();
   }
 }
