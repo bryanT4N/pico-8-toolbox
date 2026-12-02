@@ -1,9 +1,7 @@
 import type { SoundAnalysis } from '../analysis/usage';
-import type { WebviewStrings } from '../view/protocol';
+import type { MusicSelection, WebviewStrings } from '../view/protocol';
 import { channelOn, channelSfx, isDefaultPattern, patternAt, Song, songOf } from '../analysis/music';
-import { format } from './draw';
-
-export type MusicSelection = { kind: 'song'; song: number } | { kind: 'pattern'; pattern: number };
+import { format } from '../view/describe';
 
 // media/cart.css colours the classes song-0 to song-5.
 const SONG_COLOURS = 6;

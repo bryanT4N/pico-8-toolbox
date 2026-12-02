@@ -64,10 +64,6 @@ export function scrollBoxIntoView(scroll: HTMLElement, left: number, top: number
   else if (top + height > scroll.scrollTop + scroll.clientHeight) scroll.scrollTop = top + height - scroll.clientHeight;
 }
 
-export function format(template: string, ...values: (string | number)[]): string {
-  return template.replace(/\{(\d+)\}/g, (match, index: string) => (Number(index) < values.length ? String(values[Number(index)]) : match));
-}
-
 export function zoomSelect(zooms: readonly number[], value: number, label: string, onChange: (zoom: number) => void): HTMLElement {
   const wrapper = document.createElement('label');
   const select = document.createElement('select');

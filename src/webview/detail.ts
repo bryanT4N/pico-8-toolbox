@@ -1,11 +1,11 @@
 import type { SharedRegion } from '../cart/cart';
 import type { GraphicsAnalysis, SfxUsage, SoundAnalysis } from '../analysis/usage';
-import type { WebviewStrings } from '../view/protocol';
+import type { MusicSelection, WebviewStrings } from '../view/protocol';
 import { mapTile, spriteFlags } from '../cart/memory';
 import { sfxHeader, sfxLoop } from '../analysis/sfx';
 import { channelOn, channelSfx, isDefaultPattern, patternAt } from '../analysis/music';
-import { format } from './draw';
-import { MusicSelection, songFacts, songIndexOf, songTitle } from './music';
+import { format } from '../view/describe';
+import { songFacts, songIndexOf, songTitle } from './music';
 import { stateText } from './sfx';
 import { spriteSelectable } from './sprites';
 

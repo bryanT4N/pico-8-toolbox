@@ -1,6 +1,7 @@
 import type { WebviewStrings } from '../view/protocol';
 import { mapTile, spritePixel } from '../cart/memory';
-import { format, outline, paintScaled, PixelImage, zoomSelect } from './draw';
+import { format } from '../view/describe';
+import { outline, paintScaled, PixelImage, zoomSelect } from './draw';
 
 const MAP_ZOOMS: readonly number[] = [0.5, 1, 2, 3, 4];
 

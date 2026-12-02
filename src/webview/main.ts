@@ -1,11 +1,11 @@
 import type { SharedRegion } from '../cart/cart';
-import type { HostMessage, RevealTarget, TabId, ViewData, ViewMessage, WebviewStrings } from '../view/protocol';
+import type { HostMessage, MusicSelection, RevealTarget, TabId, ViewData, ViewMessage, WebviewStrings } from '../view/protocol';
 import { mapTile } from '../cart/memory';
 import { GraphicsSelection, renderGraphicsDetail, renderMusicDetail, renderSfxDetail } from './detail';
 import { fromBase64 } from './draw';
 import { LabelTab } from './label';
 import { MapTab } from './map';
-import { MusicSelection, MusicTab } from './music';
+import { MusicTab } from './music';
 import { SfxTab } from './sfx';
 import { SpriteTab, spriteSelectable } from './sprites';
 

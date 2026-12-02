@@ -1,7 +1,8 @@
 import type { SharedRegion } from '../cart/cart';
 import type { WebviewStrings } from '../view/protocol';
 import { FIRST_SHARED_SPRITE, spriteFlags, spritePixel } from '../cart/memory';
-import { format, outline, paintScaled, PixelImage, scrollBoxIntoView, themeColour, zoomSelect } from './draw';
+import { format } from '../view/describe';
+import { outline, paintScaled, PixelImage, scrollBoxIntoView, themeColour, zoomSelect } from './draw';
 
 const SPRITE_ZOOMS: readonly number[] = [2, 3, 4, 6, 8];
 

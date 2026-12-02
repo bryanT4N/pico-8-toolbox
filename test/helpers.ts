@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { Cart } from '../src/cart/cart';
+import { blankMemory, FLAGS, MAP, MUSIC, SFX, SFX_SIZE } from '../src/cart/memory';
 import { readP8 } from '../src/cart/p8';
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -62,4 +63,44 @@ export function sfxRows(rows: Record<number, string>): string[] {
 
 export function sfxLine(header: string, notes: string[]): string {
   return header + [...notes, ...Array(32 - notes.length).fill('00000')].join('');
+}
+
+// The sprites, map cells, sfx and patterns of the demo cart that the design of the cart view shows.
+export function designCart(): Cart {
+  const m = blankMemory();
+  for (const sprite of [3, 18, 32, 33, 48, 49]) m[(sprite >> 4) * 512 + (sprite & 15) * 4] = 7;
+  m[FLAGS + 3] = 4;
+  m[FLAGS + 18] = 1;
+  m[MAP + 8 * 128 + 10] = 3;
+  m[MAP + 7 * 128 + 15] = 3;
+  m[MAP + 20 * 128 + 0] = 18;
+
+  // A note is two bytes, low byte first: the pitch in bits 0–5, the waveform in 6–8 and the volume in 9–11; bit 15
+  // makes the waveform an instrument number.
+  const note = (pitch: number, waveform: number, volume: number, instrument = false) =>
+    pitch | waveform << 6 | volume << 9 | (instrument ? 0x8000 : 0);
+  const sfx = (n: number, speed: number, notes: number[]) => {
+    const base = SFX + n * SFX_SIZE;
+    m[base + 65] = speed;
+    notes.forEach((value, i) => { m[base + 2 * i] = value & 0xff; m[base + 2 * i + 1] = value >> 8; });
+  };
+  sfx(0, 6, [note(24, 0, 5)]);
+  sfx(6, 2, [7, 6, 5, 4, 3, 2, 1].map(volume => note(24, 4, volume)));
+  for (const [n, speed] of [[8, 16], [10, 16], [11, 16], [14, 12], [12, 20], [13, 20]]) sfx(n, speed, [note(24, 0, 5)]);
+  sfx(9, 16, Array(15).fill(note(36, 6, 5, true)));
+
+  // Bit 7 of the first three channel bytes of a pattern holds its loop start, loop end and stop flags.
+  const NONE = [0, 0, 0, 0], LOOP_START = [0x80, 0, 0, 0], LOOP_END = [0, 0x80, 0, 0], STOP = [0, 0, 0x80, 0];
+  const pattern = (p: number, channels: number[], flags = NONE) =>
+    channels.forEach((channel, i) => { m[MUSIC + p * 4 + i] = channel | flags[i]; });
+  pattern(0, [8, 9, 10, 0x40 | 11], LOOP_START);
+  pattern(1, [8, 9, 10, 0x40 | 11]);
+  pattern(2, [8, 9, 10, 11]);
+  pattern(3, [8, 9, 10, 11], LOOP_END);
+  pattern(4, [14, 0x40 | 14, 0x40 | 14, 0x40 | 14], STOP);
+  pattern(8, [12, 13, 10, 0x40 | 11], LOOP_START);
+  pattern(9, [12, 13, 10, 0x40 | 11]);
+  pattern(10, [12, 13, 10, 11]);
+  pattern(11, [12, 13, 10, 11], LOOP_END);
+  return { format: 'p8', memory: m, label: undefined, hasLabel: false, unreadable: [], layout: undefined };
 }
