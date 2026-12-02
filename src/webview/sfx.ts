@@ -6,6 +6,7 @@ import { format } from '../view/describe';
 import { ARROW_STEPS } from '../view/viewState';
 import { element, icon } from './dom';
 import { paletteColour } from './draw';
+import { SLOT_COUNT, SlotGrid } from './slots';
 
 export interface SfxTabInput {
   memory: Uint8Array;
@@ -19,7 +20,6 @@ export interface SfxTabEvents {
   select(sfx: number): void;
 }
 
-const SFX_COUNT = 64;
 const FILTERS: readonly SfxFilter[] = ['all', 'music', 'instrument', 'unused', 'empty'];
 
 function drawGraph(canvas: HTMLCanvasElement, memory: Uint8Array, sfx: number): void {
@@ -55,8 +55,7 @@ export class SfxTab {
   private readonly events: SfxTabEvents;
   private readonly names: Record<SfxFilter, string>;
   private readonly chips: { filter: SfxFilter; button: HTMLButtonElement; count: HTMLElement }[];
-  private readonly grid = element('div', 'sgrid');
-  private readonly tiles: HTMLButtonElement[] = [];
+  private readonly slots: SlotGrid;
   // The boxes of the graphs and of the waveform icons with their names.
   private readonly boxes = new ResizeObserver(entries => this.resized(entries));
   private readonly onKey = (event: KeyboardEvent) => this.key(event);
@@ -80,21 +79,8 @@ export class SfxTab {
       return { filter, button, count };
     });
 
-    this.grid.setAttribute('role', 'listbox');
-    this.grid.setAttribute('aria-label', strings.tabSfx);
-    for (let n = 0; n < SFX_COUNT; n++) {
-      const tile = element('button', 'tile');
-      // The content takes the keys, so the tiles stay out of the Tab order and give the focus back to it.
-      tile.tabIndex = -1;
-      tile.setAttribute('role', 'option');
-      tile.addEventListener('click', () => {
-        events.select(n);
-        content.focus({ preventScroll: true });
-      });
-      this.tiles.push(tile);
-    }
-    this.grid.append(...this.tiles);
-    this.element.append(this.grid);
+    this.slots = new SlotGrid(strings.tabSfx, content, sfx => events.select(sfx));
+    this.element.append(this.slots.element);
     content.addEventListener('keydown', this.onKey);
   }
 
@@ -108,7 +94,7 @@ export class SfxTab {
     const refill = this.filled?.memory !== memory || this.filled.sound !== sound;
     if (refill) {
       this.filled = { memory, sound };
-      this.tiles.forEach((tile, n) => this.fill(tile, n, memory, sound.sfx[n].state));
+      this.slots.tiles.forEach((tile, n) => this.fill(tile, n, memory, sound.sfx[n].state));
     }
     // A new pixel ratio leaves every box its size in CSS pixels, and the observer may not report it; observing the boxes
     // again reports their sizes in device pixels at once.
@@ -116,13 +102,13 @@ export class SfxTab {
       this.dpr = input.dpr;
       this.observeBoxes();
     }
-    const counts: Record<SfxFilter, number> = { all: SFX_COUNT, music: 0, instrument: 0, unused: 0, empty: 0 };
+    const counts: Record<SfxFilter, number> = { all: SLOT_COUNT, music: 0, instrument: 0, unused: 0, empty: 0 };
     for (const usage of sound.sfx) counts[usage.state]++;
     for (const { filter, button, count } of this.chips) {
       button.setAttribute('aria-pressed', String(filter === state.filter));
       count.textContent = String(counts[filter]);
     }
-    this.tiles.forEach((tile, n) => {
+    this.slots.tiles.forEach((tile, n) => {
       tile.setAttribute('aria-selected', String(n === state.selection));
       tile.classList.toggle('dim', state.filter !== 'all' && state.filter !== sound.sfx[n].state);
     });
@@ -151,8 +137,8 @@ export class SfxTab {
 
   private observeBoxes(): void {
     this.boxes.disconnect();
-    this.grid.querySelectorAll('canvas').forEach(canvas => this.boxes.observe(canvas, { box: 'device-pixel-content-box' }));
-    this.grid.querySelectorAll('.wave').forEach(wave => this.boxes.observe(wave));
+    this.slots.element.querySelectorAll('canvas').forEach(canvas => this.boxes.observe(canvas, { box: 'device-pixel-content-box' }));
+    this.slots.element.querySelectorAll('.wave').forEach(wave => this.boxes.observe(wave));
   }
 
   // A graph is drawn at the size of its box in device pixels. The browser gives that size where it can; the content box
@@ -173,12 +159,11 @@ export class SfxTab {
       if (width === 0 || height === 0) continue;
       target.width = width;
       target.height = height;
-      drawGraph(target, memory, this.tiles.indexOf(target.closest('.tile') as HTMLButtonElement));
+      drawGraph(target, memory, this.slots.tiles.indexOf(target.closest('.tile') as HTMLButtonElement));
     }
   }
 
-  // Left and right step in reading order, and up and down by a row of the grid as the stylesheet lays it out. A step
-  // that would leave the grid does nothing.
+  // An arrow with nothing selected selects SFX 0.
   private key(event: KeyboardEvent): void {
     const step = ARROW_STEPS[event.key], input = this.input;
     if (!step || !input || this.element.hidden || event.target !== this.content || event.defaultPrevented) return;
@@ -189,8 +174,7 @@ export class SfxTab {
       this.events.select(0);
       return;
     }
-    const columns = getComputedStyle(this.grid).gridTemplateColumns.split(' ').length;
-    const next = selection + step.x + step.y * columns;
-    if (next >= 0 && next < SFX_COUNT) this.events.select(next);
+    const next = this.slots.step(selection, step);
+    if (next !== undefined) this.events.select(next);
   }
 }

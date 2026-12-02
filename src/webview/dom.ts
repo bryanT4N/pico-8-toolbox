@@ -14,6 +14,7 @@ type Shape = ['path' | 'rect' | 'circle', Record<string, number | string>];
 const path = (d: string): Shape => ['path', { d }];
 const rect = (x: number, y: number, width: number, height: number, rx = 0): Shape => ['rect', { x, y, width, height, rx }];
 const circle = (cx: number, cy: number, r: number): Shape => ['circle', { cx, cy, r }];
+const solid = ([tag, values]: Shape): Shape => [tag, { ...values, fill: 'currentColor', stroke: 'none' }];
 
 // size is the drawn size in CSS pixels and box the side of the viewBox.
 const ICONS = {
@@ -29,6 +30,10 @@ const ICONS = {
   zoomOut: { size: 14, box: 14, stroke: 1.4, shapes: [path('M3 7h8')] },
   zoomIn: { size: 14, box: 14, stroke: 1.4, shapes: [path('M3 7h8M7 3v8')] },
   wave: { size: 16, box: 16, stroke: 1.3, shapes: [path('M2 8c1.5-4.5 2.5-4.5 4 0s2.5 4.5 4 0 2.5-4.5 4 0')] },
+  loop: { size: 12, box: 12, stroke: 1.3, shapes: [path('M9.6 4.6A3.6 3.6 0 1 0 10 7'), path('M10.2 2.2v2.6H7.6')] },
+  stop: { size: 12, box: 12, stroke: 1.3, shapes: [solid(rect(2.5, 2.5, 7, 7, 1))] },
+  loopStart: { size: 12, box: 12, stroke: 1.3, shapes: [path('M2.5 2v8'), path('M5 6h5M7.5 3.5L10 6 7.5 8.5')] },
+  loopEnd: { size: 12, box: 12, stroke: 1.3, shapes: [path('M9.5 2v8'), path('M7 6H2M4.5 3.5L2 6l2.5 2.5')] },
 };
 
 export type IconName = keyof typeof ICONS;

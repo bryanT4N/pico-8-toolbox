@@ -823,6 +823,19 @@ canvas {
   }
 }
 
+/* A tile needs 16 px of height for the line of its number and its border. The eight rows of the 8 × 8 grid, with their
+   gaps and the padding, take 194 px; in a lower content, such as the one that many songs leave at 480 × 400, the gaps
+   narrow to 3 px and the padding to 6 px, which keep the numbers whole down to 161 px. */
+@container (height < 194px) {
+  .slots {
+    padding: 6px;
+  }
+
+  .sgrid {
+    gap: 3px;
+  }
+}
+
 /* A container query can lay out what a tile holds, .tin, but not the tile itself. */
 .tile {
   container: tile / size;
@@ -926,12 +939,12 @@ canvas {
    while the graph gets 16 px of height and the column its 26 px, in a tile 64 × 37 px inside. Any other tile shows its
    number and dot only. */
 @container tile (37px <= height < 49px) and (width >= 64px) {
-  .tin {
+  .sfx .tin {
     flex-direction: row;
     gap: 6px;
   }
 
-  .th {
+  .sfx .th {
     flex: none;
     flex-direction: column;
     justify-content: flex-start;
@@ -940,12 +953,12 @@ canvas {
 }
 
 @container tile (height < 37px) or (width < 44px) or ((height < 49px) and (width < 64px)) {
-  .tin {
+  .sfx .tin {
     padding-top: 0;
     padding-bottom: 0;
   }
 
-  .th {
+  .sfx .th {
     margin: auto 0;
   }
 
@@ -954,111 +967,159 @@ canvas {
   }
 }
 
-.song[aria-pressed="true"], .pattern-bar[aria-pressed="true"] {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+/* The songs in the tools of the Music tab, a chip each, wrap onto more rows in a narrow header rather than scroll. */
+.songs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
 }
 
+.chip .range {
+  font: 12px var(--mono);
+}
+
+.nosongs {
+  color: var(--fg3);
+  font-size: 12px;
+}
+
+/* The band colours of the songs, in order and repeating: on the dot of a song's chip and the band of its patterns. */
 .song-0 {
-  --song: #29adff;
+  background: #29adff;
 }
 
 .song-1 {
-  --song: #ff77a8;
+  background: #ff77a8;
 }
 
 .song-2 {
-  --song: #00e436;
+  background: #00e436;
 }
 
 .song-3 {
-  --song: #ffa300;
+  background: #ffa300;
 }
 
 .song-4 {
-  --song: #83769c;
+  background: #83769c;
 }
 
 .song-5 {
-  --song: #ffccaa;
+  background: #ffccaa;
 }
 
-.songs {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  padding: 6px 0 12px;
+/* The tile of a pattern: the band of its song on top, its number with its flags, and the sfx of its four channels in
+   boxes, a muted channel's dashed and faint. The tile takes the font of its number, so that a ch in its container
+   queries is a digit. */
+.music .tile {
+  position: relative;
+  font: 11px/14px var(--mono);
 }
 
-.song {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  padding: 4px 10px;
-  border-left: 4px solid var(--song);
-  background: color-mix(in srgb, var(--song) 12%, transparent);
-  text-align: left;
+.band {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 3px;
 }
 
-.song:hover {
-  background: color-mix(in srgb, var(--song) 25%, transparent);
-}
-
-.song .facts, .songs .hint {
-  opacity: 0.8;
-}
-
-.patterns {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  gap: 4px;
-}
-
-.pattern-bar {
-  display: flex;
+.fl {
+  display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 3px 6px;
-  border-left: 4px solid var(--song, transparent);
-  background: color-mix(in srgb, var(--song, transparent) 12%, transparent);
-  font-variant-numeric: tabular-nums;
+  gap: 3px;
+  color: var(--fg);
 }
 
-.pattern-bar:hover {
-  background: color-mix(in srgb, var(--song, var(--fg)) 22%, transparent);
+.chs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3px;
+  margin-top: auto;
 }
 
-.pattern-bar.highlight {
-  background: color-mix(in srgb, var(--song) 35%, transparent);
-}
-
-.pattern-bar .number {
-  width: 2ch;
-  text-align: right;
-  opacity: 0.7;
-}
-
-.pattern-bar .channel {
-  width: 3ch;
-  min-height: 1.4em;
-  background: color-mix(in srgb, var(--fg) 18%, transparent);
+.ch {
+  min-width: 0;
+  height: 20px;
+  overflow: hidden;
+  border: 1px solid var(--line2);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+  color: var(--fg);
+  font: 11px/18px var(--mono);
   text-align: center;
 }
 
-.pattern-bar .channel.off {
-  opacity: 0.4;
+.ch.off {
+  border-style: dashed;
+  background: transparent;
+  color: var(--fg3);
 }
 
-.pattern-bar.blank .channel {
-  background: color-mix(in srgb, var(--fg) 8%, transparent);
+/* The forms of a pattern's tile, by the room that its parts need inside its border, W × H. The tile has the font of its
+   number, so that a ch here is a digit. A box needs its two digits, 2 px of border and 1 px to spare, and with their 3 px
+   gaps four boxes in a row take 8ch + 21 px across and two 4ch + 9 px; a row of boxes is 20 px high. The padding takes
+   12 px across and 11 down, the line of the number 14 px and the gap under it 4 px. In the row form the number stands
+   over its flags in a column 30 px high and, with one flag at most, max(2ch, 12px) wide, 6 px left of the boxes.
+   - Four boxes in a row under the number: W ≥ 8ch + 33 px and H ≥ 49 px. Any flags fit beside the number there.
+   - Two rows of two under it: W ≥ 4ch + 21 px and H ≥ 72 px.
+   - The row form, with the boxes in a row: W ≥ 8ch + 39 px and the column, H ≥ 41 px; or in two rows of two:
+     W ≥ 4ch + 27 px and the column, H ≥ 54 px.
+   - Any other tile is compact: the band and the number.
+   Two flags take 27 px and three 42 px. Beside the number they need W ≥ 2ch + 43 px or 2ch + 58 px, and under it they
+   widen the column to 27 or 42 px; a tile whose flags do not fit its form is compact. */
+@container tile (height >= 54px) and (width < calc(8ch + 33px)) {
+  .chs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
-.pattern-bar .markers {
-  display: flex;
-  gap: 2px;
-  margin-left: auto;
+@container tile ((41px <= height < 49px) and (width >= calc(8ch + 39px + max(2ch, 12px)))) or ((54px <= height < 72px) and (width < calc(8ch + 33px))) {
+  .music .tin {
+    flex-direction: row;
+    gap: 6px;
+  }
+
+  .music .th {
+    flex: none;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-start;
+    min-width: max(2ch, 12px);
+  }
+
+  .chs {
+    flex: 1;
+    margin: auto 0;
+  }
+}
+
+@container tile (height < 41px) or ((height < 49px) and (width < calc(8ch + 39px + max(2ch, 12px)))) or ((height < 54px) and (width < calc(8ch + 33px))) or ((height < 72px) and (width < calc(4ch + 27px + max(2ch, 12px)))) or (width < calc(4ch + 21px)) {
+  .music .tin {
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+
+  .music .th {
+    margin: auto 0;
+  }
+
+  .fl, .chs {
+    display: none;
+  }
+}
+
+@container tile ((height >= 72px) and (width < calc(2ch + 43px))) or ((height < 49px) and (width < calc(8ch + 66px))) or ((54px <= height < 72px) and (width < calc(4ch + 54px)) and (width < calc(8ch + 33px))) {
+  .flags-2 .fl, .flags-2 .chs {
+    display: none;
+  }
+}
+
+@container tile ((height >= 72px) and (width < calc(2ch + 58px)) and (width < calc(8ch + 33px))) or ((height < 49px) and (width < calc(8ch + 81px))) or ((54px <= height < 72px) and (width < calc(4ch + 69px)) and (width < calc(8ch + 33px))) {
+  .flags-3 .fl, .flags-3 .chs {
+    display: none;
+  }
 }
 
 .pane.label img {

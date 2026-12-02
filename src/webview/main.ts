@@ -85,7 +85,7 @@ function buildUi(strings: WebviewStrings): Ui {
     filter: filter => change(() => { state.sfx.filter = filter; }),
     select: n => change(() => { state.sfx.selection = n; }),
   });
-  const music = new MusicTab(strings, { select: selection => change(() => { state.music.selection = selection; }) });
+  const music = new MusicTab(strings, shell.content, { select: selection => change(() => { state.music.selection = selection; }) });
   const label = new LabelTab(strings, { zoom: state.label.zoom }, { zoom: zoom => change(() => { state.label.zoom = zoom; }) });
   // The tabs stay in the page while hidden, since an element taken out of the page loses its scroll position.
   const notice = element('p', 'notice');
@@ -122,8 +122,7 @@ function tabView(ui: Ui, { data, memory }: Shown, scroll: { selection: boolean; 
       if (data.notices.sound !== undefined || !sound) return data.notices.sound ?? '';
       return () => {
         ui.music.element.hidden = false;
-        ui.music.render({ memory, sound, selected: state.music.selection });
-        if (scroll.selection) ui.music.scrollToSelected();
+        ui.music.render({ memory, sound, state: state.music });
       };
     case 'label':
       if (data.label.kind === 'unreadable') return data.notices.label ?? '';
