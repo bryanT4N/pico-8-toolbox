@@ -128,14 +128,20 @@ export class SpriteTab {
     this.element.append(this.scroller, this.hoverCell, this.tag);
 
     this.canvas.addEventListener('pointerdown', event => this.press(event));
+    const release = () => {
+      this.dragging = false;
+      this.showHover();
+    };
     this.canvas.addEventListener('pointermove', event => {
       this.pointer = { x: event.clientX, y: event.clientY };
-      this.showHover();
-      if (this.dragging) this.drag(event);
+      // A release that the canvas did not see, outside the webview, shows as a move with no button down.
+      if (this.dragging && event.buttons === 0) release();
+      else if (this.dragging) this.drag(event);
+      else this.showHover();
     });
-    const release = () => { this.dragging = false; };
     this.canvas.addEventListener('pointerup', release);
     this.canvas.addEventListener('pointercancel', release);
+    this.canvas.addEventListener('lostpointercapture', release);
     this.canvas.addEventListener('pointerleave', () => {
       this.pointer = undefined;
       this.showHover();
@@ -250,17 +256,24 @@ export class SpriteTab {
     return { x: Math.floor((x - rect.left) * 16 / rect.width), y: Math.floor((y - rect.top) * 16 / rect.height) };
   }
 
-  private showHover(): void {
-    const cell = this.pointer && this.input ? this.cellAt(this.pointer.x, this.pointer.y) : undefined;
-    const over = cell !== undefined && cell.x >= 0 && cell.x < 16 && cell.y >= 0 && cell.y < 16;
-    this.hoverCell.hidden = !over;
-    this.tag.hidden = !over;
-    if (!over || !this.input) return;
-    const sprite = cell.y * 16 + cell.x;
-    this.canvas.classList.toggle('locked', !spriteSelectable(sprite, this.input.shared));
-    const pane = this.element.getBoundingClientRect(), sheet = this.canvas.getBoundingClientRect();
-    const size = sheet.width / 16;
+  // The sprite under the pointer and its box in the pane, while no drag goes on and the sprite is in view.
+  private hovered(): { sprite: number; left: number; top: number; size: number; pane: DOMRect } | undefined {
+    if (!this.pointer || !this.input || this.dragging) return undefined;
+    const cell = this.cellAt(this.pointer.x, this.pointer.y);
+    if (cell.x < 0 || cell.x > 15 || cell.y < 0 || cell.y > 15) return undefined;
+    const pane = this.element.getBoundingClientRect(), sheet = this.canvas.getBoundingClientRect(), size = sheet.width / 16;
     const left = sheet.left - pane.left + cell.x * size, top = sheet.top - pane.top + cell.y * size;
+    if (left >= pane.width || top >= pane.height || left + size <= 0 || top + size <= 0) return undefined;
+    return { sprite: cell.y * 16 + cell.x, left, top, size, pane };
+  }
+
+  private showHover(): void {
+    const hovered = this.hovered();
+    this.hoverCell.hidden = !hovered;
+    this.tag.hidden = !hovered;
+    if (!hovered || !this.input) return;
+    const { sprite, left, top, size, pane } = hovered;
+    this.canvas.classList.toggle('locked', !spriteSelectable(sprite, this.input.shared));
     // The outline covers the part of the sprite in view, and the tag stays inside the content.
     const visibleLeft = Math.max(0, left), visibleTop = Math.max(0, top);
     Object.assign(this.hoverCell.style, {
