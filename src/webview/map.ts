@@ -81,7 +81,7 @@ export class MapTab {
   // The last place of the pointer over the viewport, in the coordinates of the window.
   private pointer: { x: number; y: number } | undefined;
   private spaceHeld = false;
-  // Whether the map has panned during the Space press under way, from its first keydown to its keyup.
+  // Whether a pan has overlapped the Space press under way, from its first keydown to its keyup.
   private spacePanned = false;
   // The point of the map, in PICO-8 pixels, that the next change of zoom keeps at a point of the viewport.
   private anchor: { x: number; y: number; at: { x: number; y: number } } | undefined;
@@ -478,8 +478,9 @@ export class MapTab {
   }
 
   // Space held turns a left drag into a pan. The browser presses a focused button when Space comes up, and a middle drag
-  // pans without taking the focus from it, so a Space press during which the map has panned cancels its keyup and its
-  // later repeats. Its first keydown is left alone, since a press without a pan presses the button.
+  // pans without taking the focus from it. So from the moment a Space press and a pan overlap, the keydowns of the press
+  // and its keyup are cancelled. Before that, a keydown is cancelled only while the map has the focus, where Space would
+  // page the view down, since a press without a pan presses the focused button.
   private space(event: KeyboardEvent): void {
     if (event.key !== ' ') return;
     if (event.type === 'keyup') {
@@ -492,7 +493,6 @@ export class MapTab {
     if (this.element.hidden) return;
     this.holdSpace(true);
     if (typeof this.drag === 'object') this.spacePanned = true;
-    // Space would also page down a focused viewport.
     if (this.spacePanned || event.target === this.content || event.target === this.viewport) event.preventDefault();
   }
 

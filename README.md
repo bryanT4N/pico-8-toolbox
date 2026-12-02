@@ -32,15 +32,17 @@ Each tab works in a view of 480 × 400 pixels, so a cart view can sit beside cod
 
 ### Info line
 
-With nothing selected, the info line says how to select. For a selection it gives a title and the facts that code needs, separated by middle dots, followed by a call to copy:
+With nothing selected, the info line says how to select; on the Label tab it says how to replace the label. For a selection it gives a title and the facts that code needs, separated by middle dots. The call to copy follows the last fact:
 
-- a sprite: its position on the sheet, its flags and the number of map cells that use it, with `spr(n, x, y)`; a block of sprites: its size, with `spr(n, x, y, w, h)`;
-- a map cell: its sprite, the sprite's flags and the number of cells that use the sprite, with `mget(x, y)`; an area of cells: its size, with `map(cx, cy, x, y, w, h)`;
-- a sound effect: its state, the patterns and channels that play it, the patterns that hold it on a channel that is off, its instruments, the sound effects that play it as an instrument, and its speed and loop settings, with `sfx(n)`;
-- a song: its patterns and where playback goes after them, its channels, the channels that are off in some of its patterns, and its sound effects and instruments, with `music(n)`;
-- a pattern: its song, its sound effects, its channels that are off and its flags, with `music(n)` unless the pattern is empty.
+- A sprite: its position on the sheet, its flags and the number of map cells that use it. The call is `spr(n, x, y)`.
+- A block of sprites: its size in sprites, and its position and size in pixels. The call is `spr(n, x, y, w, h)`.
+- A map cell: its sprite, the sprite's flags and the number of cells that use the sprite. The call is `mget(x, y)`.
+- An area of cells: its size in cells and in pixels. The call is `map(cx, cy, x, y, w, h)`.
+- A sound effect: its state, the patterns and channels that play it, and the patterns that hold it on a channel that is off. Then come its instruments, the sound effects that play it as an instrument, and its speed and loop settings. The call is `sfx(n)`.
+- A song: its patterns and where playback goes after them, its channels, and the channels that are off in some of its patterns. Then come its sound effects and instruments. The call is `music(n)`.
+- A pattern: its song, its sound effects, its channels that are off and its flags. The call is `music(n)`, except for an empty pattern.
 
-A fact in the colour of a link opens what it names: a sprite, a sound effect, a song, the first pattern that plays a sound effect, or the map with the cells of a sprite highlighted. For a map cell, Highlight them marks every cell that uses the same sprite. A click on the call copies it to the clipboard.
+A fact in the colour of a link opens what it names: a sprite, a sound effect or a song. A link that names several patterns or sound effects opens the first of them. The number of map cells that use a sprite opens the map with those cells highlighted. For a map cell, Highlight them marks every cell that uses the same sprite. A click on the call copies it to the clipboard.
 
 ### Sprites
 
@@ -48,7 +50,7 @@ The Sprites tab shows the sprite sheet with the column numbers 0 to F above it a
 
 - Flags: one toggle for each flag from 0 to 7, in the flag colours. A pressed flag dims the sprites that lack it, and pressing it again clears the filter. The Map tab shares the filter.
 - Grid: lines between the sprites.
-- Zoom: Zoom out, the zoom in percent, Zoom in, and Fit. Fit shows the whole sheet at the largest whole zoom that fits. Past Fit, the sheet scrolls with the wheel or the trackpad.
+- Zoom: Zoom out, the zoom as a percentage, Zoom in, and Fit. Fit shows the whole sheet at the largest whole zoom that fits. Past Fit, the sheet scrolls with the wheel or the trackpad.
 
 Pointing at a sprite shows its number. A click selects a sprite, and a drag selects a block. The arrow keys move the selection, Shift with an arrow key resizes it, and Escape clears it. A dashed line marks where sprites 128 to 255 begin, the part of the sheet that shares memory with the map (see [Shared memory](#shared-memory)).
 
@@ -108,7 +110,7 @@ PICO-8 does not report a data line that lacks the form it writes. It reads an un
 
 Pointing at the number in a call such as `spr(1, x, y)`, `sfx(8)` or `music(0)` shows a preview of the item it names. The preview gives the title and the facts of the item's info line in the cart view. The preview of a sprite adds the sprite enlarged, and that of a sound effect adds the graph of its notes, which a waveform instrument does not have. For `music`, a number at which a song starts gives the song, and any other number gives the pattern.
 
-The number must be the first argument and a literal: decimal, or hexadecimal or binary with `0x` or `0b`. A number above 255 for `spr`, or above 63 for `sfx` and `music`, gets no preview. Each preview has a Show in Cart View link, which opens the cart view and selects the item. A sprite from 128 to 255 while the shared memory is set to Map, and a call into a section that cannot be read, get a note in place of the preview, with no link. Previews read the current text of the cart, unsaved changes included.
+The number must be the first argument and a literal: decimal, or hexadecimal or binary with `0x` or `0b`. A number above 255 for `spr`, or above 63 for `sfx` and `music`, gets no preview. Each preview has a Show in Cart View link, which opens the cart view and selects the item. While the shared memory is set to Map, a sprite from 128 to 255 gets a note in place of the preview. So does a call into a section that cannot be read. Neither note has a link. Previews read the current text of the cart, unsaved changes included.
 
 Previews work in `.p8` files and in `.lua` files. A `.lua` file has no data of its own, so its previews come from a cart that includes it: a `.p8` file in the same folder with an `#include` line that names the `.lua` file. The preview names that cart. When several carts include the file, the preview uses the one viewed most recently in the cart view during the session, or else the first by file name.
 
