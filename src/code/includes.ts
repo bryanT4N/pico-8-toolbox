@@ -1,4 +1,5 @@
 import * as path from 'path';
+import { cartFormat } from '../cart/cart';
 import { readP8, sectionLines } from '../cart/p8';
 
 // PICO-8 0.2.7 reads #include lines in the code of the __lua__ sections, joined in file order, before Lua reads that
@@ -115,7 +116,7 @@ export async function findIncluders(filePath: string, platform: NodeJS.Platform,
   const paths = pathsOf(platform);
   const folder = paths.dirname(filePath);
   const carts = (await io.list(folder))
-    .filter(name => paths.extname(name).toLowerCase() === '.p8')
+    .filter(name => cartFormat(name) === 'p8')
     .map(name => paths.join(folder, name));
   // A cart that cannot be read, such as one deleted since the folder was listed, includes nothing.
   const including = await Promise.all(carts.map(cart =>

@@ -22,12 +22,12 @@ describe('includes', () => {
     assert.equal(includesFile('/g/main.p8', cart, '/g/LIB.lua', 'linux'), false);
     assert.equal(includesFile('/g/main.p8', cart, '/g/lib.lua', 'linux'), true);
   });
-  it('finds the carts in the same folder that include a file', async () => {
+  it('finds the carts in the same folder that include a file, among the files the commands take for a .p8, one named just .p8 too, and no .p8.png', async () => {
     const files: Record<string, string> = { '/g/a.p8': cart, '/g/B.P8': cart, '/g/c.p8': cart.replace('lib.lua', 'x.lua'),
       '/g/d.p8': cartText([['__lua__', ['\t#include lib.lua:1']]]), '/g/e.p8': cartText([['__lua__', ['--[[', '#include lib.lua', ']]']]]),
-      '/g/lib.lua': '' };
+      '/g/.p8': cart, '/g/f.p8.png': cart, '/g/lib.lua': '' };
     const io = { list: async () => Object.keys(files).map(f => f.slice(3)), read: async (p: string) => files[p] };
-    assert.deepEqual(await findIncluders('/g/lib.lua', 'linux', io), ['/g/B.P8', '/g/a.p8', '/g/d.p8']);
+    assert.deepEqual(await findIncluders('/g/lib.lua', 'linux', io), ['/g/.p8', '/g/B.P8', '/g/a.p8', '/g/d.p8']);
   });
   it('reads no cart whose text lacks "#include ", and finds the same carts', async () => {
     const files: Record<string, string> = { '/g/a.p8': cart, '/g/b.p8': cartText([['__lua__', ['spr(1)']]]),
