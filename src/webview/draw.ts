@@ -71,12 +71,6 @@ export function selectionRing(context: CanvasRenderingContext2D, box: Rect, boun
   frame(context, left, top, right - left, bottom - top, ring);
 }
 
-export function outline(context: CanvasRenderingContext2D, x: number, y: number, width: number, height: number): void {
-  context.strokeStyle = themeColour('--vscode-focusBorder', '#0078d4');
-  context.lineWidth = 2;
-  context.strokeRect(x + 1, y + 1, width - 2, height - 2);
-}
-
 export function fromBase64(text: string): Uint8Array {
   const binary = atob(text);
   const bytes = new Uint8Array(binary.length);

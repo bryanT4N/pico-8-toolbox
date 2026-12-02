@@ -521,12 +521,6 @@ svg {
   padding: 6px 12px;
 }
 
-.hover {
-  margin-left: auto;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
 select {
   height: 24px;
   padding: 0 4px;
@@ -550,7 +544,7 @@ select {
   display: none;
 }
 
-.pane.map .scroll, .pane.label .scroll {
+.pane.label .scroll {
   background: var(--well);
 }
 
@@ -664,12 +658,139 @@ canvas {
   pointer-events: none;
 }
 
-.pane.map canvas {
+.pane.map {
+  background: var(--well);
+}
+
+/* map.ts draws the numbers of the columns and the rows on the rulers as the view scrolls. */
+.mapview {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  grid-template-rows: 22px minmax(0, 1fr);
+}
+
+.ruler {
+  width: 100%;
+  height: 100%;
+  color: var(--fg3);
+  font: 10.5px var(--mono);
+}
+
+.ruler.top {
+  grid-area: 1 / 2;
+}
+
+.ruler.left {
+  grid-area: 2 / 1;
+}
+
+.vp {
+  grid-area: 2 / 2;
+  display: grid;
+  overflow: auto;
+  scrollbar-width: none;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.vp::-webkit-scrollbar {
+  display: none;
+}
+
+.vp.space {
   cursor: grab;
 }
 
-.pane.map canvas.dragging {
+.vp.panning {
   cursor: grabbing;
+}
+
+/* The canvas, as large as the viewport, stays in it while the world scrolls under it. */
+.vp > canvas {
+  grid-area: 1 / 1;
+  position: sticky;
+  top: 0;
+  left: 0;
+}
+
+.world {
+  position: relative;
+  z-index: 1;
+  grid-area: 1 / 1;
+  align-self: start;
+  justify-self: start;
+}
+
+.strip {
+  padding: 13px 16px;
+  border-top: 1px dashed var(--shared);
+  background: repeating-linear-gradient(135deg, var(--well) 0 6px, color-mix(in srgb, var(--fg) 6%, var(--well)) 6px 12px);
+  color: var(--fg2);
+  font-size: 12px;
+  cursor: default;
+}
+
+/* The text stays at the left of the view while the strip scrolls with the map; map.ts sets how wide it may grow. */
+.strip span {
+  display: block;
+  position: sticky;
+  left: 16px;
+}
+
+.minimap {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 3;
+  width: min-content;
+  padding: 8px;
+  border: 1px solid var(--line2);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--tag) 95%, transparent);
+  box-shadow: 0 4px 16px var(--shadow);
+}
+
+.mmimg {
+  position: relative;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.mmframe {
+  position: absolute;
+  background: #ffffff1c;
+  box-shadow: inset 0 0 0 1.5px #ffffff;
+  pointer-events: none;
+}
+
+.mmcap {
+  display: flex;
+  justify-content: space-between;
+  gap: 2px 12px;
+  margin-top: 6px;
+  color: var(--fg2);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* In a content under 560 px wide map.ts draws the minimap smaller. Its caption takes two lines there at any scroll, so
+   that the room under the map, which map.ts measures from the minimap, stays enough as the caption changes. */
+@container (width < 560px) {
+  .minimap {
+    right: 8px;
+    bottom: 8px;
+  }
+
+  .mmcap {
+    flex-direction: column;
+  }
+}
+
+.htag.under {
+  margin-top: 3px;
+  transform: none;
 }
 
 .state-empty {

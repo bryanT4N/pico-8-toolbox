@@ -53,7 +53,6 @@ export type StringKey =
   | 'zoom'
   | 'flags'
   | 'sprite'
-  | 'cellHover'
   | 'noFlags'
   | 'sfx'
   | 'waveform'

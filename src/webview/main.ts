@@ -40,8 +40,10 @@ let ui: Ui | undefined;
 let shown: Shown | undefined;
 let toolsOf: TabId | undefined;
 // A view built again scrolls to its selection on the first render, after the tab has put back its saved scroll, so that
-// a reveal still wins over the saved scroll.
+// a reveal still wins over the saved scroll. The map makes its selections in view and keeps the scroll it saved; a link
+// to it scrolls to the cells the link highlights.
 let scrollToSelection = true;
+let scrollToHighlight = false;
 
 function change(update: () => void): void {
   update();
@@ -69,9 +71,15 @@ function buildUi(strings: WebviewStrings): Ui {
       save();
     },
   });
-  const map = new MapTab(strings, { zoom: state.map.zoom }, {
+  const map = new MapTab(strings, shell.content, {
     zoom: zoom => change(() => { state.map.zoom = zoom; }),
+    grid: grid => change(() => { state.map.grid = grid; }),
+    flag: flag => change(() => { state.flag = flag; }),
     select: selection => change(() => { state.map.selection = selection; }),
+    scroll: scroll => {
+      state.map.scroll = scroll;
+      save();
+    },
   });
   const sfx = new SfxTab(strings, { select: n => change(() => { state.sfx.selection = n; }) });
   const music = new MusicTab(strings, { select: selection => change(() => { state.music.selection = selection; }) });
@@ -84,7 +92,7 @@ function buildUi(strings: WebviewStrings): Ui {
 
 // The notice of the shown tab when its section cannot be read, or else the drawing of the tab. A tab is shown before it
 // draws, since a hidden element has no layout to scroll or to keep the middle of the map by.
-function tabView(ui: Ui, { data, memory }: Shown, scroll: boolean): string | (() => void) {
+function tabView(ui: Ui, { data, memory }: Shown, scroll: { selection: boolean; highlight: boolean }): string | (() => void) {
   const { graphics, sound } = data.analysis;
   switch (state.tab) {
     case 'sprites':
@@ -92,27 +100,28 @@ function tabView(ui: Ui, { data, memory }: Shown, scroll: boolean): string | (()
       return () => {
         ui.sprites.element.hidden = false;
         ui.sprites.render({ memory, shared: data.shared, state: state.sprites, flag: state.flag, dpr: devicePixelRatio });
-        if (scroll) ui.sprites.scrollToSelected();
+        if (scroll.selection) ui.sprites.scrollToSelected();
       };
     case 'map':
       if (data.notices.graphics !== undefined || !graphics) return data.notices.graphics ?? '';
       return () => {
         ui.map.element.hidden = false;
-        ui.map.render({ memory, rows: graphics.mapRows, selection: state.map.selection, zoom: state.map.zoom });
+        ui.map.render({ memory, rows: graphics.mapRows, state: state.map, flag: state.flag, dpr: devicePixelRatio });
+        if (scroll.highlight) ui.map.scrollToHighlight();
       };
     case 'sfx':
       if (data.notices.sound !== undefined || !sound) return data.notices.sound ?? '';
       return () => {
         ui.sfx.element.hidden = false;
         ui.sfx.render({ memory, sound, selected: state.sfx.selection });
-        if (scroll) ui.sfx.scrollToSelected();
+        if (scroll.selection) ui.sfx.scrollToSelected();
       };
     case 'music':
       if (data.notices.sound !== undefined || !sound) return data.notices.sound ?? '';
       return () => {
         ui.music.element.hidden = false;
         ui.music.render({ memory, sound, selected: state.music.selection });
-        if (scroll) ui.music.scrollToSelected();
+        if (scroll.selection) ui.music.scrollToSelected();
       };
     case 'label':
       if (data.label.kind === 'unreadable') return data.notices.label ?? '';
@@ -144,8 +153,8 @@ function render(): void {
     shell.tools.replaceChildren(...ui[state.tab].tools());
   }
   for (const pane of [ui.notice, ui.sprites.element, ui.map.element, ui.sfx.element, ui.music.element, ui.label.element]) pane.hidden = true;
-  const scroll = scrollToSelection;
-  scrollToSelection = false;
+  const scroll = { selection: scrollToSelection, highlight: scrollToHighlight };
+  scrollToSelection = scrollToHighlight = false;
   const view = tabView(ui, shown, scroll);
   const notice = typeof view === 'string' ? view : undefined;
   if (notice !== undefined) {
@@ -166,6 +175,7 @@ function open(target: InfoTarget | RevealTarget): void {
   change(() => {
     openTarget(state, target);
     scrollToSelection = true;
+    scrollToHighlight = target.tab === 'map';
     if (shown) dropStaleSelections(state, shown.data.analysis, shown.data.shared);
   });
 }

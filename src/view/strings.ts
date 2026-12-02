@@ -17,7 +17,6 @@ export function webviewStrings(): WebviewStrings {
     zoom: vscode.l10n.t('Zoom'),
     flags: vscode.l10n.t('Flags'),
     sprite: vscode.l10n.t('Sprite {0}'),
-    cellHover: vscode.l10n.t('{0}, {1}: tile {2}'),
     noFlags: vscode.l10n.t('no flags'),
     sfx: vscode.l10n.t('SFX {0}'),
     waveform: vscode.l10n.t('Waveform'),
