@@ -35,6 +35,10 @@ const BOUNDARY_ROW = FIRST_SHARED_SPRITE >> 4;
 const GRID = 'rgba(255,255,255,0.1)';
 const DIM = 'rgba(0,0,0,0.66)';
 const SHADE = 'rgba(0,0,0,0.63)';
+// The blue of a light theme is too dark to see on black art, so the boundary over the sheet is PICO-8 blue, with a
+// black line under it that shows on light art.
+const BOUNDARY = '#29adff';
+const BOUNDARY_EDGE = '#000000';
 const STEPS: { [key: string]: Cell | undefined } = {
   ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 }, ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 },
 };
@@ -58,12 +62,17 @@ function sheetImage(memory: Uint8Array): HTMLCanvasElement {
   return image.done();
 }
 
-// Diagonal stripes of two shades of black, each about 3 CSS px wide.
-function hatchTile(dpr: number): HTMLCanvasElement {
-  const period = 2 * Math.max(1, Math.round(4 * dpr));
+// Diagonal lines 1 device pixel wide over the dimmed rows, a dark one and a light one in every 6, so that the hatching
+// shows on light art and on black art alike.
+function hatchTile(): HTMLCanvasElement {
+  const period = 6;
   const image = new ImageData(period, period);
   for (let y = 0; y < period; y++) {
-    for (let x = 0; x < period; x++) image.data[4 * (y * period + x) + 3] = (x + y) % period < period / 2 ? 0xc0 : 0x80;
+    for (let x = 0; x < period; x++) {
+      const phase = (x + y) % period;
+      if (phase === 0) image.data.set([0, 0, 0, Math.round(0.55 * 255)], 4 * (y * period + x));
+      else if (phase === period / 2) image.data.set([255, 255, 255, Math.round(0.12 * 255)], 4 * (y * period + x));
+    }
   }
   const tile = document.createElement('canvas');
   tile.width = tile.height = period;
@@ -111,7 +120,7 @@ export class SpriteTab {
   // Device pixels per PICO-8 pixel, as shown.
   private zoom = 1;
   private image: { memory: Uint8Array; canvas: HTMLCanvasElement } | undefined;
-  private hatch: { dpr: number; tile: HTMLCanvasElement } | undefined;
+  private hatch: HTMLCanvasElement | undefined;
   private corners: Corners | undefined;
   private dragging = false;
   // The last place of the pointer over the sheet, in the coordinates of the window.
@@ -234,9 +243,12 @@ export class SpriteTab {
       }
     }
     if (rows < 16) {
-      if (this.hatch?.dpr !== dpr) this.hatch = { dpr, tile: hatchTile(dpr) };
-      context.fillStyle = context.createPattern(this.hatch.tile, 'repeat')!;
-      context.fillRect(0, rows * cell, size, size - rows * cell);
+      const top = rows * cell;
+      this.hatch ??= hatchTile();
+      context.fillStyle = DIM;
+      context.fillRect(0, top, size, size - top);
+      context.fillStyle = context.createPattern(this.hatch, 'repeat')!;
+      context.fillRect(0, top, size, size - top);
     }
     if (state.grid) {
       context.fillStyle = GRID;
@@ -245,9 +257,11 @@ export class SpriteTab {
         context.fillRect(0, i * cell, size, 1);
       }
     }
-    const line = Math.max(1, Math.round(dpr));
-    context.fillStyle = themeColour('--shared', '#59a4f9');
-    for (let x = 0; x < size; x += 8 * line) context.fillRect(x, BOUNDARY_ROW * cell, 4 * line, line);
+    const line = Math.max(1, Math.round(dpr)), boundary = BOUNDARY_ROW * cell;
+    context.fillStyle = BOUNDARY;
+    for (let x = 0; x < size; x += 8 * line) context.fillRect(x, boundary, 4 * line, line);
+    context.fillStyle = BOUNDARY_EDGE;
+    for (let x = 0; x < size; x += 8 * line) context.fillRect(x, boundary + line, 4 * line, 1);
     if (state.selection) {
       const { x, y, w, h } = state.selection;
       context.fillStyle = SHADE;
