@@ -1,3 +1,4 @@
+import type { Pattern } from '../analysis/music';
 import type { SoundAnalysis } from '../analysis/usage';
 import type { MusicSelection, StringKey, WebviewStrings } from '../view/protocol';
 import type { ViewState } from '../view/viewState';
@@ -20,7 +21,7 @@ export interface MusicTabEvents {
 // The stylesheet gives the songs in order the band colours song-0 to song-5, and the seventh song the first again.
 const songColour = (song: number) => `song-${song % 6}`;
 
-// Each flag of a pattern shows as its icon, titled with its name, and the label of the tile states it as a fact.
+// The label of a tile states each flag of its pattern as a fact.
 const FLAGS: readonly { flag: 'loopStart' | 'loopEnd' | 'stop'; fact: StringKey }[] = [
   { flag: 'loopStart', fact: 'loopStartFact' },
   { flag: 'loopEnd', fact: 'loopEndFact' },
@@ -107,16 +108,27 @@ export class MusicTab {
       return;
     }
     const pattern = patternAt(memory, p);
-    const flags = FLAGS.filter(({ flag }) => pattern[flag]);
     const song = sound.songs.findIndex(s => s.first <= p && p <= s.last);
-    // The stylesheet gives two or three flags the room they need, or else makes the tile compact.
-    tile.className = flags.length > 1 ? `tile flags-${flags.length}` : 'tile';
-    tile.setAttribute('aria-label', flags.reduce((label, { fact }) => format(this.strings.pair, label, this.strings[fact]), name));
+    tile.className = 'tile';
+    const facts = FLAGS.filter(({ flag }) => pattern[flag]);
+    tile.setAttribute('aria-label', facts.reduce((label, { fact }) => format(this.strings.pair, label, this.strings[fact]), name));
     const band = song >= 0 ? [element('span', `band ${songColour(song)}`)] : [];
-    const icons = flags.map(({ flag }) => icon(flag, 12, this.strings[flag]));
+    const icons = this.flagIcons(pattern);
     const line = element('span', 'th', number, ...(icons.length > 0 ? [element('span', 'fl', ...icons)] : []));
     const boxes = pattern.channels.map(channel => element('span', channelOn(channel) ? 'ch' : 'ch off', String(channelSfx(channel))));
     tile.replaceChildren(...band, element('span', 'tin', line, element('span', 'chs', ...boxes)));
+  }
+
+  // A loop start and a loop end on the same pattern, which loop that pattern, show as the loop icon of the song chips, so
+  // that a tile shows two icons at most and every form of the tile can leave room for two.
+  private flagIcons({ loopStart, loopEnd, stop }: Pattern): SVGSVGElement[] {
+    const { strings } = this;
+    const icons: SVGSVGElement[] = [];
+    if (loopStart && loopEnd) icons.push(icon('loop', 12, [strings.loopStart, strings.loopEnd].join(strings.listSeparator)));
+    else if (loopStart) icons.push(icon('loopStart', 12, strings.loopStart));
+    else if (loopEnd) icons.push(icon('loopEnd', 12, strings.loopEnd));
+    if (stop) icons.push(icon('stop', 12, strings.stop));
+    return icons;
   }
 
   // An arrow with nothing selected selects pattern 0, and with a song selected the song's first pattern.

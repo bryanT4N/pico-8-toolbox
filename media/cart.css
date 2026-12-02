@@ -1025,11 +1025,24 @@ canvas {
   height: 3px;
 }
 
+/* A tile shows two flag icons at most: a loop start, a loop end or both, as a loop, and a stop. An icon and the gap after
+   it shrink together, from 12 and 3 px to 8 and 1 px, so that two of them take from 27 down to 17 px. --flag is the size
+   at which two fit the room that the tile's form leaves them: beside the number, the line less the 2ch of a number of
+   two digits and the 4 px gap after it; the row forms set their own. */
+.music .tin {
+  --flag: clamp(8px, (100cqw - 2ch - 13px) / 2.5, 12px);
+}
+
 .fl {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: calc(var(--flag) / 2 - 3px);
   color: var(--fg);
+}
+
+.fl svg {
+  width: var(--flag);
+  height: var(--flag);
 }
 
 .chs {
@@ -1057,28 +1070,27 @@ canvas {
   color: var(--fg3);
 }
 
-/* The forms of a pattern's tile, by the room that its parts need inside its border, W × H. The tile has the font of its
-   number, so that a ch here is a digit. A box needs its two digits, 2 px of border and 1 px to spare, and with their 3 px
-   gaps four boxes in a row take 8ch + 21 px across and two 4ch + 9 px; a row of boxes is 20 px high. The padding takes
-   12 px across and 11 down, the line of the number 14 px and the gap under it 4 px. In the row form the number stands
-   over its flags in a column 30 px high and, with one flag at most, max(2ch, 12px) wide, 6 px left of the boxes.
-   - Four boxes in a row under the number: W ≥ 8ch + 33 px and H ≥ 49 px. Any flags fit beside the number there.
-   - Two rows of two under it: W ≥ 4ch + 21 px and H ≥ 72 px.
-   - The row form, with the boxes in a row: W ≥ 8ch + 39 px and the column, H ≥ 41 px; or in two rows of two:
-     W ≥ 4ch + 27 px and the column, H ≥ 54 px.
-   - Any other tile is compact: the band and the number.
-   Two flags take 27 px and three 42 px. Beside the number they need W ≥ 2ch + 43 px or 2ch + 58 px, and under it they
-   widen the column to 27 or 42 px; a tile whose flags do not fit its form is compact. */
+/* The forms of a pattern's tile, by the room that its parts need inside its border, W × H. Its flags never change its
+   form, so every tile of a grid takes the same one. The tile has the font of its number, so that a ch here is a digit. A
+   box needs its two digits, 2 px of border and 1 px to spare, and with their 3 px gaps four boxes in a row take 8ch + 21
+   px across and two 4ch + 9 px; a row of boxes is 20 px high. The padding takes 12 px across and 11 down, the line of
+   the number 14 px and the gap under it 4 px. Two flag icons need 17 px at least: beside the number, or in the row form
+   under it, in a column max(2ch, 17px) wide at least, 30 px high and 4 px left of the boxes.
+   - Four boxes in a row under the number: W ≥ 8ch + 33 px and H ≥ 49 px. The icons keep 12 px there.
+   - Two rows of two under it: W ≥ 4ch + 21 px and 2ch + 33 px, and H ≥ 72 px.
+   - The row form, with the boxes in a row: W ≥ 8ch + 37 px and the column, H ≥ 41 px; or in two rows of two:
+     W ≥ 4ch + 25 px and the column, H ≥ 54 px.
+   - Any other tile is compact: the band and the number. */
 @container tile (height >= 54px) and (width < calc(8ch + 33px)) {
   .chs {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@container tile ((41px <= height < 49px) and (width >= calc(8ch + 39px + max(2ch, 12px)))) or ((54px <= height < 72px) and (width < calc(8ch + 33px))) {
+@container tile ((41px <= height < 49px) and (width >= calc(8ch + 37px + max(2ch, 17px)))) or ((54px <= height < 72px) and (width < calc(8ch + 33px))) {
   .music .tin {
     flex-direction: row;
-    gap: 6px;
+    gap: 4px;
   }
 
   .music .th {
@@ -1086,7 +1098,7 @@ canvas {
     flex-direction: column;
     align-items: flex-start;
     justify-content: flex-start;
-    min-width: max(2ch, 12px);
+    width: max(2ch, 2.5 * var(--flag) - 3px);
   }
 
   .chs {
@@ -1095,7 +1107,21 @@ canvas {
   }
 }
 
-@container tile (height < 41px) or ((height < 49px) and (width < calc(8ch + 39px + max(2ch, 12px)))) or ((height < 54px) and (width < calc(8ch + 33px))) or ((height < 72px) and (width < calc(4ch + 27px + max(2ch, 12px)))) or (width < calc(4ch + 21px)) {
+/* In the row form the column of the number and its flags takes the room that the boxes leave, as far as two icons of
+   12 px need. */
+@container tile (41px <= height < 49px) {
+  .music .tin {
+    --flag: clamp(8px, (100cqw - 8ch - 34px) / 2.5, 12px);
+  }
+}
+
+@container tile (54px <= height < 72px) and (width < calc(8ch + 33px)) {
+  .music .tin {
+    --flag: clamp(8px, (100cqw - 4ch - 22px) / 2.5, 12px);
+  }
+}
+
+@container tile (height < 41px) or ((height < 49px) and (width < calc(8ch + 37px + max(2ch, 17px)))) or ((height < 54px) and (width < calc(8ch + 33px))) or ((height < 72px) and (width < calc(4ch + 25px + max(2ch, 17px)))) or (width < calc(4ch + 21px)) or (width < calc(2ch + 33px)) {
   .music .tin {
     padding-top: 0;
     padding-bottom: 0;
@@ -1106,18 +1132,6 @@ canvas {
   }
 
   .fl, .chs {
-    display: none;
-  }
-}
-
-@container tile ((height >= 72px) and (width < calc(2ch + 43px))) or ((height < 49px) and (width < calc(8ch + 66px))) or ((54px <= height < 72px) and (width < calc(4ch + 54px)) and (width < calc(8ch + 33px))) {
-  .flags-2 .fl, .flags-2 .chs {
-    display: none;
-  }
-}
-
-@container tile ((height >= 72px) and (width < calc(2ch + 58px)) and (width < calc(8ch + 33px))) or ((height < 49px) and (width < calc(8ch + 81px))) or ((54px <= height < 72px) and (width < calc(4ch + 69px)) and (width < calc(8ch + 33px))) {
-  .flags-3 .fl, .flags-3 .chs {
     display: none;
   }
 }
