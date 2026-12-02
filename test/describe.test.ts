@@ -98,6 +98,27 @@ describe('the info line', () => {
     });
   });
 
+  it('names the sprite of a cell without a link when it is 128 or more and the shared region is the map, and links it otherwise', () => {
+    const cart = designCart();
+    cart.memory[FLAGS + 128] = 2;
+    cart.memory.set([128, 128, 127], MAP + 2 * 128 + 3);
+    const rest = [{ kind: 'flags', text: 'flags', flags: [1] }, text('2 cells use it'), { kind: 'highlight', text: 'Highlight them', on: false }];
+    assert.deepStrictEqual(describeCells(one(3, 2), null, inputOf(cart, 'map')), {
+      kind: 'item', title: 'Cell 3, 2', parts: [text('sprite 128'), ...rest], code: 'mget(3, 2)',
+    });
+    for (const shared of ['undecided', 'sprites'] as const) {
+      assert.deepStrictEqual(describeCells(one(3, 2), null, inputOf(cart, shared)), {
+        kind: 'item', title: 'Cell 3, 2', parts: [link('sprite 128', { tab: 'sprites', sprite: 128 }), ...rest], code: 'mget(3, 2)',
+      });
+    }
+    assert.deepStrictEqual(describeCells(one(5, 2), null, inputOf(cart, 'map')), {
+      kind: 'item',
+      title: 'Cell 5, 2',
+      parts: [link('sprite 127', { tab: 'sprites', sprite: 127 }), text('no flags'), text('1 cell uses it')],
+      code: 'mget(5, 2)',
+    });
+  });
+
   it('describes an area with its size and a map call', () => {
     assert.deepStrictEqual(describeCells({ x: 16, y: 4, w: 12, h: 6 }, null, design), {
       kind: 'item', title: 'Cells 16, 4 to 27, 9', parts: [text('12 × 6'), text('96 × 48 px')], code: 'map(16, 4, x, y, 12, 6)',

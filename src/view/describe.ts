@@ -100,11 +100,13 @@ export function describeSprites(selection: Rect | undefined, input: DescribeInpu
   };
 }
 
-function cellParts(sprite: number, highlight: number | null, graphics: GraphicsAnalysis, { memory, strings }: DescribeInput): InfoPart[] {
+// While the shared region is the map, sprites 128–255 are map data, and the Sprites tab does not let them be selected.
+function cellParts(sprite: number, highlight: number | null, graphics: GraphicsAnalysis, { memory, shared, strings }: DescribeInput): InfoPart[] {
   if (sprite === 0) return [text(strings.cellSpriteZero)];
   const count = graphics.mapCells[sprite];
+  const name = format(strings.cellSprite, sprite);
   const parts = [
-    link(format(strings.cellSprite, sprite), { tab: 'sprites', sprite }),
+    shared === 'map' && sprite >= FIRST_SHARED_SPRITE ? text(name) : link(name, { tab: 'sprites', sprite }),
     flagsPart(setFlags(memory, sprite), strings),
     text(format(count === 1 ? strings.sameSpriteOne : strings.sameSpriteMany, count)),
   ];
