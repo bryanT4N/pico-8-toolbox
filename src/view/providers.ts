@@ -29,11 +29,15 @@ async function loadP8Png(uri: vscode.Uri): Promise<LoadedCart> {
 }
 
 // An open document gives its text with unsaved changes. TextDecoder leaves out a BOM, as the document text does.
-export async function loadCart(uri: vscode.Uri): Promise<LoadedCart> {
-  if (/\.p8\.png$/i.test(uri.path)) return loadP8Png(uri);
+export async function textOf(uri: vscode.Uri): Promise<string> {
   const key = uri.toString();
   const open = vscode.workspace.textDocuments.find(document => document.uri.toString() === key);
-  const text = open ? open.getText() : new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
+  return open ? open.getText() : new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
+}
+
+export async function loadCart(uri: vscode.Uri): Promise<LoadedCart> {
+  if (/\.p8\.png$/i.test(uri.path)) return loadP8Png(uri);
+  const text = await textOf(uri);
   return loadP8({ getText: () => text });
 }
 

@@ -1,7 +1,7 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { chooseCart, findIncluders } from '../code/includes';
-import { CART_VIEW } from '../view/providers';
+import { CART_VIEW, textOf } from '../view/providers';
 import { RecentCarts } from '../view/recent';
 
 export function activeTabUri(): vscode.Uri | undefined {
@@ -19,12 +19,8 @@ export async function openCart(uri: vscode.Uri, viewType: string): Promise<void>
   await vscode.commands.executeCommand('vscode.openWith', uri, viewType, open ? open.group.viewColumn : vscode.ViewColumn.Beside);
 }
 
-// An open document gives its text with unsaved changes. TextDecoder leaves out a BOM, as the document text does.
 export async function readText(fsPath: string): Promise<string> {
-  const uri = vscode.Uri.file(fsPath);
-  const key = uri.toString();
-  const open = vscode.workspace.textDocuments.find(document => document.uri.toString() === key);
-  return open ? open.getText() : new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
+  return textOf(vscode.Uri.file(fsPath));
 }
 
 export function includersOf(file: vscode.Uri): Promise<string[]> {
