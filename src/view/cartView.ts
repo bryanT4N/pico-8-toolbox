@@ -11,6 +11,9 @@ import { buildViewData } from './viewData';
 
 export type LoadedCart = { kind: 'cart'; cart: Cart; png?: Uint8Array } | { kind: 'notCart'; message: string };
 
+// The webview copies only the call shown in its info line, which is far shorter.
+const MAX_COPY = 200;
+
 export interface CartSource {
   uri: vscode.Uri;
   format: 'p8' | 'p8png';
@@ -98,8 +101,11 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
           break;
         case 'setShared':
           if (!isSharedRegion(message.shared)) break;
-          // The select already shows the new value, so a failed store sends the stored value back to it.
+          // The status item already shows the new value, so a failed store sends the stored value back to it.
           void deps.shared.set(source.uri, message.shared).then(undefined, () => send());
+          break;
+        case 'copy':
+          if (typeof message.text === 'string' && message.text.length <= MAX_COPY) void vscode.env.clipboard.writeText(message.text);
           break;
       }
     }),

@@ -82,6 +82,7 @@ export const host = {
   commands: new Map<string, (...args: unknown[]) => unknown>(),
   hoverProviders: [] as { selector: unknown; provider: unknown }[],
   customEditors: [] as string[],
+  clipboard: [] as string[],
 };
 
 export function resetHost(): void {
@@ -108,6 +109,7 @@ export function resetHost(): void {
   host.commands.clear();
   host.hoverProviders = [];
   host.customEditors = [];
+  host.clipboard = [];
 }
 
 // A message can take an options object, such as { modal: true }, before its buttons.
@@ -146,6 +148,7 @@ const vscode = {
     },
   },
   l10n: { t: (message: string, ...values: unknown[]) => message.replace(/\{(\d+)\}/g, (match, i: string) => String(values[Number(i)] ?? match)) },
+  env: { clipboard: { writeText: async (text: string) => { host.clipboard.push(text); } } },
   workspace: {
     get textDocuments() { return host.documents; },
     // VS Code would also open a document from its file; here a test opens every document that the glue asks for.

@@ -6,7 +6,7 @@ import { PixelImage } from './draw';
 const STATES: readonly SfxState[] = ['empty', 'music', 'instrument', 'unused'];
 const STATE_TEXT: Record<SfxState, StringKey> = { empty: 'stateEmpty', music: 'stateMusic', instrument: 'stateInstrument', unused: 'stateUnused' };
 
-export function stateText(state: SfxState, strings: WebviewStrings): string {
+function stateText(state: SfxState, strings: WebviewStrings): string {
   return strings[STATE_TEXT[state]];
 }
 
@@ -59,8 +59,12 @@ export class SfxTab {
     const scroll = document.createElement('div');
     scroll.className = 'scroll';
     scroll.append(grid);
-    this.element.className = 'tab sfx';
+    this.element.className = 'pane sfx';
     this.element.append(legend, scroll);
+  }
+
+  tools(): HTMLElement[] {
+    return [];
   }
 
   render(input: SfxTabInput): void {
@@ -75,6 +79,8 @@ export class SfxTab {
   scrollToSelected(): void {
     if (this.selected !== undefined) this.cards[this.selected].scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
+
+  dispose(): void {}
 
   private fill(card: HTMLButtonElement, sfx: number, { memory, sound }: SfxTabInput): void {
     const state = sound.sfx[sfx].state;

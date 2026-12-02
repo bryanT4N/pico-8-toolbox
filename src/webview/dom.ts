@@ -1,0 +1,41 @@
+export function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  node.append(...children);
+  return node;
+}
+
+type Shape = ['path' | 'rect' | 'circle', Record<string, number | string>];
+
+const path = (d: string): Shape => ['path', { d }];
+const rect = (x: number, y: number, width: number, height: number, rx = 0): Shape => ['rect', { x, y, width, height, rx }];
+const circle = (cx: number, cy: number, r: number): Shape => ['circle', { cx, cy, r }];
+
+// size is the drawn size in CSS pixels and box the side of the viewBox.
+const ICONS = {
+  sprites: { size: 14, box: 14, stroke: 1.3, shapes: [rect(1.5, 1.5, 4.5, 4.5), rect(8, 1.5, 4.5, 4.5), rect(1.5, 8, 4.5, 4.5), rect(8, 8, 4.5, 4.5)] },
+  map: { size: 14, box: 14, stroke: 1.3, shapes: [path('M1.5 3l3.5-1.5 4 1.5 3.5-1.5v9.5L9 12.5 5 11l-3.5 1.5z'), path('M5 1.5V11M9 3v9.5')] },
+  sfx: { size: 14, box: 14, stroke: 1.3, shapes: [path('M1 7h2l1.5-4 2.5 8 2-6 1.5 2H13')] },
+  music: { size: 14, box: 14, stroke: 1.3, shapes: [path('M5 11V2.5l7-1.5v8.5'), circle(3.5, 11, 1.8), circle(10.5, 9.5, 1.8)] },
+  label: { size: 14, box: 14, stroke: 1.3, shapes: [rect(1.5, 2, 11, 10, 1), path('M2 10l3-3 2.5 2.5L9.5 7l3 3')] },
+  copy: { size: 13, box: 16, stroke: 1.4, shapes: [rect(5.5, 5.5, 8, 8, 1.2), path('M10.5 3.5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v6.5a1 1 0 0 0 1 1h.5')] },
+  check: { size: 13, box: 16, stroke: 1.6, shapes: [path('M3 8.5l3 3 7-7')] },
+  chevronUp: { size: 12, box: 12, stroke: 1.3, shapes: [path('M3 7.5l3-3 3 3')] },
+};
+
+export type IconName = keyof typeof ICONS;
+
+const SVG = 'http://www.w3.org/2000/svg';
+
+export function icon(name: IconName, size: number = ICONS[name].size): SVGSVGElement {
+  const { box, stroke, shapes } = ICONS[name];
+  const svg = document.createElementNS(SVG, 'svg');
+  const attributes = { width: size, height: size, viewBox: `0 0 ${box} ${box}`, fill: 'none', stroke: 'currentColor', 'stroke-width': stroke, 'aria-hidden': 'true' };
+  for (const [key, value] of Object.entries(attributes)) svg.setAttribute(key, String(value));
+  for (const [tag, values] of shapes) {
+    const shape = document.createElementNS(SVG, tag);
+    for (const [key, value] of Object.entries(values)) shape.setAttribute(key, String(value));
+    svg.append(shape);
+  }
+  return svg;
+}

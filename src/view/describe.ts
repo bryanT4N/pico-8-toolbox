@@ -59,7 +59,7 @@ function patternsText(patterns: readonly number[], strings: WebviewStrings): str
   return format(patterns.length === 1 ? strings.patternOne : strings.patternMany, ranges(patterns, strings.listSeparator));
 }
 
-function blank(memory: Uint8Array, sprite: number): boolean {
+export function blankSprite(memory: Uint8Array, sprite: number): boolean {
   for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) if (spritePixel(memory, sprite, x, y) !== 0) return false;
   return true;
 }
@@ -67,7 +67,7 @@ function blank(memory: Uint8Array, sprite: number): boolean {
 // Sprite 0 and an empty sprite say what they are rather than which flags and map cells they lack.
 function spriteParts(sprite: number, graphics: GraphicsAnalysis, { memory, shared, strings }: DescribeInput): InfoPart[] {
   const flags = flagList(memory, sprite);
-  const empty = sprite !== 0 && flags.length === 0 && blank(memory, sprite);
+  const empty = sprite !== 0 && flags.length === 0 && blankSprite(memory, sprite);
   const zeroOrEmpty = sprite === 0 || empty;
   const cells = graphics.mapCells[sprite];
   const parts = [text(format(strings.position, (sprite & 15) * 8, (sprite >> 4) * 8))];

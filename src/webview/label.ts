@@ -1,7 +1,11 @@
 import type { LabelData, WebviewStrings } from '../view/protocol';
+import type { ZoomSetting } from '../view/viewState';
 import { fromBase64, paintScaled, PixelImage, zoomSelect } from './draw';
 
 const LABEL_ZOOMS: readonly number[] = [2, 3, 4];
+const DEFAULT_ZOOM = 3;
+
+const zoomOf = (zoom: ZoomSetting) => (zoom === 'fit' ? DEFAULT_ZOOM : zoom);
 
 function labelImage(indexes: Uint8Array): HTMLCanvasElement {
   const image = new PixelImage(128, 128);
@@ -18,10 +22,10 @@ export class LabelTab {
   private source: { data: string; canvas: HTMLCanvasElement } | undefined;
   private zoom: number;
 
-  constructor(strings: WebviewStrings, initial: { zoom: number }, events: { zoom(zoom: number): void }) {
-    this.zoom = initial.zoom;
+  constructor(strings: WebviewStrings, initial: { zoom: ZoomSetting }, events: { zoom(zoom: number): void }) {
+    this.zoom = zoomOf(initial.zoom);
     this.controls.className = 'controls';
-    this.controls.append(zoomSelect(LABEL_ZOOMS, initial.zoom, strings.zoom, events.zoom));
+    this.controls.append(zoomSelect(LABEL_ZOOMS, this.zoom, strings.zoom, events.zoom));
     this.image.alt = '';
     this.image.addEventListener('load', () => this.fitImage());
     this.message.className = 'message';
@@ -29,12 +33,17 @@ export class LabelTab {
     const scroll = document.createElement('div');
     scroll.className = 'scroll';
     scroll.append(this.canvas, this.image, this.message);
-    this.element.className = 'tab label';
+    this.element.className = 'pane label';
     this.element.append(this.controls, scroll);
   }
 
-  render(input: { label: LabelData; zoom: number }): void {
-    const { label, zoom } = input;
+  tools(): HTMLElement[] {
+    return [];
+  }
+
+  render(input: { label: LabelData; zoom: ZoomSetting }): void {
+    const { label } = input;
+    const zoom = zoomOf(input.zoom);
     this.zoom = zoom;
     this.controls.hidden = label.kind !== 'indexes' && label.kind !== 'image';
     this.canvas.hidden = label.kind !== 'indexes';
@@ -48,6 +57,8 @@ export class LabelTab {
       this.fitImage();
     }
   }
+
+  dispose(): void {}
 
   private fitImage(): void {
     if (this.image.naturalWidth > 0) this.image.width = this.image.naturalWidth * this.zoom;

@@ -71,7 +71,7 @@ function open(load: CartSource['load'], state: vscode.Memento, options: { panels
 const shown = (posted: HostMessage[]) => posted.map(m => (m.type === 'reveal' ? ['reveal', m.target] : [m.type]));
 
 describe('cart view host', () => {
-  afterEach(() => disk.clear());
+  afterEach(resetHost);
 
   it('reads a .p8 from the document text, so the offsets of the layout are the offsets of the document', async () => {
     const text = fs.readFileSync(fixture('basic.p8'), 'latin1').replace(/\n/g, '\r\n');
@@ -106,14 +106,24 @@ describe('cart view host', () => {
     await flush();
     assert.deepEqual(posted.map(m => [m.type, m.type === 'notCart' ? m.message : '']), [['notCart', 'The file cannot be read: disk gone']]);
   });
-  it('ignores every message other than ready and setShared', async () => {
+  it('ignores every message other than ready, setShared and copy', async () => {
     const { stored, state } = memento();
     const { posted, receive } = open(cartLoad, state);
     await flush();
     posted.length = 0;
-    for (const type of ['showCode', 'run', 'export', 'convert', 'bogus']) receive.fire({ type, format: 'html' } as unknown as ViewMessage);
+    for (const type of ['showCode', 'run', 'export', 'convert', 'bogus']) receive.fire({ type, format: 'html', text: 'spr(1, x, y)' } as unknown as ViewMessage);
     await flush();
-    assert.deepEqual([posted, [...stored.keys()]], [[], []]);
+    assert.deepEqual([posted, [...stored.keys()], host.clipboard], [[], [], []]);
+  });
+  it('copies the text of a copy message to the clipboard, and ignores one that is not a string of at most 200 characters', async () => {
+    const { receive } = open(cartLoad, memento().state);
+    await flush();
+    const longest = 'x'.repeat(200);
+    for (const text of ['spr(3, x, y)', longest, longest + 'x', 42, undefined, ['spr(3, x, y)']]) {
+      receive.fire({ type: 'copy', text } as unknown as ViewMessage);
+    }
+    await flush();
+    assert.deepEqual(host.clipboard, ['spr(3, x, y)', longest]);
   });
   it('lets the page run only its own script, by a nonce new for each page, and load only its style sheet and data images, from the dist and media folders', () => {
     const webviews = [open(cartLoad, memento().state), open(cartLoad, memento().state)].map(view => view.panel.webview);

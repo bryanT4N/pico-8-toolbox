@@ -43,10 +43,10 @@ export function themeColour(variable: string, fallback: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(variable).trim() || fallback;
 }
 
-export function outline(context: CanvasRenderingContext2D, x: number, y: number, size: number): void {
-  context.strokeStyle = themeColour('--vscode-focusBorder', '#007fd4');
+export function outline(context: CanvasRenderingContext2D, x: number, y: number, width: number, height: number): void {
+  context.strokeStyle = themeColour('--vscode-focusBorder', '#0078d4');
   context.lineWidth = 2;
-  context.strokeRect(x + 1, y + 1, size - 2, size - 2);
+  context.strokeRect(x + 1, y + 1, width - 2, height - 2);
 }
 
 export function fromBase64(text: string): Uint8Array {

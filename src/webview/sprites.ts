@@ -1,10 +1,14 @@
 import type { SharedRegion } from '../cart/cart';
-import type { WebviewStrings } from '../view/protocol';
+import type { Rect, WebviewStrings } from '../view/protocol';
+import type { ZoomSetting } from '../view/viewState';
 import { FIRST_SHARED_SPRITE, spriteFlags, spritePixel } from '../cart/memory';
 import { format } from '../view/describe';
 import { outline, paintScaled, PixelImage, scrollBoxIntoView, themeColour, zoomSelect } from './draw';
 
 const SPRITE_ZOOMS: readonly number[] = [2, 3, 4, 6, 8];
+const DEFAULT_ZOOM = 4;
+
+const zoomOf = (zoom: ZoomSetting) => (zoom === 'fit' ? DEFAULT_ZOOM : zoom);
 
 // The shared sprites are map rows 32–63 when the shared region is the map.
 export function spriteSelectable(sprite: number, shared: SharedRegion): boolean {
@@ -14,15 +18,13 @@ export function spriteSelectable(sprite: number, shared: SharedRegion): boolean 
 export interface SpriteTabInput {
   memory: Uint8Array;
   shared: SharedRegion;
-  selected: number | undefined;
-  zoom: number;
-  showFlags: boolean;
+  selection: Rect | undefined;
+  zoom: ZoomSetting;
 }
 
 export interface SpriteTabEvents {
   zoom(zoom: number): void;
-  showFlags(show: boolean): void;
-  select(sprite: number): void;
+  select(selection: Rect): void;
 }
 
 function sheetImage(memory: Uint8Array, showFlags: boolean): HTMLCanvasElement {
@@ -43,24 +45,27 @@ export class SpriteTab {
   private readonly scroll = document.createElement('div');
   private readonly hover = document.createElement('span');
   private input: SpriteTabInput | undefined;
+  private showFlags = false;
   private sheet: { memory: Uint8Array; showFlags: boolean; canvas: HTMLCanvasElement } | undefined;
 
-  constructor(strings: WebviewStrings, initial: { zoom: number; showFlags: boolean }, events: SpriteTabEvents) {
+  constructor(strings: WebviewStrings, initial: { zoom: ZoomSetting }, events: SpriteTabEvents) {
     const flags = document.createElement('input');
     flags.type = 'checkbox';
-    flags.checked = initial.showFlags;
-    flags.addEventListener('change', () => events.showFlags(flags.checked));
+    flags.addEventListener('change', () => {
+      this.showFlags = flags.checked;
+      if (this.input) this.render(this.input);
+    });
     const flagsLabel = document.createElement('label');
     flagsLabel.append(flags, ' ' + strings.flags);
 
     const controls = document.createElement('div');
     controls.className = 'controls';
     this.hover.className = 'hover';
-    controls.append(zoomSelect(SPRITE_ZOOMS, initial.zoom, strings.zoom, events.zoom), flagsLabel, this.hover);
+    controls.append(zoomSelect(SPRITE_ZOOMS, zoomOf(initial.zoom), strings.zoom, events.zoom), flagsLabel, this.hover);
 
     this.scroll.className = 'scroll';
     this.scroll.append(this.canvas);
-    this.element.className = 'tab sprites';
+    this.element.className = 'pane sprites';
     this.element.append(controls, this.scroll);
 
     this.canvas.addEventListener('mousemove', e => {
@@ -70,16 +75,20 @@ export class SpriteTab {
     this.canvas.addEventListener('mouseleave', () => { this.hover.textContent = ''; });
     this.canvas.addEventListener('click', e => {
       const sprite = this.spriteAt(e);
-      if (sprite !== undefined && this.input && spriteSelectable(sprite, this.input.shared)) events.select(sprite);
+      if (sprite !== undefined && this.input && spriteSelectable(sprite, this.input.shared)) events.select({ x: sprite % 16, y: sprite >> 4, w: 1, h: 1 });
     });
+  }
+
+  tools(): HTMLElement[] {
+    return [];
   }
 
   render(input: SpriteTabInput): void {
     this.input = input;
-    if (!this.sheet || this.sheet.memory !== input.memory || this.sheet.showFlags !== input.showFlags) {
-      this.sheet = { memory: input.memory, showFlags: input.showFlags, canvas: sheetImage(input.memory, input.showFlags) };
+    if (!this.sheet || this.sheet.memory !== input.memory || this.sheet.showFlags !== this.showFlags) {
+      this.sheet = { memory: input.memory, showFlags: this.showFlags, canvas: sheetImage(input.memory, this.showFlags) };
     }
-    const zoom = input.zoom, cell = 8 * zoom, size = 128 * zoom;
+    const zoom = zoomOf(input.zoom), cell = 8 * zoom, size = 128 * zoom;
     const context = paintScaled(this.canvas, this.sheet.canvas, zoom);
     if (zoom >= 3) {
       context.fillStyle = 'rgba(128, 128, 128, 0.5)';
@@ -90,27 +99,32 @@ export class SpriteTab {
     }
     if (input.shared === 'map') {
       context.globalAlpha = 0.75;
-      context.fillStyle = themeColour('--vscode-editor-background', '#1e1e1e');
+      context.fillStyle = themeColour('--vscode-editor-background', '#1f1f1f');
       const top = (FIRST_SHARED_SPRITE >> 4) * cell;
       context.fillRect(0, top, size, size - top);
       context.globalAlpha = 1;
     }
-    if (input.selected !== undefined) outline(context, (input.selected & 15) * cell, (input.selected >> 4) * cell, cell);
+    const selection = input.selection;
+    if (selection) outline(context, selection.x * cell, selection.y * cell, selection.w * cell, selection.h * cell);
   }
 
   scrollToSelected(): void {
     const input = this.input;
-    if (input?.selected === undefined) return;
-    const cell = 8 * input.zoom;
+    if (!input?.selection) return;
+    const { x, y, w, h } = input.selection;
+    const cell = 8 * zoomOf(input.zoom);
     const { offsetLeft, offsetTop } = this.canvas;
-    scrollBoxIntoView(this.scroll, offsetLeft + (input.selected & 15) * cell, offsetTop + (input.selected >> 4) * cell, cell, cell);
+    scrollBoxIntoView(this.scroll, offsetLeft + x * cell, offsetTop + y * cell, w * cell, h * cell);
   }
+
+  dispose(): void {}
 
   private spriteAt(e: MouseEvent): number | undefined {
     if (!this.input) return undefined;
     const rect = this.canvas.getBoundingClientRect();
-    const column = Math.floor((e.clientX - rect.left) / (8 * this.input.zoom));
-    const row = Math.floor((e.clientY - rect.top) / (8 * this.input.zoom));
+    const zoom = zoomOf(this.input.zoom);
+    const column = Math.floor((e.clientX - rect.left) / (8 * zoom));
+    const row = Math.floor((e.clientY - rect.top) / (8 * zoom));
     return column >= 0 && column < 16 && row >= 0 && row < 16 ? row * 16 + column : undefined;
   }
 }

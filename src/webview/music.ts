@@ -6,18 +6,18 @@ import { format } from '../view/describe';
 // media/cart.css colours the classes song-0 to song-5.
 const SONG_COLOURS = 6;
 
-export function songIndexOf(songs: readonly Song[], pattern: number): number {
+function songIndexOf(songs: readonly Song[], pattern: number): number {
   const song = songOf(songs, pattern);
   return song ? songs.indexOf(song) : -1;
 }
 
-export function songTitle(index: number, song: Song, strings: WebviewStrings): string {
+function songTitle(index: number, song: Song, strings: WebviewStrings): string {
   return song.first === song.last
     ? format(strings.songPattern, index, song.first)
     : format(strings.songRange, index, song.first, song.last);
 }
 
-export function songFacts(index: number, sound: SoundAnalysis, strings: WebviewStrings): string[] {
+function songFacts(index: number, sound: SoundAnalysis, strings: WebviewStrings): string[] {
   const instruments = sound.songInstruments[index];
   return [
     sound.songs[index].loopTo !== null ? strings.loops : strings.stops,
@@ -60,8 +60,12 @@ export class MusicTab {
     const scroll = document.createElement('div');
     scroll.className = 'scroll';
     scroll.append(this.songList, grid);
-    this.element.className = 'tab music';
+    this.element.className = 'pane music';
     this.element.append(scroll);
+  }
+
+  tools(): HTMLElement[] {
+    return [];
   }
 
   render(input: MusicTabInput): void {
@@ -86,6 +90,8 @@ export class MusicTab {
     const target = selected.kind === 'pattern' ? this.bars[selected.pattern] : this.songButtons[selected.song];
     target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
+
+  dispose(): void {}
 
   private fillSongs(sound: SoundAnalysis): void {
     this.songButtons = sound.songs.map((song, k) => {
