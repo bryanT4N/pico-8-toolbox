@@ -25,9 +25,11 @@ function matched(when: string): string[] {
 
 describe('manifest', () => {
   it('needs VS Code 1.90 or later, the first release whose editor title bars show the actions of a cart view in a group without the focus', () => {
-    // Before 1.90 customEditors.ts bound activeCustomEditorId to the global context, from the focused editor only, so
-    // Run, Export and Show Code left the title bar of a cart view beside a focused text editor; microsoft/vscode#213398,
-    // in 1.90.0, gives each editor group its own value. A lower engine needs other when clauses for those actions.
+    // Before 1.90 customEditors.ts bound activeCustomEditorId to the global context, from the focused editor only, so a
+    // when clause that tests it read the focused editor in every group: a cart view beside a focused text editor lost
+    // Export, Show Code and Convert to .p8, and the test of Open Cart View that the key is not the cart view went wrong
+    // in both groups. Run tests only the file name, which each group keeps for itself. microsoft/vscode#213398, in
+    // 1.90.0, gives each group its own activeCustomEditorId. A lower engine needs other when clauses for those actions.
     assert.equal(pkg.engines.vscode, '^1.90.0');
   });
   it('offers the cart view for .p8 as an option and opens .p8.png in it by default', () => {
