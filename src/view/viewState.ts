@@ -11,11 +11,11 @@ export type ZoomSetting = 'fit' | number;
 export type SfxFilter = 'all' | SfxState;
 
 // flag is the flag filter that Sprites and Map share. A map zoom is one of MAP_LEVELS, and null is the level nearest
-// 200 %; the map scroll counts cells.
+// 200 %. The scroll of the sprite sheet counts its pixels, and that of the map counts cells.
 export interface ViewState {
   tab: TabId;
   flag: number | null;
-  sprites: { zoom: ZoomSetting; grid: boolean; selection?: Rect };
+  sprites: { zoom: ZoomSetting; grid: boolean; selection?: Rect; scroll: { x: number; y: number } };
   map: { zoom: number | null; grid: boolean; selection?: Rect; highlight: number | null; scroll: { x: number; y: number } };
   sfx: { filter: SfxFilter; selection?: number };
   music: { selection?: MusicSelection };
@@ -29,7 +29,7 @@ export function defaultViewState(): ViewState {
   return {
     tab: 'sprites',
     flag: null,
-    sprites: { zoom: 'fit', grid: true },
+    sprites: { zoom: 'fit', grid: true, scroll: { x: 0, y: 0 } },
     map: { zoom: null, grid: false, highlight: null, scroll: { x: 0, y: 0 } },
     sfx: { filter: 'all' },
     music: {},
@@ -72,8 +72,10 @@ function musicSelection(value: unknown): MusicSelection | undefined {
   return undefined;
 }
 
-function scrollCells(value: unknown): number {
-  return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, value) : 0;
+function scrollOffset(value: unknown): { x: number; y: number } {
+  const { x, y } = fields(value);
+  const offset = (part: unknown) => (typeof part === 'number' && Number.isFinite(part) ? Math.max(0, part) : 0);
+  return { x: offset(x), y: offset(y) };
 }
 
 // VS Code gives back whatever state the webview saved, which may be in the shape of an older version or damaged.
@@ -88,14 +90,14 @@ export function parseViewState(saved: unknown): ViewState {
   if (typeof sprites.grid === 'boolean') parsed.sprites.grid = sprites.grid;
   const spriteSelection = rectIn(sprites.selection, 16, 16);
   if (spriteSelection) parsed.sprites.selection = spriteSelection;
+  parsed.sprites.scroll = scrollOffset(sprites.scroll);
 
   if (isOneOf(MAP_LEVELS, map.zoom)) parsed.map.zoom = map.zoom;
   if (typeof map.grid === 'boolean') parsed.map.grid = map.grid;
   const mapSelection = rectIn(map.selection, 128, 64);
   if (mapSelection) parsed.map.selection = mapSelection;
   if (isIndex(map.highlight, 256)) parsed.map.highlight = map.highlight;
-  const scroll = fields(map.scroll);
-  parsed.map.scroll = { x: scrollCells(scroll.x), y: scrollCells(scroll.y) };
+  parsed.map.scroll = scrollOffset(map.scroll);
 
   if (isOneOf(FILTERS, sfx.filter)) parsed.sfx.filter = sfx.filter;
   if (isIndex(sfx.selection, 64)) parsed.sfx.selection = sfx.selection;

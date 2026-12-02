@@ -29,7 +29,7 @@ describe('saved view state', () => {
     const valid: ViewState = {
       tab: 'music',
       flag: 7,
-      sprites: { zoom: 16, grid: false, selection: { x: 0, y: 2, w: 2, h: 2 } },
+      sprites: { zoom: 16, grid: false, selection: { x: 0, y: 2, w: 2, h: 2 }, scroll: { x: 40.5, y: 3 } },
       map: { zoom: 0.5, grid: true, selection: { x: 16, y: 4, w: 12, h: 6 }, highlight: 3, scroll: { x: 10.5, y: 2 } },
       sfx: { filter: 'instrument', selection: 9 },
       music: { selection: { kind: 'song', song: 1 } },
@@ -37,12 +37,21 @@ describe('saved view state', () => {
     };
     assert.deepStrictEqual(parseViewState(JSON.parse(JSON.stringify(valid))), valid);
     const damaged = {
-      tab: 'map', flag: 8, sprites: { zoom: 99, grid: 'yes' }, map: { zoom: 5, grid: 1, highlight: 256, scroll: { x: -3, y: 2 } },
+      tab: 'map', flag: 8, sprites: { zoom: 99, grid: 'yes', scroll: { x: 5, y: -1 } }, map: { zoom: 5, grid: 1, highlight: 256, scroll: { x: -3, y: 2 } },
       sfx: { filter: 'x', selection: '9' }, music: 'song', label: { zoom: 2.5 },
     };
     const defaults = defaultViewState();
-    assert.deepStrictEqual(parseViewState(damaged), { ...defaults, tab: 'map', map: { ...defaults.map, scroll: { x: 0, y: 2 } } });
+    assert.deepStrictEqual(parseViewState(damaged), {
+      ...defaults, tab: 'map', sprites: { ...defaults.sprites, scroll: { x: 5, y: 0 } }, map: { ...defaults.map, scroll: { x: 0, y: 2 } },
+    });
     assert.deepStrictEqual(parseViewState({ tab: 'code', flag: 1.5, sprites: { zoom: 0 }, map: { zoom: '2' }, label: { zoom: 17 } }), defaults);
+  });
+
+  it('keeps the scroll of the sprite sheet in its pixels, and makes a negative or missing value 0', () => {
+    const scroll = (saved: unknown) => parseViewState({ sprites: { scroll: saved } }).sprites.scroll;
+    assert.deepStrictEqual([scroll({ x: 12.5, y: 0 }), scroll({ x: -1, y: 'x' }), scroll(undefined), scroll({ y: 7 })],
+      [{ x: 12.5, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 7 }]);
+    assert.deepStrictEqual(defaultViewState().sprites.scroll, { x: 0, y: 0 });
   });
 
   it('drops a selection that does not fit the sheet or the map, and a pattern outside 0–63', () => {

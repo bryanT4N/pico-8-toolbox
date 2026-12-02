@@ -39,7 +39,9 @@ const state = parseViewState(vscode.getState());
 let ui: Ui | undefined;
 let shown: Shown | undefined;
 let toolsOf: TabId | undefined;
-let scrollToSelection = false;
+// A view built again scrolls to its selection on the first render, after the tab has put back its saved scroll, so that
+// a reveal still wins over the saved scroll.
+let scrollToSelection = true;
 
 function change(update: () => void): void {
   update();
@@ -61,6 +63,11 @@ function buildUi(strings: WebviewStrings): Ui {
     grid: grid => change(() => { state.sprites.grid = grid; }),
     flag: flag => change(() => { state.flag = flag; }),
     select: selection => change(() => { state.sprites.selection = selection; }),
+    // A scroll changes nothing to draw.
+    scroll: scroll => {
+      state.sprites.scroll = scroll;
+      save();
+    },
   });
   const map = new MapTab(strings, { zoom: state.map.zoom }, {
     zoom: zoom => change(() => { state.map.zoom = zoom; }),
