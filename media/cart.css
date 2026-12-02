@@ -898,7 +898,8 @@ canvas {
 }
 
 /* A waveform instrument shows a wave in place of a graph, and sfx.ts puts its name beside the wave or under it where the
-   name fits whole. Beside the wave the name narrows to the room left, down to its longest word. */
+   name fits. Its lines break only at spaces, never inside a word: the English name can take two lines, and the Chinese
+   one, which has no space, keeps to one. Beside the wave the name narrows to the room left, down to its longest word. */
 .wave {
   display: flex;
   align-items: center;
@@ -916,12 +917,15 @@ canvas {
   font-size: 11px;
   line-height: 14px;
   text-align: center;
+  word-break: keep-all;
 }
 
-/* A tile stacks its number and dot over the graph while the graph gets at least 40 × 20 px, in a tile 52 × 49 px inside.
-   A lower tile puts the number over its dot in a column at its left and the graph beside them, while the graph gets at
-   least 40 × 16 px and the column its 26 px, in a tile 72 × 37 px inside. Any other tile shows its number and dot only. */
-@container tile (37px <= height < 49px) and (width >= 72px) {
+/* A graph shows where it gets at least 32 px across, a CSS pixel a note, so that at a pixel ratio of 1 every note keeps
+   a column of its own. A tile stacks its number and dot over the graph while the graph also gets 20 px of height, in a
+   tile 44 × 49 px inside. A lower tile puts the number over its dot in a column at its left and the graph beside them
+   while the graph gets 16 px of height and the column its 26 px, in a tile 64 × 37 px inside. Any other tile shows its
+   number and dot only. */
+@container tile (37px <= height < 49px) and (width >= 64px) {
   .tin {
     flex-direction: row;
     gap: 6px;
@@ -935,7 +939,7 @@ canvas {
   }
 }
 
-@container tile (height < 37px) or (width < 52px) or ((height < 49px) and (width < 72px)) {
+@container tile (height < 37px) or (width < 44px) or ((height < 49px) and (width < 64px)) {
   .tin {
     padding-top: 0;
     padding-bottom: 0;

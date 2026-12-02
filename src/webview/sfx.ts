@@ -32,14 +32,18 @@ function drawGraph(canvas: HTMLCanvasElement, memory: Uint8Array, sfx: number): 
   }
 }
 
-// The name of a waveform instrument goes beside its wave, or else under it, on one or two lines, where it fits whole.
+// The name of a waveform instrument goes beside its wave, or else under it, where it fits in two lines at most. The
+// stylesheet breaks its lines only at spaces, so that a word that does not fit overflows, and the name hides, rather
+// than splitting; the Chinese name, which has no space, takes one line or none. A centred name that overflows does so
+// on both sides, and the scroll size of the box counts only one of them, so the name's own box is measured.
 function fitName(wave: HTMLElement): void {
   const name = wave.lastElementChild as HTMLElement;
   name.hidden = false;
   for (const under of [false, true]) {
     wave.classList.toggle('under', under);
-    const lines = Math.round(name.offsetHeight / parseFloat(getComputedStyle(name).lineHeight));
-    if (lines <= 2 && wave.scrollWidth <= wave.clientWidth && wave.scrollHeight <= wave.clientHeight) return;
+    const box = wave.getBoundingClientRect(), text = name.getBoundingClientRect();
+    const lines = Math.round(text.height / parseFloat(getComputedStyle(name).lineHeight));
+    if (lines <= 2 && text.left >= box.left && text.right <= box.right && text.top >= box.top && text.bottom <= box.bottom) return;
   }
   name.hidden = true;
 }

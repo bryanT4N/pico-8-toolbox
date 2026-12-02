@@ -16,7 +16,7 @@ describe('sfx', () => {
     assert.deepEqual(notes.map((_, n) => pitchColour(noteAt(m, 1, n))), [8, 9, 10, 11, 12, 13, 14, 15, 7, 7]);
     assert.deepEqual(SFX_GRAPH_COLOURS, { background: 0, volume: 6 });
   });
-  it('lays an sfx out as milestone 1 did at 64 × 40, and at any size keeps a pixel of every note in its column', () => {
+  it('lays an sfx out as milestone 1 did at 64 × 40, and at any size at least 32 px across keeps a pixel of every note in its column', () => {
     // Note n plays pitch 2n + (n & 1), from 0 to 63, on waveform n & 7 at volume n % 7 + 1; note 5 is silent.
     const hex = (value: number) => value.toString(16).padStart(2, '0');
     const notes = Array.from({ length: 32 }, (_, n) => `${hex(2 * n + (n & 1))}${n & 7}${n === 5 ? 0 : n % 7 + 1}0`);
