@@ -37,10 +37,9 @@ const state = parseViewState(vscode.getState());
 let ui: Ui | undefined;
 let shown: Shown | undefined;
 let toolsOf: TabId | undefined;
-// A view built again scrolls to its selection on the first render, after the tab has put back its saved scroll, so that
-// a reveal still wins over the saved scroll. The map makes its selections in view and keeps the scroll it saved; a link
-// to it scrolls to the cells the link highlights.
-let scrollToSelection = true;
+// A reveal or a link sets these for the next render, which scrolls to the selection it made or, for a link to the map,
+// to the cells it highlights. A view built again keeps the scroll it saved.
+let scrollToSelection = false;
 let scrollToHighlight = false;
 
 function change(update: () => void): void {
