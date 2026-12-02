@@ -12,39 +12,87 @@ export type InfoTarget =
   | { tab: 'sfx'; sfx: number }
   | { tab: 'music'; selection: MusicSelection };
 
-// A highlight part is the map's toggle for the cells that use the same sprite.
+// A number, or a run of consecutive numbers written 'a–b', that links to its first item. template, if any, puts words
+// around the link at {0}, as '{0} (channel 3)'.
+export interface ListItem { text: string; target: InfoTarget; template?: string }
+
+// A list holds its items, joined by listSeparator, at {0} of its template. A highlight part is the map's toggle for the
+// cells that use the same sprite.
 export type InfoPart =
   | { kind: 'text'; text: string }
   | { kind: 'flags'; text: string; flags: number[] }
   | { kind: 'state'; state: SfxState; text: string }
   | { kind: 'link'; text: string; target: InfoTarget }
+  | { kind: 'list'; template: string; items: ListItem[] }
   | { kind: 'highlight'; text: string; on: boolean };
 
-export type Info = { kind: 'hint'; text: string } | { kind: 'item'; title: string; parts: InfoPart[]; code?: string };
+// An item fills the three lines of the info bar: its title and call, its properties, and its relations with the actions
+// that apply to it. A none fills only the first line.
+export type Info =
+  | { kind: 'none'; text: string }
+  | { kind: 'item'; title: string; code?: string; properties: InfoPart[]; relations: InfoPart[] };
 
 export interface DescribeInput { memory: Uint8Array; analysis: CartAnalysis; shared: SharedRegion; strings: WebviewStrings }
+
+// The size of a cart image, PNG_WIDTH × PNG_HEIGHT of cart/p8png.ts, which imports pngjs and so stays out of the webview;
+// the test holds the two equal.
+const CART_IMAGE = { width: 160, height: 205 };
 
 export function format(template: string, ...values: (string | number)[]): string {
   return template.replace(/\{(\d+)\}/g, (match, index: string) => (Number(index) < values.length ? String(values[Number(index)]) : match));
 }
 
-export function ranges(numbers: readonly number[], separator: string): string {
+// The runs of consecutive numbers among numbers, sorted and without duplicates, each as its first and last number.
+function runs(numbers: readonly number[]): [number, number][] {
   const sorted = [...new Set(numbers)].sort((a, b) => a - b);
-  const runs: string[] = [];
+  const found: [number, number][] = [];
   for (let start = 0; start < sorted.length;) {
     let end = start;
     while (end + 1 < sorted.length && sorted[end + 1] === sorted[end] + 1) end++;
-    runs.push(end === start ? String(sorted[start]) : `${sorted[start]}–${sorted[end]}`);
+    found.push([sorted[start], sorted[end]]);
     start = end + 1;
   }
-  return runs.join(separator);
+  return found;
+}
+
+const runText = ([first, last]: [number, number]) => (first === last ? String(first) : `${first}–${last}`);
+
+export function ranges(numbers: readonly number[], separator: string): string {
+  return runs(numbers).map(runText).join(separator);
+}
+
+export function listItems(numbers: readonly number[], target: (first: number) => InfoTarget): ListItem[] {
+  return runs(numbers).map(run => ({ text: runText(run), target: target(run[0]) }));
+}
+
+// The words of a part, as the tooltip of a cut line and a hover in code give them.
+export function partText(part: InfoPart, strings: WebviewStrings): string {
+  switch (part.kind) {
+    case 'text':
+    case 'state':
+    case 'link':
+    case 'highlight':
+      return part.text;
+    case 'flags':
+      return `${part.text} ${part.flags.join(strings.listSeparator)}`;
+    case 'list':
+      return format(part.template, part.items.map(item => format(item.template ?? '{0}', item.text)).join(strings.listSeparator));
+  }
 }
 
 const STATE_TEXT: Record<SfxState, StringKey> = { empty: 'stateEmpty', music: 'stateMusic', instrument: 'stateInstrument', unused: 'stateUnused' };
 
-const hint = (value: string): Info => ({ kind: 'hint', text: value });
+const none = (strings: WebviewStrings): Info => ({ kind: 'none', text: strings.noSelection });
 const text = (value: string): InfoPart => ({ kind: 'text', text: value });
 const link = (value: string, target: InfoTarget): InfoPart => ({ kind: 'link', text: value, target });
+const sfxTarget = (sfx: number): InfoTarget => ({ tab: 'sfx', sfx });
+const patternTarget = (pattern: number): InfoTarget => ({ tab: 'music', selection: { kind: 'pattern', pattern } });
+
+// A list of numbers as runs of links, or no part for no numbers. On line 3 the instruments come before every other list:
+// they are at most SFX 0–7, so a line cut at its end loses only the end of a longer list.
+function list(template: string, numbers: readonly number[], target: (first: number) => InfoTarget): InfoPart[] {
+  return numbers.length > 0 ? [{ kind: 'list', template, items: listItems(numbers, target) }] : [];
+}
 
 function flagList(memory: Uint8Array, sprite: number): number[] {
   const flags = spriteFlags(memory, sprite);
@@ -55,74 +103,76 @@ function flagsPart(flags: number[], strings: WebviewStrings): InfoPart {
   return flags.length > 0 ? { kind: 'flags', text: strings.flagsText, flags } : text(strings.noFlags);
 }
 
+// The words for n patterns, with the list of them at {0}.
+const patternsTemplate = (n: number, strings: WebviewStrings) => (n === 1 ? strings.patternOne : strings.patternMany);
+
 function patternsText(patterns: readonly number[], strings: WebviewStrings): string {
-  return format(patterns.length === 1 ? strings.patternOne : strings.patternMany, ranges(patterns, strings.listSeparator));
+  return format(patternsTemplate(patterns.length, strings), ranges(patterns, strings.listSeparator));
 }
 
 // Sprite 0 and an empty sprite say what they are rather than which flags and map cells they lack.
-function spriteParts(sprite: number, graphics: GraphicsAnalysis, { memory, shared, strings }: DescribeInput): InfoPart[] {
+function describeSprite(sprite: number, graphics: GraphicsAnalysis, { memory, shared, strings }: DescribeInput): Info {
   const flags = flagList(memory, sprite);
   const empty = sprite !== 0 && flags.length === 0 && blankSprite(memory, sprite);
-  const zeroOrEmpty = sprite === 0 || empty;
   const cells = graphics.mapCells[sprite];
-  const parts = [text(format(strings.position, (sprite & 15) * 8, (sprite >> 4) * 8))];
-  if (sprite === 0) parts.push(text(strings.spriteZero));
-  else if (empty) parts.push(text(strings.empty));
-  if (flags.length > 0 || !zeroOrEmpty) parts.push(flagsPart(flags, strings));
-  if (sprite !== 0 && cells > 0) {
-    parts.push(link(format(cells === 1 ? strings.mapCellsOne : strings.mapCellsMany, cells), { tab: 'map', highlight: sprite }));
-  } else if (!zeroOrEmpty) parts.push(text(strings.notOnMap));
+  const properties = [text(format(strings.position, (sprite & 15) * 8, (sprite >> 4) * 8))];
+  if (empty) properties.push(text(strings.empty));
+  else if (sprite !== 0 || flags.length > 0) properties.push(flagsPart(flags, strings));
+  const relations: InfoPart[] = [];
+  if (sprite === 0) relations.push(text(strings.spriteZero));
+  else if (cells > 0) relations.push(link(format(cells === 1 ? strings.mapCellsOne : strings.mapCellsMany, cells), { tab: 'map', highlight: sprite }));
+  else if (!empty) relations.push(text(strings.notOnMap));
   if (sprite >= FIRST_SHARED_SPRITE && shared === 'undecided') {
     const row = 32 + ((sprite - FIRST_SHARED_SPRITE) >> 4) * 4;
-    parts.push(text(format(strings.sharedRows, row, row + 3)));
+    relations.push(text(format(strings.sharedRows, row, row + 3)));
   }
-  return parts;
+  return { kind: 'item', title: format(strings.sprite, sprite), code: `spr(${sprite}, x, y)`, properties, relations };
 }
 
 export function describeSprites(selection: Rect | undefined, input: DescribeInput): Info {
   const { analysis: { graphics }, strings } = input;
-  if (!selection || !graphics) return hint(strings.hintSprites);
+  if (!selection || !graphics) return none(strings);
   const { x, y, w, h } = selection;
   const first = y * 16 + x;
-  if (w === 1 && h === 1) {
-    return { kind: 'item', title: format(strings.sprite, first), parts: spriteParts(first, graphics, input), code: `spr(${first}, x, y)` };
-  }
+  if (w === 1 && h === 1) return describeSprite(first, graphics, input);
   return {
     kind: 'item',
     title: format(strings.spriteBlock, first, (y + h - 1) * 16 + x + w - 1),
-    parts: [text(format(strings.size, w, h)), text(format(strings.blockPosition, x * 8, y * 8, w * 8, h * 8))],
     code: `spr(${first}, x, y, ${w}, ${h})`,
+    properties: [text(format(strings.position, x * 8, y * 8)), text(format(strings.pixelSize, w * 8, h * 8)), text(format(strings.size, w, h))],
+    relations: [],
   };
 }
 
 // While the shared region is the map, sprites 128–255 are map data, and the Sprites tab does not let them be selected.
-function cellParts(sprite: number, highlight: number | null, graphics: GraphicsAnalysis, { memory, shared, strings }: DescribeInput): InfoPart[] {
-  if (sprite === 0) return [text(strings.cellSpriteZero)];
+function describeCell(x: number, y: number, highlight: number | null, graphics: GraphicsAnalysis, { memory, shared, strings }: DescribeInput): Info {
+  const sprite = mapTile(memory, x, y);
+  const title = format(strings.cell, x, y);
+  const code = `mget(${x}, ${y})`;
+  if (sprite === 0) return { kind: 'item', title, code, properties: [text(strings.cellSpriteZero)], relations: [] };
   const count = graphics.mapCells[sprite];
   const name = format(strings.cellSprite, sprite);
-  const parts = [
+  const properties = [
     shared === 'map' && sprite >= FIRST_SHARED_SPRITE ? text(name) : link(name, { tab: 'sprites', sprite }),
     flagsPart(flagList(memory, sprite), strings),
-    text(format(count === 1 ? strings.sameSpriteOne : strings.sameSpriteMany, count)),
   ];
+  const relations = [text(format(count === 1 ? strings.sameSpriteOne : strings.sameSpriteMany, count))];
   const on = highlight === sprite;
-  if (count > 1) parts.push({ kind: 'highlight', text: on ? strings.clearHighlight : strings.highlight, on });
-  return parts;
+  if (count > 1) relations.push({ kind: 'highlight', text: on ? strings.clearHighlight : strings.highlight, on });
+  return { kind: 'item', title, code, properties, relations };
 }
 
 export function describeCells(selection: Rect | undefined, highlight: number | null, input: DescribeInput): Info {
   const { analysis: { graphics }, strings } = input;
-  if (!selection || !graphics) return hint(strings.hintMap);
+  if (!selection || !graphics) return none(strings);
   const { x, y, w, h } = selection;
-  if (w === 1 && h === 1) {
-    const parts = cellParts(mapTile(input.memory, x, y), highlight, graphics, input);
-    return { kind: 'item', title: format(strings.cell, x, y), parts, code: `mget(${x}, ${y})` };
-  }
+  if (w === 1 && h === 1) return describeCell(x, y, highlight, graphics, input);
   return {
     kind: 'item',
     title: format(strings.cells, x, y, x + w - 1, y + h - 1),
-    parts: [text(format(strings.size, w, h)), text(format(strings.pixelSize, w * 8, h * 8))],
     code: `map(${x}, ${y}, x, y, ${w}, ${h})`,
+    properties: [text(format(strings.cellsSize, w, h))],
+    relations: [],
   };
 }
 
@@ -152,20 +202,19 @@ function headerParts(memory: Uint8Array, sfx: number, strings: WebviewStrings): 
 
 export function describeSfx(sfx: number | undefined, input: DescribeInput): Info {
   const { memory, analysis: { sound }, strings } = input;
-  if (sfx === undefined || !sound) return hint(strings.hintSfx);
+  if (sfx === undefined || !sound) return none(strings);
   const usage = sound.sfx[sfx];
   const { channels, muted } = sfxChannels(memory, sfx, usage);
-  const parts: InfoPart[] = [{ kind: 'state', state: usage.state, text: strings[STATE_TEXT[usage.state]] }];
-  if (usage.patterns.length > 0) {
-    const channelsText = format(channels.length === 1 ? strings.channelOne : strings.channelMany, ranges(channels, strings.listSeparator));
-    const where = format(strings.pair, patternsText(usage.patterns, strings), channelsText);
-    parts.push(link(where, { tab: 'music', selection: { kind: 'pattern', pattern: usage.patterns[0] } }));
-  }
-  if (muted.length > 0) parts.push(text(format(strings.mutedIn, patternsText(muted, strings))));
-  for (const instrument of usage.instruments) parts.push(link(format(strings.playsInstrument, instrument), { tab: 'sfx', sfx: instrument }));
-  for (const player of usage.usedAsInstrumentBy) parts.push(link(format(strings.instrumentOf, player), { tab: 'sfx', sfx: player }));
-  if (!isEmptySfx(memory, sfx)) parts.push(...headerParts(memory, sfx, strings));
-  return { kind: 'item', title: format(strings.sfx, sfx), parts, code: `sfx(${sfx})` };
+  const properties: InfoPart[] = [{ kind: 'state', state: usage.state, text: strings[STATE_TEXT[usage.state]] }];
+  if (!isEmptySfx(memory, sfx)) properties.push(...headerParts(memory, sfx, strings));
+  const channelsText = format(channels.length === 1 ? strings.channelOne : strings.channelMany, ranges(channels, strings.listSeparator));
+  const relations = [
+    ...list(strings.instrumentsList, usage.instruments, sfxTarget),
+    ...list(format(strings.pair, patternsTemplate(usage.patterns.length, strings), channelsText), usage.patterns, patternTarget),
+    ...list(strings.instrumentOf, usage.usedAsInstrumentBy, sfxTarget),
+    ...list(format(strings.mutedIn, patternsTemplate(muted.length, strings)), muted, patternTarget),
+  ];
+  return { kind: 'item', title: format(strings.sfx, sfx), code: `sfx(${sfx})`, properties, relations };
 }
 
 export function songChannels(memory: Uint8Array, song: Song): { on: number[]; muted: { channel: number; patterns: number[] }[] } {
@@ -186,39 +235,45 @@ function describeSong(index: number, sound: SoundAnalysis, { memory, strings }: 
   const song = sound.songs[index];
   const span = patternsText(Array.from({ length: song.last - song.first + 1 }, (_, i) => song.first + i), strings);
   const { on, muted } = songChannels(memory, song);
-  const sfx = sound.songSfx[index];
-  const instruments = sound.songInstruments[index];
-  const parts = [
+  const properties = [
     text(song.loopTo === null ? format(strings.thenStops, span) : format(strings.thenBack, span, song.loopTo)),
     text(on.length === 1 ? format(strings.channelOnly, on[0]) : format(strings.channelMany, ranges(on, strings.listSeparator))),
-    ...muted.map(({ channel, patterns }) => text(format(strings.channelMutedIn, channel, patternsText(patterns, strings)))),
-    link(format(strings.sfxList, sfx.join(strings.listSeparator)), { tab: 'sfx', sfx: sfx[0] }),
+    ...muted.map(({ channel, patterns }) => text(format(strings.channelMutedIn, channel, ranges(patterns, strings.listSeparator)))),
   ];
-  if (instruments.length > 0) {
-    parts.push(link(format(strings.instrumentList, instruments.join(strings.listSeparator)), { tab: 'sfx', sfx: instruments[0] }));
-  }
-  return { kind: 'item', title: format(strings.songAt, song.first), parts, code: `music(${song.first})` };
+  const relations = [...list(strings.instrumentsList, sound.songInstruments[index], sfxTarget), ...list(strings.sfxList, sound.songSfx[index], sfxTarget)];
+  return { kind: 'item', title: format(strings.songAt, song.first), code: `music(${song.first})`, properties, relations };
 }
 
+// Each muted sfx names the channels that hold it, so it is an item of its own rather than part of a run.
 function describePattern(p: number, sound: SoundAnalysis, { memory, strings }: DescribeInput): Info {
   const title = format(strings.pattern, p);
-  if (isDefaultPattern(memory, p)) return { kind: 'item', title, parts: [text(strings.empty)] };
+  if (isDefaultPattern(memory, p)) return { kind: 'item', title, properties: [text(strings.empty)], relations: [] };
   const pattern = patternAt(memory, p);
-  const parts: InfoPart[] = [];
+  const properties: InfoPart[] = [];
   const song = songIndexOf(sound.songs, p);
-  if (song >= 0) parts.push(link(format(strings.inSongAt, sound.songs[song].first), { tab: 'music', selection: { kind: 'song', song } }));
-  const playing = pattern.channels.filter(channelOn).map(channelSfx);
-  if (playing.length > 0) parts.push(text(format(strings.sfxList, playing.join(strings.listSeparator))));
-  pattern.channels.forEach((c, channel) => {
-    if (!channelOn(c)) parts.push(text(format(strings.channelMuted, channel, channelSfx(c))));
-  });
+  if (song >= 0) properties.push(link(format(strings.inSongAt, sound.songs[song].first), { tab: 'music', selection: { kind: 'song', song } }));
   const facts: [boolean, string][] = [[pattern.loopStart, strings.loopStartFact], [pattern.loopEnd, strings.loopEndFact], [pattern.stop, strings.stopFact]];
-  for (const [set, fact] of facts) if (set) parts.push(text(fact));
-  return { kind: 'item', title, parts, code: `music(${p})` };
+  for (const [set, fact] of facts) if (set) properties.push(text(fact));
+  const off = pattern.channels.flatMap((c, channel) => (channelOn(c) ? [] : [{ sfx: channelSfx(c), channel }]));
+  const muted = [...new Set(off.map(o => o.sfx))].sort((a, b) => a - b).map((sfx): ListItem => {
+    const channels = off.filter(o => o.sfx === sfx).map(o => o.channel);
+    const template = format(channels.length === 1 ? strings.mutedSfxChannel : strings.mutedSfxChannels, '{0}', ranges(channels, strings.listSeparator));
+    return { text: String(sfx), target: sfxTarget(sfx), template };
+  });
+  const relations = list(strings.sfxList, pattern.channels.filter(channelOn).map(channelSfx), sfxTarget);
+  if (muted.length > 0) relations.push({ kind: 'list', template: strings.mutedSfx, items: muted });
+  return { kind: 'item', title, code: `music(${p})`, properties, relations };
 }
 
 export function describeMusic(selection: MusicSelection | undefined, input: DescribeInput): Info {
   const { sound } = input.analysis;
-  if (!selection || !sound) return hint(input.strings.hintMusic);
+  if (!selection || !sound) return none(input.strings);
   return selection.kind === 'song' ? describeSong(selection.song, sound, input) : describePattern(selection.pattern, sound, input);
+}
+
+// The label of a .p8 is 128 × 128, and the Label tab of a .p8.png shows the whole cart image.
+export function describeLabel(kind: 'indexes' | 'image' | 'none', strings: WebviewStrings): Info {
+  if (kind === 'none') return { kind: 'none', text: strings.noLabel };
+  const title = kind === 'image' ? format(strings.cartImageTitle, CART_IMAGE.width, CART_IMAGE.height) : format(strings.labelTitle, 128, 128);
+  return { kind: 'item', title, properties: [], relations: [] };
 }

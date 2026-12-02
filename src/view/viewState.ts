@@ -147,7 +147,7 @@ export function growSelection({ anchor, end }: Corners, step: Cell, bound: Bound
   return { anchor, end: clampCell({ x: end.x + step.x, y: end.y + step.y }, bound) };
 }
 
-// A link in the info line or a hover in code opens the tab it names and selects its sprite, sfx, song or pattern there;
+// A link in the info bar or a hover in code opens the tab it names and selects its sprite, sfx, song or pattern there;
 // a link to the map highlights every cell of a sprite.
 export function openTarget(state: ViewState, target: InfoTarget | RevealTarget): void {
   state.tab = target.tab;

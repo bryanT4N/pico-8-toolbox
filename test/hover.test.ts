@@ -57,7 +57,7 @@ async function hoverAt(document: ReturnType<typeof textDocument>, line: number, 
 describe('hover in the code', () => {
   afterEach(resetHost);
 
-  it('previews the sprite, the sfx and the song that a literal in a .p8 names, with the facts of the info line and a link that shows it in the cart view', async () => {
+  it('previews the sprite, the sfx and the song that a literal in a .p8 names, with the facts of the info bar and a link that shows it in the cart view', async () => {
     const document = textDocument('/carts/basic.p8', BASIC);
     const memory = basicCart().memory;
     const sprite = (await hoverAt(document, 4, 4))!;
@@ -67,11 +67,11 @@ describe('hover in the code', () => {
     assert.deepEqual(sprite.contents.isTrusted, { enabledCommands: [SHOW] });
     const sfx = (await hoverAt(document, 5, 4))!;
     assert.deepEqual(shown(sfx).slice(0, -1),
-      ['**SFX 8**', image(sfxPng(memory, 8)), 'In music · patterns 0–2, channel 0 · plays SFX 1 as its instrument · speed 16']);
+      ['**SFX 8**', image(sfxPng(memory, 8)), 'In music · speed 16 · instruments SFX 1 · patterns 0–2, channel 0']);
     assert.deepEqual(linkArgs(shown(sfx).at(-1)!), ['file:///carts/basic.p8', { tab: 'sfx', sfx: 8 }]);
     const music = (await hoverAt(document, 6, 6))!;
     assert.deepEqual(shown(music).slice(0, -1),
-      ['**Song at pattern 0**', 'patterns 0–2, then back to 0 · channel 0 only · SFX 4, 8 · instrument SFX 1, 2']);
+      ['**Song at pattern 0**', 'patterns 0–2, then back to 0 · channel 0 only · instruments SFX 1–2 · SFX 4, 8']);
     assert.deepEqual(linkArgs(shown(music).at(-1)!), ['file:///carts/basic.p8', { tab: 'music', selection: { kind: 'song', song: 0 } }]);
   });
   it('names the flags of a sprite, the loop or length of an sfx and a waveform instrument, which has no graph', async () => {
@@ -96,7 +96,7 @@ describe('hover in the code', () => {
     };
     const song = (n: number) => ({ tab: 'music', selection: { kind: 'song', song: n } });
     const pattern = (n: number) => ({ tab: 'music', selection: { kind: 'pattern', pattern: n } });
-    const muted = 'channel 1 muted (SFX 4) · channel 2 muted (SFX 4) · channel 3 muted (SFX 4)';
+    const muted = 'muted SFX 4 (channels 1–3)';
     assert.deepEqual(await hover(4), { texts: ['**Song at pattern 4**', 'pattern 4, then stops · channel 0 only · SFX 4, 10'], target: song(1) });
     assert.deepEqual(await hover(5), { texts: ['**Song at pattern 60**', 'patterns 60–63, then stops · channel 0 only · SFX 4, 10'], target: song(2) });
     assert.deepEqual(await hover(6), { texts: ['**Pattern 1**', `in the song at 0 · SFX 8 · ${muted}`], target: pattern(1) });

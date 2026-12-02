@@ -276,13 +276,13 @@ svg {
   container-type: size;
 }
 
+/* The info bar: three lines of one height on every tab and for every selection, so that the content keeps its size. A
+   line never wraps; one too long for the width ends in an ellipsis, and shell.ts gives it its words as its tooltip. */
 .info {
   flex: none;
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 12px;
-  min-height: 34px;
+  flex-direction: column;
+  height: 77px;
   padding: 5px 8px 5px 12px;
   border-top: 1px solid var(--line);
   background: var(--panel);
@@ -290,28 +290,64 @@ svg {
   font-size: 12.5px;
 }
 
-.info .facts {
-  flex: 1 1 auto;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
+.iline, .ileft {
   min-width: 0;
+  height: 22px;
+  overflow: hidden;
+  line-height: 22px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Line 1 lets the menu of the shared memory open over the content; its left part ends in the ellipsis. */
+.iline.l1 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  overflow: visible;
+}
+
+.ileft {
+  flex: 1 1 auto;
+}
+
+.info .none {
+  color: var(--fg3);
 }
 
 .info .what {
+  margin-right: 8px;
   color: var(--fg);
   font-size: 13px;
   font-weight: 600;
 }
 
 .info .mid {
+  margin: 0 7px;
   color: var(--fg3);
+}
+
+/* Every part takes the top of its line, so that none makes the line taller than 22 px; the buttons of 20 px sit 1 px
+   down. */
+.info .what, .info .part, .info .linkbtn {
+  vertical-align: top;
+}
+
+.info .codebtn, .info .lbtn {
+  margin-top: 1px;
+  vertical-align: top;
+}
+
+/* The menu of the shared memory opens from line 1, whose text does not wrap; the menu's does. */
+.info .menu {
+  line-height: 1.4;
+  white-space: normal;
 }
 
 .fdots, .state {
   display: inline-flex;
   align-items: center;
+  height: 22px;
 }
 
 .fdots {
@@ -370,7 +406,7 @@ svg {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 22px;
+  height: 20px;
   padding: 0 5px 0 7px;
   border: 1px solid var(--line2);
   border-radius: 4px;
@@ -399,12 +435,13 @@ svg {
 }
 
 .lbtn {
-  height: 22px;
+  height: 20px;
   padding: 0 8px;
   border: 1px solid var(--line2);
   border-radius: 4px;
   color: var(--fg);
   font-size: 12px;
+  line-height: 18px;
   white-space: nowrap;
 }
 
@@ -415,6 +452,7 @@ svg {
 .status {
   position: relative;
   display: flex;
+  flex: none;
   align-items: center;
   gap: 2px;
   margin-left: auto;
@@ -424,12 +462,17 @@ svg {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 24px;
+  height: 22px;
   padding: 0 6px;
   border-radius: 4px;
   color: var(--fg2);
   font-size: 12px;
   white-space: nowrap;
+}
+
+/* The short form of the item: the setting and the chevron. */
+.info.short-status .sname {
+  display: none;
 }
 
 .sitem:hover, .sitem[aria-expanded="true"] {

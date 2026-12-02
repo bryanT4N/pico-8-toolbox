@@ -24,7 +24,7 @@ const plain = (value: string) => value.replace(/[!-/:-@[-`{-~]/g, '\\$&');
 const bold = (value: string) => `**${plain(value)}**`;
 const image = (png: Buffer) => `![](data:image/png;base64,${png.toString('base64')})`;
 
-// The info line of the cart view puts a middle dot between its facts in every language.
+// The info bar of the cart view puts a middle dot between its facts in every language.
 const FACT_SEPARATOR = ' · ';
 
 function previewParagraphs(preview: HoverPreview, cartName: string): string[] {

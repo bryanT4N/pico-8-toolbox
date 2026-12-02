@@ -4,7 +4,7 @@ import { analyzeCart } from '../analysis/usage';
 import { Cart, DataSection, firstUnreadable, GRAPHICS_SECTIONS, SharedRegion, SOUND_SECTIONS } from '../cart/cart';
 import { FIRST_SHARED_SPRITE, PALETTE, spritePixel } from '../cart/memory';
 import { CallAt } from '../code/calls';
-import { DescribeInput, describeMusic, describeSfx, describeSprites, Info, InfoPart } from '../view/describe';
+import { DescribeInput, describeMusic, describeSfx, describeSprites, Info, partText } from '../view/describe';
 import { MusicSelection, RevealTarget, WebviewStrings } from '../view/protocol';
 
 const SPRITE_SCALE = 8;
@@ -48,34 +48,20 @@ export function sfxPng(memory: Uint8Array, sfx: number): Buffer {
   return PNG.sync.write(png);
 }
 
-// An item has the title and the facts of its info line in the cart view, and the target that Show in Cart View selects.
+// An item has the title and the facts of its info bar in the cart view, and the target that Show in Cart View selects.
 // A waveform instrument has no graph, since its note bytes are the samples of a wave.
 export type HoverPreview =
   | { kind: 'item'; title: string; png: Buffer | undefined; facts: string[]; target: RevealTarget }
   | { kind: 'spriteShared'; sprite: number }
   | { kind: 'unreadable'; section: DataSection; line: number };
 
-// A link of the info line is plain text here, where the only link is Show in Cart View. The info line shows the
-// numbers of the flags on coloured dots after the text of a flags part, and its highlight part is a button of the map,
-// not a fact.
-function factOf(part: InfoPart, strings: WebviewStrings): string[] {
-  switch (part.kind) {
-    case 'text':
-    case 'state':
-    case 'link':
-      return [part.text];
-    case 'flags':
-      return [`${part.text} ${part.flags.join(strings.listSeparator)}`];
-    case 'highlight':
-      return [];
-  }
-}
-
-// describe gives a hint only with nothing selected or with no analysis of the section, and a call names one item of a
-// section that reads.
+// describe gives no item only with nothing selected or with no analysis of the section, and a call names one item of a
+// section that reads. The facts are the properties, then the relations, as the info bar shows them. A link of the bar
+// is plain text here, where the only link is Show in Cart View, and its highlight part is a button of the map, not a fact.
 function itemPreview(info: Info, png: Buffer | undefined, target: RevealTarget, strings: WebviewStrings): HoverPreview {
-  if (info.kind === 'hint') throw new Error(`no item to preview: ${info.text}`);
-  return { kind: 'item', title: info.title, png, facts: info.parts.flatMap(part => factOf(part, strings)), target };
+  if (info.kind === 'none') throw new Error(`no item to preview: ${info.text}`);
+  const facts = [...info.properties, ...info.relations].filter(part => part.kind !== 'highlight').map(part => partText(part, strings));
+  return { kind: 'item', title: info.title, png, facts, target };
 }
 
 export function previewFor(cart: Cart, call: CallAt, shared: SharedRegion, strings: WebviewStrings): HoverPreview {

@@ -36,7 +36,7 @@ describe('hover previews', () => {
     assert.equal(px(8, 53), PALETTE[7]); assert.equal(px(8, 69), PALETTE[6]); assert.equal(px(8, 68), PALETTE[0]);
     assert.equal(px(12, 31), PALETTE[13]); assert.equal(px(15, 67), PALETTE[6]); assert.equal(px(15, 66), PALETTE[0]);
   });
-  it('previews what a call names with the title and facts of its info line, its links as text and its flags by number', () => {
+  it('previews what a call names with the title and facts of its info bar, properties then relations, its links as text and its flags by number', () => {
     const cart = basicCart(), m = cart.memory;
     const facts = (kind: CallKind, value: number) => {
       const preview = previewOf(cart, kind, value);
@@ -52,7 +52,7 @@ describe('hover previews', () => {
       kind: 'item',
       title: 'SFX 8',
       png: sfxPng(m, 8),
-      facts: ['In music', 'patterns 0–2, channel 0', 'plays SFX 1 as its instrument', 'speed 16'],
+      facts: ['In music', 'speed 16', 'instruments SFX 1', 'patterns 0–2, channel 0'],
       target: { tab: 'sfx', sfx: 8 },
     });
     assert.deepEqual(previewOf(cart, 'sfx', 0),
@@ -61,14 +61,14 @@ describe('hover previews', () => {
       kind: 'item',
       title: 'Song at pattern 0',
       png: undefined,
-      facts: ['patterns 0–2, then back to 0', 'channel 0 only', 'SFX 4, 8', 'instrument SFX 1, 2'],
+      facts: ['patterns 0–2, then back to 0', 'channel 0 only', 'instruments SFX 1–2', 'SFX 4, 8'],
       target: { tab: 'music', selection: { kind: 'song', song: 0 } },
     });
     assert.deepEqual(previewOf(cart, 'music', 1), {
       kind: 'item',
       title: 'Pattern 1',
       png: undefined,
-      facts: ['in the song at 0', 'SFX 8', 'channel 1 muted (SFX 4)', 'channel 2 muted (SFX 4)', 'channel 3 muted (SFX 4)'],
+      facts: ['in the song at 0', 'SFX 8', 'muted SFX 4 (channels 1–3)'],
       target: { tab: 'music', selection: { kind: 'pattern', pattern: 1 } },
     });
     assert.deepEqual(previewOf(cart, 'music', 3),

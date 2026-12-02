@@ -2,7 +2,7 @@ import type { SharedRegion } from '../cart/cart';
 import type { TabId, WebviewStrings } from '../view/protocol';
 import type { Info, InfoPart, InfoTarget } from '../view/describe';
 import type { TabCounts } from '../view/viewState';
-import { format } from '../view/describe';
+import { format, partText } from '../view/describe';
 import { element, icon } from './dom';
 import { PopupMenu } from './menu';
 
@@ -32,6 +32,7 @@ export interface Shell {
   showNotice(notice: NoticeView | undefined): void;
   showInfo(info: Info | undefined, events: InfoEvents): void;
   showShared(shared: SharedRegion | undefined): void;
+  fit(): void;
 }
 
 const COPIED_MS = 1200;
@@ -50,6 +51,8 @@ export function noticePanel(notice: NoticeView): HTMLElement {
   return element('div', 'notice', ...noticeParts(notice));
 }
 
+// The status item of the shared memory, at the right of line 1 on Sprites and Map. Its short form shows only the setting,
+// and its tooltip gives the whole status.
 function sharedStatus(strings: WebviewStrings, pick: (shared: SharedRegion) => void) {
   const regionText: Record<SharedRegion, string> = { undecided: strings.sharedUndecided, sprites: strings.sharedSprites, map: strings.sharedMap };
   const choices: [SharedRegion, string, string][] = [
@@ -57,7 +60,9 @@ function sharedStatus(strings: WebviewStrings, pick: (shared: SharedRegion) => v
     ['sprites', strings.sharedSpritesItem, strings.sharedSpritesDesc],
     ['map', strings.sharedMapItem, strings.sharedMapDesc],
   ];
-  const label = element('span');
+  const [before, after = ''] = strings.sharedStatus.split('{0}');
+  const setting = element('span');
+  const button = element('button', 'sitem', element('span', '', element('span', 'sname', before), setting, element('span', 'sname', after)), icon('chevronUp'));
   const title = element('div', 'mtitle', strings.sharedMenuTitle);
   title.id = 'shared-menu-title';
   const items = choices.map(([, name, description]) => {
@@ -72,10 +77,11 @@ function sharedStatus(strings: WebviewStrings, pick: (shared: SharedRegion) => v
       status.close();
       return;
     }
-    label.textContent = format(strings.sharedStatus, regionText[shared]);
+    setting.textContent = regionText[shared];
+    button.title = format(strings.sharedStatus, regionText[shared]);
     choices.forEach(([region], index) => items[index].setAttribute('aria-checked', String(region === shared)));
   };
-  const status = new PopupMenu('status', element('button', 'sitem', label, icon('chevronUp')), index => {
+  const status = new PopupMenu('status', button, index => {
     const [region] = choices[index];
     show(region);
     pick(region);
@@ -83,6 +89,14 @@ function sharedStatus(strings: WebviewStrings, pick: (shared: SharedRegion) => v
   status.menu.setAttribute('aria-labelledby', title.id);
   status.setItems(items, title);
   return { element: status.element, show };
+}
+
+const overflows = (el: HTMLElement) => el.scrollWidth > el.clientWidth + 0.5;
+
+// The words of a template around {0}, with the nodes at {0}.
+function around(template: string, ...nodes: (Node | string)[]): (Node | string)[] {
+  const [before, after = ''] = template.split('{0}');
+  return [before, ...nodes, after].filter(node => node !== '');
 }
 
 export function createShell(strings: WebviewStrings, events: ShellEvents): Shell {
@@ -109,15 +123,19 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
   content.tabIndex = 0;
   content.setAttribute('role', 'tabpanel');
 
-  const facts = element('div', 'facts');
-  facts.setAttribute('aria-live', 'polite');
+  // Three lines of one height whatever they hold, so that the content keeps its size. Each line that can be cut keeps its
+  // words in data-text, its tooltip once cut.
+  const left = element('div', 'ileft');
   const status = sharedStatus(strings, events.shared);
-  const info = element('div', 'info', facts, status.element);
+  const line2 = element('div', 'iline l2');
+  const line3 = element('div', 'iline l3');
+  const info = element('div', 'info', element('div', 'iline l1', left, status.element), line2, line3);
+  info.setAttribute('aria-live', 'polite');
   document.body.replaceChildren(element('div', 'vhead', tabList, tools), content, info);
 
-  // The parts call the latest events, since an unchanged info line is not built again.
+  // The parts call the latest events, since an unchanged info bar is not built again.
   let infoEvents: InfoEvents | undefined;
-  let shownInfo = '';
+  let shownInfo: string | undefined;
   let shownNotice = '';
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -138,31 +156,66 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
     return button;
   };
 
-  const partNode = (part: InfoPart): Node => {
+  // Following a link or toggling the highlight builds the bar again, which takes the focus from the button.
+  const linkButton = (text: string, target: InfoTarget) => {
+    const link = element('button', 'linkbtn', text);
+    link.addEventListener('click', () => {
+      infoEvents?.link(target);
+      content.focus({ preventScroll: true });
+    });
+    return link;
+  };
+
+  const partNode = (part: InfoPart): HTMLElement => {
     switch (part.kind) {
       case 'text':
-        return element('span', '', part.text);
+        return element('span', 'part', part.text);
       case 'flags':
-        return element('span', 'fdots', element('span', '', part.text), ...part.flags.map(flag => element('span', `fdot flag-${flag}`, String(flag))));
+        return element('span', 'part fdots', element('span', '', part.text), ...part.flags.map(flag => element('span', `fdot flag-${flag}`, String(flag))));
       case 'state':
-        return element('span', 'state', element('span', `dot st-${part.state}`), part.text);
-      // Following a link or toggling the highlight builds the line again, which takes the focus from the button.
-      case 'link': {
-        const link = element('button', 'linkbtn', part.text);
-        link.addEventListener('click', () => {
-          infoEvents?.link(part.target);
-          content.focus({ preventScroll: true });
-        });
-        return link;
+        return element('span', 'part state', element('span', `dot st-${part.state}`), part.text);
+      case 'link':
+        return element('span', 'part', linkButton(part.text, part.target));
+      case 'list': {
+        const items = part.items.flatMap((item, i) => [
+          ...(i > 0 ? [strings.listSeparator] : []), ...around(item.template ?? '{0}', linkButton(item.text, item.target)),
+        ]);
+        return element('span', 'part', ...around(part.template, ...items));
       }
       case 'highlight': {
         const toggle = element('button', 'lbtn', part.text);
         toggle.addEventListener('click', () => {
           infoEvents?.highlight();
-          facts.querySelector<HTMLElement>('.lbtn')?.focus();
+          info.querySelector<HTMLElement>('.lbtn')?.focus();
         });
-        return toggle;
+        return element('span', 'part', toggle);
       }
+    }
+  };
+
+  const fill = (line: HTMLElement, words: string, ...nodes: Node[]) => {
+    line.replaceChildren(...nodes);
+    line.dataset.text = words;
+  };
+
+  const fillParts = (line: HTMLElement, parts: InfoPart[]) => {
+    const nodes = parts.flatMap((part, i) => {
+      const node = partNode(part);
+      if (i === 0) return [node];
+      const dot = element('span', 'mid', '·');
+      dot.setAttribute('aria-hidden', 'true');
+      return [dot, node];
+    });
+    fill(line, parts.map(part => partText(part, strings)).join(' · '), ...nodes);
+  };
+
+  // The status item drops the words around its setting before the title or the call is cut.
+  const fit = () => {
+    info.classList.remove('short-status');
+    if (!status.element.hidden && overflows(left)) info.classList.add('short-status');
+    for (const line of [left, line2, line3]) {
+      if (overflows(line)) line.title = line.dataset.text ?? '';
+      else line.removeAttribute('title');
     }
   };
 
@@ -178,7 +231,7 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
       }
       content.setAttribute('aria-labelledby', `tab-${active}`);
     },
-    // As with the info line, a notice is built again only when it changes, which keeps the focus on its button.
+    // As with the info bar, a notice is built again only when it changes, which keeps the focus on its button.
     showNotice(value) {
       notice.hidden = value === undefined;
       const key = JSON.stringify(value) ?? '';
@@ -186,29 +239,31 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
       shownNotice = key;
       notice.replaceChildren(...(value === undefined ? [] : noticeParts(value)));
     },
-    // Building the line again would announce it again and drop the focus from a link in it.
+    // Building the bar again would announce it again and drop the focus from a link in it.
     showInfo(value, events) {
       infoEvents = events;
-      info.hidden = value === undefined;
       const key = JSON.stringify(value) ?? '';
       if (key === shownInfo) return;
       shownInfo = key;
       clearTimeout(copiedTimer);
-      if (value === undefined) {
-        facts.replaceChildren();
-      } else if (value.kind === 'hint') {
-        facts.replaceChildren(element('span', '', value.text));
+      if (value?.kind === 'item') {
+        const { title, code } = value;
+        if (code === undefined) fill(left, title, element('span', 'what', title));
+        else fill(left, `${title} ${code}`, element('span', 'what', title), codeButton(code));
+        fillParts(line2, value.properties);
+        fillParts(line3, value.relations);
       } else {
-        const nodes: Node[] = [element('span', 'what', value.title)];
-        for (const part of value.parts) {
-          const dot = element('span', 'mid', '·');
-          dot.setAttribute('aria-hidden', 'true');
-          nodes.push(dot, partNode(part));
-        }
-        if (value.code !== undefined) nodes.push(codeButton(value.code));
-        facts.replaceChildren(...nodes);
+        if (value === undefined) fill(left, '');
+        else fill(left, value.text, element('span', 'none', value.text));
+        fill(line2, '');
+        fill(line3, '');
       }
+      fit();
     },
-    showShared: status.show,
+    showShared(shared) {
+      status.show(shared);
+      fit();
+    },
+    fit,
   };
 }

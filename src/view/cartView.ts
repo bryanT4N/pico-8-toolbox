@@ -15,7 +15,7 @@ export type LoadedCart =
   | { kind: 'notCart'; message: string }
   | { kind: 'readError'; message: string };
 
-// The webview copies only the call shown in its info line, which is far shorter.
+// The webview copies only the call shown in its info bar, which is far shorter.
 const MAX_COPY = 200;
 
 export interface CartSource {

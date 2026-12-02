@@ -1,7 +1,7 @@
 import type { HostMessage, Notice, RevealTarget, TabId, ViewData, ViewMessage, WebviewStrings } from '../view/protocol';
 import type { Info, InfoTarget } from '../view/describe';
 import { mapTile } from '../cart/memory';
-import { describeCells, describeMusic, describeSfx, describeSprites, format } from '../view/describe';
+import { describeCells, describeLabel, describeMusic, describeSfx, describeSprites, format } from '../view/describe';
 import { dropStaleSelections, openTarget, parseViewState, TabCounts, tabCounts } from '../view/viewState';
 import { fromBase64 } from './draw';
 import { LabelTab } from './label';
@@ -158,8 +158,8 @@ function infoOf({ data, memory, strings }: Shown): Info | undefined {
     case 'map': return describeCells(state.map.selection, state.map.highlight, input);
     case 'sfx': return describeSfx(state.sfx.selection, input);
     case 'music': return describeMusic(state.music.selection, input);
-    // The steps that the Label tab shows for a cart without a label leave the line nothing to add.
-    case 'label': return data.label.kind === 'none' ? undefined : { kind: 'hint', text: strings.labelHint };
+    // A label that cannot be read shows a notice, and a notice leaves the info bar empty.
+    case 'label': return data.label.kind === 'unreadable' ? undefined : describeLabel(data.label.kind, strings);
   }
 }
 
@@ -183,9 +183,13 @@ function render(): void {
   shell.showInfo(notice === undefined ? infoOf(shown) : undefined, infoEvents);
   const showsShared = notice === undefined && (state.tab === 'sprites' || state.tab === 'map');
   shell.showShared(showsShared ? shown.data.shared : undefined);
-  // The header and the info line take their height first, so that a tab fits and scrolls in the room they leave.
+  // The header and the info bar take their height first, so that a tab fits and scrolls in the room they leave.
   if (typeof view === 'function') view();
+  shell.fit();
 }
+
+// A cut line of the info bar has its words as its tooltip, and only at the width that cuts it.
+window.addEventListener('resize', () => ui?.shell.fit());
 
 // A target can come before the first show, so open only sets the state, the tab and the selection or, for a link to the
 // map, the highlight, and the next render scrolls to the selection or to the highlighted cells.
