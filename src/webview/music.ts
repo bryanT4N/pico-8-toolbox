@@ -64,7 +64,7 @@ export class MusicTab {
     this.songs.setAttribute('aria-labelledby', this.label.id);
     this.more = new PopupMenu('more', this.moreChip, index => events.select({ kind: 'song', song: this.shown + index }));
     this.more.menu.setAttribute('aria-labelledby', this.label.id);
-    this.slots = new SlotGrid(strings.tabMusic, content, pattern => events.select({ kind: 'pattern', pattern }));
+    this.slots = new SlotGrid(strings.tabMusic, this.element, content, pattern => events.select({ kind: 'pattern', pattern }));
     // A song selects every pattern of it.
     this.slots.element.setAttribute('aria-multiselectable', 'true');
     this.element.append(this.slots.element);
@@ -78,6 +78,7 @@ export class MusicTab {
   render(input: MusicTabInput): void {
     this.input = input;
     const { memory, sound } = input;
+    this.slots.layout();
     if (this.filled?.memory !== memory || this.filled.sound !== sound) {
       this.filled = { memory, sound };
       this.fillSongs(sound);
@@ -88,6 +89,7 @@ export class MusicTab {
   }
 
   dispose(): void {
+    this.slots.dispose();
     this.content.removeEventListener('keydown', this.onKey);
   }
 
@@ -157,8 +159,9 @@ export class MusicTab {
     });
   }
 
-  // The stylesheet lays out what a tile holds, .tin, by the size of the tile. The default pattern, which PICO-8 reads
-  // for a row that a cart leaves out, is empty.
+  // Every tile has its number at the top left and its flags at the top right; the stylesheet shows the sfx of its four
+  // channels under them where the tile has room for them whole. The default pattern, which PICO-8 reads for a row that a
+  // cart leaves out, is empty.
   private fill(tile: HTMLButtonElement, p: number, memory: Uint8Array, sound: SoundAnalysis): void {
     const name = format(this.strings.pattern, p), number = element('span', '', String(p));
     if (isDefaultPattern(memory, p)) {
@@ -180,7 +183,7 @@ export class MusicTab {
   }
 
   // A loop start and a loop end on the same pattern, which loop that pattern, show as the loop icon of the song chips, so
-  // that a tile shows two icons at most and every form of the tile can leave room for two.
+  // that a tile shows two icons at most, and the header row leaves room for two.
   private flagIcons({ loopStart, loopEnd, stop }: Pattern): SVGSVGElement[] {
     const { strings } = this;
     const icons: SVGSVGElement[] = [];

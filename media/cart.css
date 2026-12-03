@@ -1047,48 +1047,23 @@ canvas {
   transform: none;
 }
 
-/* All 64 slots of a sound tab show at once: the grid fills the content and turns to suit its shape. */
+/* All 64 slots of a sound tab show at once. slots.ts gives the grid the columns, the tile size and the gap that
+   slotLayout.ts takes for the room inside the padding; the grid sits at the top of the pane, in the middle across, and
+   the room that the bounds of a tile's width to its height leave stays empty. */
 .slots {
   padding: 12px;
 }
 
 .sgrid {
-  flex: 1;
-  min-height: 0;
   display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
-  grid-template-rows: repeat(8, minmax(0, 1fr));
-  gap: 6px;
+  justify-content: center;
+  align-content: start;
 }
 
-@container (max-aspect-ratio: 3/5) {
-  .sgrid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    grid-template-rows: repeat(16, minmax(0, 1fr));
-  }
-}
-
-@container (min-aspect-ratio: 3/1) {
-  .sgrid {
-    grid-template-columns: repeat(16, minmax(0, 1fr));
-    grid-template-rows: repeat(4, minmax(0, 1fr));
-  }
-}
-
-/* A tile needs 16 px of height for the line of its number and its border. The eight rows of the 8 × 8 grid, with their
-   gaps and the padding, take 194 px; in a lower content, such as the one that many songs leave at 480 × 400, the gaps
-   narrow to 3 px and the padding to 6 px, which keep the numbers whole down to 161 px. */
-@container (height < 194px) {
-  .slots {
-    padding: 6px;
-  }
-
-  .sgrid {
-    gap: 3px;
-  }
-}
-
-/* A container query can lay out what a tile holds, .tin, but not the tile itself. */
+/* One structure at every size: the header row at the top, the number at its left and the dot or the flag icons at its
+   right, and under it the body, where the tile has room for the body whole, else nothing. But for the side padding of a
+   narrow tile, the container queries only show or leave out a body or the flag icons, so that nothing moves the header
+   row. A container query can lay out what a tile holds, .tin, but not the tile itself. */
 .tile {
   container: tile / size;
   display: flex;
@@ -1125,15 +1100,26 @@ canvas {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 5px 6px 6px;
+  gap: 3px;
+  padding: 3px 6px;
+}
+
+/* A tile narrower than 46 px inside its border takes 4 px of padding at the sides, which leaves a number of two digits
+   and its dot 4 px apart in the narrowest tile, 34 px inside its border at 360 × 400. */
+@container tile (width < 46px) {
+  .tin {
+    padding-right: 4px;
+    padding-left: 4px;
+  }
 }
 
 .th {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 4px;
+  height: 14px;
   color: var(--fg2);
   font: 11px/14px var(--mono);
 }
@@ -1185,35 +1171,10 @@ canvas {
   word-break: keep-all;
 }
 
-/* A graph shows where it gets at least 32 px across, a CSS pixel a note, so that at a pixel ratio of 1 every note keeps
-   a column of its own. A tile stacks its number and dot over the graph while the graph also gets 20 px of height, in a
-   tile 44 × 49 px inside. A lower tile puts the number over its dot in a column at its left and the graph beside them
-   while the graph gets 16 px of height and the column its 26 px, in a tile 64 × 37 px inside. Any other tile shows its
-   number and dot only. */
-@container tile (37px <= height < 49px) and (width >= 64px) {
-  .sfx .tin {
-    flex-direction: row;
-    gap: 6px;
-  }
-
-  .sfx .th {
-    flex: none;
-    flex-direction: column;
-    justify-content: flex-start;
-    width: 2ch;
-  }
-}
-
-@container tile (height < 37px) or (width < 44px) or ((height < 49px) and (width < 64px)) {
-  .sfx .tin {
-    padding-top: 0;
-    padding-bottom: 0;
-  }
-
-  .sfx .th {
-    margin: auto 0;
-  }
-
+/* A graph, or a wave, shows where it gets 32 × 16 px, a CSS pixel a note across, so that at a pixel ratio of 1 every
+   note keeps a column of its own: in a tile W × H inside its border whose W leaves 32 px inside the side padding, as
+   every W from 40 px does, and whose H is at least 39 px, for the padding, the header row and the 3 px under it. */
+@container tile (width < 40px) or (height < 39px) {
   .gr, .wave {
     display: none;
   }
@@ -1283,9 +1244,9 @@ canvas {
   background: #ffccaa;
 }
 
-/* The tile of a pattern: the band of its song on top, its number with its flags, and the sfx of its four channels in
-   boxes, a muted channel's dashed and faint. The tile takes the font of its number, so that a ch in its container
-   queries is a digit. */
+/* The tile of a pattern: the band of its song along the top inside its border, the header row with its number and its
+   flags, and under it the sfx of its four channels in boxes, a muted channel's dashed and faint. The tile takes the font
+   of its number, so that a ch in its container queries is a digit. */
 .music .tile {
   position: relative;
   font: 11px/14px var(--mono);
@@ -1300,11 +1261,17 @@ canvas {
 }
 
 /* A tile shows two flag icons at most: a loop start, a loop end or both, as a loop, and a stop. An icon and the gap after
-   it shrink together, from 12 and 3 px to 8 and 1 px, so that two of them take from 27 down to 17 px. --flag-icon is the
-   size at which two fit the room that the tile's form leaves them: beside the number, the line less the 2ch of a number
-   of two digits and the 4 px gap after it; the row forms set their own. */
+   it shrink together, from 12 and 3 px to 8 and 1 px, so that two of them, 2.5 icons less 3 px, take from 27 down to
+   17 px. --flag-icon is the size at which two fit the header row beside a number of two digits and the 4 px after it:
+   the tile's width less its side padding, 2ch and 4 px. */
 .music .tin {
   --flag-icon: clamp(8px, (100cqw - 2ch - 13px) / 2.5, 12px);
+}
+
+@container tile (width < 46px) {
+  .music .tin {
+    --flag-icon: clamp(8px, (100cqw - 2ch - 9px) / 2.5, 12px);
+  }
 }
 
 .fl {
@@ -1320,10 +1287,8 @@ canvas {
 }
 
 .chs {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  display: none;
   gap: 3px;
-  margin-top: auto;
 }
 
 .ch {
@@ -1344,68 +1309,32 @@ canvas {
   color: var(--fg3);
 }
 
-/* The forms of a pattern's tile, by the room that its parts need inside its border, W × H. Its flags never change its
-   form, so every tile of a grid takes the same one. The tile has the font of its number, so that a ch here is a digit. A
-   box needs its two digits, 2 px of border and 1 px to spare, and with their 3 px gaps four boxes in a row take 8ch + 21
-   px across and two 4ch + 9 px; a row of boxes is 20 px high. The padding takes 12 px across and 11 down, the line of
-   the number 14 px and the gap under it 4 px. Two flag icons need 17 px at least: beside the number, or in the row form
-   under it, in a column max(2ch, 17px) wide at least, 30 px high and 4 px left of the boxes.
-   - Four boxes in a row under the number: W ≥ 8ch + 33 px and H ≥ 49 px. The icons keep 12 px there.
-   - Two rows of two under it: W ≥ 4ch + 21 px and 2ch + 33 px, and H ≥ 72 px.
-   - The row form, with the boxes in a row: W ≥ 8ch + 37 px and the column, H ≥ 41 px; or in two rows of two:
-     W ≥ 4ch + 25 px and the column, H ≥ 54 px.
-   - Any other tile is compact: the band and the number. */
-@container tile (height >= 54px) and (width < calc(8ch + 33px)) {
+/* The body of a pattern's tile shows only where it fits whole, by the room inside the tile's border, W × H, and the side
+   padding, 6 px, or 4 px where W < 46 px. A box needs its two digits, 2 px of border and 1 px to spare, so four boxes in
+   a row, with their 3 px gaps, take 8ch + 21 px across and two 4ch + 9 px; a row of boxes is 20 px high. Down the tile
+   the padding takes 6 px, the header row 14 px and the gap under it 3 px. The flags never change the body, so every
+   tile of a grid shows the same one.
+   - Four boxes in a row: W − 12 px ≥ 8ch + 21 px (a tile that wide has 6 px of side padding), and H ≥ 43 px.
+   - Two rows of two: W less the side padding ≥ 4ch + 9 px, and H ≥ 66 px.
+   - Otherwise no body.
+   The flag icons show where two of 8 px, the 1 px between them and the 4 px after a number of two digits fit beside it:
+   W less the side padding ≥ 2ch + 21 px. */
+@container tile (height >= 66px) and ((width >= calc(4ch + 21px)) or ((width >= calc(4ch + 17px)) and (width < 46px))) {
   .chs {
+    display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@container tile ((41px <= height < 49px) and (width >= calc(8ch + 37px + max(2ch, 17px)))) or ((54px <= height < 72px) and (width < calc(8ch + 33px))) {
-  .music .tin {
-    flex-direction: row;
-    gap: 4px;
-  }
-
-  .music .th {
-    flex: none;
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: flex-start;
-    width: max(2ch, 2.5 * var(--flag-icon) - 3px);
-  }
-
+@container tile (height >= 43px) and (width >= calc(8ch + 33px)) {
   .chs {
-    flex: 1;
-    margin: auto 0;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
-/* In the row form the column of the number and its flags takes the room that the boxes leave, as far as two icons of
-   12 px need. */
-@container tile (41px <= height < 49px) {
-  .music .tin {
-    --flag-icon: clamp(8px, (100cqw - 8ch - 34px) / 2.5, 12px);
-  }
-}
-
-@container tile (54px <= height < 72px) and (width < calc(8ch + 33px)) {
-  .music .tin {
-    --flag-icon: clamp(8px, (100cqw - 4ch - 22px) / 2.5, 12px);
-  }
-}
-
-@container tile (height < 41px) or ((height < 49px) and (width < calc(8ch + 37px + max(2ch, 17px)))) or ((height < 54px) and (width < calc(8ch + 33px))) or ((height < 72px) and (width < calc(4ch + 25px + max(2ch, 17px)))) or (width < calc(4ch + 21px)) or (width < calc(2ch + 33px)) {
-  .music .tin {
-    padding-top: 0;
-    padding-bottom: 0;
-  }
-
-  .music .th {
-    margin: auto 0;
-  }
-
-  .fl, .chs {
+@container tile (width < calc(2ch + 29px)) or ((width < calc(2ch + 33px)) and (width >= 46px)) {
+  .fl {
     display: none;
   }
 }

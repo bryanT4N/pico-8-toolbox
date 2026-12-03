@@ -3,10 +3,11 @@ import type { WebviewStrings } from '../view/protocol';
 import type { SfxFilter, ViewState } from '../view/viewState';
 import { SFX_GRAPH_COLOURS, sfxGraphMarks, sfxHeader } from '../analysis/sfx';
 import { format } from '../view/describe';
+import { SLOT_COUNT } from '../view/slotLayout';
 import { ARROW_STEPS, SFX_FILTERS } from '../view/viewState';
 import { element, icon } from './dom';
 import { paletteColour } from './draw';
-import { SLOT_COUNT, SlotGrid } from './slots';
+import { SlotGrid } from './slots';
 
 export interface SfxTabInput {
   memory: Uint8Array;
@@ -79,7 +80,7 @@ export class SfxTab {
       return { filter, button, count };
     });
 
-    this.slots = new SlotGrid(strings.tabSfx, content, sfx => events.select(sfx));
+    this.slots = new SlotGrid(strings.tabSfx, this.element, content, sfx => events.select(sfx));
     this.element.append(this.slots.element);
     content.addEventListener('keydown', this.onKey);
   }
@@ -91,6 +92,7 @@ export class SfxTab {
   render(input: SfxTabInput): void {
     this.input = input;
     const { memory, sound, state } = input;
+    this.slots.layout();
     const refill = this.filled?.memory !== memory || this.filled.sound !== sound;
     if (refill) {
       this.filled = { memory, sound };
@@ -117,10 +119,12 @@ export class SfxTab {
 
   dispose(): void {
     this.boxes.disconnect();
+    this.slots.dispose();
     this.content.removeEventListener('keydown', this.onKey);
   }
 
-  // The stylesheet lays out what a tile holds, .tin, by the size of the tile.
+  // Every tile has its number at the top left and its dot at the top right; the stylesheet shows the graph, or the wave
+  // of a waveform instrument, under them where the tile has room for it whole.
   private fill(tile: HTMLButtonElement, sfx: number, memory: Uint8Array, state: SfxState): void {
     tile.className = state === 'empty' ? 'tile empty' : 'tile';
     const label = format(this.strings.pair, format(this.strings.sfx, sfx), this.names[state]);
@@ -156,7 +160,7 @@ export class SfxTab {
       const device = entry.devicePixelContentBoxSize?.[0], box = entry.contentBoxSize[0];
       const width = device ? device.inlineSize : Math.round(box.inlineSize * devicePixelRatio);
       const height = device ? device.blockSize : Math.round(box.blockSize * devicePixelRatio);
-      // A hidden tab or a compact tile has no box, and the graph keeps what it drew.
+      // A hidden tab, or a tile with no room for its graph, has no box, and the graph keeps what it drew.
       if (width === 0 || height === 0) continue;
       target.width = width;
       target.height = height;
