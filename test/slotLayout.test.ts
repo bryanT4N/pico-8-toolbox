@@ -6,15 +6,15 @@ describe('the slot layout', () => {
   const tile = (columns: 4 | 6 | 8, width: number, height: number) => ({ columns, rows: Math.ceil(64 / columns), width, height, gap: 6 });
 
   it('lays out the rooms of the window sizes that the UI check uses', () => {
-    // A room is the window less the header (77 px below 960 px wide, 45 px from 960), the info bar (77 px) and the
-    // pane's padding (12 px a side).
+    // A room is the window less the header (77 px at every width), the info bar (77 px) and the pane's padding (12 px a
+    // side).
     assert.deepStrictEqual(layout(336, 222), tile(8, 36, 22));    // 360 × 400
     assert.deepStrictEqual(layout(456, 222), tile(8, 51, 22));    // 480 × 400
     assert.deepStrictEqual(layout(356, 1282), tile(4, 84, 67));   // 380 × 1460
     assert.deepStrictEqual(layout(716, 1282), tile(4, 174, 74));  // 740 × 1460
     assert.deepStrictEqual(layout(616, 622), tile(6, 97, 51));    // 640 × 800
-    assert.deepStrictEqual(layout(1256, 654), tile(8, 151, 76));  // 1280 × 800
-    assert.deepStrictEqual(layout(1256, 254), tile(8, 65, 26));   // 1280 × 400
+    assert.deepStrictEqual(layout(1256, 622), tile(8, 151, 72));  // 1280 × 800
+    assert.deepStrictEqual(layout(1256, 222), tile(8, 55, 22));   // 1280 × 400
     assert.deepStrictEqual(layout(456, 822), tile(4, 109, 45));   // 480 × 1000
     assert.deepStrictEqual(layout(496, 522), tile(6, 77, 42));    // 520 × 700
   });

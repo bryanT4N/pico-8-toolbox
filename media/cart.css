@@ -92,8 +92,8 @@ svg {
 }
 
 /* The header: the tabs on one row and the tools of the shown tab on a second, from the left, each a line that never
-   wraps, so that the header has one height on every tab. From 960 px across, the tools share the row of the tabs, at its
-   right. shell.ts makes the tabs and the tools smaller, step by step, until they fit their rows. */
+   wraps, at every width, so that the header has one height on every tab and the height of the content depends on the
+   height of the window alone. shell.ts makes the tabs and the tools smaller, step by step, until they fit their rows. */
 .vhead {
   flex: none;
   display: flex;
@@ -157,7 +157,7 @@ svg {
   font: 11px var(--mono);
 }
 
-/* The tools span their row where it is their own, and the menu of +N spans the tools. */
+/* The tools span their row, and the menu of +N spans the tools. */
 .tools {
   position: relative;
   display: flex;
@@ -168,19 +168,6 @@ svg {
   height: 26px;
   min-width: 0;
   max-width: 100%;
-}
-
-@media (min-width: 960px) {
-  .vhead {
-    flex-direction: row;
-    align-items: center;
-    gap: 14px;
-  }
-
-  .tools {
-    align-self: auto;
-    margin-left: auto;
-  }
 }
 
 /* Tools with nothing to act on keep their row. */
