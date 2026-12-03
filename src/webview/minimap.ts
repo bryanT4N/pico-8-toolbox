@@ -1,4 +1,5 @@
 import { clamp, element, px } from './dom';
+import { devicePixels } from './draw';
 
 // A part of the map, in fractions of its width and height.
 export interface MapPart { left: number; top: number; right: number; bottom: number }
@@ -49,9 +50,10 @@ export class Minimap {
     this.element.classList.toggle('narrow', narrow);
     this.element.classList.toggle('compact', compact);
     this.caption.hidden = compact;
-    const cell = compact ? 1 : narrow ? 1.5 : 2, canvas = this.canvas, width = Math.round(128 * cell * dpr), height = Math.round(rows * cell * dpr);
+    const cell = compact ? 1 : narrow ? 1.5 : 2, canvas = this.canvas;
     this.width = 128 * cell;
     this.height = rows * cell;
+    const { width, height } = devicePixels({ width: this.width, height: this.height }, dpr);
     canvas.style.width = px(this.width);
     canvas.style.height = px(this.height);
     if (this.painted === image && canvas.width === width && canvas.height === height) return;

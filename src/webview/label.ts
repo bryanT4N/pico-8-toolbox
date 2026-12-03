@@ -1,6 +1,5 @@
 import type { LabelData, WebviewStrings } from '../view/protocol';
 import type { ViewState, ZoomSetting } from '../view/viewState';
-import { format } from '../view/describe';
 import { zoomPercent } from '../view/zoom';
 import { element, icon, px } from './dom';
 import { fromBase64, PixelImage } from './draw';
@@ -31,12 +30,10 @@ function labelImage(indexes: Uint8Array): HTMLCanvasElement {
 // the steps that take one.
 export class LabelTab {
   readonly element = element('div', 'pane label');
-  private readonly strings: WebviewStrings;
   private readonly zoomTools: ZoomTools;
   private readonly scroller: PixelScroller;
   private readonly box = element('div', 'labelbox');
   private readonly canvas = element('canvas');
-  private readonly caption = element('span', 'labelcap');
   private readonly empty: HTMLElement;
   private readonly resize = new ResizeObserver(() => this.layout());
   private input: LabelTabInput | undefined;
@@ -44,14 +41,13 @@ export class LabelTab {
   private picture: { key: string; image: HTMLCanvasElement | HTMLImageElement } | undefined;
 
   constructor(strings: WebviewStrings, content: HTMLElement, events: LabelTabEvents) {
-    this.strings = strings;
     this.zoomTools = zoomTools(strings, {
       zoomOut: () => events.zoom(this.scroller.zoomedOut()),
       zoomIn: () => events.zoom(this.scroller.zoomedIn()),
       fit: () => events.zoom('fit'),
     });
     this.scroller = new PixelScroller(this.canvas, scroll => events.scroll(scroll));
-    this.box.append(this.canvas, this.caption);
+    this.box.append(this.canvas);
     this.scroller.element.append(this.box);
 
     const steps = [strings.labelStep1, strings.labelStep2, strings.labelStep3]
@@ -90,9 +86,10 @@ export class LabelTab {
     this.scroller.dispose();
   }
 
-  // The fit leaves room for the caption under the picture. A picture without a size yet, an image that has not loaded,
-  // shows nothing, and no zoom; the zoom keeps its room in the header, since a header of another height would resize the
-  // content, which this layout follows, inside the ResizeObserver callback that may have called it.
+  // The size of the picture is on line 1 of the info bar, so the fit takes the room of the scroller less the padding of
+  // the box. A picture without a size yet, an image that has not loaded, shows nothing, and no zoom; the zoom keeps its
+  // room in the header, since a header of another height would resize the content, which this layout follows, inside the
+  // ResizeObserver callback that may have called it.
   private layout(): void {
     const { input, picture } = this;
     if (!input || input.label.kind === 'none' || !picture || this.element.hidden) return;
@@ -102,10 +99,7 @@ export class LabelTab {
     this.zoomTools.element.classList.toggle('waiting', size.width === 0);
     if (size.width === 0) return;
     const { state, dpr } = input;
-    this.caption.textContent = format(this.strings.size, size.width, size.height);
-    const room = this.scroller.room(this.box);
-    room.height -= this.caption.getBoundingClientRect().height + parseFloat(getComputedStyle(this.box).rowGap);
-    this.scroller.layout({ zoom: state.zoom, room, size, dpr, scroll: state.scroll }, scale => {
+    this.scroller.layout({ zoom: state.zoom, room: this.scroller.room(this.box), size, dpr, scroll: state.scroll }, scale => {
       this.zoomTools.show(zoomPercent(this.scroller.zoom, dpr), state.zoom === 'fit');
       this.draw(image, size.width, size.height);
       this.canvas.style.width = px(size.width * scale);

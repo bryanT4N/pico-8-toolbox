@@ -5,7 +5,7 @@ import { format } from '../view/describe';
 import { ARROW_STEPS, clampCell, cornersRect, growSelection, moveSelection, rectCorners, selectionCorners } from '../view/viewState';
 import { MAP_LEVELS, mapFitLevel, nearestLevel, zoomPercent } from '../view/zoom';
 import { clamp, element, px } from './dom';
-import { ringWidth, scrollBoxIntoView, ScrollSaver, scrollToOffset, themeColour } from './draw';
+import { devicePixels, ringWidth, scrollBoxIntoView, ScrollSaver, scrollToOffset, themeColour } from './draw';
 import {
   cellsInView, dimCells, drawCells, drawGrid, drawHover, drawRulers, drawSelection, highlightCells, mapImage, RulerStyle,
 } from './mapDraw';
@@ -223,17 +223,15 @@ export class MapTab {
     };
   }
 
-  // Each canvas covers its box in whole device pixels. The view canvas, as large as the viewport, shows them at its CSS
-  // size, so that a PICO-8 pixel covers whole device pixels on screen.
+  // Each canvas has the whole device pixels of its box, so that a ruler, which shares a side with the viewport, has as
+  // many along it as the view canvas. The view canvas shows them at its CSS size, so that a PICO-8 pixel covers whole
+  // device pixels on screen.
   private sizeCanvases(dpr: number): void {
-    const box = this.viewport.getBoundingClientRect(), canvas = this.canvas;
-    resize(canvas, Math.floor(box.width * dpr), Math.floor(box.height * dpr));
+    const canvas = this.canvas;
+    resize(canvas, devicePixels(this.viewport.getBoundingClientRect(), dpr));
     canvas.style.width = px(canvas.width / dpr);
     canvas.style.height = px(canvas.height / dpr);
-    for (const ruler of [this.columnRuler, this.rowRuler]) {
-      const r = ruler.getBoundingClientRect();
-      resize(ruler, Math.round(r.width * dpr), Math.round(r.height * dpr));
-    }
+    for (const ruler of [this.columnRuler, this.rowRuler]) resize(ruler, devicePixels(ruler.getBoundingClientRect(), dpr));
   }
 
   private schedule(): void {
@@ -500,7 +498,7 @@ export class MapTab {
 }
 
 // Setting the size clears a canvas, even to the same size.
-function resize(canvas: HTMLCanvasElement, width: number, height: number): void {
+function resize(canvas: HTMLCanvasElement, { width, height }: { width: number; height: number }): void {
   if (canvas.width !== width) canvas.width = width;
   if (canvas.height !== height) canvas.height = height;
 }

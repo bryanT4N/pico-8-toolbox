@@ -61,6 +61,11 @@ export function selectionRing(context: CanvasRenderingContext2D, box: Rect, boun
   frame(context, left, top, right - left, bottom - top, ring);
 }
 
+// The whole device pixels that a box of CSS px holds, so that a canvas of this size has no more pixels than its box.
+export function devicePixels(box: { width: number; height: number }, dpr: number): { width: number; height: number } {
+  return { width: Math.floor(box.width * dpr), height: Math.floor(box.height * dpr) };
+}
+
 export function fromBase64(text: string): Uint8Array {
   const binary = atob(text);
   const bytes = new Uint8Array(binary.length);

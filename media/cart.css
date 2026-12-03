@@ -817,9 +817,12 @@ canvas {
   display: none;
 }
 
-/* The paddings hold the numbers of the columns and the rows; sprites.ts fits the sheet in what the content leaves. */
+/* The paddings hold the numbers of the columns and the rows; sprites.ts fits the sheet in what the content leaves. The
+   sheet sits at the top, in the middle across. Its box keeps the height of the sheet: stretched to the height of the
+   view, it would let a sheet zoomed past Fit overflow it. */
 .sheetbox {
-  margin: auto;
+  align-self: flex-start;
+  margin: 0 auto;
   padding: 26px 20px 18px 44px;
 }
 
@@ -1331,23 +1334,16 @@ canvas {
   background: var(--well);
 }
 
-/* label.ts fits the label in what the content leaves around it: the padding, the gap and the caption. */
+/* label.ts fits the label in what the content leaves around it, the padding. The label sits at the top, in the middle
+   across, as the sprite sheet does, and its box keeps the height of the label for the same reason. */
 .labelbox {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  margin: auto;
+  align-self: flex-start;
+  margin: 0 auto;
   padding: 20px;
 }
 
 .labelbox canvas {
   box-shadow: 0 0 0 1px var(--line2), 0 12px 32px var(--shadow);
-}
-
-.labelcap {
-  color: var(--fg2);
-  font: 12px var(--mono);
 }
 
 /* The zoom of a label whose image has not loaded keeps its room in the header; label.ts says why. */
