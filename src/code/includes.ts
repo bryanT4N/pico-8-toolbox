@@ -69,6 +69,10 @@ function fileName(written: string): string {
   return colon < 0 ? name : name.slice(0, colon);
 }
 
+// PICO-8 0.2.7 opens no file for a name that starts with /, ends with / or \, or has a character outside ASCII, whatever
+// is on the disk, and PICO-8-LS reads such a name in the same way.
+const opens = (name: string) => !name.startsWith('/') && !/[\\/]$/.test(name) && !/[^\0-\x7f]/.test(name);
+
 export function includeNames(cartText: string): string[] {
   // Every #include line holds this text, and a search for it costs far less than reading the cart, which a lookup of
   // includers does for every cart in a folder.
@@ -86,7 +90,7 @@ export function includeNames(cartText: string): string[] {
     // PICO-8 0.2.7 takes the rest of an #include line as the name, so the scan goes on at the end of the line.
     at = lineEnd(code, hash);
     const name = fileName(code.slice(nameStart, at));
-    if (name !== '') names.push(name);
+    if (name !== '' && opens(name)) names.push(name);
   }
   return names;
 }
@@ -104,9 +108,11 @@ export function includedFiles(cartPath: string, cartText: string, platform: Node
   return includeNames(cartText).map(name => fileInFolderOf(cartPath, name, platform));
 }
 
-// The file that an #include line of the cart names, from the name as written on the line.
-export function includedFile(cartPath: string, written: string, platform: NodeJS.Platform): string {
-  return fileInFolderOf(cartPath, fileName(written), platform);
+// The file that an #include line of the cart names, from the name as written on the line; undefined for a name that
+// PICO-8 does not open.
+export function includedFile(cartPath: string, written: string, platform: NodeJS.Platform): string | undefined {
+  const name = fileName(written);
+  return opens(name) ? fileInFolderOf(cartPath, name, platform) : undefined;
 }
 
 export function pathKey(file: string, platform: NodeJS.Platform): string {

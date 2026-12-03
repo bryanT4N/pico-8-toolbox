@@ -124,10 +124,13 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
   };
 
   // The files of the code after the cart, which the view follows as they are saved, and the file of each #include that
-  // PICO-8-LS did not paste in, which can be created later.
+  // PICO-8-LS did not paste in, which can be created later, unless PICO-8 opens no file for its name.
   const filesOf = (answer: CartCode) => new Set([
     ...answer.files.slice(1).map(file => vscode.Uri.parse(file.uri).fsPath),
-    ...answer.incomplete.flatMap(entry => (entry.kind === 'missing-include' ? [includedFile(source.uri.fsPath, entry.name, process.platform)] : [])),
+    ...answer.incomplete.flatMap(entry => {
+      const file = entry.kind === 'missing-include' ? includedFile(source.uri.fsPath, entry.name, process.platform) : undefined;
+      return file === undefined ? [] : [file];
+    }),
   ].map(file => pathKey(file, process.platform)));
 
   // PICO-8-LS does not read the code of a .p8.png. Only the latest answer applies.
