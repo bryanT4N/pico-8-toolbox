@@ -206,7 +206,7 @@ const vscode = {
       return { uri: stubUri(folder), name: folder.slice(folder.lastIndexOf('/') + 1), index };
     },
     // As VS Code gives it for a single folder: the path in the workspace folder that holds it, with forward slashes,
-    // or else the path as it is. A workspace folder itself is not inside one.
+    // or else the path as it is, which it also gives for a workspace folder itself.
     asRelativePath: (pathOrUri: string | StubUri) => {
       const fsPath = typeof pathOrUri === 'string' ? pathOrUri : pathOrUri.fsPath;
       const slashed = fsPath.replace(/\\/g, '/');

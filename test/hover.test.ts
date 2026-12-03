@@ -336,6 +336,11 @@ describe('the carts of a .lua with PICO-8-LS', () => {
     await openCartView(uriOf(lua), new RecentCarts());
     assert.deepEqual(offered(), [[['main.p8', 'demo'], ['main.p8', 'game']]]);
   });
+  it('describes a cart at the root of a workspace folder by the name of that folder', async () => {
+    answering(async () => ['file:///ws/game/main.p8', 'file:///ws/main.p8']);
+    await openCartView(uriOf(textDocument('/ws/lib/util.lua', 'spr(1)\n')), new RecentCarts());
+    assert.deepEqual(offered(), [[['main.p8', 'game'], ['main.p8', 'ws']]]);
+  });
   it('falls back to the carts of the folder when the request to PICO-8-LS fails', async () => {
     answering(async () => { throw new Error('the server is restarting'); });
     assert.equal(shown((await hoverAt(lua, 0, 4))!).at(-2), 'Cart: side.p8');
