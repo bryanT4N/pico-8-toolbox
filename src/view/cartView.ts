@@ -136,13 +136,8 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
     const request = ++asked;
     decision = lsCartCode(source.uri).then(answer => {
       if (disposed || request !== asked) return;
-      // A request that fails keeps the files, so that the next save of one of them asks again. An answer with a file
-      // that VS Code cannot parse counts as no answer, as an answer of another shape does.
-      try {
-        if (answer !== undefined) codeFiles = filesOf(answer);
-      } catch {
-        answer = undefined;
-      }
+      // A request that fails keeps the files, so that the next save of one of them asks again.
+      if (answer !== undefined) codeFiles = filesOf(answer);
       const last = fromCode;
       fromCode = decideShared(answer, fromCode);
       if (fromCode !== last) void send();

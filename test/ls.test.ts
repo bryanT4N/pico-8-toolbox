@@ -2,7 +2,7 @@
 import { installLs, resetHost } from './vscodeStub';
 import * as assert from 'assert';
 import * as vscode from 'vscode';
-import { lsCartCode, lsCartsIncluding } from '../src/code/ls';
+import { Call, lsCartCode, lsCartsIncluding } from '../src/code/ls';
 import { codeOf, lsApi } from './helpers';
 
 describe('PICO-8-LS', () => {
@@ -37,6 +37,17 @@ describe('PICO-8-LS', () => {
     }
     installLs(lsApi({ cartCode: async () => { throw new Error('the server is restarting'); } }));
     assert.equal(await lsCartCode(vscode.Uri.file('/ws/a.p8')), undefined);
+  });
+  it('gives no answer when an answer holds a file that VS Code cannot parse or that is not a file URI', async () => {
+    const call: Call = { name: 'spr', file: 'untitled:Untitled-1', range: RANGE, certain: true, args: [] };
+    for (const answer of [codeOf(['file:///ws/a.p8', 'a b:x']), codeOf(['file:///ws/a.p8'], [call])]) {
+      installLs(lsApi({ cartCode: async () => answer }));
+      assert.equal(await lsCartCode(vscode.Uri.file('/ws/a.p8')), undefined, JSON.stringify(answer));
+    }
+    for (const answer of [['file:///ws/a.p8', 'a b:x'], ['untitled:Untitled-1']]) {
+      installLs(lsApi({ cartsIncluding: async () => answer }));
+      assert.equal(await lsCartsIncluding(lua), undefined, JSON.stringify(answer));
+    }
   });
   it('gives the cart code of the declared shape as it is', async () => {
     const code = codeOf(['file:///ws/a.p8'], [{ name: 'spr', file: 'file:///ws/a.p8', range: RANGE, certain: true, args: [{ range: RANGE, value: 1 }] }]);

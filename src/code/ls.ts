@@ -72,6 +72,22 @@ export function isCartCode(value: unknown): value is CartCode {
     && isArrayOf(value.files, isCodeFile) && isArrayOf(value.calls, isCall);
 }
 
+// The Toolbox reads every file of an answer as a path, so an answer with a file that is not a file URI, or that VS Code
+// cannot parse, is one of another shape.
+function isFileUri(value: string): boolean {
+  try {
+    return vscode.Uri.parse(value).scheme === 'file';
+  } catch {
+    return false;
+  }
+}
+
+const filesOfCode = (code: CartCode): string[] => [
+  ...code.files.flatMap(file => [file.uri, ...file.carts]),
+  ...code.calls.map(call => call.file),
+  ...code.incomplete.flatMap(entry => (entry.kind === 'not-read' ? [] : [entry.file])),
+];
+
 // A later version of the interface only adds to it, so any version from 1 on serves.
 const isApi = (value: unknown): value is Pico8LsApi => isObject(value) && isNumber(value.apiVersion) && value.apiVersion >= 1
   && typeof value.cartCode === 'function' && typeof value.cartsIncluding === 'function';
@@ -95,7 +111,7 @@ export async function lsCartsIncluding(file: vscode.Uri): Promise<string[] | und
   if (ls === undefined) return undefined;
   try {
     const answer = await ls.cartsIncluding(file.toString());
-    return isArrayOf(answer, isString) ? answer.map(uri => vscode.Uri.parse(uri).fsPath) : undefined;
+    return isArrayOf(answer, isString) && answer.every(isFileUri) ? answer.map(uri => vscode.Uri.parse(uri).fsPath) : undefined;
   } catch {
     return undefined;
   }
@@ -107,7 +123,7 @@ export async function lsCartCode(cart: vscode.Uri): Promise<CartCode | undefined
   if (ls === undefined) return undefined;
   try {
     const answer = await ls.cartCode(cart.toString());
-    return isCartCode(answer) ? answer : undefined;
+    return isCartCode(answer) && filesOfCode(answer).every(isFileUri) ? answer : undefined;
   } catch {
     return undefined;
   }
