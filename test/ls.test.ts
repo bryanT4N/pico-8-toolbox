@@ -29,10 +29,14 @@ describe('PICO-8-LS', () => {
       installLs(lsApi({ cartsIncluding }));
       assert.equal(await lsCartsIncluding(lua), undefined);
     }
-    for (const answer of [{ complete: true }, { ...codeOf([]), calls: [{ name: 'print' }] }, { ...codeOf([]), files: [{ uri: 1 }] }]) {
+    for (const answer of [{ complete: true }, { ...codeOf([]), calls: [{ name: 'print' }] }, { ...codeOf([]), files: [{ uri: 1 }] },
+      { ...codeOf([]), complete: false, incomplete: [{ kind: 'missing-include', file: 'file:///ws/a.p8', range: RANGE }] },
+      { ...codeOf([]), files: [{ uri: 'file:///ws/a.p8', version: '1', carts: ['file:///ws/a.p8'] }] }]) {
       installLs(lsApi({ cartCode: async () => answer }));
-      assert.equal(await lsCartCode(vscode.Uri.file('/ws/a.p8')), undefined);
+      assert.equal(await lsCartCode(vscode.Uri.file('/ws/a.p8')), undefined, JSON.stringify(answer));
     }
+    installLs(lsApi({ cartCode: async () => { throw new Error('the server is restarting'); } }));
+    assert.equal(await lsCartCode(vscode.Uri.file('/ws/a.p8')), undefined);
   });
   it('gives the cart code of the declared shape as it is', async () => {
     const code = codeOf(['file:///ws/a.p8'], [{ name: 'spr', file: 'file:///ws/a.p8', range: RANGE, certain: true, args: [{ range: RANGE, value: 1 }] }]);

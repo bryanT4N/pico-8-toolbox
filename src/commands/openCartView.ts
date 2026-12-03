@@ -45,19 +45,19 @@ export async function includersOf(file: vscode.Uri): Promise<{ carts: string[]; 
   return { carts, byLs: false };
 }
 
-// Carts of the same name can include the file from several folders, so a cart outside the folder of the file is shown
-// with its path in the workspace, as Quick Open shows the folder of a file.
-export function inFolderOf(file: vscode.Uri, cart: string): boolean {
-  return pathKey(path.dirname(cart), process.platform) === pathKey(path.dirname(file.fsPath), process.platform);
-}
-
-// The folder of a cart in the list: its folder in the workspace, the name of the workspace folder for a cart at its
-// root, and the whole folder for a cart outside the workspace.
-function folderOf(cart: string): string {
+// The name of a cart that includes the file, for the list and the hover. Carts of the same name can include the file
+// from several folders, so a cart outside the folder of the file is named with a folder, as Quick Open shows the folder
+// of a file: its folder in the workspace, the name of the workspace folder for a cart at its root, or its whole folder
+// outside the workspace. full: the folder and the name together.
+export function includerName(file: vscode.Uri, cart: string): { name: string; folder?: string; full: string } {
+  const name = path.basename(cart);
+  const inFolder = pathKey(path.dirname(cart), process.platform) === pathKey(path.dirname(file.fsPath), process.platform);
+  if (inFolder) return { name, full: name };
   const root = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(cart));
-  if (root === undefined) return path.dirname(cart);
-  const folder = path.posix.dirname(vscode.workspace.asRelativePath(cart));
-  return folder === '.' ? root.name : folder;
+  if (root === undefined) return { name, folder: path.dirname(cart), full: cart };
+  const inWorkspace = path.posix.dirname(vscode.workspace.asRelativePath(cart));
+  const folder = inWorkspace === '.' ? root.name : inWorkspace;
+  return { name, folder, full: `${folder}/${name}` };
 }
 
 // The carts viewed most recently come first, the others after them in their own order.
@@ -84,11 +84,10 @@ export async function chooseIncluder(file: vscode.Uri, recent: RecentCarts): Pro
   }
   const cart = includers.length === 1
     ? includers[0]
-    : (await vscode.window.showQuickPick(includers.map(includer => ({
-      label: path.basename(includer),
-      description: inFolderOf(file, includer) ? undefined : folderOf(includer),
-      includer,
-    })), { placeHolder: vscode.l10n.t('Select a cart that includes {0}', name) }))?.includer;
+    : (await vscode.window.showQuickPick(includers.map(includer => {
+      const { name: label, folder: description } = includerName(file, includer);
+      return { label, description, includer };
+    }), { placeHolder: vscode.l10n.t('Select a cart that includes {0}', name) }))?.includer;
   return cart === undefined ? undefined : vscode.Uri.file(cart);
 }
 

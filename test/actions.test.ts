@@ -163,6 +163,15 @@ describe('PICO-8 actions', () => {
       await actionsWith().run({ uri: fileUri(cart), format: 'p8' });
       assert.deepEqual(said(), [['warning', 'lib.lua has unsaved changes.', 'Save All and Run'], ['warning', 'main.lua has unsaved changes.', 'Save All and Run']]);
     });
+    it('does not wait for PICO-8-LS when no file has unsaved changes', async () => {
+      const cart = copy('basic.p8');
+      host.documents = [textDocument(cart, fs.readFileSync(cart, 'latin1'), false, [])];
+      // As PICO-8-LS does before the end of its first scan.
+      installLs(lsApi({ cartCode: () => new Promise(() => undefined) }));
+      await actionsWith().run({ uri: fileUri(cart), format: 'p8' });
+      assert.deepEqual([spawned.map(s => s.args), host.notifications], [[[FAKE, '-run', cart]], []]);
+      await ranWith(dir);
+    });
     it('reports a PICO-8 that cannot be started', async () => {
       host.settings.set(SETTING, fixture('basic.p8'));
       await actionsWith().run({ uri: fileUri(copy('basic.p8')), format: 'p8' });

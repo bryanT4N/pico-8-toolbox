@@ -3,7 +3,7 @@ import * as vscode from 'vscode';
 import { readP8 } from '../cart/p8';
 import { callAt } from '../code/calls';
 import { chooseCart } from '../code/includes';
-import { inFolderOf, includersOf, readText } from '../commands/openCartView';
+import { includerName, includersOf, readText } from '../commands/openCartView';
 import { SHOW_IN_CART_VIEW } from '../commands/showInCartView';
 import { RecentCarts } from '../view/recent';
 import { SharedRegionStore } from '../view/sharedRegion';
@@ -74,8 +74,8 @@ export class CartHoverProvider implements vscode.HoverProvider {
     return new vscode.Hover(hoverMarkdown(preview, cart), new vscode.Range(position.line, call.start, position.line, call.end));
   }
 
-  // A .lua file has no data of its own: its previews come from a cart that includes it, which is named by its path in
-  // the workspace when it is in another folder.
+  // A .lua file has no data of its own: its previews come from a cart that includes it, which is named with its folder
+  // when it is in another folder, as in the list of Open Cart View.
   private async cartOf(document: vscode.TextDocument): Promise<HoverCart | undefined> {
     const uri = document.uri;
     if (path.posix.extname(uri.path).toLowerCase() !== '.lua') {
@@ -84,7 +84,6 @@ export class CartHoverProvider implements vscode.HoverProvider {
     if (uri.scheme !== 'file') return undefined;
     const file = chooseCart((await includersOf(uri)).carts, this.recent.list(), process.platform);
     if (file === undefined) return undefined;
-    const name = inFolderOf(uri, file) ? path.basename(file) : vscode.workspace.asRelativePath(file);
-    return { uri: vscode.Uri.file(file), text: await readText(file), name, included: true };
+    return { uri: vscode.Uri.file(file), text: await readText(file), name: includerName(uri, file).full, included: true };
   }
 }

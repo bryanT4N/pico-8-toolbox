@@ -248,9 +248,11 @@ export class Pico8Actions {
   // PICO-8 reads the cart and the files it includes from the disk.
   private async saveChanges(cart: Pick<CartSource, 'uri' | 'format'>, action: string): Promise<boolean> {
     if (cart.format !== 'p8') return true;
+    const dirty = vscode.workspace.textDocuments.filter(document => document.isDirty && document.uri.scheme === 'file');
+    // With no unsaved file, the answer of PICO-8-LS, which can wait for its first scan, would change nothing.
+    if (dirty.length === 0) return true;
     const files = new Set([cart.uri.fsPath, ...await this.codeFiles(cart.uri)].map(file => pathKey(file, this.platform)));
-    const unsaved = vscode.workspace.textDocuments.filter(document =>
-      document.isDirty && document.uri.scheme === 'file' && files.has(pathKey(document.uri.fsPath, this.platform)));
+    const unsaved = dirty.filter(document => files.has(pathKey(document.uri.fsPath, this.platform)));
     if (unsaved.length === 0) return true;
     const names = listed(unsaved.map(document => fileName(document.uri)));
     const message = unsaved.length === 1 ? vscode.l10n.t('{0} has unsaved changes.', names) : vscode.l10n.t('{0} have unsaved changes.', names);

@@ -304,6 +304,7 @@ describe('the carts of a .lua with PICO-8-LS', () => {
   const opened = () => host.executed.map(([command, uri]) => [command, String(uri)]);
   const answering = (cartsIncluding: () => Promise<string[]>) => installLs(lsApi({ cartsIncluding }));
   const offered = () => host.quickPicks.map(({ items }) => (items as { label: string; description?: string }[]).map(item => [item.label, item.description]));
+  const cartLine = async (document: ReturnType<typeof textDocument>, recent: RecentCarts) => shown((await hoverAt(document, 0, 4, { recent }))!).at(-2);
   beforeEach(() => {
     host.workspaceFolders = ['/ws'];
     disk.set('file:///ws/game/main.p8', including('../lib/game.lua'));
@@ -326,9 +327,21 @@ describe('the carts of a .lua with PICO-8-LS', () => {
   });
   it('on a .lua outside the workspace, offers the carts of its folder with those PICO-8-LS names', async () => {
     disk.set('file:///loose/a.p8', including('game.lua'));
+    disk.set('file:///elsewhere/b.p8', including('../loose/game.lua'));
     answering(async () => ['file:///elsewhere/b.p8']);
-    await openCartView(uriOf(textDocument('/loose/game.lua', 'spr(1)\n')), new RecentCarts());
+    const loose = textDocument('/loose/game.lua', 'spr(1)\n');
+    const recent = new RecentCarts();
+    await openCartView(uriOf(loose), recent);
     // The folder of b.p8 is outside the workspace, so its path stays whole.
+    assert.deepEqual(offered(), [[['a.p8', undefined], ['b.p8', '/elsewhere']]]);
+    assert.equal(await cartLine(loose, recent), 'Cart: a.p8');
+    recent.touch('/elsewhere/b.p8');
+    assert.equal(await cartLine(loose, recent), 'Cart: /elsewhere/b.p8');
+  });
+  it('lists a cart of the folder of a .lua outside the workspace once when PICO-8-LS names it too', async () => {
+    disk.set('file:///loose/a.p8', including('game.lua'));
+    answering(async () => ['file:///elsewhere/b.p8', 'file:///loose/a.p8']);
+    await openCartView(uriOf(textDocument('/loose/game.lua', 'spr(1)\n')), new RecentCarts());
     assert.deepEqual(offered(), [[['a.p8', undefined], ['b.p8', '/elsewhere']]]);
   });
   it('tells apart carts of the same name in other folders by their folder in the workspace', async () => {
@@ -337,9 +350,17 @@ describe('the carts of a .lua with PICO-8-LS', () => {
     assert.deepEqual(offered(), [[['main.p8', 'demo'], ['main.p8', 'game']]]);
   });
   it('describes a cart at the root of a workspace folder by the name of that folder', async () => {
-    answering(async () => ['file:///ws/game/main.p8', 'file:///ws/main.p8']);
-    await openCartView(uriOf(textDocument('/ws/lib/util.lua', 'spr(1)\n')), new RecentCarts());
-    assert.deepEqual(offered(), [[['main.p8', 'game'], ['main.p8', 'ws']]]);
+    disk.set('file:///ws/lib/main.p8', including('util.lua'));
+    disk.set('file:///ws/main.p8', including('lib/util.lua'));
+    answering(async () => ['file:///ws/game/main.p8', 'file:///ws/lib/main.p8', 'file:///ws/main.p8']);
+    const util = textDocument('/ws/lib/util.lua', 'spr(1)\n');
+    const recent = new RecentCarts();
+    await openCartView(uriOf(util), recent);
+    assert.deepEqual(offered(), [[['main.p8', 'game'], ['main.p8', undefined], ['main.p8', 'ws']]]);
+    recent.touch('/ws/lib/main.p8');
+    assert.equal(await cartLine(util, recent), 'Cart: main.p8');
+    recent.touch('/ws/main.p8');
+    assert.equal(await cartLine(util, recent), 'Cart: ws/main.p8');
   });
   it('falls back to the carts of the folder when the request to PICO-8-LS fails', async () => {
     answering(async () => { throw new Error('the server is restarting'); });
