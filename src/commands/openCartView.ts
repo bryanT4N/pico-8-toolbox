@@ -26,12 +26,13 @@ export async function readText(fsPath: string): Promise<string> {
 }
 
 // PICO-8-LS names the carts that its scan of the workspace folders reads and those open in VS Code, and the scan leaves
-// out the files that files.exclude hides and those in a folder whose name starts with a dot. So for a file in the
-// workspace folders, the carts are those PICO-8-LS names, then those of the file's folder that include it, found as
-// without PICO-8-LS, that it does not name. For a file outside them, those of its folder come first, as without
-// PICO-8-LS, then the others PICO-8-LS names. Each group keeps its own order, and a cart is listed once. byLs: PICO-8-LS
-// answered for a file in the workspace, so the carts were sought in all of it. showWait: a long wait for PICO-8-LS shows
-// a notification, which a command needs and the hover, which VS Code shows as loading, does not.
+// out the files that files.exclude hides and those in a folder inside a workspace folder whose name starts with a dot.
+// So for a file in the workspace folders, the carts are those PICO-8-LS names, then those of the file's folder that
+// include it, found as without PICO-8-LS, that it does not name. For a file outside them, those of its folder come
+// first, as without PICO-8-LS, then the others PICO-8-LS names. Each group keeps its own order, and a cart is listed
+// once. byLs: PICO-8-LS answered for a file in the workspace, so the carts were sought in the folders that it reads and
+// in the file's own folder. showWait: a long wait for PICO-8-LS shows a notification, which a command needs and the
+// hover, which VS Code shows as loading, does not.
 export async function includersOf(file: vscode.Uri, options: { showWait?: boolean } = {}): Promise<{ carts: string[]; byLs: boolean }> {
   const asked = lsCartsIncluding(file);
   const [answer, inFolder] = await Promise.all([

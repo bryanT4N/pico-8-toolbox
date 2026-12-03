@@ -326,7 +326,8 @@ describe('the carts of a .lua with PICO-8-LS', () => {
     assert.equal(await hoverAt(lua, 0, 4), undefined);
   });
   it('in the workspace, adds the carts of the folder of the .lua that include it, as one in a folder that PICO-8-LS does not read', async () => {
-    // PICO-8-LS does not read a folder that files.exclude hides or whose name starts with a dot.
+    // PICO-8-LS does not read a folder that files.exclude hides, nor a folder inside a workspace folder whose name starts
+    // with a dot.
     disk.set('file:///ws/lib/side.p8', including('game.lua'));
     answering(async () => []);
     assert.equal(await cartLine(lua, new RecentCarts()), 'Cart: side.p8');
