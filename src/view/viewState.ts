@@ -167,9 +167,9 @@ export function openTarget(state: ViewState, target: InfoTarget | RevealTarget):
   }
 }
 
-// A new setting of the shared region, a shorter map or fewer songs can leave a saved selection on something the cart
-// no longer shows, and describe would read past the end of the analysis. A section that cannot be read has no analysis
-// to check its selections against, and keeps them.
+// A new shared region, from the setting or from the code, a shorter map or fewer songs can leave a saved selection on
+// something the cart no longer shows, and describe would read past the end of the analysis. A section that cannot be
+// read has no analysis to check its selections against, and keeps them.
 export function dropStaleSelections(state: ViewState, { graphics, sound }: CartAnalysis, shared: SharedRegion): void {
   const { sprites, map, music } = state;
   if (music.selection?.kind === 'song' && sound && music.selection.song >= sound.songs.length) music.selection = undefined;

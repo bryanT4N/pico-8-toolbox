@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import * as p8Module from '../src/cart/p8';
-import { chooseCart, findIncluders, includedFiles, includeNames, includesFile } from '../src/code/includes';
+import { chooseCart, findIncluders, includedFile, includedFiles, includeNames, includesFile } from '../src/code/includes';
 import { cartText } from './helpers';
 
 describe('includes', () => {
@@ -16,6 +16,11 @@ describe('includes', () => {
     assert.deepEqual(includedFiles('C:\\g\\main.p8', text, 'win32'), ['C:\\g\\lib.lua', 'C:\\g\\top.lua', 'C:\\g\\a\\b\\c.lua']);
     const posix = cartText([['__lua__', ['#include sub/../lib.lua', '#include a/b/c.lua:1']]]);
     assert.deepEqual(includedFiles('/g/main.p8', posix, 'linux'), ['/g/lib.lua', '/g/a/b/c.lua']);
+  });
+  it('resolves the file of an #include name as written on its line, as it resolves the names of the cart', () => {
+    assert.deepEqual(['sub/../lib.lua', '\\top.lua', ' a\\b/c.lua:1\x0b'].map(name => includedFile('C:\\g\\main.p8', name, 'win32')),
+      ['C:\\g\\lib.lua', 'C:\\g\\top.lua', 'C:\\g\\a\\b\\c.lua']);
+    assert.equal(includedFile('/g/main.p8', 'enemies.lua:2', 'linux'), '/g/enemies.lua');
   });
   it('compares paths as the platform does', () => {
     assert.equal(includesFile('C:\\g\\main.p8', cart, 'C:\\G\\LIB.lua', 'win32'), true);

@@ -6,7 +6,7 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import type * as vscode from 'vscode';
 import { Cart, SharedRegion } from '../src/cart/cart';
-import type { Call, CallName, CartCode } from '../src/code/ls';
+import type { Call, CallName, CartCode, Incomplete } from '../src/code/ls';
 import { exportCommand, showCodeCommand } from '../src/commands/cartCommands';
 import type { ExportFormat } from '../src/pico8/export';
 import { CartSource, CartViewDeps, LoadedCart, showCartView } from '../src/view/cartView';
@@ -245,6 +245,42 @@ describe('the shared memory from the code', () => {
     open(cartLoad, memento().state, { format: 'p8png' });
     await flush();
     assert.deepEqual([sharedOf(without.posted), asked], [[['undecided', 'undecided', undefined]], 0]);
+  });
+  it('waits for an answer that comes within 300 ms, and posts the first view once', async () => {
+    installLs(lsApi({ cartCode: () => delay(100).then(() => codeOf([uri.toString()], [mapCall])) }));
+    const view = open(cartLoad, memento().state);
+    await delay(150);
+    assert.deepEqual(sharedOf(view.posted), [['map', 'undecided', 'map']]);
+  });
+  it('takes only the latest answer when an earlier one comes after it', async () => {
+    const answers: ((code: CartCode) => void)[] = [];
+    installLs(lsApi({ cartCode: () => new Promise<CartCode>(resolve => { answers.push(resolve); }) }));
+    const view = open(cartLoad, memento().state);
+    view.change();
+    await flush();
+    answers[1](codeOf([uri.toString()], [sprCall]));
+    await flush();
+    answers[0](codeOf([uri.toString()], [mapCall]));
+    await flush();
+    assert.deepEqual([answers.length, sharedOf(view.posted).at(-1)], [2, ['sprites', 'undecided', 'sprites']]);
+  });
+  it('decides again when the file of an #include that PICO-8-LS did not paste in is saved', async () => {
+    let asked = 0;
+    const missing: Incomplete = { kind: 'missing-include', file: uri.toString(), range: RANGE, name: 'enemies.lua' };
+    installLs(lsApi({
+      cartCode: async () => (++asked === 1 ? codeOf([uri.toString()], [], [missing]) : codeOf([uri.toString(), 'file:///carts/enemies.lua'], [mapCall])),
+    }));
+    const view = open(cartLoad, memento().state);
+    await flush();
+    host.saved.fire(textDocument(stubUri('/carts/enemies.lua'), ''));
+    await flush();
+    assert.deepEqual([asked, sharedOf(view.posted)], [2, [['undecided', 'undecided', undefined], ['map', 'undecided', 'map']]]);
+  });
+  it('takes an answer with a file that VS Code cannot parse as no answer, and posts the first view', async () => {
+    installLs(lsApi({ cartCode: async () => codeOf([uri.toString(), 'a b:x'], [mapCall]) }));
+    let view: ReturnType<typeof open> | undefined;
+    const rejected = await unhandledDuring(() => { view = open(cartLoad, memento().state); });
+    assert.deepEqual([rejected, sharedOf(view!.posted)], [[], [['undecided', 'undecided', undefined]]]);
   });
 });
 

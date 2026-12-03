@@ -1,8 +1,8 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { Cart, CodeRegion, isSharedRegion } from '../cart/cart';
-import { pathKey } from '../code/includes';
-import { lsCartCode } from '../code/ls';
+import { includedFile, pathKey } from '../code/includes';
+import { CartCode, lsCartCode } from '../code/ls';
 import { decideShared } from '../code/sharedFromCode';
 import type { Pico8Actions } from '../pico8/actions';
 import { cartViewHtml } from './html';
@@ -78,8 +78,8 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
   let answeringReady = false;
   let disposed = false;
   let latest = 0;
-  // The shared memory from the code, the files of the last answer of PICO-8-LS after the cart, by pathKey, and the
-  // pending decision, which settles once its answer is in.
+  // The shared memory from the code, the files whose save starts a new decision, by pathKey, and the pending decision,
+  // which settles once its answer is in.
   let fromCode: CodeRegion | undefined;
   let codeFiles = new Set<string>();
   let asked = 0;
@@ -123,14 +123,26 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
     if (target && reply.type === 'show') post({ type: 'reveal', target });
   };
 
+  // The files of the code after the cart, which the view follows as they are saved, and the file of each #include that
+  // PICO-8-LS did not paste in, which can be created later.
+  const filesOf = (answer: CartCode) => new Set([
+    ...answer.files.slice(1).map(file => vscode.Uri.parse(file.uri).fsPath),
+    ...answer.incomplete.flatMap(entry => (entry.kind === 'missing-include' ? [includedFile(source.uri.fsPath, entry.name, process.platform)] : [])),
+  ].map(file => pathKey(file, process.platform)));
+
   // PICO-8-LS does not read the code of a .p8.png. Only the latest answer applies.
   const decide = () => {
     if (source.format !== 'p8') return;
     const request = ++asked;
     decision = lsCartCode(source.uri).then(answer => {
       if (disposed || request !== asked) return;
-      // A request that fails keeps the files, so that the next save of one of them asks again.
-      if (answer !== undefined) codeFiles = new Set(answer.files.slice(1).map(file => pathKey(vscode.Uri.parse(file.uri).fsPath, process.platform)));
+      // A request that fails keeps the files, so that the next save of one of them asks again. An answer with a file
+      // that VS Code cannot parse counts as no answer, as an answer of another shape does.
+      try {
+        if (answer !== undefined) codeFiles = filesOf(answer);
+      } catch {
+        answer = undefined;
+      }
       const last = fromCode;
       fromCode = decideShared(answer, fromCode);
       if (fromCode !== last) void send();
@@ -144,7 +156,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
       void send();
       decide();
     }),
-    // The cart view follows the text of the cart itself, and the files that it includes as they are saved.
+    // The cart view follows the text of the cart itself, and the other files of its code as they are saved.
     vscode.workspace.onDidSaveTextDocument(document => {
       if (codeFiles.has(pathKey(document.uri.fsPath, process.platform))) decide();
     }),

@@ -52,6 +52,8 @@ function hoverMarkdown(preview: HoverPreview, cart: HoverCart): vscode.MarkdownS
   if (cart.included && preview.kind !== 'unreadable') paragraphs.push(plain(vscode.l10n.t('Cart: {0}', cart.name)));
   // The sprite tab does not let anyone select a sprite of the shared memory while it is set to Map, and for a section
   // it cannot read the view keeps the tab but shows a notice in place of its content, so neither has an item to reveal.
+  // The hover follows the setting alone, so while the setting is Not set and the cart view takes the map from the code,
+  // the link on such a sprite opens the Sprites tab and selects nothing.
   if (preview.kind === 'item') {
     paragraphs.push(`[${plain(vscode.l10n.t('Show in Cart View'))}](command:${SHOW_IN_CART_VIEW}?${commandArgs([cart.uri.toString(), preview.target])})`);
   }

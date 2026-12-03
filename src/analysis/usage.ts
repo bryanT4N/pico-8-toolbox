@@ -68,8 +68,9 @@ function analyzeSound(memory: Uint8Array): SoundAnalysis {
   return { songs, sfx, songSfx, songInstruments };
 }
 
-// Map rows 32–63 share their memory with sprites 128–255, so they count as map only when the cart's setting
-// for the shared region says map. The analysis does not guess the setting from the data.
+// Map rows 32–63 share their memory with sprites 128–255, so they count as map only when the region it is given says
+// map: the cart's setting, or in the cart view, while the setting is Not set, the region taken from the code. The
+// analysis does not guess the region from the data.
 function analyzeGraphics(memory: Uint8Array, shared: SharedRegion): GraphicsAnalysis {
   const mapRows = shared === 'map' ? 64 : 32;
   const mapCells: number[] = Array(256).fill(0);

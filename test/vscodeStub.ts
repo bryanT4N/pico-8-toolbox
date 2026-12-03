@@ -188,9 +188,11 @@ const vscode = {
     joinPath: (base: StubUri, ...parts: string[]) => stubUri([base.path, ...parts].join('/')),
     // As on Windows, a path with backslashes becomes a uri path with slashes.
     file: (fsPath: string) => stubUri(fsPath.replace(/\\/g, '/'), fsPath),
-    // The scheme comes before the first colon, and the path after it and any //.
+    // The scheme comes before the first colon, and the path after it and any //. As in VS Code, a scheme with a character
+    // that a scheme cannot have is an error.
     parse: (value: string): StubUri => {
       const [, scheme, path] = /^([^:]*):(?:\/\/)?(.*)$/.exec(value)!;
+      if (!/^\w[\w\d+.-]*$/.test(scheme)) throw new Error('[UriError]: Scheme contains illegal characters.');
       return { scheme, path, fsPath: path, toString: () => value };
     },
   },

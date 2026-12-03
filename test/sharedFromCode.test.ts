@@ -15,6 +15,10 @@ describe('the shared memory from the code', () => {
       .map(c => sharedFromCode([c]));
     assert.deepEqual(sides, ['sprites', 'sprites', 'sprites', 'sprites', 'sprites', 'map', 'map', 'map', ...Array(10).fill(undefined)]);
   });
+  it('takes nothing from mget or mset whose column is off the map, 0 to 127 floored, and the map from one whose column has no value', () => {
+    assert.deepEqual([call('mget', [128, 40]), call('mset', [-1, 40, 1]), call('mget', [-0.5, 40]), call('mget', [127.9, 40]), call('mset', [undefined, 40, 1])]
+      .map(c => sharedFromCode([c])), [undefined, undefined, undefined, 'map', 'map']);
+  });
   it('decides from certain calls and arguments with a value only, and decides nothing when the code shows both or neither', () => {
     assert.deepEqual([sharedFromCode([call('spr', [200], false)]), sharedFromCode([call('spr', [undefined])]), sharedFromCode([]),
       sharedFromCode([call('spr', [200]), call('map', [0, 40])]), sharedFromCode([call('spr', [200]), call('spr', [130])])],

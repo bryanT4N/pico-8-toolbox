@@ -67,8 +67,8 @@ export function noticePanel(notice: NoticeView): HTMLElement {
 }
 
 // The status item of the shared memory, at the right of line 1 on Sprites and Map. Its short form shows only the setting,
-// and its tooltip gives the whole status. While the setting is Not set, the setting and the description of Not set give
-// the region that the code shows, if any.
+// and its tooltip gives the whole status. The description of Not set gives the region taken from the code, if any,
+// whatever the setting, and while the setting is Not set the setting gives it too.
 function sharedStatus(strings: WebviewStrings, pick: (shared: SharedRegion) => void) {
   const regionText: Record<SharedRegion, string> = { undecided: strings.sharedUndecided, sprites: strings.sharedSprites, map: strings.sharedMap };
   const choices: [SharedRegion, string, string][] = [

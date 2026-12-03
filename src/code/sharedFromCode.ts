@@ -3,23 +3,31 @@ import type { Call, CallName, CartCode } from './ls';
 
 // The calls that reach the shared memory, each with the argument, counted from 0, that says where: the sprite of spr,
 // fget and fset, the y of sspr on the sprite sheet, and the row of map, mget and mset. PICO-8 0.2.7 floors these
-// arguments, so -0.5 is -1 and 127.9 is 127.
-const REACHES: Partial<Record<CallName, { arg: number; low: number; high: number; region: CodeRegion }>> = {
+// arguments, so -0.5 is -1 and 127.9 is 127. Off the 128 × 64 map, mget gives 0 and mset changes nothing (m2 findings
+// §2), so their column, argument 0, must also be on the map when it has a value. Whether map and sspr reach the memory
+// with their other arguments out of range is unmeasured, so those arguments do not count.
+const REACHES: Partial<Record<CallName, { arg: number; low: number; high: number; region: CodeRegion; column?: true }>> = {
   spr: { arg: 0, low: 128, high: 255, region: 'sprites' },
   fget: { arg: 0, low: 128, high: 255, region: 'sprites' },
   fset: { arg: 0, low: 128, high: 255, region: 'sprites' },
   sspr: { arg: 1, low: 64, high: 127, region: 'sprites' },
   map: { arg: 1, low: 32, high: 63, region: 'map' },
-  mget: { arg: 1, low: 32, high: 63, region: 'map' },
-  mset: { arg: 1, low: 32, high: 63, region: 'map' },
+  mget: { arg: 1, low: 32, high: 63, region: 'map', column: true },
+  mset: { arg: 1, low: 32, high: 63, region: 'map', column: true },
 };
+
+function floorsInto(value: number, low: number, high: number): boolean {
+  const at = Math.floor(value);
+  return at >= low && at <= high;
+}
 
 function regionOf(call: Call): CodeRegion | undefined {
   const reach = REACHES[call.name];
-  const value = reach === undefined ? undefined : call.args[reach.arg]?.value;
-  if (reach === undefined || value === undefined) return undefined;
-  const at = Math.floor(value);
-  return at >= reach.low && at <= reach.high ? reach.region : undefined;
+  if (reach === undefined) return undefined;
+  const value = call.args[reach.arg]?.value;
+  if (value === undefined || !floorsInto(value, reach.low, reach.high)) return undefined;
+  const column = reach.column ? call.args[0]?.value : undefined;
+  return column === undefined || floorsInto(column, 0, 127) ? reach.region : undefined;
 }
 
 // Only a certain call with a value shows a use: an uncertain one may not be PICO-8's function, and an argument without a

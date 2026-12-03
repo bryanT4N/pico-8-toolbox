@@ -95,10 +95,18 @@ const pathsOf = (platform: NodeJS.Platform) => platform === 'win32' ? path.win32
 
 // PICO-8 0.2.7 finds an included file from the cart's folder, and a name that starts with \ stays in that folder,
 // as join keeps it there.
-export function includedFiles(cartPath: string, cartText: string, platform: NodeJS.Platform): string[] {
+function fileInFolderOf(cartPath: string, name: string, platform: NodeJS.Platform): string {
   const paths = pathsOf(platform);
-  const folder = paths.dirname(cartPath);
-  return includeNames(cartText).map(name => paths.join(folder, name));
+  return paths.join(paths.dirname(cartPath), name);
+}
+
+export function includedFiles(cartPath: string, cartText: string, platform: NodeJS.Platform): string[] {
+  return includeNames(cartText).map(name => fileInFolderOf(cartPath, name, platform));
+}
+
+// The file that an #include line of the cart names, from the name as written on the line.
+export function includedFile(cartPath: string, written: string, platform: NodeJS.Platform): string {
+  return fileInFolderOf(cartPath, fileName(written), platform);
 }
 
 export function pathKey(file: string, platform: NodeJS.Platform): string {
