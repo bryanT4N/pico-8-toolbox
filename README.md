@@ -26,7 +26,7 @@ The editor title bar of a cart view holds Run in PICO-8, the Export menu and, fo
 
 The cart view has three parts: the header, the content and the info bar.
 
-- In a view narrower than 960 pixels, the header has two rows. The first holds the tabs Sprites, Map, SFX, Music and Label, and the second the tools of the shown tab. From 960 pixels, the tools stand at the right end of the row of tabs. Sprites counts the sprites that have a flag or a pixel other than colour 0, SFX the sound effects that are not empty, and Music the songs.
+- The header has two rows at every width. The first holds the tabs Sprites, Map, SFX, Music and Label, and the second the tools of the shown tab, from the left. Sprites counts the sprites that have a flag or a pixel other than colour 0, SFX the sound effects that are not empty, and Music the songs.
 - Each row of the header is a single line. When the tools do not fit their row, they get smaller in this order:
   1. The state chips of SFX show only their dot and count.
   2. The label Flags goes.
@@ -39,7 +39,7 @@ The cart view has three parts: the header, the content and the info bar.
 - The content starts at the top of the view. The sprite sheet, the label and the grids of SFX and Music are centred across it, and the map fills it. Pixel art is drawn without blur at any display scale. No part of the view shows a scrollbar.
 - The info bar at the bottom describes the selection in three lines (see [Info bar](#info-bar)).
 
-At one window size, the header and the info bar have the same height on every tab and for every selection. Switching tabs or selecting an item therefore leaves the size of the content unchanged. Each tab works in a view of 360 × 400 pixels, so a cart view can sit beside code or beside a second cart. The view keeps its tab, selections, filters, zoom and scroll position while it is hidden.
+The header and the info bar keep one height on every tab, for every selection and at every width. Switching tabs or selecting an item therefore leaves the size of the content unchanged, and the height of the content depends on the height of the view alone. Each tab works in a view of 360 × 400 pixels, so a cart view can sit beside code or beside a second cart. The view keeps its tab, selections, filters, zoom and scroll position while it is hidden.
 
 ### Info bar
 
