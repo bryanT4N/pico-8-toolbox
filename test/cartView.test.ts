@@ -1,11 +1,12 @@
 // The stub goes first, so that the glue below finds it in place of the vscode module.
 import {
-  disk, EventEmitter, host, Range, resetHost, StubDocument, stubUri, TabInputCustom, TabInputText, tabGroup, TextEditorRevealType, textDocument,
+  disk, EventEmitter, host, installLs, Range, resetHost, StubDocument, stubUri, TabInputCustom, TabInputText, tabGroup, TextEditorRevealType, textDocument,
 } from './vscodeStub';
 import * as assert from 'assert';
 import * as fs from 'fs';
 import type * as vscode from 'vscode';
 import { Cart, SharedRegion } from '../src/cart/cart';
+import type { Call, CallName, CartCode } from '../src/code/ls';
 import { exportCommand, showCodeCommand } from '../src/commands/cartCommands';
 import type { ExportFormat } from '../src/pico8/export';
 import { CartSource, CartViewDeps, LoadedCart, showCartView } from '../src/view/cartView';
@@ -14,7 +15,7 @@ import { HostMessage, RevealTarget, ViewMessage } from '../src/view/protocol';
 import { loadCart, loadP8 } from '../src/view/providers';
 import { RecentCarts } from '../src/view/recent';
 import { SharedRegionStore } from '../src/view/sharedRegion';
-import { basicCart, cartText, fixture } from './helpers';
+import { basicCart, cartText, codeOf, fixture, lsApi } from './helpers';
 
 const uri = stubUri('/carts/basic.p8') as unknown as vscode.Uri;
 const imageUri = stubUri('/carts/basic.p8.png') as unknown as vscode.Uri;
@@ -186,6 +187,64 @@ describe('cart view host', () => {
     receive.fire({ type: 'setShared', shared: 'map' });
     await flush();
     assert.deepEqual(posted.map(m => m.type === 'show' ? m.data.shared : m.type), ['undecided', 'undecided']);
+  });
+});
+
+describe('the shared memory from the code', () => {
+  afterEach(resetHost);
+  const RANGE = { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+  const certain = (name: CallName, values: number[]): Call =>
+    ({ name, file: uri.toString(), range: RANGE, certain: true, args: values.map(value => ({ range: RANGE, value })) });
+  const mapCall = certain('map', [0, 40]);
+  const sprCall = certain('spr', [200]);
+  const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+  const sharedOf = (posted: HostMessage[]) => posted.flatMap(m => (m.type === 'show' ? [[m.data.shared, m.data.sharedSetting, m.data.sharedFromCode]] : []));
+
+  it('shows the region from the code while the setting is Not set, and the setting once one is stored', async () => {
+    installLs(lsApi({ cartCode: async () => codeOf([uri.toString()], [mapCall]) }));
+    const notSet = open(cartLoad, memento().state);
+    await flush();
+    const set = open(cartLoad, memento({ [KEY]: 'sprites' }).state);
+    await flush();
+    assert.deepEqual([sharedOf(notSet.posted), sharedOf(set.posted)], [[['map', 'undecided', 'map']], [['sprites', 'sprites', 'map']]]);
+  });
+  it('posts the first view after 300 ms without the decision, and again once a late answer changes it', async () => {
+    let answer: (code: CartCode) => void = () => undefined;
+    installLs(lsApi({ cartCode: () => new Promise<CartCode>(resolve => { answer = resolve; }) }));
+    const view = open(cartLoad, memento().state);
+    await delay(350);
+    assert.deepEqual(sharedOf(view.posted), [['undecided', 'undecided', undefined]]);
+    answer(codeOf([uri.toString()], [sprCall]));
+    await flush();
+    assert.deepEqual(sharedOf(view.posted), [['undecided', 'undecided', undefined], ['sprites', 'undecided', 'sprites']]);
+  });
+  it('decides again when the cart changes and when a file of its code is saved, and not for another file', async () => {
+    let calls = [mapCall];
+    let asked = 0;
+    installLs(lsApi({ cartCode: async () => { asked++; return codeOf(['file:///carts/basic.p8', 'file:///carts/lib.lua'], calls); } }));
+    const view = open(cartLoad, memento().state);
+    await flush();
+    const last = () => sharedOf(view.posted).at(-1)?.[0];
+    calls = [sprCall];
+    view.change();
+    await flush();
+    assert.deepEqual([last(), asked], ['sprites', 2]);
+    host.saved.fire(textDocument(stubUri('/carts/other.lua'), ''));
+    await flush();
+    assert.equal(asked, 2);
+    calls = [mapCall];
+    host.saved.fire(textDocument(stubUri('/carts/lib.lua'), ''));
+    await flush();
+    assert.deepEqual([last(), asked], ['map', 3]);
+  });
+  it('asks PICO-8-LS nothing for a .p8.png, and decides nothing without PICO-8-LS', async () => {
+    const without = open(cartLoad, memento().state);
+    await flush();
+    let asked = 0;
+    installLs(lsApi({ cartCode: async () => { asked++; return codeOf([imageUri.toString()], [mapCall]); } }));
+    open(cartLoad, memento().state, { format: 'p8png' });
+    await flush();
+    assert.deepEqual([sharedOf(without.posted), asked], [[['undecided', 'undecided', undefined]], 0]);
   });
 });
 

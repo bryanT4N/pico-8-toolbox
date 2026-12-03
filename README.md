@@ -71,11 +71,11 @@ Some items differ from the table:
 - An empty pattern: it has no call, and its line 2 says empty.
 - The Label tab of a `.p8` without a label: line 1 says No label in a muted colour.
 
-While the shared memory is Not set, line 3 of a sprite from 128 to 255 also names the map rows that share its memory (see [Shared memory](#shared-memory)).
+While the shared memory is Not set and the code shows no use of it, line 3 of a sprite from 128 to 255 also names the map rows that share its memory (see [Shared memory](#shared-memory)).
 
 A list of numbers is written once, in order and without repeats. Each run of consecutive numbers is written as a range, as in SFX 4, 11–14, 16–19. On line 3 the instruments come first: they are at most SFX 0 to 7, so a cut line loses only the end of a longer list.
 
-A fact in the colour of a link opens what it names. On line 3, each number or range of sound effects or patterns is a link to its first item. Channel numbers are plain text, and so is line 2 of a song. On line 2, the sprite of a map cell opens that sprite, except a sprite from 128 to 255 while the shared memory is set to Map. The song of a pattern opens that song. The number of map cells that use a sprite opens the map with those cells highlighted. For a map cell, Highlight them marks every cell that uses the same sprite, and Clear highlight removes the marks. A click on the call copies it to the clipboard.
+A fact in the colour of a link opens what it names. On line 3, each number or range of sound effects or patterns is a link to its first item. Channel numbers are plain text, and so is line 2 of a song. On line 2, the sprite of a map cell opens that sprite, except a sprite from 128 to 255 while the shared memory is set to Map or taken as the map from the code. The song of a pattern opens that song. The number of map cells that use a sprite opens the map with those cells highlighted. For a map cell, Highlight them marks every cell that uses the same sprite, and Clear highlight removes the marks. A click on the call copies it to the clipboard.
 
 ### Sprites
 
@@ -119,12 +119,14 @@ The Label tab shows the label of a `.p8`, from its `__label__` section, or the w
 
 ### Shared memory
 
-Sprites 128 to 255 and map rows 32 to 63 are the same memory, and a cart may use it for either. The cart does not record which, and PICO-8 Toolbox does not guess. The status item Shared memory sits at the right end of line 1 of the info bar on the Sprites and Map tabs. It opens a menu that sets this for each cart: Not set, Sprites or Map. When line 1 has no room for the title, the call and the whole item, the item shows only the setting and its arrow. Its tooltip gives the whole status.
+Sprites 128 to 255 and map rows 32 to 63 are the same memory, and a cart may use it for either. The cart does not record which, and PICO-8 Toolbox does not guess it from the data. The status item Shared memory sits at the right end of line 1 of the info bar on the Sprites and Map tabs. It opens a menu that sets this for each cart: Not set, Sprites or Map. When line 1 has no room for the title, the call and the whole item, the item shows only the setting and its arrow. Its tooltip gives the whole status.
 
-- With Map, the Map tab shows 64 rows. Sprites 128 to 255 are hatched, cannot be selected and are not counted on the Sprites tab.
-- With Sprites or Not set, the Map tab shows rows 0 to 31. With Not set, line 3 of a sprite from 128 to 255 names the map rows that share its memory.
+With PICO-8-LS 0.8.2 or later, while the setting is Not set, PICO-8 Toolbox takes the use from the code of a `.p8` cart. A call counts only when PICO-8-LS finds that it surely reaches PICO-8's own function, and only with a literal number, rounded down, in the argument that says where. A sprite from 128 to 255 in `spr`, `fget` or `fset`, or a y from 64 to 127 in `sspr`, shows sprites. A row from 32 to 63, the second argument of `map`, `mget` or `mset`, shows the map. When the code shows one use alone, the view takes it: the status item then reads Shared memory: map (from code), for example, and Not set in the menu says From code: map. PICO-8 Toolbox reads the code again when the view opens, when the cart changes and when a file that the cart includes is saved. While the code has a syntax error, the last use taken stays. Code that shows both uses or neither leaves Not set, and so do a `.p8.png` cart, whose code PICO-8-LS does not read, and a cart without PICO-8-LS. A setting chosen in the menu wins over the code.
 
-The setting starts as Not set. It is kept in VS Code's workspace storage, not in the cart, and the previews in code follow it.
+- With Map, or with Not set and the map from the code, the Map tab shows 64 rows. Sprites 128 to 255 are hatched, cannot be selected and are not counted on the Sprites tab.
+- Otherwise the Map tab shows rows 0 to 31. With Not set and no use from the code, line 3 of a sprite from 128 to 255 names the map rows that share its memory.
+
+The setting starts as Not set. It is kept in VS Code's workspace storage, not in the cart. The previews in code follow the setting, not the use from the code.
 
 ### Sound effect states
 

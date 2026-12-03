@@ -1,5 +1,5 @@
-import type { SharedRegion } from '../cart/cart';
-import type { TabId, WebviewStrings } from '../view/protocol';
+import type { CodeRegion, SharedRegion } from '../cart/cart';
+import type { SharedStatus, TabId, WebviewStrings } from '../view/protocol';
 import type { Info, InfoPart, InfoTarget } from '../view/describe';
 import type { TabCounts } from '../view/viewState';
 import { format, partText } from '../view/describe';
@@ -31,7 +31,7 @@ export interface Shell {
   setTabs(active: TabId, counts: TabCounts): void;
   showNotice(notice: NoticeView | undefined): void;
   showInfo(info: Info | undefined, events: InfoEvents): void;
-  showShared(shared: SharedRegion | undefined): void;
+  showShared(status: SharedStatus | undefined): void;
   // Fits the tabs, the tools and the info bar to the width of the window; tabStep, if given, is the shown tab's own step
   // in fitting the tools.
   fit(tabStep?: () => void): void;
@@ -67,7 +67,8 @@ export function noticePanel(notice: NoticeView): HTMLElement {
 }
 
 // The status item of the shared memory, at the right of line 1 on Sprites and Map. Its short form shows only the setting,
-// and its tooltip gives the whole status.
+// and its tooltip gives the whole status. While the setting is Not set, the setting and the description of Not set give
+// the region that the code shows, if any.
 function sharedStatus(strings: WebviewStrings, pick: (shared: SharedRegion) => void) {
   const regionText: Record<SharedRegion, string> = { undecided: strings.sharedUndecided, sprites: strings.sharedSprites, map: strings.sharedMap };
   const choices: [SharedRegion, string, string][] = [
@@ -80,25 +81,32 @@ function sharedStatus(strings: WebviewStrings, pick: (shared: SharedRegion) => v
   const button = element('button', 'sitem', element('span', '', element('span', 'sname', before), setting, element('span', 'sname', after)), icon('chevronUp'));
   const title = element('div', 'mtitle', strings.sharedMenuTitle);
   title.id = 'shared-menu-title';
-  const items = choices.map(([, name, description]) => {
-    const item = element('button', 'mitem', element('span', 'ck', icon('check', 14)), element('span', '', name), element('span', 'd', description));
+  const descriptions = choices.map(([, , description]) => element('span', 'd', description));
+  const [undecidedDescription] = descriptions;
+  const items = choices.map(([, name], index) => {
+    const item = element('button', 'mitem', element('span', 'ck', icon('check', 14)), element('span', '', name), descriptions[index]);
     item.setAttribute('role', 'menuitemradio');
     return item;
   });
 
-  const show = (shared: SharedRegion | undefined) => {
-    status.element.hidden = shared === undefined;
-    if (shared === undefined) {
+  // A pick shows the new setting with the region from the code that the view last gave.
+  let fromCode: CodeRegion | undefined;
+  const show = (value: SharedStatus | undefined) => {
+    status.element.hidden = value === undefined;
+    if (value === undefined) {
       status.close();
       return;
     }
-    setting.textContent = regionText[shared];
-    button.title = format(strings.sharedStatus, regionText[shared]);
-    choices.forEach(([region], index) => items[index].setAttribute('aria-checked', String(region === shared)));
+    fromCode = value.fromCode;
+    const text = value.setting === 'undecided' && fromCode !== undefined ? format(strings.sharedFromCode, regionText[fromCode]) : regionText[value.setting];
+    setting.textContent = text;
+    button.title = format(strings.sharedStatus, text);
+    undecidedDescription.textContent = fromCode === undefined ? strings.sharedUndecidedDesc : format(strings.sharedUndecidedFromCode, regionText[fromCode]);
+    choices.forEach(([region], index) => items[index].setAttribute('aria-checked', String(region === value.setting)));
   };
   const status = new PopupMenu('status', button, index => {
     const [region] = choices[index];
-    show(region);
+    show({ setting: region, fromCode });
     pick(region);
   });
   status.menu.setAttribute('aria-labelledby', title.id);
@@ -310,8 +318,8 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
       }
       fitInfo();
     },
-    showShared(shared) {
-      status.show(shared);
+    showShared(value) {
+      status.show(value);
       fitInfo();
     },
     fit(tabStep) {

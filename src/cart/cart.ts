@@ -38,6 +38,9 @@ export function isSharedRegion(value: unknown): value is SharedRegion {
   return typeof value === 'string' && Object.hasOwn(SHARED_REGIONS, value);
 }
 
+// The use of the shared memory that the code of a cart shows.
+export type CodeRegion = Exclude<SharedRegion, 'undecided'>;
+
 export const GRAPHICS_SECTIONS: readonly DataSection[] = ['gfx', 'gff', 'map'];
 export const SOUND_SECTIONS: readonly DataSection[] = ['sfx', 'music'];
 

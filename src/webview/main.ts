@@ -183,7 +183,7 @@ function render(): void {
   shell.tools.classList.toggle('idle', notice !== undefined || (state.tab === 'label' && shown.data.label.kind === 'none'));
   shell.showInfo(notice === undefined ? infoOf(shown) : undefined, infoEvents);
   const showsShared = notice === undefined && (state.tab === 'sprites' || state.tab === 'map');
-  shell.showShared(showsShared ? shown.data.shared : undefined);
+  shell.showShared(showsShared ? { setting: shown.data.sharedSetting, fromCode: shown.data.sharedFromCode } : undefined);
   if (typeof view === 'function') view();
   fit();
 }

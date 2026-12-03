@@ -123,6 +123,8 @@ export const host = {
   hoverProviders: [] as { selector: unknown; provider: unknown }[],
   customEditors: [] as string[],
   clipboard: [] as string[],
+  // workspace.onDidSaveTextDocument, which a test fires for a document that it saves.
+  saved: new EventEmitter<StubDocument>(),
 };
 
 export function resetHost(): void {
@@ -153,6 +155,7 @@ export function resetHost(): void {
   host.hoverProviders = [];
   host.customEditors = [];
   host.clipboard = [];
+  host.saved.dispose();
 }
 
 // A message can take an options object, such as { modal: true }, before its buttons.
@@ -199,6 +202,7 @@ const vscode = {
   },
   workspace: {
     get textDocuments() { return host.documents; },
+    onDidSaveTextDocument: host.saved.event,
     getWorkspaceFolder: (uri: StubUri) => {
       const index = host.workspaceFolders.findIndex(folder => uri.path === folder || uri.path.startsWith(folder + '/'));
       if (index < 0) return undefined;
