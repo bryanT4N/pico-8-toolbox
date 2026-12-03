@@ -1061,9 +1061,9 @@ canvas {
 }
 
 /* One structure at every size: the header row at the top, the number at its left and the dot or the flag icons at its
-   right, and under it the body, where the tile has room for the body whole, else nothing. But for the side padding of a
-   narrow tile, the container queries only show or leave out a body or the flag icons, so that nothing moves the header
-   row. A container query can lay out what a tile holds, .tin, but not the tile itself. */
+   right, and under it the body, where the tile has room for the body whole, else nothing. The container queries only
+   show or leave out a body or the flag icons, so that nothing moves the header row. A container query can lay out what
+   a tile holds, .tin, but not the tile itself. */
 .tile {
   container: tile / size;
   display: flex;
@@ -1095,22 +1095,16 @@ canvas {
   opacity: 0.28;
 }
 
+/* The padding is the same at every size, 3 px above and below and 4 px at the sides, so that the header row never
+   moves. 4 px is the most that leaves the narrowest tile, 34 px inside its border at 360 × 400, the 2ch + 12 px of a
+   number of two digits, the 4 px after it and the dot: 24.1 px in Consolas and 25.2 px in Courier New, in 26 px. */
 .tin {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding: 3px 6px;
-}
-
-/* A tile narrower than 46 px inside its border takes 4 px of padding at the sides, which leaves a number of two digits
-   and its dot 4 px apart in the narrowest tile, 34 px inside its border at 360 × 400. */
-@container tile (width < 46px) {
-  .tin {
-    padding-right: 4px;
-    padding-left: 4px;
-  }
+  padding: 3px 4px;
 }
 
 .th {
@@ -1172,8 +1166,8 @@ canvas {
 }
 
 /* A graph, or a wave, shows where it gets 32 × 16 px, a CSS pixel a note across, so that at a pixel ratio of 1 every
-   note keeps a column of its own: in a tile W × H inside its border whose W leaves 32 px inside the side padding, as
-   every W from 40 px does, and whose H is at least 39 px, for the padding, the header row and the 3 px under it. */
+   note keeps a column of its own: in a tile W × H inside its border where W − 8 px ≥ 32 px, for the side padding, and
+   H ≥ 39 px, for the padding, the header row, the 3 px under it and the 16 px. */
 @container tile (width < 40px) or (height < 39px) {
   .gr, .wave {
     display: none;
@@ -1262,16 +1256,10 @@ canvas {
 
 /* A tile shows two flag icons at most: a loop start, a loop end or both, as a loop, and a stop. An icon and the gap after
    it shrink together, from 12 and 3 px to 8 and 1 px, so that two of them, 2.5 icons less 3 px, take from 27 down to
-   17 px. --flag-icon is the size at which two fit the header row beside a number of two digits and the 4 px after it:
-   the tile's width less its side padding, 2ch and 4 px. */
+   17 px. --flag-icon is the size at which two fill the header row beside a number of two digits and the 4 px after it:
+   the tile's width less the side padding, 2ch and 4 px. */
 .music .tin {
-  --flag-icon: clamp(8px, (100cqw - 2ch - 13px) / 2.5, 12px);
-}
-
-@container tile (width < 46px) {
-  .music .tin {
-    --flag-icon: clamp(8px, (100cqw - 2ch - 9px) / 2.5, 12px);
-  }
+  --flag-icon: clamp(8px, (100cqw - 2ch - 9px) / 2.5, 12px);
 }
 
 .fl {
@@ -1309,31 +1297,31 @@ canvas {
   color: var(--fg3);
 }
 
-/* The body of a pattern's tile shows only where it fits whole, by the room inside the tile's border, W × H, and the side
-   padding, 6 px, or 4 px where W < 46 px. A box needs its two digits, 2 px of border and 1 px to spare, so four boxes in
-   a row, with their 3 px gaps, take 8ch + 21 px across and two 4ch + 9 px; a row of boxes is 20 px high. Down the tile
-   the padding takes 6 px, the header row 14 px and the gap under it 3 px. The flags never change the body, so every
-   tile of a grid shows the same one.
-   - Four boxes in a row: W − 12 px ≥ 8ch + 21 px (a tile that wide has 6 px of side padding), and H ≥ 43 px.
-   - Two rows of two: W less the side padding ≥ 4ch + 9 px, and H ≥ 66 px.
+/* The body of a pattern's tile shows only where it fits whole, by the room inside the tile's border, W × H, less the
+   side padding, 4 px each side. A box needs its two digits, 2 px of border and 1 px to spare, so four boxes in a row,
+   with their 3 px gaps, take 8ch + 21 px across and two 4ch + 9 px; a row of boxes is 20 px high. Down the tile the
+   padding takes 6 px, the header row 14 px and the gap under it 3 px. The flags never change the body, so every tile of
+   a grid shows the same one.
+   - Four boxes in a row: W − 8 px ≥ 8ch + 21 px and H ≥ 43 px.
+   - Two rows of two: W − 8 px ≥ 4ch + 9 px and H ≥ 66 px.
    - Otherwise no body.
    The flag icons show where two of 8 px, the 1 px between them and the 4 px after a number of two digits fit beside it:
-   W less the side padding ≥ 2ch + 21 px. */
-@container tile (height >= 66px) and ((width >= calc(4ch + 21px)) or ((width >= calc(4ch + 17px)) and (width < 46px))) {
+   W − 8 px ≥ 2ch + 21 px. Each threshold is a least size, so a tile that grows never loses its body or its flags. */
+@container tile (height >= 66px) and (width >= calc(4ch + 17px)) {
   .chs {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@container tile (height >= 43px) and (width >= calc(8ch + 33px)) {
+@container tile (height >= 43px) and (width >= calc(8ch + 29px)) {
   .chs {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
-@container tile (width < calc(2ch + 29px)) or ((width < calc(2ch + 33px)) and (width >= 46px)) {
+@container tile (width < calc(2ch + 29px)) {
   .fl {
     display: none;
   }
