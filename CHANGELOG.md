@@ -9,7 +9,7 @@ This file lists the main changes in each version of PICO-8 Toolbox, in the style
 - A cart view for `.p8` and `.p8.png` files. A `.p8.png` file opens in it by default. Open Cart View opens a `.p8` file, or the cart that includes a `.lua` file, in it beside the text editor.
 - Sprites, Map, SFX, Music and Label tabs, each of which works in a view of 360 × 400 pixels and shows no scrollbar.
 - Tools on each tab: a flag filter, a grid and zoom on Sprites and Map, a filter by state on SFX, a chip for each song on Music, and zoom on Label. Where the view is narrow, the tools get smaller in a fixed order.
-- SFX and Music grids of 4, 6 or 8 columns, which the size of the view chooses.
+- SFX and Music grids of 4, 6 or 8 columns, which the size of the view and the editor font choose.
 - Map navigation with the wheel and the trackpad, zoom with Ctrl and the wheel, panning with the middle button or Space, and a minimap.
 - An info bar of three lines that describes the selected sprite, block of sprites, map cell, area of cells, sound effect, song or pattern. It writes each list once, with runs of numbers as ranges. It links to related items and gives a call to copy, such as `spr(32, x, y, 2, 2)` or `map(16, 4, x, y, 12, 6)`.
 - A state for each sound effect, and songs found by following the patterns as PICO-8 0.2.7 plays them.

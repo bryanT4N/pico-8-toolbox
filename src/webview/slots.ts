@@ -2,13 +2,19 @@ import type { Cell } from '../view/viewState';
 import { SLOT_COUNT, slotLayout, stepSlot } from '../view/slotLayout';
 import { element, px } from './dom';
 
-// The 64 slots of the SFX or the Music tab: a listbox of tiles, laid out by slotLayout in the room of the pane and
-// placed by the stylesheet at the top of the pane, in the middle across. The content takes the keys, so the tiles stay
-// out of the Tab order, and a click on one gives the focus back to the content.
+// The number of digits in the run that gives the width of one.
+const DIGITS = 32;
+
+// The 64 slots of the SFX or the Music tab: a listbox of tiles, laid out by slotLayout in the room of the pane and in the
+// font of a pattern's tile, and placed by the stylesheet at the top of the pane, in the middle across. The content takes
+// the keys, so the tiles stay out of the Tab order, and a click on one gives the focus back to the content.
 export class SlotGrid {
   readonly element = element('div', 'sgrid');
   readonly tiles: HTMLButtonElement[] = [];
   private applied = 8;
+  // A hidden run of digits in the font of a pattern's tile, which gives slotLayout the width of a digit and, as its size
+  // changes with the editor font, lays the grid out again.
+  private readonly digits = element('span', 'digits', '0'.repeat(DIGITS));
   private readonly resize = new ResizeObserver(() => this.layout());
 
   constructor(label: string, private readonly pane: HTMLElement, content: HTMLElement, select: (slot: number) => void) {
@@ -25,7 +31,10 @@ export class SlotGrid {
       this.tiles.push(tile);
     }
     this.element.append(...this.tiles);
+    this.digits.setAttribute('aria-hidden', 'true');
+    pane.append(this.digits);
     this.resize.observe(pane);
+    this.resize.observe(this.digits);
   }
 
   get columns(): number {
@@ -38,8 +47,9 @@ export class SlotGrid {
     const box = this.pane.getBoundingClientRect(), padding = getComputedStyle(this.pane);
     const width = box.width - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight);
     const height = box.height - parseFloat(padding.paddingTop) - parseFloat(padding.paddingBottom);
-    if (width <= 0 || height <= 0) return;
-    const layout = slotLayout({ width, height });
+    const ch = this.digits.getBoundingClientRect().width / DIGITS;
+    if (width <= 0 || height <= 0 || ch <= 0) return;
+    const layout = slotLayout({ width, height }, { ch });
     this.applied = layout.columns;
     Object.assign(this.element.style, {
       gridTemplateColumns: `repeat(${layout.columns}, ${px(layout.width)})`,

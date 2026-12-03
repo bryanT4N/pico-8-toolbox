@@ -1230,10 +1230,23 @@ canvas {
 
 /* The tile of a pattern: the band of its song along the top inside its border, the header row with its number and its
    flags, and under it the sfx of its four channels in boxes, a muted channel's dashed and faint. The tile takes the font
-   of its number, so that a ch in its container queries is a digit. */
+   of its number, so that a ch in its container queries is a digit. slots.ts measures that digit for slotLayout.ts in
+   .digits, a hidden run of digits in the same font at the top left of the pane of each grid. */
+.music .tile, .digits {
+  font: 11px/14px var(--mono);
+}
+
 .music .tile {
   position: relative;
-  font: 11px/14px var(--mono);
+}
+
+.digits {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  white-space: nowrap;
+  pointer-events: none;
 }
 
 .band {
