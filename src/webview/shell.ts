@@ -67,8 +67,9 @@ export function noticePanel(notice: NoticeView): HTMLElement {
 }
 
 // The status item of the shared memory, at the right of line 1 on Sprites and Map. Its short form shows only the setting,
-// and its tooltip gives the whole status. The description of Not set gives the region taken from the code, if any,
-// whatever the setting, and while the setting is Not set the setting gives it too.
+// or the word of a region taken from the code and a code icon, and its tooltip and accessible name give the whole
+// status. The description of Not set gives the region taken from the code, if any, whatever the setting, and while the
+// setting is Not set the setting gives it too.
 function sharedStatus(strings: WebviewStrings, pick: (shared: SharedRegion) => void) {
   const regionText: Record<SharedRegion, string> = { undecided: strings.sharedUndecided, sprites: strings.sharedSprites, map: strings.sharedMap };
   const choices: [SharedRegion, string, string][] = [
@@ -77,8 +78,14 @@ function sharedStatus(strings: WebviewStrings, pick: (shared: SharedRegion) => v
     ['map', strings.sharedMapItem, strings.sharedMapDesc],
   ];
   const [before, after = ''] = strings.sharedStatus.split('{0}');
+  const [codeBefore, codeAfter = ''] = strings.sharedFromCode.split('{0}');
   const setting = element('span');
-  const button = element('button', 'sitem', element('span', '', element('span', 'sname', before), setting, element('span', 'sname', after)), icon('chevronUp'));
+  const codeWordsBefore = element('span', 'sname');
+  const codeWordsAfter = element('span', 'sname');
+  const codeIcon = icon('code');
+  codeIcon.classList.add('scode');
+  const label = element('span', '', element('span', 'sname', before), codeWordsBefore, setting, codeWordsAfter, element('span', 'sname', after));
+  const button = element('button', 'sitem', label, codeIcon, icon('chevronUp'));
   const title = element('div', 'mtitle', strings.sharedMenuTitle);
   title.id = 'shared-menu-title';
   const descriptions = choices.map(([, , description]) => element('span', 'd', description));
@@ -98,9 +105,14 @@ function sharedStatus(strings: WebviewStrings, pick: (shared: SharedRegion) => v
       return;
     }
     fromCode = value.fromCode;
-    const text = value.setting === 'undecided' && fromCode !== undefined ? format(strings.sharedFromCode, regionText[fromCode]) : regionText[value.setting];
-    setting.textContent = text;
-    button.title = format(strings.sharedStatus, text);
+    const taken = value.setting === 'undecided' ? fromCode : undefined;
+    setting.textContent = regionText[taken ?? value.setting];
+    codeWordsBefore.textContent = taken === undefined ? '' : codeBefore;
+    codeWordsAfter.textContent = taken === undefined ? '' : codeAfter;
+    codeIcon.toggleAttribute('hidden', taken === undefined);
+    const whole = format(strings.sharedStatus, taken === undefined ? regionText[value.setting] : format(strings.sharedFromCode, regionText[taken]));
+    button.title = whole;
+    button.setAttribute('aria-label', whole);
     undecidedDescription.textContent = fromCode === undefined ? strings.sharedUndecidedDesc : format(strings.sharedUndecidedFromCode, regionText[fromCode]);
     choices.forEach(([region], index) => items[index].setAttribute('aria-checked', String(region === value.setting)));
   };
