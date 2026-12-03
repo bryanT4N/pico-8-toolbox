@@ -1,5 +1,5 @@
 // The stub goes first, so that the glue below finds it in place of the vscode module.
-import { host, installLs, resetHost, StubDocument, stubUri, TabInputCustom } from './vscodeStub';
+import { host, installLs, ProgressLocation, resetHost, StubDocument, stubUri, TabInputCustom } from './vscodeStub';
 import * as assert from 'assert';
 import { once } from 'events';
 import * as fs from 'fs';
@@ -14,11 +14,12 @@ import { defaultPico8Paths } from '../src/pico8/locate';
 import { LoadedCart } from '../src/view/cartView';
 import { loadP8 } from '../src/view/providers';
 import { RecentCarts } from '../src/view/recent';
-import { cartText, codeOf, fixture, lsApi, repoFile } from './helpers';
+import { cartText, codeOf, delay, fixture, lsApi, repoFile } from './helpers';
 import childProcess = require('child_process');
 
 const FAKE = repoFile('test', 'fake-pico8.js');
 const SETTING = 'pico-8-toolbox.pico8Path';
+const WAITING = 'Waiting for PICO-8-LS to read the workspace…';
 const LABEL = 'Exporting HTML or a binary needs the cart\'s label. Run the cart in PICO-8, press CTRL-7 to capture the label, and save the cart.';
 const UNSAFE = 'PICO-8 Toolbox does not export HTML or a binary under a name that has spaces, commas or characters outside ASCII, or that starts with a hyphen. Choose another name.';
 
@@ -163,6 +164,25 @@ describe('PICO-8 actions', () => {
       await actionsWith().run({ uri: fileUri(cart), format: 'p8' });
       assert.deepEqual(said(), [['warning', 'lib.lua has unsaved changes.', 'Save All and Run'], ['warning', 'main.lua has unsaved changes.', 'Save All and Run']]);
     });
+    it('shows nothing while PICO-8-LS answers within 500 ms, and a notification from then on until a later answer comes', async function () {
+      this.timeout(5000);
+      const cart = path.join(dir, 'game.p8');
+      fs.writeFileSync(cart, cartText([['__lua__', ['#include main.lua']]]));
+      host.documents = [textDocument(path.join(dir, 'main.lua'), '', true, [])];
+      const answerAfter = (ms: number) =>
+        installLs(lsApi({ cartCode: () => delay(ms).then(() => codeOf([fileUri(cart).toString(), fileUri(path.join(dir, 'main.lua')).toString()])) }));
+      answerAfter(100);
+      await actionsWith().run({ uri: fileUri(cart), format: 'p8' });
+      assert.deepEqual(host.progress, []);
+      answerAfter(800);
+      const running = actionsWith().run({ uri: fileUri(cart), format: 'p8' });
+      await delay(600);
+      assert.deepEqual([host.progress, said()], [[{ title: WAITING, location: ProgressLocation.Notification, closed: false }],
+        [['warning', 'main.lua has unsaved changes.', 'Save All and Run']]]);
+      await running;
+      assert.deepEqual(host.progress, [{ title: WAITING, location: ProgressLocation.Notification, closed: true }]);
+      assert.deepEqual(said(), [['warning', 'main.lua has unsaved changes.', 'Save All and Run'], ['warning', 'main.lua has unsaved changes.', 'Save All and Run']]);
+    });
     it('does not wait for PICO-8-LS when no file has unsaved changes', async () => {
       const cart = copy('basic.p8');
       host.documents = [textDocument(cart, fs.readFileSync(cart, 'latin1'), false, [])];
@@ -255,7 +275,7 @@ describe('PICO-8 actions', () => {
       await actionsWith().export(p8Source(cart), 'html');
       const [dialog] = host.dialogs;
       assert.deepEqual([dialog.kind, dialog.options.defaultUri.fsPath, dialog.options.filters], ['save', path.join(dir, 'basic.html'), { HTML: ['html'] }]);
-      assert.deepEqual(host.progress, ['Exporting game.html with PICO-8…']);
+      assert.deepEqual(host.progress.map(shown => shown.title), ['Exporting game.html with PICO-8…']);
       assert.deepEqual(said(), [['information', 'Exported game.html.', 'Show in Folder']]);
       assert.deepEqual(host.executed.map(([command, uri]) => [command, (uri as vscode.Uri).fsPath]), [['revealFileInOS', path.join(out, 'game.html')]]);
       assert.deepEqual(fs.readdirSync(out).sort(), ['game.html', 'game.js']);
@@ -411,7 +431,7 @@ describe('PICO-8 actions', () => {
       const p8 = path.join(dir, 'Game.p8');
       assert.deepEqual(spawned.map(s => s.args), [[FAKE, image, '-export', 'cart.p8']]);
       assert.equal(fs.readFileSync(p8, 'utf8'), image);
-      assert.deepEqual(host.progress, ['Converting Game.P8.PNG with PICO-8…']);
+      assert.deepEqual(host.progress.map(shown => shown.title), ['Converting Game.P8.PNG with PICO-8…']);
       assert.deepEqual(host.shownDocuments.map(({ target }) => (target as vscode.Uri).fsPath), [p8]);
       assert.deepEqual([host.dialogs, host.notifications], [[], []]);
     });

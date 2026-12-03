@@ -54,6 +54,8 @@ export function lsApi(overrides: object = {}) {
   return { apiVersion: 1, cartCode: async () => codeOf([]), cartsIncluding: async () => [], ...overrides };
 }
 
+export const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
 // The code of the cart uris[0], whose files are uris, each included by that cart alone.
 export function codeOf(uris: string[], calls: Call[] = [], incomplete: Incomplete[] = []): CartCode {
   return { complete: incomplete.length === 0, incomplete, files: uris.map(uri => ({ uri, version: null, carts: [uris[0]] })), calls };

@@ -2,7 +2,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { cartFormat } from '../cart/cart';
 import { chooseCart, findIncluders, pathKey } from '../code/includes';
-import { lsCartsIncluding } from '../code/ls';
+import { lsCartsIncluding, showingWait } from '../code/ls';
 import { CART_VIEW, textOf } from '../view/providers';
 import { RecentCarts } from '../view/recent';
 
@@ -25,24 +25,32 @@ export async function readText(fsPath: string): Promise<string> {
   return textOf(vscode.Uri.file(fsPath));
 }
 
-// PICO-8-LS scans the workspace folders only, so inside them its answer stands alone, even when it is empty. For a file
-// outside them, the carts are those of its folder that include it, as without PICO-8-LS, then the others that PICO-8-LS
-// names, each group in its own order. byLs: the carts are the answer of PICO-8-LS alone.
-export async function includersOf(file: vscode.Uri): Promise<{ carts: string[]; byLs: boolean }> {
-  const answer = await lsCartsIncluding(file);
-  if (answer !== undefined && vscode.workspace.getWorkspaceFolder(file) !== undefined) return { carts: answer, byLs: true };
-  const inFolder = await findIncluders(file.fsPath, process.platform, {
-    list: async folder => (await vscode.workspace.fs.readDirectory(vscode.Uri.file(folder))).map(([name]) => name),
-    read: readText,
-  });
+// PICO-8-LS names the carts that its scan of the workspace folders reads and those open in VS Code, and the scan leaves
+// out the files that files.exclude hides and those in a folder whose name starts with a dot. So for a file in the
+// workspace folders, the carts are those PICO-8-LS names, then those of the file's folder that include it, found as
+// without PICO-8-LS, that it does not name. For a file outside them, those of its folder come first, as without
+// PICO-8-LS, then the others PICO-8-LS names. Each group keeps its own order, and a cart is listed once. byLs: PICO-8-LS
+// answered for a file in the workspace, so the carts were sought in all of it. showWait: a long wait for PICO-8-LS shows
+// a notification, which a command needs and the hover, which VS Code shows as loading, does not.
+export async function includersOf(file: vscode.Uri, options: { showWait?: boolean } = {}): Promise<{ carts: string[]; byLs: boolean }> {
+  const asked = lsCartsIncluding(file);
+  const [answer, inFolder] = await Promise.all([
+    options.showWait ? showingWait(asked) : asked,
+    findIncluders(file.fsPath, process.platform, {
+      list: async folder => (await vscode.workspace.fs.readDirectory(vscode.Uri.file(folder))).map(([name]) => name),
+      read: readText,
+    }),
+  ]);
+  const byLs = answer !== undefined && vscode.workspace.getWorkspaceFolder(file) !== undefined;
+  const named = answer ?? [];
   const keys = new Set<string>();
-  const carts = [...inFolder, ...answer ?? []].filter(cart => {
+  const carts = (byLs ? [...named, ...inFolder] : [...inFolder, ...named]).filter(cart => {
     const key = pathKey(cart, process.platform);
     const first = !keys.has(key);
     keys.add(key);
     return first;
   });
-  return { carts, byLs: false };
+  return { carts, byLs };
 }
 
 // The name of a cart that includes the file, for the list and the hover. Carts of the same name can include the file
@@ -74,7 +82,7 @@ function byRecent(includers: readonly string[], recent: readonly string[]): stri
 
 export async function chooseIncluder(file: vscode.Uri, recent: RecentCarts): Promise<vscode.Uri | undefined> {
   const name = path.posix.basename(file.path);
-  const { carts, byLs } = await includersOf(file);
+  const { carts, byLs } = await includersOf(file, { showWait: true });
   const includers = byRecent(carts, recent.list());
   if (includers.length === 0) {
     void vscode.window.showInformationMessage(byLs

@@ -36,6 +36,8 @@ export class Hover {
 
 export const TextEditorRevealType = { Default: 0, InCenter: 1, InCenterIfOutsideViewport: 2, AtTop: 3 };
 
+export const ProgressLocation = { SourceControl: 1, Window: 10, Notification: 15 };
+
 export class TabInputText {
   constructor(readonly uri: StubUri) {}
 }
@@ -115,7 +117,8 @@ export const host = {
   notifications: [] as Notification[],
   dialogs: [] as { kind: 'open' | 'save'; options: any }[],
   settingWrites: [] as unknown[][],
-  progress: [] as string[],
+  // Each progress shown, with closed set once its task ends.
+  progress: [] as { title: string; location: unknown; closed: boolean }[],
   shownDocuments: [] as { target: unknown; options: unknown }[],
   revealed: [] as { range: unknown; type: unknown }[],
   quickPicks: [] as { items: readonly unknown[]; options: unknown }[],
@@ -183,7 +186,7 @@ const vscode = {
   ViewColumn: { Beside: -2 },
   TextEditorRevealType,
   ConfigurationTarget: { Global: 1, Workspace: 2, WorkspaceFolder: 3 },
-  ProgressLocation: { SourceControl: 1, Window: 10, Notification: 15 },
+  ProgressLocation,
   Uri: {
     joinPath: (base: StubUri, ...parts: string[]) => stubUri([base.path, ...parts].join('/')),
     // As on Windows, a path with backslashes becomes a uri path with slashes.
@@ -262,9 +265,14 @@ const vscode = {
       host.shownDocuments.push({ target, options });
       return { document: target, revealRange: (range: unknown, type: unknown) => { host.revealed.push({ range, type }); } };
     },
-    withProgress: async (options: { title: string }, task: (progress: { report(value: unknown): void }) => Promise<unknown>) => {
-      host.progress.push(options.title);
-      return task({ report: () => undefined });
+    withProgress: async (options: { title: string; location: unknown }, task: (progress: { report(value: unknown): void }) => Promise<unknown>) => {
+      const shown = { title: options.title, location: options.location, closed: false };
+      host.progress.push(shown);
+      try {
+        return await task({ report: () => undefined });
+      } finally {
+        shown.closed = true;
+      }
     },
     showQuickPick: async (items: readonly unknown[], options: unknown) => {
       host.quickPicks.push({ items, options });

@@ -4,7 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { includedFiles, pathKey } from '../code/includes';
-import { lsCartCode } from '../code/ls';
+import { lsCartCode, showingWait } from '../code/ls';
 import { readText } from '../commands/openCartView';
 import type { CartSource } from '../view/cartView';
 import {
@@ -236,7 +236,7 @@ export class Pico8Actions {
   // The files of the cart's code: those PICO-8-LS gives, or, when it gives no answer or cannot read the cart, those that
   // the #include lines of the cart name.
   private async codeFiles(cart: vscode.Uri): Promise<string[]> {
-    const code = await lsCartCode(cart);
+    const code = await showingWait(lsCartCode(cart));
     if (code !== undefined && !code.incomplete.some(entry => entry.kind === 'not-read')) {
       return code.files.map(file => vscode.Uri.parse(file.uri).fsPath);
     }

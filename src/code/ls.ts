@@ -29,7 +29,7 @@ export interface CodeFile { uri: string; version: number | null; carts: string[]
 export interface CartCode { complete: boolean; incomplete: Incomplete[]; files: CodeFile[]; calls: Call[] }
 
 // Each function takes a file URI as vscode.Uri.toString() gives it, and every file in its answer is a file URI of that
-// form. It answers once the server has first scanned the workspace, and rejects when the server fails to answer, as
+// form. It answers once the server has scanned the workspace, and rejects when the server fails to answer, as
 // when the server stops while answering.
 interface Pico8LsApi {
   apiVersion: number;
@@ -103,6 +103,23 @@ async function pico8Ls(): Promise<Pico8LsApi | undefined> {
     return isApi(exports) ? exports : undefined;
   } catch {
     return undefined;
+  }
+}
+
+const WAIT_SHOWN_AFTER_MS = 500;
+
+// PICO-8-LS answers once it has scanned the workspace, which takes seconds in a large one after VS Code starts. A command
+// that waits for an answer longer than WAIT_SHOWN_AFTER_MS shows a notification until the answer comes, so that the user
+// sees why nothing happens yet; a quicker answer shows nothing.
+export async function showingWait<T>(answer: Promise<T>): Promise<T> {
+  const timer = setTimeout(() => {
+    const title = vscode.l10n.t('Waiting for PICO-8-LS to read the workspace…');
+    void vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title }, () => answer.then(() => undefined, () => undefined));
+  }, WAIT_SHOWN_AFTER_MS);
+  try {
+    return await answer;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

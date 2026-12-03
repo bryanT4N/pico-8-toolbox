@@ -123,6 +123,7 @@
   "No .p8 file in the folder of {0} includes it with #include.": "{0} 所在的文件夹中没有用 #include 包含它的 .p8 文件。",
   "No .p8 file in the workspace includes {0} with #include.": "工作区中没有用 #include 包含 {0} 的 .p8 文件。",
   "Select a cart that includes {0}": "选择一个包含 {0} 的卡带",
+  "Waiting for PICO-8-LS to read the workspace…": "正在等待 PICO-8-LS 读取工作区…",
   "Sprite {0} is in the shared memory, which is set to Map for this cart (map rows 32–63).": "精灵 {0} 在共享内存中，而这个卡带的共享内存设为地图（地图第 32–63 行）。",
   "The {0} section of {1} has a line that PICO-8 Toolbox cannot read (line {2}).": "{1} 的 {0} 段有一行 PICO-8 Toolbox 无法读取（第 {2} 行）。",
   "Cart: {0}": "卡带：{0}",

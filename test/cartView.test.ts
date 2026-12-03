@@ -15,7 +15,7 @@ import { HostMessage, RevealTarget, ViewMessage } from '../src/view/protocol';
 import { loadCart, loadP8 } from '../src/view/providers';
 import { RecentCarts } from '../src/view/recent';
 import { SharedRegionStore } from '../src/view/sharedRegion';
-import { basicCart, cartText, codeOf, fixture, lsApi } from './helpers';
+import { basicCart, cartText, codeOf, delay, fixture, lsApi } from './helpers';
 
 const uri = stubUri('/carts/basic.p8') as unknown as vscode.Uri;
 const imageUri = stubUri('/carts/basic.p8.png') as unknown as vscode.Uri;
@@ -197,7 +197,6 @@ describe('the shared memory from the code', () => {
     ({ name, file: uri.toString(), range: RANGE, certain: true, args: values.map(value => ({ range: RANGE, value })) });
   const mapCall = certain('map', [0, 40]);
   const sprCall = certain('spr', [200]);
-  const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
   const sharedOf = (posted: HostMessage[]) => posted.flatMap(m => (m.type === 'show' ? [[m.data.shared, m.data.sharedSetting, m.data.sharedFromCode]] : []));
 
   it('shows the region from the code while the setting is Not set, and the setting once one is stored', async () => {
