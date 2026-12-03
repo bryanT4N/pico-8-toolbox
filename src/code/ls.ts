@@ -72,8 +72,8 @@ export function isCartCode(value: unknown): value is CartCode {
     && isArrayOf(value.files, isCodeFile) && isArrayOf(value.calls, isCall);
 }
 
-// The Toolbox reads every file of an answer as a path, so an answer with a file that is not a file URI, or that VS Code
-// cannot parse, is one of another shape.
+// The interface promises that every file in its answer is a file URI, so an answer with a file that is not one, or that
+// VS Code cannot parse, is one of another shape.
 function isFileUri(value: string): boolean {
   try {
     return vscode.Uri.parse(value).scheme === 'file';
@@ -83,7 +83,8 @@ function isFileUri(value: string): boolean {
 }
 
 const filesOfCode = (code: CartCode): string[] => [
-  ...code.files.flatMap(file => [file.uri, ...file.carts]),
+  ...code.files.map(file => file.uri),
+  ...code.files.flatMap(file => file.carts),
   ...code.calls.map(call => call.file),
   ...code.incomplete.flatMap(entry => (entry.kind === 'not-read' ? [] : [entry.file])),
 ];

@@ -40,7 +40,14 @@ describe('PICO-8-LS', () => {
   });
   it('gives no answer when an answer holds a file that VS Code cannot parse or that is not a file URI', async () => {
     const call: Call = { name: 'spr', file: 'untitled:Untitled-1', range: RANGE, certain: true, args: [] };
-    for (const answer of [codeOf(['file:///ws/a.p8', 'a b:x']), codeOf(['file:///ws/a.p8'], [call])]) {
+    const answers = [
+      codeOf(['file:///ws/a.p8', 'a b:x']),
+      { ...codeOf([]), files: [{ uri: 'file:///ws/a.p8', version: null, carts: ['a b:x'] }] },
+      codeOf(['file:///ws/a.p8'], [call]),
+      codeOf(['file:///ws/a.p8'], [], [{ kind: 'syntax-error', file: 'a b:x', range: RANGE, message: 'x' }]),
+      codeOf(['file:///ws/a.p8'], [], [{ kind: 'missing-include', file: 'a b:x', range: RANGE, name: 'b.lua' }]),
+    ];
+    for (const answer of answers) {
       installLs(lsApi({ cartCode: async () => answer }));
       assert.equal(await lsCartCode(vscode.Uri.file('/ws/a.p8')), undefined, JSON.stringify(answer));
     }
