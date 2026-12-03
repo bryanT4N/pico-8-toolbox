@@ -24,25 +24,49 @@ The editor title bar of a cart view holds Run in PICO-8, the Export menu and, fo
 
 ### Layout
 
-- The header holds the tabs Sprites, Map, SFX, Music and Label, and at its right the tools of the shown tab. In a narrow view the tools move to a second row. Sprites counts the sprites that have a flag or a pixel other than colour 0, SFX the sound effects that are not empty, and Music the songs.
-- The content fills the rest of the view. The sprite sheet, the map and the label are drawn without blur at any display scale. No part of the view shows a scrollbar.
-- The info line at the bottom describes the selection. On the Sprites and Map tabs it ends with the status item Shared memory.
+The cart view has three parts: the header, the content and the info bar.
 
-Each tab works in a view of 480 × 400 pixels, so a cart view can sit beside code or beside a second cart. The view keeps its tab, selections, filters, zoom and scroll position while it is hidden.
+- In a view narrower than 960 pixels, the header has two rows. The first holds the tabs Sprites, Map, SFX, Music and Label, and the second the tools of the shown tab. From 960 pixels, the tools stand at the right end of the row of tabs. Sprites counts the sprites that have a flag or a pixel other than colour 0, SFX the sound effects that are not empty, and Music the songs.
+- Each row of the header is a single line. When the tools do not fit their row, they get smaller in this order:
+  1. The state chips of SFX show only their dot and count.
+  2. The label Flags goes.
+  3. Fit shows an icon in place of its name.
+  4. The song chips of Music that do not fit go into a menu (see [Music](#music)).
+  5. The gaps between groups of tools narrow, their separators go and the flag buttons get narrower.
 
-### Info line
+  A name that goes stays in the tooltip of its chip or button. When the tabs do not fit their row, they leave out their icons, then take less padding, and in the narrowest views keep their counts only in their tooltips.
+- When the shown tab has nothing for its tools to act on, as with a notice, the row of tools stays empty and keeps its height.
+- The content starts at the top of the view. The sprite sheet, the label and the grids of SFX and Music are centred across it, and the map fills it. Pixel art is drawn without blur at any display scale. No part of the view shows a scrollbar.
+- The info bar at the bottom describes the selection in three lines (see [Info bar](#info-bar)).
 
-With nothing selected, the info line says how to select; on the Label tab it says how to replace the label. For a selection it gives a title and the facts that code needs, separated by middle dots. The call to copy follows the last fact:
+At one window size, the header and the info bar have the same height on every tab and for every selection. Switching tabs or selecting an item therefore leaves the size of the content unchanged. Each tab works in a view of 360 × 400 pixels, so a cart view can sit beside code or beside a second cart. The view keeps its tab, selections, filters, zoom and scroll position while it is hidden.
 
-- A sprite: its position on the sheet, its flags and the number of map cells that use it. The call is `spr(n, x, y)`.
-- A block of sprites: its size in sprites, and its position and size in pixels. The call is `spr(n, x, y, w, h)`.
-- A map cell: its sprite, the sprite's flags and the number of cells that use the sprite. The call is `mget(x, y)`.
-- An area of cells: its size in cells and in pixels. The call is `map(cx, cy, x, y, w, h)`.
-- A sound effect: its state, the patterns and channels that play it, and the patterns that hold it on a channel that is off. Then come its instruments, the sound effects that play it as an instrument, and its speed and loop settings. The call is `sfx(n)`.
-- A song: its patterns and where playback goes after them, its channels, and the channels that are off in some of its patterns. Then come its sound effects and instruments. The call is `music(n)`.
-- A pattern: its song, its sound effects, its channels that are off and its flags. The call is `music(n)`, except for an empty pattern.
+### Info bar
 
-A fact in the colour of a link opens what it names: a sprite, a sound effect or a song. A link that names several patterns or sound effects opens the first of them. The number of map cells that use a sprite opens the map with those cells highlighted. For a map cell, Highlight them marks every cell that uses the same sprite. A click on the call copies it to the clipboard.
+The info bar has three lines of fixed height:
+
+1. The title of the selection and its call to copy. On the Sprites and Map tabs, the status item Shared memory stands at the right end of this line.
+2. The properties of the item itself.
+3. Its relations to other items, and the actions that apply to it.
+
+Facts on one line are separated by middle dots. No line wraps: a line too long for the view ends in an ellipsis, and pointing at it shows the whole line as a tooltip. With nothing selected, line 1 says No selection in a muted colour, and lines 2 and 3 are empty. While a tab shows a notice, all three lines are empty.
+
+| Selection | Line 1 | Line 2 | Line 3 |
+| --- | --- | --- | --- |
+| A sprite | Sprite n, `spr(n, x, y)` | Its position on the sheet and its flags | The number of map cells that use it |
+| A block of sprites | Sprites n to m, `spr(n, x, y, w, h)` | Its position, its size in pixels and its size in sprites | Nothing |
+| A map cell | Cell x, y, `mget(x, y)` | Its sprite and the sprite's flags | The number of cells that use the sprite and, if there are several, Highlight them |
+| An area of cells | Cells x, y to x, y, `map(cx, cy, x, y, w, h)` | Its size in cells | Nothing |
+| A sound effect | SFX n, `sfx(n)` | Its state, its speed, its loop or length, and whether it is a waveform instrument | Its instruments, the patterns and channels that play it, the sound effects that use it as an instrument, and the patterns that hold it on a channel that is off |
+| A song | Song at pattern n, `music(n)` | Its patterns and where playback goes after them, its channels, and each channel that is off in some of its patterns, with those patterns | Its instruments and its sound effects |
+| A pattern | Pattern n, `music(n)` | Its song and its flags | Its sound effects, and the sound effects on its channels that are off, with those channels |
+| The Label tab | Label 128 × 128, or Cart image 160 × 205 for a `.p8.png` | Nothing | Nothing |
+
+For sprite 0, line 3 says that `map()` leaves its cells empty, and line 2 of a cell of sprite 0 says that it is drawn as empty. Line 2 of an empty sprite says empty, and line 3 of a sprite that no map cell uses says not on the map. An empty pattern has no call, and its line 2 says empty. On the Label tab of a `.p8` without a label, line 1 says No label.
+
+A list of numbers is written once, in order and without repeats. Each run of consecutive numbers is written as a range, as in SFX 4, 11–14, 16–19. On line 3 the instruments come first: they are at most SFX 0 to 7, so a cut line loses only the end of a longer list.
+
+A fact in the colour of a link opens what it names: a sprite, a sound effect, a pattern or a song. Each number or range in a list is a link to its first item. The number of map cells that use a sprite opens the map with those cells highlighted. For a map cell, Highlight them marks every cell that uses the same sprite, and Clear highlight removes the marks. A click on the call copies it to the clipboard.
 
 ### Sprites
 
@@ -66,26 +90,30 @@ Pointing at a cell shows its column, its row and its sprite. A click selects a c
 
 ### SFX
 
-The SFX tab shows the 64 sound effects as tiles that fill the view, in eight columns, or in four columns in a tall view and sixteen in a wide one. A tile shows the number, a dot in the colour of the state (see [Sound effect states](#sound-effect-states)) and a graph of the pitch and the volume of each note. A waveform instrument shows a wave in place of the graph. An empty sound effect shows only its number, and small tiles show only the number and the dot.
+The SFX tab shows the 64 sound effects as tiles in 4, 6 or 8 columns, which make 16, 11 or 8 rows. With 6 columns, the last row holds 4 tiles. The size of the view alone sets the columns and the size of the tiles. Each tile is between 1.25 and 2.5 times as wide as it is high, and of the three layouts the view takes the one with the largest tiles. A view of one size therefore always shows the same grid, whatever its size was before. The grid stands at the top of the view, centred across.
 
-The tools are chips for All and the four states, each with its count. The chip of a state dims the tiles of the other states, which keep their places; pressing it again, or pressing All, shows every tile. A click selects a sound effect, and the arrow keys move the selection through the grid.
+A tile shows its number at the top left and a dot in the colour of its state at the top right (see [Sound effect states](#sound-effect-states)). Both keep their place at every size. Under them is a graph of the pitch and the volume of each note, where the tile has room for the whole graph; otherwise the tile shows none. A waveform instrument shows a wave in place of the graph, with its name beside or under the wave where the name fits. An empty sound effect shows only its number, on a dashed border.
+
+The tools are chips for All and the four states, each with its count. The chip of a state dims the tiles of the other states, which keep their places; pressing it again, or pressing All, shows every tile. A click selects a sound effect. The arrow keys move the selection through the grid: left and right in reading order, up and down by a row.
 
 ### Music
 
-The Music tab shows the 64 patterns as tiles in the same grid. A tile shows the number, icons for the loop start, loop end and stop flags, and the sound effects of the four channels, with a dashed box where a channel is off. The tile of a pattern in a song has a band in the colour of the song. A pattern that PICO-8 gives an untouched slot (no flags, and every channel off with sound effects 1 to 4) is empty and shows only its number. Small tiles show only the number and the band.
+The Music tab shows the 64 patterns as tiles, in the grid that the SFX tab has at the same size. The tile of a pattern in a song has a band in the colour of the song along its top edge. The number is at the top left, and icons for the loop start, loop end and stop flags are at the top right. A pattern with both a loop start and a loop end shows one loop icon. The icons get smaller in narrow tiles and are left out where two of them do not fit beside the number.
 
-The tools are a chip for each song, named by the range of its patterns, with a loop or a stop icon (see [Songs](#songs)). The chips take two rows at most, and a last chip, +N, lists the other songs in a menu. A chip selects its song and outlines its patterns. A click on a tile selects a pattern, and the arrow keys move the selection through the grid.
+Under the number, where they fit whole, are the sound effects of the four channels in boxes, with a dashed box for a channel that is off. The boxes take one row of four, or two rows of two where one row does not fit. A pattern that PICO-8 gives an untouched slot (no flags, and every channel off with sound effects 1 to 4) is empty: its tile has a dashed border and only its number.
+
+The tools are a chip for each song, named by the range of its patterns, with a loop or a stop icon (see [Songs](#songs)). The chips take one row. When they do not all fit, a last chip, +N, lists the other songs in a menu. A chip selects its song and outlines its patterns. A click on a tile selects a pattern, and the arrow keys move the selection through the grid.
 
 ### Label
 
-The Label tab shows the label of a `.p8`, from its `__label__` section, or the whole image of a `.p8.png`, with the zoom tools of Sprites. The info line says how to replace the label. For a `.p8` without a label, the tab lists the three steps that take one and offers Run in PICO-8.
+The Label tab shows the label of a `.p8`, from its `__label__` section, or the whole image of a `.p8.png`, with the zoom tools of Sprites. Line 1 of the info bar gives its size: Label 128 × 128, or Cart image 160 × 205 for a `.p8.png`. For a `.p8` without a label, the tab lists the three steps that take one and offers Run in PICO-8.
 
 ### Shared memory
 
-Sprites 128 to 255 and map rows 32 to 63 are the same memory, and a cart may use it for either. The cart does not record which, and PICO-8 Toolbox does not guess. The status item Shared memory, at the right of the info line on the Sprites and Map tabs, opens a menu that sets this for each cart: Not set, Sprites or Map.
+Sprites 128 to 255 and map rows 32 to 63 are the same memory, and a cart may use it for either. The cart does not record which, and PICO-8 Toolbox does not guess. The status item Shared memory sits at the right end of line 1 of the info bar on the Sprites and Map tabs. It opens a menu that sets this for each cart: Not set, Sprites or Map. When line 1 has no room for the title, the call and the whole item, the item shows only the setting and its arrow. Its tooltip gives the whole status.
 
 - With Map, the Map tab shows 64 rows. Sprites 128 to 255 are hatched, cannot be selected and are not counted on the Sprites tab.
-- With Sprites or Not set, the Map tab shows rows 0 to 31. With Not set, the info line of a sprite from 128 to 255 names the map rows that share its memory.
+- With Sprites or Not set, the Map tab shows rows 0 to 31. With Not set, line 3 of a sprite from 128 to 255 names the map rows that share its memory.
 
 The setting starts as Not set. It is kept in VS Code's workspace storage, not in the cart, and the previews in code follow it.
 
@@ -108,7 +136,7 @@ PICO-8 does not report a data line that lacks the form it writes. It reads an un
 
 ## Previews in code
 
-Pointing at the number in a call such as `spr(1, x, y)`, `sfx(8)` or `music(0)` shows a preview of the item it names. The preview gives the title and the facts of the item's info line in the cart view. The preview of a sprite adds the sprite enlarged, and that of a sound effect adds the graph of its notes, which a waveform instrument does not have. For `music`, a number at which a song starts gives the song, and any other number gives the pattern.
+Pointing at the number in a call such as `spr(1, x, y)`, `sfx(8)` or `music(0)` shows a preview of the item it names. The preview gives the title and the facts of the item's info bar in the cart view: the properties of line 2, then the relations of line 3. The preview of a sprite adds the sprite enlarged, and that of a sound effect adds the graph of its notes, which a waveform instrument does not have. For `music`, a number at which a song starts gives the song, and any other number gives the pattern.
 
 The number must be the first argument and a literal: decimal, or hexadecimal or binary with `0x` or `0b`. A number above 255 for `spr`, or above 63 for `sfx` and `music`, gets no preview. Each preview has a Show in Cart View link, which opens the cart view and selects the item. While the shared memory is set to Map, a sprite from 128 to 255 gets a note in place of the preview. So does a call into a section that cannot be read. Neither note has a link. Previews read the current text of the cart, unsaved changes included.
 

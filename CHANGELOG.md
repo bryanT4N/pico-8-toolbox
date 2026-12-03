@@ -7,10 +7,11 @@ This file lists the main changes in each version of PICO-8 Toolbox, in the style
 ### Added
 
 - A cart view for `.p8` and `.p8.png` files. A `.p8.png` file opens in it by default. Open Cart View opens a `.p8` file, or the cart that includes a `.lua` file, in it beside the text editor.
-- Sprites, Map, SFX, Music and Label tabs, each of which works in a view of 480 × 400 pixels and shows no scrollbar.
-- Tools on each tab: a flag filter, a grid and zoom on Sprites and Map, a filter by state on SFX, a chip for each song on Music, and zoom on Label.
+- Sprites, Map, SFX, Music and Label tabs, each of which works in a view of 360 × 400 pixels and shows no scrollbar.
+- Tools on each tab: a flag filter, a grid and zoom on Sprites and Map, a filter by state on SFX, a chip for each song on Music, and zoom on Label. Where the view is narrow, the tools get smaller in a fixed order.
+- SFX and Music grids of 4, 6 or 8 columns, which the size of the view chooses.
 - Map navigation with the wheel and the trackpad, zoom with Ctrl and the wheel, panning with the middle button or Space, and a minimap.
-- An info line that describes the selected sprite, block of sprites, map cell, area of cells, sound effect, song or pattern. It links to related items and gives a call to copy, such as `spr(32, x, y, 2, 2)` or `map(16, 4, x, y, 12, 6)`.
+- An info bar of three lines that describes the selected sprite, block of sprites, map cell, area of cells, sound effect, song or pattern. It writes each list once, with runs of numbers as ranges. It links to related items and gives a call to copy, such as `spr(32, x, y, 2, 2)` or `map(16, 4, x, y, 12, 6)`.
 - A state for each sound effect, and songs found by following the patterns as PICO-8 0.2.7 plays them.
 - A shared memory setting for each cart (Not set, Sprites or Map), which decides whether the view and the previews treat sprites 128 to 255 as map rows 32 to 63. It is kept in VS Code's workspace storage.
 - Notices in place of what cannot be shown. The notice of a data section with a line that cannot be read names the line, and for a `.p8` offers Go to line. The notice of a file that is not a cart gives the reason, and for a `.p8` offers Open as text. A file that cannot be read shows the error. The Label tab of a cart without a label lists the steps that take one and offers Run in PICO-8.
