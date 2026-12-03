@@ -1,14 +1,15 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
 import {
-  BOXES_TILE_DIGITS, BOXES_TILE_HEIGHT, BOXES_TILE_WIDTH, GRAPH_TILE_HEIGHT, GRAPH_TILE_WIDTH, slotLayout, stepSlot,
+  BOXES_TILE_DIGITS, BOXES_TILE_HEIGHT, BOXES_TILE_WIDTH, GRAPH_TILE_HEIGHT, GRAPH_TILE_WIDTH, slotBody, slotLayout, stepSlot,
 } from '../src/view/slotLayout';
 import { repoFile } from './helpers';
 
 // The width of a digit at 11 px in Consolas, the editor font of the UI check, in Courier New, and in Verdana, a font
-// whose digits are wider than those of the usual editor fonts; and the widths of a digit that the scans run at.
+// whose digits are wider than those of the usual editor fonts; and the widths of a digit that the scans run at, up to
+// 9.1 px, the widest for which slotLayout.ts says that a resize changes the column count at most once at each boundary.
 const CONSOLAS = 6.05, COURIER_NEW = 6.6, VERDANA = 7.0;
-const DIGITS = [5.5, CONSOLAS, COURIER_NEW, VERDANA, 7.5, 8.0];
+const DIGITS = [5.5, CONSOLAS, COURIER_NEW, VERDANA, 7.5, 8.0, 9.1];
 
 describe('the slot layout', () => {
   const layout = (width: number, height: number, ch = CONSOLAS) => slotLayout({ width, height }, { ch });
@@ -69,15 +70,52 @@ describe('the slot layout', () => {
     assert.deepStrictEqual([layout(722, 585, VERDANA), layout(737, 586, VERDANA)], [tile(6, 115, 47), tile(6, 117, 47)]);
   });
 
-  it('shows the graph and the row of boxes in tiles of the sizes at which the stylesheet shows them', () => {
-    const css = fs.readFileSync(repoFile('media', 'cart.css'), 'utf8');
-    const graph = /@container tile \(width < (\d+)px\) or \(height < (\d+)px\) \{\s*\.gr, \.wave \{\s*display: none;/.exec(css);
-    const row = /@container tile \(height >= (\d+)px\) and \(width >= calc\((\d+)ch \+ (\d+)px\)\) \{\s*\.chs \{\s*display: grid;\s*grid-template-columns: repeat\(4,/.exec(css);
-    const border = /\n\.tile \{[^}]*\n {2}border: (\d+)px solid/.exec(css);
-    assert.ok(graph && row && border, 'cart.css has no container query that hides the graph, none that shows the row of boxes, or no border on .tile');
-    const sides = 2 * Number(border[1]);
-    assert.deepStrictEqual([Number(graph[1]) + sides, Number(graph[2]) + sides], [GRAPH_TILE_WIDTH, GRAPH_TILE_HEIGHT]);
-    assert.deepStrictEqual([Number(row[2]), Number(row[3]) + sides, Number(row[1]) + sides], [BOXES_TILE_DIGITS, BOXES_TILE_WIDTH, BOXES_TILE_HEIGHT]);
+  it('gives a tile the row of boxes, the graph or no body by its whole size and the width of a digit', () => {
+    // The row of boxes takes 8ch + 31 px across, 79.4 px in Consolas, and 45 px down; the graph 42 × 41 px.
+    const body = (width: number, height: number) => slotBody({ width, height }, { ch: CONSOLAS });
+    assert.deepStrictEqual([body(80, 45), body(79, 45), body(80, 44), body(42, 41), body(41, 41), body(42, 40)],
+      ['boxes', 'graph', 'graph', 'graph', 'none', 'none']);
+    assert.deepStrictEqual([84, 83].map(width => slotBody({ width, height: 45 }, { ch: COURIER_NEW })), ['boxes', 'graph']);
+  });
+
+  const css = () => fs.readFileSync(repoFile('media', 'cart.css'), 'utf8');
+
+  it('takes the least tiles for the graph and the row of boxes from what the stylesheet puts in a tile', () => {
+    const style = css();
+    const rule = (selector: string) => new RegExp(`\\n${selector.replace(/[.*[\]()]/g, '\\$&')} \\{([^}]*)\\}`).exec(style)?.[1] ?? '';
+    const tin = /padding: (\d+)px (\d+)px;/.exec(rule('.tin')), gap = /gap: (\d+)px;/.exec(rule('.tin'));
+    const header = /height: (\d+)px;/.exec(rule('.th')), box = /height: (\d+)px;/.exec(rule('.ch'));
+    assert.ok(tin && gap && header && box, 'cart.css gives .tin no padding or gap, or .th or .ch no height');
+    const [top, side, under, row, boxRow] = [tin[1], tin[2], gap[1], header[1], box[1]].map(Number);
+    // The graph is 32 × 16 px; four boxes of two digits, 2 px of border and 1 px to spare, with three gaps of 3 px, take
+    // 8ch + 21 px across.
+    assert.deepStrictEqual([GRAPH_TILE_WIDTH, GRAPH_TILE_HEIGHT], [2 * side + 32, 2 * top + row + under + 16]);
+    assert.deepStrictEqual([BOXES_TILE_DIGITS, BOXES_TILE_WIDTH, BOXES_TILE_HEIGHT], [8, 2 * side + 21, 2 * top + row + under + boxRow]);
+  });
+
+  it('shows the graph and the row of boxes by the body that the grid names, and by no container query', () => {
+    // Chromium lays out a tile of whole CSS px in 1/64 of a device pixel, which at a pixel ratio such as 1.2 or 1/1.2
+    // leaves it a hair under its size, under the least size that a container query would compare it with.
+    const style = css();
+    assert.match(style, /\n\.sgrid:not\(\[data-body="graph"\], \[data-body="boxes"\]\) :is\(\.gr, \.wave\) \{\s*display: none;\s*\}/);
+    assert.match(style, /\n\.sgrid\[data-body="boxes"\] \.chs \{\s*display: grid;\s*grid-template-columns: repeat\(4, minmax\(0, 1fr\)\);\s*\}/);
+    for (const [query] of style.matchAll(/@container[^{]*\{(?:[^{}]*\{[^}]*\})*\s*\}/g)) {
+      assert.ok(!/\.gr\b|\.wave\b|repeat\(4,/.test(query), `a container query shows or hides the graph or the row of boxes: ${query}`);
+    }
+  });
+
+  it('frames a tile with a box laid under it, so that the tile takes no room for a border or a padding', () => {
+    // A border or a padding of the tile would take its room in whole device pixels, which at other pixel ratios than 1
+    // are not whole CSS px, and leave the body less room than slotBody counts on.
+    const rules = [...css().matchAll(/\n([^{}\n]*\.tile\b[^{}]*)\{([^}]*)\}/g)].map(([, selector, body]) => ({ selector: selector.trim(), body }));
+    const own = rules.filter(rule => rule.selector.split(',').some(part => /^(\.music )?\.tile(?!.*::)\S*$/.test(part.trim())));
+    assert.ok(own.some(rule => rule.selector === '.tile'), 'cart.css has no rule for .tile');
+    for (const { selector, body } of own) {
+      assert.ok(!/(^|\s)(border|padding)(-(width|style|top|right|bottom|left))?\s*:/.test(body), `${selector} takes room for a border or a padding`);
+    }
+    const frame = rules.find(rule => rule.selector === '.tile::before')?.body ?? '';
+    assert.ok(['position: absolute;', 'inset: 0;', 'z-index: -1;', 'border: 1px solid', 'background: var(--panel);'].every(part => frame.includes(part)),
+      'cart.css frames no tile with a box under it');
   });
 
   for (const ch of DIGITS) {
@@ -123,10 +161,8 @@ describe('the slot layout', () => {
       it('shows the graph and the row of boxes in every room 1 px taller or 1 px wider than one whose tile shows them', function () {
         this.timeout(20000);
         const bodies = (width: number, height: number) => {
-          const shown = layout(width, height, ch);
-          const graph = shown.width >= GRAPH_TILE_WIDTH && shown.height >= GRAPH_TILE_HEIGHT;
-          const boxes = shown.width >= BOXES_TILE_DIGITS * ch + BOXES_TILE_WIDTH && shown.height >= BOXES_TILE_HEIGHT;
-          return { graph, boxes };
+          const body = slotBody(layout(width, height, ch), { ch });
+          return { graph: body !== 'none', boxes: body === 'boxes' };
         };
         let narrower: { graph: boolean; boxes: boolean }[] = [];
         for (let width = 100; width <= 2400; width++) {
@@ -145,6 +181,10 @@ describe('the slot layout', () => {
       });
     });
   }
+
+  it('lets a room 1 px wider take fewer columns from digits 9.13 px wide, past the 9.1 px that the scans hold to', () => {
+    assert.deepStrictEqual([9.1, 9.13].map(ch => [layout(659, 555, ch).columns, layout(660, 555, ch).columns]), [[6, 6], [8, 6]]);
+  });
 
   it('gives a tie to the fewer columns', () => {
     const tie = 60 + 49500 / 102;   // in a room 642 px wide, the exact 6- and 8-column tiles both have 4500 px² here

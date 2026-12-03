@@ -1,13 +1,14 @@
 import type { Cell } from '../view/viewState';
-import { SLOT_COUNT, slotLayout, stepSlot } from '../view/slotLayout';
+import { SLOT_COUNT, slotBody, slotLayout, stepSlot } from '../view/slotLayout';
 import { element, px } from './dom';
 
 // The number of digits in the run that gives the width of one.
 const DIGITS = 32;
 
 // The 64 slots of the SFX or the Music tab: a listbox of tiles, laid out by slotLayout in the room of the pane and in the
-// font of a pattern's tile, and placed by the stylesheet at the top of the pane, in the middle across. The content takes
-// the keys, so the tiles stay out of the Tab order, and a click on one gives the focus back to the content.
+// font of a pattern's tile, and placed by the stylesheet at the top of the pane, in the middle across. The grid's
+// data-body names the body that slotBody gives its tiles, which the stylesheet shows. The content takes the keys, so the
+// tiles stay out of the Tab order, and a click on one gives the focus back to the content.
 export class SlotGrid {
   readonly element = element('div', 'sgrid');
   readonly tiles: HTMLButtonElement[] = [];
@@ -57,6 +58,7 @@ export class SlotGrid {
       gap: px(layout.gap),
     });
     this.element.dataset.columns = String(layout.columns);
+    this.element.dataset.body = slotBody(layout, { ch });
   }
 
   // Left and right step in reading order, and up and down by a row of the grid. A step that would leave the grid gives

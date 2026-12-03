@@ -1051,31 +1051,47 @@ canvas {
 }
 
 /* One structure at every size: the header row at the top, the number at its left and the dot or the flag icons at its
-   right, and under it the body, where the tile has room for the body whole, else nothing. The container queries only
-   show or leave out a body or the flag icons, so that nothing moves the header row. A container query can lay out what
-   a tile holds, .tin, but not the tile itself. */
+   right, and under it the body, where the tile has room for the body whole, else nothing. The body and the flag icons
+   only show or go, so that nothing moves the header row. A container query can lay out what a tile holds, .tin, but not
+   the tile itself.
+   The frame and the background are those of a box laid under the whole tile, which takes no room in it, so that what
+   the tile holds has the tile's own size, whole CSS px, less a padding of whole CSS px at every pixel ratio. A border
+   of the tile itself would take its room in whole device pixels, less than 1 CSS px above a pixel ratio of 1 and more
+   below it. The box lies under what the tile holds and over the pane, as a size container is a stacking context, and
+   the tile clips 2 px outside it, so that the clip cuts neither the frame's rounded edge nor the ring of a selected
+   tile. */
 .tile {
   container: tile / size;
+  position: relative;
   display: flex;
   min-width: 0;
   min-height: 0;
-  overflow: hidden;
-  border: 1px solid var(--line);
+  overflow: clip;
+  overflow-clip-margin: 2px;
   border-radius: 5px;
+}
+
+.tile::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border: 1px solid var(--line);
+  border-radius: inherit;
   background: var(--panel);
 }
 
-.tile.empty {
+.tile.empty::before {
   border-style: dashed;
   border-color: var(--line2);
   background: transparent;
 }
 
-.tile:hover {
+.tile:hover::before {
   border-color: color-mix(in srgb, var(--fg) 25%, transparent);
 }
 
-.tile[aria-selected="true"] {
+.tile[aria-selected="true"]::before {
   border-style: solid;
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent);
@@ -1085,16 +1101,17 @@ canvas {
   opacity: 0.28;
 }
 
-/* The padding is the same at every size, 3 px above and below and 4 px at the sides, so that the header row never
-   moves. 4 px is the most that leaves the narrowest tile, 34 px inside its border at 360 × 400, the 2ch + 12 px of a
-   number of two digits, the 4 px after it and the dot: 24.1 px in Consolas and 25.2 px in Courier New, in 26 px. */
+/* The padding is the same at every size, 4 px above and below and 5 px at the sides, 1 px of each under the frame, so
+   that the header row never moves. 5 px is the most that leaves the narrowest tile, 36 px wide at 360 × 400, the
+   2ch + 12 px of a number of two digits, the 4 px after it and the dot: 24.1 px in Consolas and 25.2 px in Courier New,
+   in 26 px. */
 .tin {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding: 3px 4px;
+  padding: 4px 5px;
 }
 
 .th {
@@ -1156,12 +1173,14 @@ canvas {
 }
 
 /* A graph, or a wave, shows where it gets 32 × 16 px, a CSS pixel a note across, so that at a pixel ratio of 1 every
-   note keeps a column of its own: in a tile W × H inside its border where W − 8 px ≥ 32 px, for the side padding, and
-   H ≥ 39 px, for the padding, the header row, the 3 px under it and the 16 px. */
-@container tile (width < 40px) or (height < 39px) {
-  .gr, .wave {
-    display: none;
-  }
+   note keeps a column of its own: in a tile W × H where W − 10 px ≥ 32 px, for the side padding, and H ≥ 41 px, for the
+   padding, the header row, the 3 px under it and the 16 px. slotLayout.ts measures the tile against these sizes and
+   slots.ts writes on the grid the body its tiles have room for, data-body graph, or boxes for a pattern's row of four
+   channel boxes, which takes more room than the graph. The stylesheet takes it from there rather than from a container
+   query: Chromium lays out a tile in 1/64 of a device pixel, so that at a pixel ratio such as 1.2 or 1/1.2 a tile of
+   41 px comes out a hair under 41 px, and a query would leave out a body that the layout counts on. */
+.sgrid:not([data-body="graph"], [data-body="boxes"]) :is(.gr, .wave) {
+  display: none;
 }
 
 /* The songs in the tools of the Music tab, a chip each, take the one row of the tools; music.ts moves the songs that the
@@ -1228,16 +1247,12 @@ canvas {
   background: #ffccaa;
 }
 
-/* The tile of a pattern: the band of its song along the top inside its border, the header row with its number and its
+/* The tile of a pattern: the band of its song along the top inside its frame, the header row with its number and its
    flags, and under it the sfx of its four channels in boxes, a muted channel's dashed and faint. The tile takes the font
    of its number, so that a ch in its container queries is a digit. slots.ts measures that digit for slotLayout.ts in
    .digits, a hidden run of digits in the same font at the top left of the pane of each grid. */
 .music .tile, .digits {
   font: 11px/14px var(--mono);
-}
-
-.music .tile {
-  position: relative;
 }
 
 .digits {
@@ -1249,12 +1264,34 @@ canvas {
   pointer-events: none;
 }
 
-.band {
+/* The band lies along the top of the tile inside the frame: a box of the song's colour 3 px high, which the band clips.
+   The band's border, transparent and as wide in device pixels as the frame's at every pixel ratio, keeps the colour
+   inside the frame, and the band's clip rounds it with the frame's inner edge. The band is 5 px high inside its border,
+   as a box lower than its corners' radius would shrink them, and its own background, the colour, lies in its empty
+   content box. */
+.music .band {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  box-sizing: content-box;
+  height: 0;
+  padding: 3px 0 2px;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 5px 5px 0 0;
+  background-clip: content-box;
+}
+
+.music .band::before {
+  content: "";
   position: absolute;
   top: 0;
   right: 0;
   left: 0;
   height: 3px;
+  background-color: inherit;
 }
 
 /* A tile shows two flag icons at most: a loop start, a loop end or both, as a loop, and a stop. An icon and the gap after
@@ -1262,7 +1299,7 @@ canvas {
    17 px. --flag-icon is the size at which two fill the header row beside a number of two digits and the 4 px after it:
    the tile's width less the side padding, 2ch and 4 px. */
 .music .tin {
-  --flag-icon: clamp(8px, (100cqw - 2ch - 9px) / 2.5, 12px);
+  --flag-icon: clamp(8px, (100cqw - 2ch - 11px) / 2.5, 12px);
 }
 
 .fl {
@@ -1300,31 +1337,29 @@ canvas {
   color: var(--fg3);
 }
 
-/* The body of a pattern's tile shows only where it fits whole, by the room inside the tile's border, W × H, less the
-   side padding, 4 px each side. A box needs its two digits, 2 px of border and 1 px to spare, so four boxes in a row,
-   with their 3 px gaps, take 8ch + 21 px across and two 4ch + 9 px; a row of boxes is 20 px high. Down the tile the
-   padding takes 6 px, the header row 14 px and the gap under it 3 px. The flags never change the body, so every tile of
-   a grid shows the same one.
-   - Four boxes in a row: W − 8 px ≥ 8ch + 21 px and H ≥ 43 px.
-   - Two rows of two: W − 8 px ≥ 4ch + 9 px and H ≥ 66 px.
+/* The body of a pattern's tile shows only where it fits whole, by the size of the tile, W × H, less the side padding,
+   5 px each side. A box needs its two digits, 2 px of border and 1 px to spare, so four boxes in a row, with their 3 px
+   gaps, take 8ch + 21 px across and two 4ch + 9 px; a row of boxes is 20 px high. Down the tile the padding takes 8 px,
+   the header row 14 px and the gap under it 3 px. The flags never change the body, so every tile of a grid shows the
+   same one.
+   - Four boxes in a row: W − 10 px ≥ 8ch + 21 px and H ≥ 45 px, where the grid has data-body boxes (see the graph).
+   - Two rows of two: W − 10 px ≥ 4ch + 9 px and H ≥ 68 px, by a container query, as the layout counts on it nowhere.
    - Otherwise no body.
    The flag icons show where two of 8 px, the 1 px between them and the 4 px after a number of two digits fit beside it:
-   W − 8 px ≥ 2ch + 21 px. Each threshold is a least size, so a tile that grows never loses its body or its flags. */
-@container tile (height >= 66px) and (width >= calc(4ch + 17px)) {
+   W − 10 px ≥ 2ch + 21 px. Each threshold is a least size, so a tile that grows never loses its body or its flags. */
+@container tile (height >= 68px) and (width >= calc(4ch + 19px)) {
   .chs {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@container tile (height >= 43px) and (width >= calc(8ch + 29px)) {
-  .chs {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
+.sgrid[data-body="boxes"] .chs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-@container tile (width < calc(2ch + 29px)) {
+@container tile (width < calc(2ch + 31px)) {
   .fl {
     display: none;
   }
