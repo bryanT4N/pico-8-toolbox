@@ -538,9 +538,14 @@ svg {
   white-space: nowrap;
 }
 
-/* The short form of the item: the setting and the chevron. */
-.info.short-status .sname {
+/* The short form of the item: the setting, or the word of a region taken from the code and a code icon, and the
+   chevron. */
+.info.short-status .sname, .scode {
   display: none;
+}
+
+.info.short-status .scode {
+  display: block;
 }
 
 .sitem:hover, .sitem[aria-expanded="true"] {

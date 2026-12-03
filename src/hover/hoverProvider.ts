@@ -3,7 +3,7 @@ import * as vscode from 'vscode';
 import { readP8 } from '../cart/p8';
 import { callAt } from '../code/calls';
 import { chooseCart } from '../code/includes';
-import { includersOf, readText } from '../commands/openCartView';
+import { includerName, includersOf, readText } from '../commands/openCartView';
 import { SHOW_IN_CART_VIEW } from '../commands/showInCartView';
 import { RecentCarts } from '../view/recent';
 import { SharedRegionStore } from '../view/sharedRegion';
@@ -44,15 +44,18 @@ function previewParagraphs(preview: HoverPreview, cartName: string): string[] {
 const commandArgs = (args: unknown[]) =>
   encodeURIComponent(encodeURIComponent(JSON.stringify(args))).replace(/\(/g, '%28').replace(/\)/g, '%29');
 
-function hoverMarkdown(preview: HoverPreview, cart: vscode.Uri, included: boolean): vscode.MarkdownString {
-  const cartName = path.posix.basename(cart.path);
-  const paragraphs = previewParagraphs(preview, cartName);
+interface HoverCart { uri: vscode.Uri; text: string; name: string; included: boolean }
+
+function hoverMarkdown(preview: HoverPreview, cart: HoverCart): vscode.MarkdownString {
+  const paragraphs = previewParagraphs(preview, cart.name);
   // The unreadable text names the cart already.
-  if (included && preview.kind !== 'unreadable') paragraphs.push(plain(vscode.l10n.t('Cart: {0}', cartName)));
+  if (cart.included && preview.kind !== 'unreadable') paragraphs.push(plain(vscode.l10n.t('Cart: {0}', cart.name)));
   // The sprite tab does not let anyone select a sprite of the shared memory while it is set to Map, and for a section
   // it cannot read the view keeps the tab but shows a notice in place of its content, so neither has an item to reveal.
+  // The hover follows the setting alone, so while the setting is Not set and the cart view takes the map from the code,
+  // the link on such a sprite opens the Sprites tab and selects nothing.
   if (preview.kind === 'item') {
-    paragraphs.push(`[${plain(vscode.l10n.t('Show in Cart View'))}](command:${SHOW_IN_CART_VIEW}?${commandArgs([cart.toString(), preview.target])})`);
+    paragraphs.push(`[${plain(vscode.l10n.t('Show in Cart View'))}](command:${SHOW_IN_CART_VIEW}?${commandArgs([cart.uri.toString(), preview.target])})`);
   }
   const markdown = new vscode.MarkdownString(paragraphs.join('\n\n'));
   markdown.isTrusted = { enabledCommands: [SHOW_IN_CART_VIEW] };
@@ -70,14 +73,19 @@ export class CartHoverProvider implements vscode.HoverProvider {
     const read = readP8(cart.text);
     if (read.kind !== 'cart') return undefined;
     const preview = previewFor(read.cart, call, this.shared.get(cart.uri), webviewStrings());
-    return new vscode.Hover(hoverMarkdown(preview, cart.uri, cart.included), new vscode.Range(position.line, call.start, position.line, call.end));
+    return new vscode.Hover(hoverMarkdown(preview, cart), new vscode.Range(position.line, call.start, position.line, call.end));
   }
 
-  // A .lua file has no data of its own: its previews come from a cart in its folder that includes it.
-  private async cartOf(document: vscode.TextDocument): Promise<{ uri: vscode.Uri; text: string; included: boolean } | undefined> {
-    if (path.posix.extname(document.uri.path).toLowerCase() !== '.lua') return { uri: document.uri, text: document.getText(), included: false };
-    if (document.uri.scheme !== 'file') return undefined;
-    const file = chooseCart(await includersOf(document.uri), this.recent.list(), process.platform);
-    return file === undefined ? undefined : { uri: vscode.Uri.file(file), text: await readText(file), included: true };
+  // A .lua file has no data of its own: its previews come from a cart that includes it, which is named with its folder
+  // when it is in another folder, as in the list of Open Cart View.
+  private async cartOf(document: vscode.TextDocument): Promise<HoverCart | undefined> {
+    const uri = document.uri;
+    if (path.posix.extname(uri.path).toLowerCase() !== '.lua') {
+      return { uri, text: document.getText(), name: path.posix.basename(uri.path), included: false };
+    }
+    if (uri.scheme !== 'file') return undefined;
+    const file = chooseCart((await includersOf(uri)).carts, this.recent.list(), process.platform);
+    if (file === undefined) return undefined;
+    return { uri: vscode.Uri.file(file), text: await readText(file), name: includerName(uri, file).full, included: true };
   }
 }

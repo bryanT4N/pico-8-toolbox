@@ -1,4 +1,4 @@
-import type { SharedRegion } from '../cart/cart';
+import type { CodeRegion, SharedRegion } from '../cart/cart';
 import type { CartAnalysis } from '../analysis/usage';
 
 export type TabId = 'sprites' | 'map' | 'sfx' | 'music' | 'label';
@@ -41,7 +41,8 @@ export type LabelData = { kind: 'indexes'; data: string } | { kind: 'image'; dat
 // Why a section cannot be read, and its line in the .p8, counted from 1.
 export type Notice = { text: string; line: number };
 
-// memory and the indexes of a label are base64.
+// memory and the indexes of a label are base64. shared is the region that the view draws: the setting, or while the
+// setting is Not set, the region that the code shows, if any.
 export interface ViewData {
   fileName: string;
   format: 'p8' | 'p8png';
@@ -49,8 +50,13 @@ export interface ViewData {
   label: LabelData;
   notices: { graphics?: Notice; sound?: Notice; label?: Notice };
   shared: SharedRegion;
+  sharedSetting: SharedRegion;
+  sharedFromCode?: CodeRegion;
   analysis: CartAnalysis;
 }
+
+// What the status item of the shared memory shows.
+export interface SharedStatus { setting: SharedRegion; fromCode?: CodeRegion }
 
 // A string with {0}, {1}, … gets its values in the webview.
 export type StringKey =
@@ -143,9 +149,11 @@ export type StringKey =
   | 'loopEndFact'
   | 'stopFact'
   | 'sharedStatus'
+  | 'sharedFromCode'
   | 'sharedMenuTitle'
   | 'sharedUndecidedItem'
   | 'sharedUndecidedDesc'
+  | 'sharedUndecidedFromCode'
   | 'sharedSpritesItem'
   | 'sharedSpritesDesc'
   | 'sharedMapItem'

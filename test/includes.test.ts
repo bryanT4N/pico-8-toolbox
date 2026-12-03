@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import * as p8Module from '../src/cart/p8';
-import { chooseCart, findIncluders, includedFiles, includeNames, includesFile } from '../src/code/includes';
+import { chooseCart, findIncluders, includedFile, includedFiles, includeNames, includesFile } from '../src/code/includes';
 import { cartText } from './helpers';
 
 describe('includes', () => {
@@ -16,6 +16,20 @@ describe('includes', () => {
     assert.deepEqual(includedFiles('C:\\g\\main.p8', text, 'win32'), ['C:\\g\\lib.lua', 'C:\\g\\top.lua', 'C:\\g\\a\\b\\c.lua']);
     const posix = cartText([['__lua__', ['#include sub/../lib.lua', '#include a/b/c.lua:1']]]);
     assert.deepEqual(includedFiles('/g/main.p8', posix, 'linux'), ['/g/lib.lua', '/g/a/b/c.lua']);
+  });
+  it('resolves the file of an #include name as written on its line, as it resolves the names of the cart', () => {
+    assert.deepEqual(['sub/../lib.lua', '\\top.lua', ' a\\b/c.lua:1\x0b', '/lib.lua', 'l\u00e9b.lua'].map(name => includedFile('C:\\g\\main.p8', name, 'win32')),
+      ['C:\\g\\lib.lua', 'C:\\g\\top.lua', 'C:\\g\\a\\b\\c.lua', undefined, undefined]);
+    assert.equal(includedFile('/g/main.p8', 'enemies.lua:2', 'linux'), '/g/enemies.lua');
+  });
+  it('drops a name that PICO-8 does not open: one that starts with /, ends with / or \\, or has a character outside ASCII', async () => {
+    assert.deepEqual(namesOf(['__lua__', ['#include /lib.lua', '#include /sub/lib.lua', '#include lib.lua/', '#include lib.lua\\',
+      '#include l\u00e9b.lua', '#include lib\u00a0.lua:1', '#include \u00fc/lib.lua', '#include \\lib.lua', '#include \u00e9lib.lua']]),
+    ['\\lib.lua', 'lib.lua']);
+    const files: Record<string, string> = { 'C:\\g\\a.p8': cartText([['__lua__', ['#include /lib.lua']]]),
+      'C:\\g\\b.p8': cartText([['__lua__', ['#include \\lib.lua']]]), 'C:\\g\\c.p8': cartText([['__lua__', ['#include lib.lua\\']]]) };
+    const io = { list: async () => ['a.p8', 'b.p8', 'c.p8', 'lib.lua'], read: async (p: string) => files[p] };
+    assert.deepEqual(await findIncluders('C:\\g\\lib.lua', 'win32', io), ['C:\\g\\b.p8']);
   });
   it('compares paths as the platform does', () => {
     assert.equal(includesFile('C:\\g\\main.p8', cart, 'C:\\G\\LIB.lua', 'win32'), true);

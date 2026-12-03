@@ -1,6 +1,9 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { Cart, isSharedRegion } from '../cart/cart';
+import { Cart, CodeRegion, isSharedRegion } from '../cart/cart';
+import { includedFile, pathKey } from '../code/includes';
+import { CartCode, lsCartCode } from '../code/ls';
+import { decideShared } from '../code/sharedFromCode';
 import type { Pico8Actions } from '../pico8/actions';
 import { cartViewHtml } from './html';
 import { CartPanels } from './panels';
@@ -17,6 +20,18 @@ export type LoadedCart =
 
 // The webview copies only the call shown in its info bar, which is far shorter.
 const MAX_COPY = 200;
+
+// The first view after ready waits this long for the shared memory from the code, so that it does not draw the cart one
+// way and then the other in the usual case, while the first scan of PICO-8-LS, which the answer waits for, does not hold
+// the view.
+const DECISION_WAIT = 300;
+
+// Settles when the promise does, or after ms.
+function within(promise: Promise<void>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<void>(resolve => { timer = setTimeout(resolve, ms); });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
 
 export interface CartSource {
   uri: vscode.Uri;
@@ -63,6 +78,12 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
   let answeringReady = false;
   let disposed = false;
   let latest = 0;
+  // The shared memory from the code, the files whose save starts a new decision, by pathKey, and the pending decision,
+  // which settles once its answer is in.
+  let fromCode: CodeRegion | undefined;
+  let codeFiles = new Set<string>();
+  let asked = 0;
+  let decision: Promise<void> = Promise.resolve();
   const post = (message: HostMessage) => void webview.postMessage(message);
 
   const hostMessage = async (strings: WebviewStrings): Promise<HostMessage> => {
@@ -73,6 +94,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
       fileName: path.posix.basename(source.uri.path),
       cart: loaded.cart,
       shared: deps.shared.get(source.uri),
+      fromCode,
       png: loaded.png,
       notice: unreadableNotice,
     });
@@ -80,10 +102,12 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
   };
 
   // A load that finishes after a later one has started would show older text, so only the latest posts.
-  const send = async () => {
+  const send = async (waitForDecision = false) => {
     if (!ready) return;
     const request = ++latest;
     const strings = webviewStrings();
+    // A decision that changes sends again, and that send takes the place of this one.
+    if (waitForDecision) await within(decision, DECISION_WAIT);
     let reply: HostMessage;
     try {
       reply = await hostMessage(strings);
@@ -99,16 +123,48 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
     if (target && reply.type === 'show') post({ type: 'reveal', target });
   };
 
+  // The files of the code after the cart, which the view follows as they are saved, and the file of each #include that
+  // PICO-8-LS did not paste in, which can be created later, unless PICO-8 opens no file for its name.
+  const filesOf = (answer: CartCode) => new Set([
+    ...answer.files.slice(1).map(file => vscode.Uri.parse(file.uri).fsPath),
+    ...answer.incomplete.flatMap(entry => {
+      const file = entry.kind === 'missing-include' ? includedFile(source.uri.fsPath, entry.name, process.platform) : undefined;
+      return file === undefined ? [] : [file];
+    }),
+  ].map(file => pathKey(file, process.platform)));
+
+  // PICO-8-LS does not read the code of a .p8.png. Only the latest answer applies.
+  const decide = () => {
+    if (source.format !== 'p8') return;
+    const request = ++asked;
+    decision = lsCartCode(source.uri).then(answer => {
+      if (disposed || request !== asked) return;
+      // A request that fails keeps the files, so that the next save of one of them asks again.
+      if (answer !== undefined) codeFiles = filesOf(answer);
+      const last = fromCode;
+      fromCode = decideShared(answer, fromCode);
+      if (fromCode !== last) void send();
+    });
+  };
+
   const subscriptions = [
     deps.panels.register(key, panel),
     deps.panels.onDidRefresh(refreshed => { if (refreshed === key) void send(); }),
-    source.onDidChange(() => void send()),
+    source.onDidChange(() => {
+      void send();
+      decide();
+    }),
+    // The cart view follows the text of the cart itself, and the other files of its code as they are saved.
+    vscode.workspace.onDidSaveTextDocument(document => {
+      if (codeFiles.has(pathKey(document.uri.fsPath, process.platform))) decide();
+    }),
     webview.onDidReceiveMessage((message: ViewMessage) => {
       switch (message.type) {
         case 'ready':
           ready = true;
           answeringReady = true;
-          void send();
+          decide();
+          void send(true);
           break;
         case 'setShared':
           if (!isSharedRegion(message.shared)) break;

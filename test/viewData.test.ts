@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
-import { Cart, Unreadable } from '../src/cart/cart';
+import { Cart, CodeRegion, SharedRegion, Unreadable } from '../src/cart/cart';
 import { readP8 } from '../src/cart/p8';
 import { readP8Png } from '../src/cart/p8png';
 import { analyzeCart } from '../src/analysis/usage';
@@ -45,5 +45,11 @@ describe('view data', () => {
       label: { text: 'label character', line: 12 },
     });
     assert.deepEqual(buildViewData({ fileName: 'basic.p8', cart: basicCart(), shared: 'undecided', notice }).notices, {});
+  });
+  it('draws the region from the code only while the setting is Not set', () => {
+    const view = (shared: SharedRegion, fromCode?: CodeRegion) => buildViewData({ fileName: 'basic.p8', cart: basicCart(), shared, fromCode, notice: () => '' });
+    assert.deepEqual([view('undecided', 'map'), view('sprites', 'map'), view('undecided')].map(d => [d.shared, d.sharedSetting, d.sharedFromCode]),
+      [['map', 'undecided', 'map'], ['sprites', 'sprites', 'map'], ['undecided', 'undecided', undefined]]);
+    assert.deepEqual(view('undecided', 'map').analysis, analyzeCart(basicCart(), 'map'));
   });
 });
