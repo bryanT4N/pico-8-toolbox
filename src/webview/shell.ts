@@ -147,6 +147,12 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
   // as they are used, and the short form only with the width, so they are left out of it.
   info.setAttribute('aria-live', 'polite');
   status.element.setAttribute('aria-live', 'off');
+  // A line that the focus has scrolled to a link past its ellipsis goes back to its start once the focus leaves it.
+  for (const line of [left, line2, line3]) {
+    line.addEventListener('focusout', event => {
+      if (!(event.relatedTarget instanceof Node && line.contains(event.relatedTarget))) line.scrollLeft = 0;
+    });
+  }
   const head = element('div', 'vhead', tabList, tools);
   document.body.replaceChildren(head, content, info);
 
@@ -210,9 +216,12 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
     }
   };
 
+  // A line keeps its scroll when its parts change, so a line built again starts at its start, wherever a focused link
+  // had scrolled it.
   const fill = (line: HTMLElement, words: string, ...nodes: Node[]) => {
     line.replaceChildren(...nodes);
     line.dataset.text = words;
+    line.scrollLeft = 0;
   };
 
   const fillParts = (line: HTMLElement, parts: InfoPart[]) => {
