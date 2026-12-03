@@ -70,10 +70,36 @@ export function tabGroup(viewColumn: number, inputs: unknown[]): StubTabGroup {
 // The file bytes that workspace.fs.readFile gives, by uri. A folder lists the files under it.
 export const disk = new Map<string, Uint8Array>();
 
+interface StubExtension { isActive: boolean; exports: unknown; activate(): Promise<unknown> }
+
+// PICO-8-LS as extensions.getExtension gives it once a test installs it.
+let pico8Ls: StubExtension | undefined;
+
+// An extension whose activation fails is not active unless the test says so.
+export function installLs(exports: unknown, options: { active?: boolean; failActivate?: boolean } = {}): { activations: number } {
+  const installed = { activations: 0 };
+  const isActive = options.active ?? !options.failActivate;
+  const extension: StubExtension = {
+    isActive,
+    exports: isActive ? exports : undefined,
+    activate: async () => {
+      installed.activations++;
+      if (options.failActivate) throw new Error('PICO-8-LS failed to activate');
+      extension.isActive = true;
+      extension.exports = exports;
+      return exports;
+    },
+  };
+  pico8Ls = extension;
+  return installed;
+}
+
 // What the editor holds and answers, which a test sets, and what the glue asked of it, which a test reads.
 // messages holds the text of the information messages, and notifications every message with its buttons.
 export const host = {
   documents: [] as StubDocument[],
+  // The paths of the workspace folders, in order.
+  workspaceFolders: [] as string[],
   tabGroups: [] as StubTabGroup[],
   activeTab: undefined as unknown,
   pick: (items: readonly unknown[]): unknown => undefined,
@@ -101,7 +127,9 @@ export const host = {
 
 export function resetHost(): void {
   disk.clear();
+  pico8Ls = undefined;
   host.documents = [];
+  host.workspaceFolders = [];
   host.tabGroups = [];
   host.activeTab = undefined;
   host.pick = () => undefined;
@@ -165,8 +193,18 @@ const vscode = {
   },
   l10n: { t: (message: string, ...values: unknown[]) => message.replace(/\{(\d+)\}/g, (match, i: string) => String(values[Number(i)] ?? match)) },
   env: { clipboard: { writeText: async (text: string) => { host.clipboard.push(text); } } },
+  extensions: {
+    // VS Code matches an extension id in any case.
+    getExtension: (id: string) => (id.toLowerCase() === 'bryant4n.pico-8-ls' ? pico8Ls : undefined),
+  },
   workspace: {
     get textDocuments() { return host.documents; },
+    getWorkspaceFolder: (uri: StubUri) => {
+      const index = host.workspaceFolders.findIndex(folder => uri.path === folder || uri.path.startsWith(folder + '/'));
+      if (index < 0) return undefined;
+      const folder = host.workspaceFolders[index];
+      return { uri: stubUri(folder), name: folder.slice(folder.lastIndexOf('/') + 1), index };
+    },
     // VS Code would also open a document from its file; here a test opens every document that the glue asks for.
     openTextDocument: async (uri: StubUri) => {
       const document = host.documents.find(open => open.uri.toString() === uri.toString());

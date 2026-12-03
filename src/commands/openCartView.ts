@@ -1,7 +1,8 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { cartFormat } from '../cart/cart';
-import { chooseCart, findIncluders } from '../code/includes';
+import { chooseCart, findIncluders, pathKey } from '../code/includes';
+import { lsCartsIncluding } from '../code/ls';
 import { CART_VIEW, textOf } from '../view/providers';
 import { RecentCarts } from '../view/recent';
 
@@ -24,11 +25,24 @@ export async function readText(fsPath: string): Promise<string> {
   return textOf(vscode.Uri.file(fsPath));
 }
 
-export function includersOf(file: vscode.Uri): Promise<string[]> {
-  return findIncluders(file.fsPath, process.platform, {
+// PICO-8-LS scans the workspace folders only, so inside them its answer stands alone, even when it is empty. A file
+// outside them keeps the carts of its folder that include it, first, as without PICO-8-LS, and gains the others that
+// PICO-8-LS names. byLs: the carts are the answer of PICO-8-LS alone.
+export async function includersOf(file: vscode.Uri): Promise<{ carts: string[]; byLs: boolean }> {
+  const answer = await lsCartsIncluding(file);
+  if (answer !== undefined && vscode.workspace.getWorkspaceFolder(file) !== undefined) return { carts: answer, byLs: true };
+  const inFolder = await findIncluders(file.fsPath, process.platform, {
     list: async folder => (await vscode.workspace.fs.readDirectory(vscode.Uri.file(folder))).map(([name]) => name),
     read: readText,
   });
+  const keys = new Set<string>();
+  const carts = [...inFolder, ...answer ?? []].filter(cart => {
+    const key = pathKey(cart, process.platform);
+    const first = !keys.has(key);
+    keys.add(key);
+    return first;
+  });
+  return { carts, byLs: false };
 }
 
 // The carts viewed most recently come first, the others after them in their own order.
@@ -45,9 +59,12 @@ function byRecent(includers: readonly string[], recent: readonly string[]): stri
 
 export async function chooseIncluder(file: vscode.Uri, recent: RecentCarts): Promise<vscode.Uri | undefined> {
   const name = path.posix.basename(file.path);
-  const includers = byRecent(await includersOf(file), recent.list());
+  const { carts, byLs } = await includersOf(file);
+  const includers = byRecent(carts, recent.list());
   if (includers.length === 0) {
-    void vscode.window.showInformationMessage(vscode.l10n.t('No .p8 file in the folder of {0} includes it with #include.', name));
+    void vscode.window.showInformationMessage(byLs
+      ? vscode.l10n.t('No .p8 file in the workspace includes {0} with #include.', name)
+      : vscode.l10n.t('No .p8 file in the folder of {0} includes it with #include.', name));
     return undefined;
   }
   const cart = includers.length === 1

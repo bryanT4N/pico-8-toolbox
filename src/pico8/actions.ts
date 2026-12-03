@@ -4,6 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { includedFiles, pathKey } from '../code/includes';
+import { lsCartCode } from '../code/ls';
 import { readText } from '../commands/openCartView';
 import type { CartSource } from '../view/cartView';
 import {
@@ -232,13 +233,22 @@ export class Pico8Actions {
     return await vscode.window.showErrorMessage(message, select) === select ? this.selectPico8() : undefined;
   }
 
+  // The files of the cart's code: those PICO-8-LS gives, or, when it gives no answer or cannot read the cart, those that
+  // the #include lines of the cart name.
+  private async codeFiles(cart: vscode.Uri): Promise<string[]> {
+    const code = await lsCartCode(cart);
+    if (code !== undefined && !code.incomplete.some(entry => entry.kind === 'not-read')) {
+      return code.files.map(file => vscode.Uri.parse(file.uri).fsPath);
+    }
+    // A cart that cannot be read includes nothing here, and PICO-8 reports that it cannot load it.
+    const text = await readText(cart.fsPath).catch(() => '');
+    return includedFiles(cart.fsPath, text, this.platform);
+  }
+
   // PICO-8 reads the cart and the files it includes from the disk.
   private async saveChanges(cart: Pick<CartSource, 'uri' | 'format'>, action: string): Promise<boolean> {
     if (cart.format !== 'p8') return true;
-    const cartPath = cart.uri.fsPath;
-    // A cart that cannot be read includes nothing here, and PICO-8 reports that it cannot load it.
-    const text = await readText(cartPath).catch(() => '');
-    const files = new Set([cartPath, ...includedFiles(cartPath, text, this.platform)].map(file => pathKey(file, this.platform)));
+    const files = new Set([cart.uri.fsPath, ...await this.codeFiles(cart.uri)].map(file => pathKey(file, this.platform)));
     const unsaved = vscode.workspace.textDocuments.filter(document =>
       document.isDirty && document.uri.scheme === 'file' && files.has(pathKey(document.uri.fsPath, this.platform)));
     if (unsaved.length === 0) return true;

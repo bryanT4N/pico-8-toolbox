@@ -1,5 +1,5 @@
 // The stub goes first, so that the glue below finds it in place of the vscode module.
-import { disk, EventEmitter, Hover, host, resetHost, stubUri, TabInputCustom, tabGroup } from './vscodeStub';
+import { disk, EventEmitter, Hover, host, installLs, resetHost, stubUri, TabInputCustom, tabGroup } from './vscodeStub';
 import * as assert from 'assert';
 import * as fs from 'fs';
 import type * as vscode from 'vscode';
@@ -13,7 +13,7 @@ import { CartPanels } from '../src/view/panels';
 import { HostMessage, RevealTarget } from '../src/view/protocol';
 import { RecentCarts } from '../src/view/recent';
 import { SharedRegionStore } from '../src/view/sharedRegion';
-import { basicCart, cartText, fixture, repoFile, sfxLine, sfxRows } from './helpers';
+import { basicCart, cartText, fixture, lsApi, repoFile, sfxLine, sfxRows } from './helpers';
 
 const BASIC = fs.readFileSync(fixture('basic.p8'), 'latin1');
 const BASIC_CODE = 'spr(1,0,0)\nsfx(8)\nmusic(0)';
@@ -294,6 +294,46 @@ describe('Run', () => {
     disk.set('file:///carts/basic.p8', Buffer.from(BASIC));
     await runCommand(actions, new RecentCarts(), lua);
     assert.deepEqual([host.messages, ran], [['No .p8 file in the folder of game.lua includes it with #include.'], []]);
+  });
+});
+
+describe('the carts of a .lua with PICO-8-LS', () => {
+  const including = (name: string) => Buffer.from(BASIC.replace(BASIC_CODE, `#include ${name}`));
+  const lua = textDocument('/ws/lib/game.lua', 'spr(1)\n');
+  const uriOf = (document: ReturnType<typeof textDocument>) => document.uri as unknown as vscode.Uri;
+  const opened = () => host.executed.map(([command, uri]) => [command, String(uri)]);
+  const answering = (cartsIncluding: () => Promise<string[]>) => installLs(lsApi({ cartsIncluding }));
+  beforeEach(() => {
+    host.workspaceFolders = ['/ws'];
+    disk.set('file:///ws/game/main.p8', including('../lib/game.lua'));
+    disk.set('file:///ws/lib/side.p8', including('game.lua'));
+  });
+  afterEach(resetHost);
+
+  it('previews a .lua from the cart PICO-8-LS names in another folder of the workspace', async () => {
+    answering(async () => ['file:///ws/game/main.p8']);
+    const paragraphs = shown((await hoverAt(lua, 0, 4))!);
+    assert.deepEqual([paragraphs.at(-2), linkArgs(paragraphs.at(-1)!)[0]], ['Cart: main.p8', 'file:///ws/game/main.p8']);
+    await openCartView(uriOf(lua), new RecentCarts());
+    assert.deepEqual([opened(), host.quickPicks], [[['vscode.openWith', 'file:///ws/game/main.p8']], []]);
+  });
+  it('on a .lua for which PICO-8-LS finds no cart in the workspace, says so of the workspace', async () => {
+    answering(async () => []);
+    await openCartView(uriOf(lua), new RecentCarts());
+    assert.deepEqual([host.messages, host.executed], [['No .p8 file in the workspace includes game.lua with #include.'], []]);
+    assert.equal(await hoverAt(lua, 0, 4), undefined);
+  });
+  it('on a .lua outside the workspace, offers the carts of its folder with those PICO-8-LS names', async () => {
+    disk.set('file:///loose/a.p8', including('game.lua'));
+    answering(async () => ['file:///elsewhere/b.p8']);
+    await openCartView(uriOf(textDocument('/loose/game.lua', 'spr(1)\n')), new RecentCarts());
+    assert.deepEqual(host.quickPicks.map(({ items }) => (items as { label: string }[]).map(item => item.label)), [['a.p8', 'b.p8']]);
+  });
+  it('falls back to the carts of the folder when the request to PICO-8-LS fails', async () => {
+    answering(async () => { throw new Error('the server is restarting'); });
+    assert.equal(shown((await hoverAt(lua, 0, 4))!).at(-2), 'Cart: side.p8');
+    await openCartView(uriOf(textDocument('/ws/lib/orphan.lua', 'spr(1)\n')), new RecentCarts());
+    assert.deepEqual(host.messages, ['No .p8 file in the folder of orphan.lua includes it with #include.']);
   });
 });
 

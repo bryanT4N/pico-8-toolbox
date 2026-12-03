@@ -1,5 +1,5 @@
 // The stub goes first, so that the glue below finds it in place of the vscode module.
-import { host, resetHost, StubDocument, stubUri, TabInputCustom } from './vscodeStub';
+import { host, installLs, resetHost, StubDocument, stubUri, TabInputCustom } from './vscodeStub';
 import * as assert from 'assert';
 import { once } from 'events';
 import * as fs from 'fs';
@@ -14,7 +14,7 @@ import { defaultPico8Paths } from '../src/pico8/locate';
 import { LoadedCart } from '../src/view/cartView';
 import { loadP8 } from '../src/view/providers';
 import { RecentCarts } from '../src/view/recent';
-import { cartText, fixture, repoFile } from './helpers';
+import { cartText, codeOf, fixture, lsApi, repoFile } from './helpers';
 import childProcess = require('child_process');
 
 const FAKE = repoFile('test', 'fake-pico8.js');
@@ -148,6 +148,20 @@ describe('PICO-8 actions', () => {
       assert.deepEqual(said(), [['warning', 'game.p8 has unsaved changes.', 'Save All and Run']]);
       // VS Code reports a save that fails, and PICO-8 would read the old file.
       assert.deepEqual([saved, spawned.length], [['game.p8'], 1]);
+    });
+    it('asks to save the files PICO-8-LS reads for the cart, and those of its own reading when PICO-8-LS cannot read the cart', async () => {
+      const text = cartText([['__lua__', ['#include main.lua']]]);
+      const cart = path.join(dir, 'game.p8');
+      fs.writeFileSync(cart, text);
+      const saved: string[] = [];
+      host.documents = [textDocument(cart, text, false, saved), textDocument(path.join(dir, 'main.lua'), '', true, saved),
+        textDocument(path.join(dir, 'lib.lua'), '', true, saved)];
+      const answer = (code: unknown) => installLs(lsApi({ cartCode: async () => code }));
+      answer(codeOf([fileUri(cart).toString(), fileUri(path.join(dir, 'lib.lua')).toString()]));
+      await actionsWith().run({ uri: fileUri(cart), format: 'p8' });
+      answer(codeOf([], [], [{ kind: 'not-read', message: 'the parser failed on this file' }]));
+      await actionsWith().run({ uri: fileUri(cart), format: 'p8' });
+      assert.deepEqual(said(), [['warning', 'lib.lua has unsaved changes.', 'Save All and Run'], ['warning', 'main.lua has unsaved changes.', 'Save All and Run']]);
     });
     it('reports a PICO-8 that cannot be started', async () => {
       host.settings.set(SETTING, fixture('basic.p8'));

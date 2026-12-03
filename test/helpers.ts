@@ -3,6 +3,7 @@ import * as path from 'path';
 import { Cart } from '../src/cart/cart';
 import { blankMemory, FLAGS, MAP, MUSIC, SFX, SFX_SIZE } from '../src/cart/memory';
 import { readP8 } from '../src/cart/p8';
+import type { Call, CartCode, Incomplete } from '../src/code/ls';
 
 const ROOT = path.resolve(__dirname, '..', '..');
 
@@ -46,6 +47,16 @@ export function basicCart(): Cart {
   if (read.kind !== 'cart') throw new Error('basic.p8 is not a cart');
   if (read.cart.unreadable.length > 0) throw new Error('unreadable: ' + JSON.stringify(read.cart.unreadable));
   return read.cart;
+}
+
+// The exports of PICO-8-LS 0.8.2, whose answers hold no file, call or cart unless a test overrides them.
+export function lsApi(overrides: object = {}) {
+  return { apiVersion: 1, cartCode: async () => codeOf([]), cartsIncluding: async () => [], ...overrides };
+}
+
+// The code of the cart uris[0], whose files are uris, each included by that cart alone.
+export function codeOf(uris: string[], calls: Call[] = [], incomplete: Incomplete[] = []): CartCode {
+  return { complete: incomplete.length === 0, incomplete, files: uris.map(uri => ({ uri, version: null, carts: [uris[0]] })), calls };
 }
 
 function rowsUpTo(rows: Record<number, string>, missing: string): string[] {

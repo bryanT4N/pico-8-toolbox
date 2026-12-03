@@ -84,6 +84,10 @@ describe('manifest', () => {
       ['pico-8-toolbox.convert', 'pico-8-toolbox@2', `${P8PNG} && ${FILE}`],
       ['pico-8-toolbox.openCartView', 'pico-8-toolbox@3', `${P8} && ${FILE}`]]);
   });
+  it('never depends on PICO-8-LS, which it finds at run time', () => {
+    const names = (field: unknown) => /pico-?8-ls/i.test(JSON.stringify(field ?? {}));
+    assert.deepEqual([pkg.extensionDependencies, pkg.extensionPack, [pkg.dependencies, pkg.devDependencies].some(names)], [undefined, undefined, false]);
+  });
   it('contributes no language and no grammar', () => {
     assert.equal(pkg.contributes.languages, undefined); assert.equal(pkg.contributes.grammars, undefined);
   });

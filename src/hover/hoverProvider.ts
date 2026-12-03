@@ -73,11 +73,11 @@ export class CartHoverProvider implements vscode.HoverProvider {
     return new vscode.Hover(hoverMarkdown(preview, cart.uri, cart.included), new vscode.Range(position.line, call.start, position.line, call.end));
   }
 
-  // A .lua file has no data of its own: its previews come from a cart in its folder that includes it.
+  // A .lua file has no data of its own: its previews come from a cart that includes it.
   private async cartOf(document: vscode.TextDocument): Promise<{ uri: vscode.Uri; text: string; included: boolean } | undefined> {
     if (path.posix.extname(document.uri.path).toLowerCase() !== '.lua') return { uri: document.uri, text: document.getText(), included: false };
     if (document.uri.scheme !== 'file') return undefined;
-    const file = chooseCart(await includersOf(document.uri), this.recent.list(), process.platform);
+    const file = chooseCart((await includersOf(document.uri)).carts, this.recent.list(), process.platform);
     return file === undefined ? undefined : { uri: vscode.Uri.file(file), text: await readText(file), included: true };
   }
 }
