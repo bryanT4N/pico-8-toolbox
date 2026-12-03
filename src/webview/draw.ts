@@ -1,0 +1,129 @@
+import type { Rect } from '../view/protocol';
+import { PALETTE } from '../cart/memory';
+
+// The grid lines, the dimming of what the flag filter leaves out, and the dark edge of a selection ring, over pixel art.
+export const GRID = 'rgba(255,255,255,0.1)';
+export const DIM = 'rgba(0,0,0,0.66)';
+export const SHADE = 'rgba(0,0,0,0.63)';
+
+export class PixelImage {
+  readonly canvas = document.createElement('canvas');
+  private readonly image: ImageData;
+
+  constructor(readonly width: number, readonly height: number, background?: number) {
+    this.canvas.width = width;
+    this.canvas.height = height;
+    this.image = new ImageData(width, height);
+    if (background !== undefined) for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) this.set(x, y, background);
+  }
+
+  set(x: number, y: number, colour: number): void {
+    const rgb = PALETTE[colour];
+    const at = 4 * (y * this.width + x);
+    const data = this.image.data;
+    data[at] = rgb >> 16;
+    data[at + 1] = (rgb >> 8) & 0xff;
+    data[at + 2] = rgb & 0xff;
+    data[at + 3] = 0xff;
+  }
+
+  done(): HTMLCanvasElement {
+    this.canvas.getContext('2d')!.putImageData(this.image, 0, 0);
+    return this.canvas;
+  }
+}
+
+export const paletteColour = (colour: number) => `#${PALETTE[colour].toString(16).padStart(6, '0')}`;
+
+export function themeColour(variable: string, fallback: string): string {
+  return getComputedStyle(document.documentElement).getPropertyValue(variable).trim() || fallback;
+}
+
+// A frame of the given thickness just inside the box.
+export function frame(context: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, thickness: number): void {
+  context.fillRect(x, y, w, thickness);
+  context.fillRect(x, y + h - thickness, w, thickness);
+  context.fillRect(x, y + thickness, thickness, h - 2 * thickness);
+  context.fillRect(x + w - thickness, y + thickness, thickness, h - 2 * thickness);
+}
+
+// The width in device pixels of a selection ring at k device pixels per PICO-8 pixel; its dark edge adds 1 more.
+export const ringWidth = (k: number) => (k <= 1 ? 1 : 2);
+
+// The ring lies outside the selected box, so that the art in it shows as it is, but inside the bounds at their edges.
+// The box and the bounds are in device pixels.
+export function selectionRing(context: CanvasRenderingContext2D, box: Rect, bounds: { width: number; height: number }, ring: number, colour: string): void {
+  const left = Math.max(0, box.x - ring), top = Math.max(0, box.y - ring);
+  const right = Math.min(bounds.width, box.x + box.w + ring), bottom = Math.min(bounds.height, box.y + box.h + ring);
+  context.fillStyle = SHADE;
+  frame(context, left - 1, top - 1, right - left + 2, bottom - top + 2, 1);
+  context.fillStyle = colour;
+  frame(context, left, top, right - left, bottom - top, ring);
+}
+
+// The whole device pixels that a box of CSS px holds, so that a canvas of this size has no more pixels than its box.
+export function devicePixels(box: { width: number; height: number }, dpr: number): { width: number; height: number } {
+  return { width: Math.floor(box.width * dpr), height: Math.floor(box.height * dpr) };
+}
+
+export function fromBase64(text: string): Uint8Array {
+  const binary = atob(text);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+// Chromium 114, which the UI check runs as a stricter bound than the Chromium 122 of VS Code 1.90, floors a scroll offset
+// to the grid of device pixels, where Chromium 148 rounds it to the nearest device pixel. A zoom or a rebuilt view that
+// keeps a point in place reads the scroll back, and would move up and left there by up to a device pixel each time. The
+// offset is rounded here and set a quarter of a device pixel past the grid, which both flooring and rounding bring back
+// to the same device pixel.
+export function scrollToOffset(scroll: HTMLElement, left: number, top: number, dpr: number): void {
+  const onGrid = (offset: number) => (Math.round(offset * dpr) + 0.25) / dpr;
+  scroll.scrollLeft = onGrid(left);
+  scroll.scrollTop = onGrid(top);
+}
+
+// left and top are in the content coordinates of the scroll box, where its padding starts at 0.
+export function scrollBoxIntoView(scroll: HTMLElement, left: number, top: number, width: number, height: number): void {
+  if (left < scroll.scrollLeft) scroll.scrollLeft = left;
+  else if (left + width > scroll.scrollLeft + scroll.clientWidth) scroll.scrollLeft = left + width - scroll.clientWidth;
+  if (top < scroll.scrollTop) scroll.scrollTop = top;
+  else if (top + height > scroll.scrollTop + scroll.clientHeight) scroll.scrollTop = top + height - scroll.clientHeight;
+}
+
+const SCROLL_SAVE_MS = 200;
+
+// Saves the scroll of a scroller in units of unit() CSS px, which gives none before the first layout. A scroll is saved
+// once it has been still for SCROLL_SAVE_MS, with the offsets read at its scroll event, since a scroller that a switch
+// of tab has hidden by the time of the save reads 0.
+export class ScrollSaver {
+  private timer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(private readonly scroller: HTMLElement, private readonly unit: () => number | undefined,
+    private readonly save: (scroll: { x: number; y: number }) => void) {
+    scroller.addEventListener('scroll', () => {
+      const scroll = this.read();
+      if (!scroll) return;
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => save(scroll), SCROLL_SAVE_MS);
+    });
+  }
+
+  // A new unit changes what the offsets mean, and a layout that leaves them as they were brings no scroll event.
+  saveNow(): void {
+    const scroll = this.read();
+    if (!scroll) return;
+    clearTimeout(this.timer);
+    this.save(scroll);
+  }
+
+  dispose(): void {
+    clearTimeout(this.timer);
+  }
+
+  private read(): { x: number; y: number } | undefined {
+    const size = this.unit();
+    return size === undefined ? undefined : { x: this.scroller.scrollLeft / size, y: this.scroller.scrollTop / size };
+  }
+}

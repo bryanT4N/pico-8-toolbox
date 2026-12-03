@@ -1,0 +1,214 @@
+// The stub goes first, so that the strings below find it in place of the vscode module.
+import './vscodeStub';
+import * as assert from 'assert';
+import { Cart, SharedRegion } from '../src/cart/cart';
+import { FLAGS, MAP, MUSIC, SFX, SFX_SIZE } from '../src/cart/memory';
+import { PNG_HEIGHT, PNG_WIDTH } from '../src/cart/p8png';
+import { analyzeCart, SfxState } from '../src/analysis/usage';
+import {
+  describeCells, DescribeInput, describeLabel, describeMusic, describeSfx, describeSprites, Info, InfoPart, InfoTarget, ListItem, listItems,
+  partText, ranges,
+} from '../src/view/describe';
+import { webviewStrings } from '../src/view/strings';
+import { designCart } from './helpers';
+
+const strings = webviewStrings();
+
+function inputOf(cart: Cart, shared: SharedRegion = 'undecided'): DescribeInput {
+  return { memory: cart.memory, analysis: analyzeCart(cart, shared), shared, strings };
+}
+
+const design = inputOf(designCart());
+const one = (x: number, y: number) => ({ x, y, w: 1, h: 1 });
+
+const is = (actual: Info, expected: Info) => assert.deepStrictEqual(actual, expected);
+const text = (value: string): InfoPart => ({ kind: 'text', text: value });
+const link = (value: string, target: InfoTarget): InfoPart => ({ kind: 'link', text: value, target });
+const flags = (...numbers: number[]): InfoPart => ({ kind: 'flags', text: 'flags', flags: numbers });
+const state = (s: SfxState, value: string): InfoPart => ({ kind: 'state', state: s, text: value });
+const list = (template: string, ...items: ListItem[]): InfoPart => ({ kind: 'list', template, items });
+const first = (run: string) => Number(run.split('–')[0]);
+const sfx = (run: string, template?: string): ListItem => ({ text: run, target: { tab: 'sfx', sfx: first(run) }, ...(template ? { template } : {}) });
+const pattern = (run: string): ListItem => ({ text: run, target: { tab: 'music', selection: { kind: 'pattern', pattern: first(run) } } });
+const item = (title: string, code: string, properties: InfoPart[], relations: InfoPart[]): Info => ({ kind: 'item', title, code, properties, relations });
+const highlight = (on: boolean): InfoPart => ({ kind: 'highlight', text: on ? 'Clear highlight' : 'Highlight them', on });
+
+describe('the info bar', () => {
+  it('describes one sprite: its place and flags on line 2, its map cells on line 3', () => {
+    is(describeSprites(one(3, 0), design), item('Sprite 3', 'spr(3, x, y)', [text('x 24, y 0'), flags(2)], [link('2 map cells', { tab: 'map', highlight: 3 })]));
+    is(describeSprites(one(2, 1), design), item('Sprite 18', 'spr(18, x, y)', [text('x 16, y 8'), flags(0)], [link('1 map cell', { tab: 'map', highlight: 18 })]));
+  });
+
+  it('describes a block by its place, its size in pixels and its size in sprites', () => {
+    is(describeSprites({ x: 0, y: 2, w: 2, h: 2 }, design), item('Sprites 32 to 49', 'spr(32, x, y, 2, 2)', [text('x 0, y 16'), text('16 × 16 px'), text('2 × 2')], []));
+    is(describeSprites({ x: 3, y: 1, w: 2, h: 3 }, design), item('Sprites 19 to 52', 'spr(19, x, y, 2, 3)', [text('x 24, y 8'), text('16 × 24 px'), text('2 × 3')], []));
+  });
+
+  it('says on line 3 that map() leaves sprite 0 empty, and on line 2 that a sprite with no pixels and no flags is empty', () => {
+    is(describeSprites(one(0, 0), design), item('Sprite 0', 'spr(0, x, y)', [text('x 0, y 0')], [text('map() leaves cells with sprite 0 empty')]));
+    is(describeSprites(one(5, 0), design), item('Sprite 5', 'spr(5, x, y)', [text('x 40, y 0'), text('empty')], []));
+    is(describeSprites(one(0, 2), design), item('Sprite 32', 'spr(32, x, y)', [text('x 0, y 16'), text('no flags')], [text('not on the map')]));
+    is(describeCells(one(0, 0), null, design), item('Cell 0, 0', 'mget(0, 0)', [text('sprite 0, drawn as empty')], []));
+    const cart = designCart();
+    cart.memory[FLAGS] = 1;
+    cart.memory[MAP + 5] = 5;
+    const input = inputOf(cart);
+    is(describeSprites(one(0, 0), input), item('Sprite 0', 'spr(0, x, y)', [text('x 0, y 0'), flags(0)], [text('map() leaves cells with sprite 0 empty')]));
+    is(describeSprites(one(5, 0), input), item('Sprite 5', 'spr(5, x, y)', [text('x 40, y 0'), text('empty')], [link('1 map cell', { tab: 'map', highlight: 5 })]));
+  });
+
+  it('names the map rows that share memory with sprite 145 on line 3 while the shared region is not set', () => {
+    is(describeSprites(one(1, 9), design), item('Sprite 145', 'spr(145, x, y)', [text('x 8, y 72'), text('empty')], [text('same memory as map rows 36–39')]));
+    is(describeSprites(one(1, 9), inputOf(designCart(), 'sprites')), item('Sprite 145', 'spr(145, x, y)', [text('x 8, y 72'), text('empty')], []));
+  });
+
+  it('describes a cell: its sprite and flags on line 2, the cells of the sprite and the highlight toggle on line 3', () => {
+    const sprite3 = [link('sprite 3', { tab: 'sprites', sprite: 3 }), flags(2)];
+    is(describeCells(one(10, 8), null, design), item('Cell 10, 8', 'mget(10, 8)', sprite3, [text('2 cells use it'), highlight(false)]));
+    is(describeCells(one(10, 8), 3, design), item('Cell 10, 8', 'mget(10, 8)', sprite3, [text('2 cells use it'), highlight(true)]));
+    is(describeCells(one(0, 20), null, design), item('Cell 0, 20', 'mget(0, 20)', [link('sprite 18', { tab: 'sprites', sprite: 18 }), flags(0)], [text('1 cell uses it')]));
+  });
+
+  it('names the sprite of a cell without a link when it is 128 or more and the shared region is the map, and links it otherwise', () => {
+    const cart = designCart();
+    cart.memory[FLAGS + 128] = 2;
+    cart.memory.set([128, 128, 127], MAP + 2 * 128 + 3);
+    const cells = [text('2 cells use it'), highlight(false)];
+    is(describeCells(one(3, 2), null, inputOf(cart, 'map')), item('Cell 3, 2', 'mget(3, 2)', [text('sprite 128'), flags(1)], cells));
+    for (const shared of ['undecided', 'sprites'] as const) {
+      is(describeCells(one(3, 2), null, inputOf(cart, shared)),
+        item('Cell 3, 2', 'mget(3, 2)', [link('sprite 128', { tab: 'sprites', sprite: 128 }), flags(1)], cells));
+    }
+    is(describeCells(one(5, 2), null, inputOf(cart, 'map')), item('Cell 5, 2', 'mget(5, 2)', [link('sprite 127', { tab: 'sprites', sprite: 127 }), text('no flags')], [text('1 cell uses it')]));
+  });
+
+  it('describes an area by its size in cells', () => {
+    is(describeCells({ x: 16, y: 4, w: 12, h: 6 }, null, design), item('Cells 16, 4 to 27, 9', 'map(16, 4, x, y, 12, 6)', [text('12 × 6 cells')], []));
+  });
+
+  it('describes an sfx: its state and settings on line 2, its instruments, then the patterns that play it, on line 3', () => {
+    is(describeSfx(9, design), item('SFX 9', 'sfx(9)', [state('music', 'In music'), text('speed 16')],
+      [list('instruments SFX {0}', sfx('6')), list('patterns {0}, channel 1', pattern('0–3'))]));
+  });
+
+  it('links each run of the patterns that play an sfx and of the patterns that hold it muted', () => {
+    is(describeSfx(11, design), item('SFX 11', 'sfx(11)', [state('music', 'In music'), text('speed 16')],
+      [list('patterns {0}, channel 3', pattern('2–3'), pattern('10–11')), list('muted in patterns {0}', pattern('0–1'), pattern('8–9'))]));
+    is(describeSfx(14, design), item('SFX 14', 'sfx(14)', [state('music', 'In music'), text('speed 12')],
+      [list('pattern {0}, channel 0', pattern('4')), list('muted in pattern {0}', pattern('4'))]));
+  });
+
+  it('links an instrument to the sfx that play it', () => {
+    is(describeSfx(6, design), item('SFX 6', 'sfx(6)', [state('instrument', 'Instrument'), text('speed 2')], [list('instrument of SFX {0}', sfx('9'))]));
+  });
+
+  it('gives the loop or the length of an sfx and says when it is a waveform instrument, and gives no settings for an empty sfx', () => {
+    const cart = designCart();
+    const header = (n: number) => SFX + n * SFX_SIZE + 64;
+    cart.memory.set([4, 8], header(0) + 2);
+    cart.memory.set([12, 0], header(8) + 2);
+    cart.memory[header(6) + 2] = 0x80;
+    const input = inputOf(cart);
+    is(describeSfx(0, input), item('SFX 0', 'sfx(0)', [state('unused', 'Not in music'), text('speed 6'), text('loop 4–8')], []));
+    is(describeSfx(8, input), item('SFX 8', 'sfx(8)', [state('music', 'In music'), text('speed 16'), text('length 12')], [list('patterns {0}, channel 0', pattern('0–3'))]));
+    is(describeSfx(6, input), item('SFX 6', 'sfx(6)', [state('instrument', 'Instrument'), text('speed 2'), text('waveform instrument')], [list('instrument of SFX {0}', sfx('9'))]));
+    is(describeSfx(20, input), item('SFX 20', 'sfx(20)', [state('empty', 'Empty')], []));
+  });
+
+  it('describes a song: its patterns and channels on line 2, its instruments and its sfx as runs on line 3', () => {
+    is(describeMusic({ kind: 'song', song: 2 }, design), item('Song at pattern 8', 'music(8)',
+      [text('patterns 8–11, then back to 8'), text('channels 0–3'), text('channel 3 muted in 8–9')], [list('SFX {0}', sfx('10–13'))]));
+    is(describeMusic({ kind: 'song', song: 1 }, design), item('Song at pattern 4', 'music(4)',
+      [text('pattern 4, then stops'), text('channel 0 only')], [list('SFX {0}', sfx('14'))]));
+    is(describeMusic({ kind: 'song', song: 0 }, design), item('Song at pattern 0', 'music(0)',
+      [text('patterns 0–3, then back to 0'), text('channels 0–3'), text('channel 3 muted in 0–1')], [list('instruments SFX {0}', sfx('6')), list('SFX {0}', sfx('8–11'))]));
+  });
+
+  it('puts a short instruments list before a long list of sfx, so that a cut line loses only the end of the longer one', () => {
+    // Patterns 0–5 become one song that stops at 5, and SFX 9 plays SFX 6 as its instrument.
+    const cart = designCart();
+    const channels = [[4, 9, 11, 12], [13, 14, 16, 17], [18, 19, 24, 25], [32, 33, 34, 35], [36, 40, 41, 42], [43, 44, 0x80 | 58, 8]];
+    channels.forEach((bytes, p) => cart.memory.set(bytes, MUSIC + p * 4));
+    const input = inputOf(cart);
+    assert.deepStrictEqual(input.analysis.sound!.songs[0], { first: 0, last: 5, starts: [0], loopTo: null });
+    const info = describeMusic({ kind: 'song', song: 0 }, input);
+    assert.deepStrictEqual(info.kind === 'item' && info.relations.map(part => partText(part, strings)),
+      ['instruments SFX 6', 'SFX 4, 8–9, 11–14, 16–19, 24–25, 32–36, 40–44, 58']);
+  });
+
+  it('says that a song goes back to its loop start when the loop starts after the first pattern', () => {
+    const cart = designCart();
+    cart.memory[MUSIC] &= 0x7f;
+    cart.memory[MUSIC + 4] |= 0x80;
+    const info = describeMusic({ kind: 'song', song: 0 }, inputOf(cart));
+    assert.deepStrictEqual(info.kind === 'item' && info.properties[0], text('patterns 0–3, then back to 1'));
+  });
+
+  it('leaves the default patterns inside a song out of the muted channels of the song', () => {
+    const cart = designCart();
+    // Pattern 20 has a loop start and pattern 24 a loop end; 21 and 22 keep the default 41 42 43 44.
+    cart.memory.set([0x80 | 8, 9, 10, 0x40 | 11], MUSIC + 20 * 4);
+    cart.memory.set([8, 9, 10, 11], MUSIC + 23 * 4);
+    cart.memory.set([8, 0x80 | 9, 10, 11], MUSIC + 24 * 4);
+    const input = inputOf(cart);
+    assert.deepStrictEqual(input.analysis.sound!.songs[3], { first: 20, last: 24, starts: [20, 23], loopTo: null });
+    is(describeMusic({ kind: 'song', song: 3 }, input), item('Song at pattern 20', 'music(20)',
+      [text('patterns 20–24, then stops'), text('channels 0–3'), text('channel 3 muted in 20')],
+      [list('instruments SFX {0}', sfx('6')), list('SFX {0}', sfx('8–11'))]));
+  });
+
+  it('describes a pattern: its song and flags on line 2, its sfx and its muted sfx with their channels on line 3, and an empty pattern without code', () => {
+    is(describeMusic({ kind: 'pattern', pattern: 9 }, design), item('Pattern 9', 'music(9)',
+      [link('in the song at 8', { tab: 'music', selection: { kind: 'song', song: 2 } })],
+      [list('SFX {0}', sfx('10'), sfx('12–13')), list('muted SFX {0}', sfx('11', '{0} (channel 3)'))]));
+    is(describeMusic({ kind: 'pattern', pattern: 4 }, design), item('Pattern 4', 'music(4)',
+      [link('in the song at 4', { tab: 'music', selection: { kind: 'song', song: 1 } }), text('stop')],
+      [list('SFX {0}', sfx('14')), list('muted SFX {0}', sfx('14', '{0} (channels 1–3)'))]));
+    const last = (p: number) => {
+      const info = describeMusic({ kind: 'pattern', pattern: p }, design);
+      return info.kind === 'item' ? info.properties[info.properties.length - 1] : info;
+    };
+    assert.deepStrictEqual([last(8), last(11)], [text('loop start'), text('loop end')]);
+    is(describeMusic({ kind: 'pattern', pattern: 30 }, design), { kind: 'item', title: 'Pattern 30', properties: [text('empty')], relations: [] });
+  });
+
+  it('lists the muted sfx of a pattern that has every channel off, by number', () => {
+    const cart = designCart();
+    cart.memory.set([0x69, 0x6a, 0x43, 0x44], MUSIC + 20 * 4);
+    is(describeMusic({ kind: 'pattern', pattern: 20 }, inputOf(cart)), item('Pattern 20', 'music(20)', [],
+      [list('muted SFX {0}', sfx('3', '{0} (channel 2)'), sfx('4', '{0} (channel 3)'), sfx('41', '{0} (channel 0)'), sfx('42', '{0} (channel 1)'))]));
+  });
+
+  it('says No selection on every tab with nothing selected, and when the section has no analysis', () => {
+    const none: Info = { kind: 'none', text: 'No selection' };
+    assert.deepStrictEqual(
+      [describeSprites(undefined, design), describeCells(undefined, null, design), describeSfx(undefined, design), describeMusic(undefined, design)],
+      [none, none, none, none]);
+    const unreadable: DescribeInput = { ...design, analysis: { graphics: undefined, sound: undefined } };
+    assert.deepStrictEqual(
+      [describeSprites(one(3, 0), unreadable), describeCells(one(10, 8), null, unreadable), describeSfx(9, unreadable),
+        describeMusic({ kind: 'song', song: 0 }, unreadable)],
+      [none, none, none, none]);
+  });
+
+  it('gives the Label tab its size, the size of the cart image for a .p8.png, and No label without one', () => {
+    is(describeLabel('indexes', strings), { kind: 'item', title: 'Label 128 × 128', properties: [], relations: [] });
+    is(describeLabel('image', strings), { kind: 'item', title: `Cart image ${PNG_WIDTH} × ${PNG_HEIGHT}`, properties: [], relations: [] });
+    is(describeLabel('none', strings), { kind: 'none', text: 'No label' });
+  });
+
+  it('writes a list once, sorted, with its runs as ranges that link to their first number', () => {
+    const items = listItems([16, 4, 11, 12, 13, 14, 17, 18, 19, 4], n => ({ tab: 'sfx', sfx: n }));
+    assert.deepStrictEqual(items, [sfx('4'), sfx('11–14'), sfx('16–19')]);
+    assert.equal(partText(list('SFX {0}', ...items), strings), 'SFX 4, 11–14, 16–19');
+    assert.equal(partText(list('音效 {0}', ...items), { ...strings, listSeparator: '、' }), '音效 4、11–14、16–19');
+    assert.equal(partText(list('muted SFX {0}', sfx('3', '{0} (channel 2)'), sfx('14', '{0} (channels 1–3)')), strings), 'muted SFX 3 (channel 2), 14 (channels 1–3)');
+    assert.equal(partText(flags(0, 2, 7), strings), 'flags 0, 2, 7');
+  });
+
+  it('joins ranges', () => {
+    assert.equal(ranges([9, 0, 1, 2, 3, 8, 11], ', '), '0–3, 8–9, 11');
+    assert.equal(ranges([5, 5, 7, 6], ', '), '5–7');
+    assert.equal(ranges([], ', '), '');
+  });
+});

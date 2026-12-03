@@ -1,0 +1,311 @@
+import { ChildProcess, spawn } from 'child_process';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import * as vscode from 'vscode';
+import { includedFiles, pathKey } from '../code/includes';
+import { readText } from '../commands/openCartView';
+import type { CartSource } from '../view/cartView';
+import {
+  defaultExportName, EXPORT_EXTENSIONS, ExportFormat, ExportOutcome, exportBaseName, exportTargets, exportWithPico8, needsLabel,
+} from './export';
+import { locatePico8, pico8CanOpen, pico8Program } from './locate';
+
+const EXPORT_TIMEOUT_MS = 2 * 60 * 1000;
+
+export interface Pico8ActionsOptions {
+  args?: readonly string[];
+  platform?: NodeJS.Platform;
+  isFile?: (file: string) => boolean;
+}
+
+type Job = 'export' | 'convert';
+
+const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
+
+function isFileOnDisk(file: string): boolean {
+  try {
+    return fs.statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
+const exists = (file: string) => fs.promises.stat(file).then(() => true, () => false);
+
+const fileName = (uri: vscode.Uri) => path.posix.basename(uri.path);
+
+const cartBase = (cartPath: string) => path.basename(cartPath).replace(/\.p8(\.png)?$/i, '');
+
+const notStartedMessage = (error: string) => vscode.l10n.t('PICO-8 could not be started: {0}', error);
+
+const labelMessage = () =>
+  vscode.l10n.t('Exporting HTML or a binary needs the cart\'s label. Run the cart in PICO-8, press CTRL-7 to capture the label, and save the cart.');
+
+const unsafeNameMessage = () => vscode.l10n.t(
+  'PICO-8 Toolbox does not export HTML or a binary under a name that has spaces, commas or characters outside ASCII, or that starts with a hyphen. Choose another name.');
+
+function problemMessage(outcome: Exclude<ExportOutcome, { kind: 'ok' }>, name: string, job: Job): string {
+  switch (outcome.kind) {
+    case 'noLabel':
+      return labelMessage();
+    case 'unsafeName':
+      return unsafeNameMessage();
+    case 'notStarted':
+      return notStartedMessage(outcome.error);
+    case 'timedOut':
+      return job === 'convert'
+        ? vscode.l10n.t('PICO-8 did not finish the conversion within 2 minutes.')
+        : vscode.l10n.t('PICO-8 did not finish the export within 2 minutes.');
+    case 'failed':
+      return outcome.output === ''
+        ? vscode.l10n.t('PICO-8 did not create {0} and printed nothing.', name)
+        : vscode.l10n.t('PICO-8 did not create {0}. It printed: {1}', name, outcome.output);
+    case 'notWritten':
+      return vscode.l10n.t('PICO-8 Toolbox could not write {0}: {1}', outcome.path, outcome.error);
+  }
+}
+
+function formatName(format: ExportFormat): string {
+  switch (format) {
+    case 'html': return vscode.l10n.t('HTML');
+    case 'bin': return vscode.l10n.t('Binary');
+    case 'p8png': return vscode.l10n.t('.p8.png');
+    case 'sheet': return vscode.l10n.t('Sprite sheet');
+    case 'p8': return vscode.l10n.t('.p8');
+  }
+}
+
+const saveFilters = (format: ExportFormat) => ({ [formatName(format)]: [EXPORT_EXTENSIONS[format].slice(1)] });
+
+const listed = (files: readonly string[]) => files.join(vscode.l10n.t(', '));
+
+// Resolves with the error of a start that fails. PICO-8 is started detached so that it does not end with the extension
+// host, and its output is not read.
+function start(file: string, args: readonly string[], cwd: string): Promise<string | undefined> {
+  return new Promise(resolve => {
+    let child: ChildProcess;
+    try {
+      child = spawn(file, args, { cwd, detached: true, stdio: 'ignore' });
+    } catch (error) {
+      // On Windows, spawn throws instead of emitting error for a file that is not a program.
+      resolve(messageOf(error));
+      return;
+    }
+    child.unref();
+    child.once('spawn', () => resolve(undefined));
+    child.once('error', error => resolve(error.message));
+  });
+}
+
+// A cart that does not load is left to PICO-8, which reports it.
+async function hasLabel(cart: Pick<CartSource, 'load'>): Promise<boolean> {
+  const loaded = await cart.load();
+  return loaded.kind !== 'cart' || loaded.cart.hasLabel;
+}
+
+export class Pico8Actions {
+  private readonly args: readonly string[];
+  private readonly platform: NodeJS.Platform;
+  private readonly isFile: (file: string) => boolean;
+
+  constructor(options: Pico8ActionsOptions = {}) {
+    this.args = options.args ?? [];
+    this.platform = options.platform ?? process.platform;
+    this.isFile = options.isFile ?? isFileOnDisk;
+  }
+
+  async run(cart: Pick<CartSource, 'uri' | 'format'>): Promise<void> {
+    const cartPath = this.openablePath(cart.uri);
+    if (cartPath === undefined) return;
+    const pico8 = await this.findPico8();
+    if (pico8 === undefined || !await this.saveChanges(cart, vscode.l10n.t('Save All and Run'))) return;
+    const error = await start(pico8, [...this.args, '-run', cartPath], path.dirname(cartPath));
+    if (error !== undefined) void vscode.window.showErrorMessage(notStartedMessage(error));
+  }
+
+  async export(cart: Pick<CartSource, 'uri' | 'format' | 'load'>, format: ExportFormat): Promise<void> {
+    const cartPath = this.openablePath(cart.uri);
+    if (cartPath === undefined) return;
+    if (needsLabel(format) && !await hasLabel(cart)) {
+      void vscode.window.showErrorMessage(labelMessage());
+      return;
+    }
+    const pico8 = await this.findPico8();
+    if (pico8 === undefined || !await this.saveChanges(cart, vscode.l10n.t('Save All and Export'))) return;
+    const destination = format === 'bin' ? await this.binaryDestination(cartPath) : await this.fileDestination(cartPath, format);
+    if (destination === undefined) return;
+    const base = exportBaseName(format, path.basename(destination));
+    if (base === undefined) {
+      void vscode.window.showErrorMessage(unsafeNameMessage());
+      return;
+    }
+    const targets = exportTargets(format, base, destination);
+    const asked = format === 'bin' ? undefined : destination;
+    for (const target of targets) if (!await this.mayReplace(target, asked)) return;
+    const name = path.basename(targets[0]);
+    const outcome = await this.withPico8(vscode.l10n.t('Exporting {0} with PICO-8…', name), pico8, cartPath, format, destination);
+    if (outcome.kind !== 'ok') {
+      void vscode.window.showErrorMessage(problemMessage(outcome, name, 'export'));
+      return;
+    }
+    const [file] = outcome.files;
+    const show = vscode.l10n.t('Show in Folder');
+    const answer = vscode.window.showInformationMessage(vscode.l10n.t('Exported {0}.', path.basename(file)), show);
+    if (outcome.leftovers) {
+      void vscode.window.showWarningMessage(vscode.l10n.t('The old export could not be removed and is still at {0}.', listed(outcome.leftovers)));
+    }
+    if (await answer === show) await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(file));
+  }
+
+  async convert(image: Pick<CartSource, 'uri'>): Promise<void> {
+    const cartPath = this.openablePath(image.uri);
+    if (cartPath === undefined) return;
+    const pico8 = await this.findPico8();
+    if (pico8 === undefined) return;
+    const destination = await this.convertDestination(path.join(path.dirname(cartPath), cartBase(cartPath) + EXPORT_EXTENSIONS.p8));
+    if (destination === undefined) return;
+    const name = path.basename(destination);
+    const outcome = await this.withPico8(vscode.l10n.t('Converting {0} with PICO-8…', path.basename(cartPath)), pico8, cartPath, 'p8', destination);
+    if (outcome.kind !== 'ok') {
+      void vscode.window.showErrorMessage(problemMessage(outcome, name, 'convert'));
+      return;
+    }
+    if (outcome.leftovers) {
+      void vscode.window.showWarningMessage(vscode.l10n.t('The old file could not be removed and is still at {0}.', listed(outcome.leftovers)));
+    }
+    try {
+      await vscode.window.showTextDocument(vscode.Uri.file(outcome.files[0]));
+    } catch (error) {
+      void vscode.window.showErrorMessage(vscode.l10n.t('{0} was written, but it could not be opened: {1}', name, messageOf(error)));
+    }
+  }
+
+  async selectPico8(): Promise<string | undefined> {
+    const picked = await vscode.window.showOpenDialog({
+      canSelectFiles: true,
+      canSelectFolders: false,
+      canSelectMany: false,
+      filters: this.platform === 'win32' ? { 'PICO-8': ['exe'] } : undefined,
+    });
+    if (!picked || picked.length === 0) return undefined;
+    const file = pico8Program(picked[0].fsPath, this.platform);
+    try {
+      await vscode.workspace.getConfiguration('pico-8-toolbox').update('pico8Path', file, vscode.ConfigurationTarget.Global);
+    } catch (error) {
+      void vscode.window.showErrorMessage(vscode.l10n.t('The setting pico-8-toolbox.pico8Path could not be written: {0}', messageOf(error)));
+    }
+    return file;
+  }
+
+  private openablePath(uri: vscode.Uri): string | undefined {
+    if (uri.scheme !== 'file') {
+      void vscode.window.showErrorMessage(vscode.l10n.t('PICO-8 can only open carts saved on this computer.'));
+      return undefined;
+    }
+    if (!pico8CanOpen(uri.fsPath, this.platform)) {
+      void vscode.window.showErrorMessage(vscode.l10n.t(
+        'PICO-8 cannot open a cart whose path has characters outside ASCII: {0}. Rename or move the cart so that its path has only ASCII characters.', uri.fsPath));
+      return undefined;
+    }
+    return uri.fsPath;
+  }
+
+  private async findPico8(): Promise<string | undefined> {
+    const setting = vscode.workspace.getConfiguration('pico-8-toolbox').get<unknown>('pico8Path');
+    const found = locatePico8(typeof setting === 'string' ? setting : '', this.platform, os.homedir(), this.isFile);
+    let message: string;
+    switch (found.kind) {
+      case 'found':
+        return found.path;
+      case 'notFound':
+        message = vscode.l10n.t('PICO-8 was not found in its usual locations. Select the PICO-8 executable to run, export and convert carts.');
+        break;
+      case 'settingRelative':
+        message = vscode.l10n.t('The setting pico-8-toolbox.pico8Path must be an absolute path: {0}', found.path);
+        break;
+      case 'settingNotFile':
+        message = vscode.l10n.t('The setting pico-8-toolbox.pico8Path does not name a file: {0}', found.path);
+        break;
+    }
+    const select = vscode.l10n.t('Select PICO-8…');
+    return await vscode.window.showErrorMessage(message, select) === select ? this.selectPico8() : undefined;
+  }
+
+  // PICO-8 reads the cart and the files it includes from the disk.
+  private async saveChanges(cart: Pick<CartSource, 'uri' | 'format'>, action: string): Promise<boolean> {
+    if (cart.format !== 'p8') return true;
+    const cartPath = cart.uri.fsPath;
+    // A cart that cannot be read includes nothing here, and PICO-8 reports that it cannot load it.
+    const text = await readText(cartPath).catch(() => '');
+    const files = new Set([cartPath, ...includedFiles(cartPath, text, this.platform)].map(file => pathKey(file, this.platform)));
+    const unsaved = vscode.workspace.textDocuments.filter(document =>
+      document.isDirty && document.uri.scheme === 'file' && files.has(pathKey(document.uri.fsPath, this.platform)));
+    if (unsaved.length === 0) return true;
+    const names = listed(unsaved.map(document => fileName(document.uri)));
+    const message = unsaved.length === 1 ? vscode.l10n.t('{0} has unsaved changes.', names) : vscode.l10n.t('{0} have unsaved changes.', names);
+    if (await vscode.window.showWarningMessage(message, { modal: true }, action) !== action) return false;
+    // VS Code reports a save that fails.
+    return (await Promise.all(unsaved.map(document => document.save()))).every(saved => saved);
+  }
+
+  private async fileDestination(cartPath: string, format: ExportFormat): Promise<string | undefined> {
+    const chosen = await vscode.window.showSaveDialog({
+      defaultUri: vscode.Uri.file(path.join(path.dirname(cartPath), defaultExportName(format, cartBase(cartPath)))),
+      filters: saveFilters(format),
+    });
+    return chosen?.fsPath;
+  }
+
+  // A binary export is a folder, and the Windows save dialog opens a folder whose name is typed into it, so it could
+  // not choose the folder that the previous export left. The user picks the folder to export into instead.
+  private async binaryDestination(cartPath: string): Promise<string | undefined> {
+    const picked = await vscode.window.showOpenDialog({
+      canSelectFiles: false,
+      canSelectFolders: true,
+      canSelectMany: false,
+      defaultUri: vscode.Uri.file(path.dirname(cartPath)),
+      openLabel: vscode.l10n.t('Export Here'),
+    });
+    if (!picked || picked.length === 0) return undefined;
+    return path.join(picked[0].fsPath, defaultExportName('bin', cartBase(cartPath)));
+  }
+
+  // The save dialog asks before it replaces the file chosen in it, but PICO-8 also writes the .js of an HTML export,
+  // the folder of a binary export, and a file named after the base when the chosen name has another extension.
+  private async mayReplace(target: string, asked: string | undefined): Promise<boolean> {
+    const stat = await fs.promises.stat(target).catch(() => undefined);
+    if (!stat) return true;
+    if (asked !== undefined && stat.isFile() && pathKey(target, this.platform) === pathKey(asked, this.platform)) return true;
+    const replace = vscode.l10n.t('Replace');
+    return await vscode.window.showWarningMessage(vscode.l10n.t('{0} already exists. Replace it?', path.basename(target)), { modal: true }, replace) === replace;
+  }
+
+  // VS Code keeps the unsaved text of an open document when its file changes on disk, and saving that text would undo
+  // the conversion.
+  private refusesUnsaved(file: string): boolean {
+    const key = pathKey(file, this.platform);
+    const unsaved = vscode.workspace.textDocuments.some(document =>
+      document.isDirty && document.uri.scheme === 'file' && pathKey(document.uri.fsPath, this.platform) === key);
+    if (unsaved) void vscode.window.showErrorMessage(vscode.l10n.t('Save or close {0} first.', path.basename(file)));
+    return unsaved;
+  }
+
+  private async convertDestination(beside: string): Promise<string | undefined> {
+    if (this.refusesUnsaved(beside)) return undefined;
+    if (!await exists(beside)) return beside;
+    const replace = vscode.l10n.t('Replace');
+    const saveAs = vscode.l10n.t('Save As…');
+    const answer = await vscode.window.showWarningMessage(vscode.l10n.t('{0} already exists.', path.basename(beside)), { modal: true }, replace, saveAs);
+    if (answer === replace) return beside;
+    if (answer !== saveAs) return undefined;
+    const chosen = (await vscode.window.showSaveDialog({ defaultUri: vscode.Uri.file(beside), filters: saveFilters('p8') }))?.fsPath;
+    return chosen === undefined || this.refusesUnsaved(chosen) ? undefined : chosen;
+  }
+
+  private withPico8(title: string, pico8: string, cartPath: string, format: ExportFormat, destination: string): Thenable<ExportOutcome> {
+    return vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title },
+      () => exportWithPico8({ pico8: { file: pico8, args: this.args }, cartPath, format, destination, timeoutMs: EXPORT_TIMEOUT_MS }));
+  }
+}

@@ -1,0 +1,13 @@
+src/**
+test/**
+out/**
+node_modules/**
+.vscode/**
+.superpowers/**
+**/*.map
+**/*.ts
+tsconfig*.json
+esbuild.mjs
+.mocharc.json
+.gitattributes
+.gitignore

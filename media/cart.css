@@ -1,0 +1,1388 @@
+:root {
+  --bg: var(--vscode-editor-background, #1f1f1f);
+  --panel: var(--vscode-editorGroupHeader-tabsBackground, var(--vscode-editor-background, #1f1f1f));
+  --well: color-mix(in srgb, var(--vscode-editor-background, #1f1f1f) 88%, #000);
+  --line: var(--vscode-editorGroup-border, var(--vscode-panel-border, #2b2b2b));
+  --line2: var(--vscode-widget-border, var(--vscode-contrastBorder, #3c3c3c));
+  --fg: var(--vscode-foreground, #cccccc);
+  --fg2: var(--vscode-descriptionForeground, #9d9d9d);
+  --fg3: var(--vscode-disabledForeground, #cccccc80);
+  --link: var(--vscode-textLink-foreground, #4daafc);
+  --accent: var(--vscode-focusBorder, #0078d4);
+  --pressed: var(--vscode-inputOption-activeBackground, #2489db82);
+  --pressed-border: var(--vscode-inputOption-activeBorder, #2488db);
+  --pressed-fg: var(--vscode-inputOption-activeForeground, #ffffff);
+  --hover: var(--vscode-toolbar-hoverBackground, #5a5d5e50);
+  --code: var(--vscode-textCodeBlock-background, #2b2b2b);
+  --menu: var(--vscode-menu-background, #1f1f1f);
+  --menu-fg: var(--vscode-menu-foreground, #cccccc);
+  --menu-sel: var(--vscode-menu-selectionBackground, #0078d4);
+  --menu-sel-fg: var(--vscode-menu-selectionForeground, #ffffff);
+  --menu-border: var(--vscode-menu-border, #454545);
+  --shadow: var(--vscode-widget-shadow, #0000005c);
+  --tag: var(--vscode-editorHoverWidget-background, #202020);
+  --tag-fg: var(--vscode-editorHoverWidget-foreground, #cccccc);
+  --tag-border: var(--vscode-editorHoverWidget-border, #cccccc33);
+  --music: var(--vscode-charts-blue, #59a4f9);
+  --instrument: var(--vscode-charts-purple, #b180d7);
+  --unused: var(--vscode-charts-orange, #d18616);
+  --empty: var(--vscode-disabledForeground, #cccccc80);
+  --shared: var(--vscode-charts-blue, #59a4f9);
+  --same-sprite: var(--vscode-editor-findMatchHighlightBackground, #ea5c0055);
+  --same-sprite-line: var(--vscode-editor-findMatchHighlightBorder, var(--vscode-editor-findMatchBorder, var(--vscode-editorOverviewRuler-findMatchForeground, #d186167e)));
+  --raised: var(--vscode-input-background, #313131);
+  --warn: var(--vscode-editorWarning-foreground, #cca700);
+  --button: var(--vscode-button-background, #0078d4);
+  --button-fg: var(--vscode-button-foreground, #ffffff);
+  --button-hover: var(--vscode-button-hoverBackground, #026ec1);
+  --button-border: var(--vscode-button-border, #ffffff1a);
+  --button2: var(--vscode-button-secondaryBackground, #00000000);
+  --button2-fg: var(--vscode-button-secondaryForeground, #cccccc);
+  --button2-hover: var(--vscode-button-secondaryHoverBackground, #2b2b2b);
+  --ui: var(--vscode-font-family, system-ui, sans-serif);
+  --mono: var(--vscode-editor-font-family, monospace);
+}
+
+html, body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--ui);
+  font-size: var(--vscode-font-size, 13px);
+  line-height: 1.4;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* Chromium 114, which the UI check runs as a stricter bound than the Chromium 122 of VS Code 1.90, gives a button
+   align-items: flex-start, which would leave the parts of a flex or grid button, such as .tin in a tile, the height of
+   their content. */
+button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  align-items: normal;
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+svg {
+  flex: none;
+}
+
+/* The header: the tabs on one row and the tools of the shown tab on a second, from the left, each a line that never
+   wraps, at every width, so that the header has one height on every tab and the height of the content depends on the
+   height of the window alone. shell.ts makes the tabs and the tools smaller, step by step, until they fit their rows. */
+.vhead {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.tabs {
+  display: flex;
+  flex: none;
+  max-width: 100%;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 4px;
+  color: var(--fg2);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.tab:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+
+/* The steps of the tabs in shell.ts, in their order. At 4 px of padding every tab is still at least 24 px across, the
+   smallest target WCAG asks for, and the names of two tabs stay 10 px apart. */
+.tabs-compact .tab > svg {
+  display: none;
+}
+
+.tabs-narrow .tab {
+  padding: 0 4px;
+}
+
+.tabs-no-counts .tab .n {
+  display: none;
+}
+
+.tab[aria-selected="true"] {
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.tab .n, .chip .n {
+  color: var(--fg3);
+  font: 11px var(--mono);
+}
+
+/* The tools span their row, and the menu of +N spans the tools. */
+.tools {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  align-self: stretch;
+  align-items: center;
+  gap: 10px;
+  height: 26px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Tools with nothing to act on keep their row. */
+.tools.idle {
+  visibility: hidden;
+}
+
+/* The steps of shell.ts, in their order. */
+.tools.f-names .chip .cname {
+  display: none;
+}
+
+.tools.f-label .group.flags .glabel {
+  display: none;
+}
+
+.fitbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.fitbtn svg, .tools.f-fit .fitbtn .ftext {
+  display: none;
+}
+
+.tools.f-fit .fitbtn {
+  width: 26px;
+  padding: 0;
+}
+
+.tools.f-fit .fitbtn svg {
+  display: block;
+}
+
+.tools.f-tight {
+  gap: 6px;
+}
+
+.tools.f-tight .vsep {
+  display: none;
+}
+
+.tools.f-tight .flagbtn {
+  width: 20px;
+}
+
+.group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.glabel {
+  margin-right: 4px;
+  color: var(--fg2);
+  font-size: 12px;
+}
+
+.vsep {
+  width: 1px;
+  height: 18px;
+  background: var(--line2);
+}
+
+.ibtn, .tbtn, .chip {
+  height: 26px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: var(--fg2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.ibtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+}
+
+.tbtn {
+  padding: 0 8px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border-color: var(--line2);
+  border-radius: 13px;
+}
+
+.ibtn:hover, .tbtn:hover, .chip:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+
+.ibtn[aria-pressed="true"], .tbtn[aria-pressed="true"], .chip[aria-pressed="true"], .chip[aria-checked="true"] {
+  border-color: var(--pressed-border);
+  background: var(--pressed);
+  color: var(--pressed-fg);
+}
+
+/* The level holds the widest it can show, five characters such as 1600%, so that the tools keep their width and their
+   steps, and nothing moves under the pointer, as the zoom changes. */
+.zlvl {
+  flex: none;
+  width: 5ch;
+  font: 12px var(--mono);
+  text-align: center;
+}
+
+.flagbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 26px;
+  border-radius: 4px;
+}
+
+.flagbtn:hover {
+  background: var(--hover);
+}
+
+.flagbtn span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--flag);
+  border-radius: 50%;
+  color: var(--fg);
+  font: 600 9px/1 var(--mono);
+}
+
+.flagbtn[aria-pressed="true"] span {
+  background: var(--flag);
+  color: #141414;
+}
+
+.dot {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.st-music {
+  background: var(--music);
+}
+
+.st-instrument {
+  background: var(--instrument);
+}
+
+.st-unused {
+  background: var(--unused);
+}
+
+.st-empty {
+  box-shadow: inset 0 0 0 1.5px var(--empty);
+}
+
+.content {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  container-type: size;
+}
+
+/* The info bar: three lines of one height on every tab and for every selection, so that the content keeps its size. A
+   line never wraps; one too long for the width ends in an ellipsis, and shell.ts gives it its words as its tooltip. */
+.info {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  height: 77px;
+  padding: 5px 8px 5px 12px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--fg2);
+  font-size: 12.5px;
+}
+
+.iline, .ileft {
+  min-width: 0;
+  height: 22px;
+  overflow: hidden;
+  line-height: 22px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Line 1 lets the menu of the shared memory open over the content; its left part ends in the ellipsis. */
+.iline.l1 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  overflow: visible;
+}
+
+.ileft {
+  flex: 1 1 auto;
+}
+
+.info .none {
+  color: var(--fg3);
+}
+
+.info .what {
+  margin-right: 8px;
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.info .mid {
+  margin: 0 7px;
+  color: var(--fg3);
+}
+
+/* Every part takes the top of its line, so that none makes the line taller than 22 px; the buttons of 20 px sit 1 px
+   down. */
+.info .what, .info .part, .info .linkbtn {
+  vertical-align: top;
+}
+
+.info .codebtn, .info .lbtn {
+  margin-top: 1px;
+  vertical-align: top;
+}
+
+/* The menu of the shared memory opens from line 1, whose text does not wrap; the menu's does. */
+.info .menu {
+  line-height: 1.4;
+  white-space: normal;
+}
+
+.fdots, .state {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+}
+
+.fdots {
+  gap: 3px;
+}
+
+.state {
+  gap: 6px;
+}
+
+.fdot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--flag);
+  color: #141414;
+  font: 600 9px/1 var(--mono);
+}
+
+.flag-0 {
+  --flag: #ff004d;
+}
+
+.flag-1 {
+  --flag: #ffa300;
+}
+
+.flag-2 {
+  --flag: #ffec27;
+}
+
+.flag-3 {
+  --flag: #00e436;
+}
+
+.flag-4 {
+  --flag: #29adff;
+}
+
+.flag-5 {
+  --flag: #83769c;
+}
+
+.flag-6 {
+  --flag: #ff77a8;
+}
+
+.flag-7 {
+  --flag: #ffccaa;
+}
+
+.codebtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
+  padding: 0 5px 0 7px;
+  border: 1px solid var(--line2);
+  border-radius: 4px;
+  background: var(--code);
+  color: var(--fg);
+  font: 12px var(--mono);
+  white-space: nowrap;
+}
+
+.codebtn:hover {
+  border-color: var(--fg3);
+}
+
+.codebtn .cp {
+  display: inline-flex;
+  color: var(--fg2);
+}
+
+.linkbtn {
+  color: var(--link);
+  text-align: left;
+}
+
+.linkbtn:hover {
+  text-decoration: underline;
+}
+
+.lbtn {
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid var(--line2);
+  border-radius: 4px;
+  color: var(--fg);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.lbtn:hover {
+  background: var(--hover);
+}
+
+.status {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.sitem {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 4px;
+  color: var(--fg2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* The short form of the item: the setting and the chevron. */
+.info.short-status .sname {
+  display: none;
+}
+
+.sitem:hover, .sitem[aria-expanded="true"] {
+  background: var(--hover);
+  color: var(--fg);
+}
+
+.menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 30;
+  width: 320px;
+  max-width: calc(100vw - 24px);
+  padding: 4px;
+  border: 1px solid var(--menu-border);
+  border-radius: 6px;
+  background: var(--menu);
+  color: var(--menu-fg);
+  box-shadow: 0 6px 18px var(--shadow);
+}
+
+/* The menu itself takes the focus only from a click on its title or its padding, which keeps it open. */
+.menu:focus {
+  outline: none;
+}
+
+.mtitle {
+  padding: 8px 10px;
+  color: var(--fg2);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.mitem {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 1px 8px;
+  width: 100%;
+  padding: 6px 10px 7px 8px;
+  border-radius: 4px;
+  font-size: 13px;
+  text-align: left;
+}
+
+.mitem:hover, .mitem:focus-visible {
+  outline: none;
+  background: var(--menu-sel);
+  color: var(--menu-sel-fg);
+}
+
+.mitem .ck {
+  grid-row: 1 / span 2;
+  padding-top: 2px;
+}
+
+.mitem[aria-checked="false"] .ck svg {
+  visibility: hidden;
+}
+
+.mitem .d {
+  color: var(--fg2);
+  font-size: 12px;
+}
+
+.mitem:hover .d, .mitem:focus-visible .d {
+  color: inherit;
+}
+
+.htag {
+  position: absolute;
+  z-index: 4;
+  margin-top: -3px;
+  padding: 1px 5px;
+  border: 1px solid var(--tag-border);
+  border-radius: 3px;
+  background: var(--tag);
+  color: var(--tag-fg);
+  font: 11px/14px var(--mono);
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateY(-100%);
+}
+
+/* A notice takes the place of what cannot be shown: a tab whose section cannot be read, the label of a cart without one,
+   or the whole view of a file that is not a cart. Its texts wrap, inside a long path too. */
+.notice {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 32px;
+  line-height: 1.5;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.nglyph {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border: 1px solid var(--line2);
+  border-radius: 12px;
+  background: var(--raised);
+  color: var(--fg2);
+}
+
+.nglyph.warning {
+  color: var(--warn);
+}
+
+.ntitle {
+  margin: 0;
+  color: var(--fg);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.ntext {
+  max-width: 300px;
+  margin: 0;
+  color: var(--fg2);
+}
+
+.nnote {
+  margin: 0;
+  color: var(--fg3);
+  font-size: 12px;
+}
+
+.nframe {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 168px;
+  height: 168px;
+  border: 1.5px dashed color-mix(in srgb, var(--fg) 25%, transparent);
+  border-radius: 6px;
+  color: var(--fg3);
+}
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  max-width: 300px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+
+.step {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.num {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--line2);
+  border-radius: 50%;
+  color: var(--fg);
+  font: 12px var(--mono);
+}
+
+/* The buttons of VS Code, in its colours. */
+.btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 4px 12px;
+  border: 1px solid var(--button-border);
+  border-radius: 4px;
+  background: var(--button);
+  color: var(--button-fg);
+  line-height: 16px;
+}
+
+.btn:hover {
+  background: var(--button-hover);
+}
+
+.btn.secondary {
+  background: var(--button2);
+  color: var(--button2-fg);
+}
+
+.btn.secondary:hover {
+  background: var(--button2-hover);
+}
+
+/* A ring of the focus colour would not show on a button of nearly that colour, so it goes outside, as in VS Code. */
+.btn:focus-visible {
+  outline-offset: 2px;
+}
+
+/* In a low content a notice is tighter, and the frame of a missing label takes less room, then none, so that the steps,
+   the button and the note keep theirs inside the padding. With the small frame the parts take about 300 px in English,
+   where the steps wrap most, so with the padding the frame keeps its place down to 340 px of content. */
+@container (height < 560px) {
+  .notice {
+    gap: 10px;
+    padding: 16px;
+  }
+
+  .nframe {
+    width: 96px;
+    height: 96px;
+  }
+}
+
+@container (height < 340px) {
+  .nframe {
+    display: none;
+  }
+}
+
+.pane {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+canvas {
+  display: block;
+  image-rendering: pixelated;
+}
+
+.pane.sprites {
+  background: var(--well);
+}
+
+.scroller {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  overflow: auto;
+  scrollbar-width: none;
+}
+
+.scroller::-webkit-scrollbar {
+  display: none;
+}
+
+/* The paddings hold the numbers of the columns and the rows; sprites.ts fits the sheet in what the content leaves. The
+   sheet sits at the top, in the middle across. Its box keeps the height of the sheet: stretched to the height of the
+   view, it would let a sheet zoomed past Fit overflow it. */
+.sheetbox {
+  align-self: flex-start;
+  margin: 0 auto;
+  padding: 26px 20px 18px 44px;
+}
+
+.sheet {
+  position: relative;
+  user-select: none;
+}
+
+.sheet canvas {
+  cursor: pointer;
+  touch-action: none;
+}
+
+.sheet canvas.locked {
+  cursor: default;
+}
+
+.colnums {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  display: grid;
+  grid-template-columns: repeat(16, minmax(0, 1fr));
+  align-items: end;
+  height: 22px;
+  padding-bottom: 5px;
+  color: var(--fg3);
+  font-family: var(--mono);
+  font-size: min(10.5px, var(--cell, 10.5px));
+  line-height: 1;
+  text-align: center;
+}
+
+.rownums {
+  position: absolute;
+  top: 0;
+  right: 100%;
+  bottom: 0;
+  display: grid;
+  grid-template-rows: repeat(16, minmax(0, 1fr));
+  align-items: center;
+  justify-items: end;
+  width: 44px;
+  padding-right: 8px;
+  color: var(--fg3);
+  font-family: var(--mono);
+  /* At the smallest zooms a row is lower than 10.5 px; the numbers get smaller to stay inside their rows, and the
+     column numbers with them. */
+  font-size: min(10.5px, var(--cell, 10.5px));
+  line-height: 1;
+}
+
+.rownums .sh {
+  color: var(--shared);
+}
+
+.bnote {
+  position: absolute;
+  width: 150px;
+  margin-left: 18px;
+  color: var(--fg2);
+  font-size: 11.5px;
+  line-height: 1.45;
+  transform: translateY(-50%);
+}
+
+.bnote b {
+  display: block;
+  color: var(--shared);
+  font-weight: 600;
+}
+
+@container (width < 1060px) {
+  .bnote {
+    display: none;
+  }
+}
+
+.hcell {
+  position: absolute;
+  outline: 1px solid #ffffffc8;
+  outline-offset: -1px;
+  pointer-events: none;
+}
+
+/* A drag on the map selects cells, pans or moves the view by the minimap, and selects no text: Chromium would carry a
+   text selection begun here over the band's sentence and on to the header. The press still moves the focus into the
+   content, as a cancelled mousedown would not. */
+.pane.map {
+  background: var(--well);
+  user-select: none;
+}
+
+/* map.ts draws the numbers of the columns and the rows on the rulers as the view scrolls. */
+.mapview {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  grid-template-rows: 22px minmax(0, 1fr);
+}
+
+.ruler {
+  width: 100%;
+  height: 100%;
+  color: var(--fg3);
+  font: 10.5px var(--mono);
+}
+
+.ruler.top {
+  grid-area: 1 / 2;
+}
+
+.ruler.left {
+  grid-area: 2 / 1;
+}
+
+.vp {
+  grid-area: 2 / 2;
+  display: grid;
+  overflow: auto;
+  scrollbar-width: none;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.vp::-webkit-scrollbar {
+  display: none;
+}
+
+.vp.space {
+  cursor: grab;
+}
+
+.vp.panning {
+  cursor: grabbing;
+}
+
+/* The canvas, as large as the viewport, stays in it while the world scrolls under it. */
+.vp > canvas {
+  grid-area: 1 / 1;
+  position: sticky;
+  top: 0;
+  left: 0;
+}
+
+.world {
+  position: relative;
+  z-index: 1;
+  grid-area: 1 / 1;
+  align-self: start;
+  justify-self: start;
+}
+
+.strip {
+  padding: 13px 16px;
+  border-top: 1px dashed var(--shared);
+  background: repeating-linear-gradient(135deg, var(--well) 0 6px, color-mix(in srgb, var(--fg) 6%, var(--well)) 6px 12px);
+  color: var(--fg2);
+  font-size: 12px;
+  cursor: default;
+}
+
+/* The text stays at the left of the view while the strip scrolls with the map; map.ts sets how wide it may grow. */
+.strip span {
+  display: block;
+  position: sticky;
+  left: 16px;
+}
+
+.minimap {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 3;
+  width: min-content;
+  padding: 8px;
+  border: 1px solid var(--line2);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--tag) 95%, transparent);
+  box-shadow: 0 4px 16px var(--shadow);
+}
+
+.minimap.compact {
+  padding: 4px;
+}
+
+.mmimg {
+  position: relative;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.mmframe {
+  position: absolute;
+  background: #ffffff1c;
+  box-shadow: inset 0 0 0 1.5px #ffffff;
+  pointer-events: none;
+}
+
+.mmcap {
+  display: flex;
+  justify-content: space-between;
+  gap: 2px 12px;
+  margin-top: 6px;
+  color: var(--fg2);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* map.ts gives the minimap its narrow form in a narrow content. Its caption takes two lines there at any scroll, so that
+   the room under the map, which map.ts measures from the minimap, stays enough as the caption changes. */
+.minimap.narrow {
+  right: 8px;
+  bottom: 8px;
+}
+
+.minimap.narrow .mmcap {
+  flex-direction: column;
+}
+
+.htag.under {
+  margin-top: 3px;
+  transform: none;
+}
+
+/* All 64 slots of a sound tab show at once. slots.ts gives the grid the columns, the tile size and the gap that
+   slotLayout.ts takes for the room inside the padding; the grid sits at the top of the pane, in the middle across, and
+   the room that the bounds of a tile's width to its height leave stays empty. */
+.slots {
+  padding: 12px;
+}
+
+.sgrid {
+  display: grid;
+  justify-content: center;
+  align-content: start;
+}
+
+/* One structure at every size: the header row at the top, the number at its left and the dot or the flag icons at its
+   right, and under it the body, where the tile has room for the body whole, else nothing. The body and the flag icons
+   only show or go, so that nothing moves the header row. A container query can lay out what a tile holds, .tin, but not
+   the tile itself.
+   The frame and the background are those of a box laid under the whole tile, which takes no room in it, so that what
+   the tile holds has the tile's own size, whole CSS px, less a padding of whole CSS px at every pixel ratio. A border
+   of the tile itself would take its room in whole device pixels, less than 1 CSS px above a pixel ratio of 1 and more
+   below it. The box lies under what the tile holds, in the tile's own stacking context, so that no background of the
+   pane covers it, and the tile clips 2 px outside it, so that the clip cuts neither the frame's rounded edge nor the
+   ring of a selected tile. */
+.tile {
+  container: tile / size;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  overflow: clip;
+  overflow-clip-margin: 2px;
+  border-radius: 5px;
+}
+
+.tile::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border: 1px solid var(--line);
+  border-radius: inherit;
+  background: var(--panel);
+}
+
+.tile.empty::before {
+  border-style: dashed;
+  border-color: var(--line2);
+  background: transparent;
+}
+
+.tile:hover::before {
+  border-color: color-mix(in srgb, var(--fg) 25%, transparent);
+}
+
+.tile[aria-selected="true"]::before {
+  border-style: solid;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.tile.dim {
+  opacity: 0.28;
+}
+
+/* The padding is the same at every size, 4 px above and below and 5 px at the sides, 1 px of each under the frame, so
+   that the header row never moves. 5 px is the most that leaves the narrowest tile, 36 px wide at 360 × 400, the
+   2ch + 12 px of a number of two digits, the 4 px after it and the dot: 24.1 px in Consolas and 25.2 px in Courier New,
+   in 26 px. */
+.tin {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 5px;
+}
+
+.th {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  height: 14px;
+  color: var(--fg2);
+  font: 11px/14px var(--mono);
+}
+
+.tile.empty .th {
+  color: var(--fg3);
+}
+
+.gr, .wave {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 2px;
+}
+
+/* sfx.ts sizes the canvas to its box in device pixels, so that it fills the box unscaled. */
+.gr {
+  position: relative;
+}
+
+.gr canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* A waveform instrument shows a wave in place of a graph, and sfx.ts puts its name beside the wave or under it where the
+   name fits. Its lines break only at spaces, never inside a word: the English name can take two lines, and the Chinese
+   one, which has no space, keeps to one. Beside the wave the name narrows to the room left, down to its longest word. */
+.wave {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px 6px;
+  color: var(--fg);
+}
+
+.wave.under {
+  flex-direction: column;
+}
+
+.wave span {
+  color: var(--fg2);
+  font-size: 11px;
+  line-height: 14px;
+  text-align: center;
+  word-break: keep-all;
+}
+
+/* A graph, or a wave, shows where it gets 32 × 16 px, a CSS pixel a note across, so that at a pixel ratio of 1 every
+   note keeps a column of its own: in a tile W × H where W − 10 px ≥ 32 px, for the side padding, and H ≥ 41 px, for the
+   padding, the header row, the 3 px under it and the 16 px. slotLayout.ts measures the tile against these sizes and
+   slots.ts writes on the grid the body its tiles have room for, data-body graph, or boxes for a pattern's row of four
+   channel boxes, which takes more room than the graph. The stylesheet takes it from there rather than from a container
+   query: Chromium lays out a tile in 1/64 of a device pixel, so that at a pixel ratio such as 1.2 or 1/1.2 a tile of
+   41 px comes out a hair under 41 px, and a query would leave out a body that the layout counts on. */
+.sgrid:not([data-body="graph"], [data-body="boxes"]) :is(.gr, .wave) {
+  display: none;
+}
+
+/* The songs in the tools of the Music tab, a chip each, take the one row of the tools; music.ts moves the songs that the
+   row has no room for into the menu of the last chip, +N, which opens under the tools, as wide as they are, and lays its
+   items out in rows. Its chips are tighter than those of the tools, so that the most songs a cart can hold, 64 of one
+   pattern each, leave a menu that fits in the window under the header at 360 × 400. */
+.songs {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+}
+
+.more .menu {
+  top: calc(100% + 6px);
+  right: 0;
+  bottom: auto;
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  width: auto;
+  max-width: none;
+  padding: 4px;
+}
+
+.more .menu .chip {
+  gap: 3px;
+  height: 22px;
+  padding: 0 5px;
+}
+
+.chip .range {
+  font: 12px var(--mono);
+}
+
+.nosongs {
+  color: var(--fg3);
+  font-size: 12px;
+}
+
+/* The band colours of the songs, in order and repeating: on the dot of a song's chip and the band of its patterns. */
+.song-0 {
+  background: #29adff;
+}
+
+.song-1 {
+  background: #ff77a8;
+}
+
+.song-2 {
+  background: #00e436;
+}
+
+.song-3 {
+  background: #ffa300;
+}
+
+.song-4 {
+  background: #83769c;
+}
+
+.song-5 {
+  background: #ffccaa;
+}
+
+/* The tile of a pattern: the band of its song along the top inside its frame, the header row with its number and its
+   flags, and under it the sfx of its four channels in boxes, a muted channel's dashed and faint. The tile takes the font
+   of its number, so that a ch in its container queries is a digit. slots.ts measures that digit for slotLayout.ts in
+   .digits, a hidden run of digits in the same font at the top left of the pane of each grid. */
+.music .tile, .digits {
+  font: 11px/14px var(--mono);
+}
+
+.digits {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* The band lies along the top of the tile inside the frame: a box of the song's colour 3 px high, which the band clips.
+   The band's border, transparent and as wide in device pixels as the frame's at every pixel ratio, keeps the colour
+   inside the frame, and the band's clip rounds it with the frame's inner edge. The band is 5 px high inside its border,
+   as a box lower than its corners' radius would shrink them, and its own background, the colour, lies in its empty
+   content box. */
+.music .band {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  box-sizing: content-box;
+  height: 0;
+  padding: 3px 0 2px;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 5px 5px 0 0;
+  background-clip: content-box;
+}
+
+.music .band::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 3px;
+  background-color: inherit;
+}
+
+/* A tile shows two flag icons at most: a loop start, a loop end or both, as a loop, and a stop. An icon and the gap after
+   it shrink together, from 12 and 3 px to 8 and 1 px, so that two of them, 2.5 icons less 3 px, take from 27 down to
+   17 px. --flag-icon is the size at which two fill the header row beside a number of two digits and the 4 px after it:
+   the tile's width less the side padding, 2ch and 4 px. */
+.music .tin {
+  --flag-icon: clamp(8px, (100cqw - 2ch - 11px) / 2.5, 12px);
+}
+
+.fl {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--flag-icon) / 2 - 3px);
+  color: var(--fg);
+}
+
+.fl svg {
+  width: var(--flag-icon);
+  height: var(--flag-icon);
+}
+
+.chs {
+  display: none;
+  gap: 3px;
+}
+
+.ch {
+  min-width: 0;
+  height: 20px;
+  overflow: hidden;
+  border: 1px solid var(--line2);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+  color: var(--fg);
+  font: 11px/18px var(--mono);
+  text-align: center;
+}
+
+.ch.off {
+  border-style: dashed;
+  background: transparent;
+  color: var(--fg3);
+}
+
+/* The body of a pattern's tile shows only where it fits whole, by the size of the tile, W × H, less the side padding,
+   5 px each side. A box needs its two digits, 2 px of border and 1 px to spare, so four boxes in a row, with their 3 px
+   gaps, take 8ch + 21 px across and two 4ch + 9 px; a row of boxes is 20 px high. Down the tile the padding takes 8 px,
+   the header row 14 px and the gap under it 3 px. The flags never change the body, so every tile of a grid shows the
+   same one.
+   - Four boxes in a row: W − 10 px ≥ 8ch + 21 px and H ≥ 45 px, where the grid has data-body boxes (see the graph).
+   - Two rows of two: W − 10 px ≥ 4ch + 9 px and H ≥ 68 px, by a container query, as the layout counts on it nowhere.
+   - Otherwise no body.
+   The flag icons show where two of 8 px, the 1 px between them and the 4 px after a number of two digits fit beside it:
+   W − 10 px ≥ 2ch + 21 px. Each threshold is a least size, so a tile that grows never loses its body or its flags. */
+@container tile (height >= 68px) and (width >= calc(4ch + 19px)) {
+  .chs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.sgrid[data-body="boxes"] .chs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@container tile (width < calc(2ch + 31px)) {
+  .fl {
+    display: none;
+  }
+}
+
+.pane.label .scroller {
+  background: var(--well);
+}
+
+/* label.ts fits the label in what the content leaves around it, the padding. The label sits at the top, in the middle
+   across, as the sprite sheet does, and its box keeps the height of the label for the same reason. */
+.labelbox {
+  align-self: flex-start;
+  margin: 0 auto;
+  padding: 20px;
+}
+
+.labelbox canvas {
+  box-shadow: 0 0 0 1px var(--line2), 0 12px 32px var(--shadow);
+}
+
+/* The zoom of a label whose image has not loaded keeps its room in the header; label.ts says why. */
+.group.waiting {
+  visibility: hidden;
+}

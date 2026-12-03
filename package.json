@@ -1,0 +1,252 @@
+{
+  "name": "pico-8-toolbox",
+  "displayName": "PICO-8 Toolbox",
+  "description": "%description%",
+  "version": "0.1.0",
+  "publisher": "bryanT4N",
+  "author": "Bryan Tan",
+  "license": "MIT",
+  "repository": "https://github.com/bryanT4N/pico-8-toolbox",
+  "icon": "img/icon.png",
+  "private": true,
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Visualization",
+    "Other"
+  ],
+  "activationEvents": [
+    "onLanguage:pico-8",
+    "onLanguage:pico-8-lua",
+    "workspaceContains:**/*.p8"
+  ],
+  "main": "./dist/extension.js",
+  "l10n": "./l10n",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    }
+  },
+  "contributes": {
+    "customEditors": [
+      {
+        "viewType": "pico-8-toolbox.cart",
+        "displayName": "%customEditor.cart%",
+        "selector": [
+          {
+            "filenamePattern": "*.p8"
+          }
+        ],
+        "priority": "option"
+      },
+      {
+        "viewType": "pico-8-toolbox.cartImage",
+        "displayName": "%customEditor.cart%",
+        "selector": [
+          {
+            "filenamePattern": "*.p8.png"
+          }
+        ],
+        "priority": "default"
+      }
+    ],
+    "commands": [
+      {
+        "command": "pico-8-toolbox.openCartView",
+        "title": "%command.openCartView%",
+        "icon": "$(preview)",
+        "category": "PICO-8"
+      },
+      {
+        "command": "pico-8-toolbox.showInCartView",
+        "title": "%command.showInCartView%",
+        "category": "PICO-8"
+      },
+      {
+        "command": "pico-8-toolbox.run",
+        "title": "%command.run%",
+        "icon": "$(play)",
+        "category": "PICO-8"
+      },
+      {
+        "command": "pico-8-toolbox.convert",
+        "title": "%command.convert%",
+        "category": "PICO-8"
+      },
+      {
+        "command": "pico-8-toolbox.exportHtml",
+        "title": "%command.exportHtml%",
+        "category": "PICO-8"
+      },
+      {
+        "command": "pico-8-toolbox.exportBin",
+        "title": "%command.exportBin%",
+        "category": "PICO-8"
+      },
+      {
+        "command": "pico-8-toolbox.exportP8png",
+        "title": "%command.exportP8png%",
+        "category": "PICO-8"
+      },
+      {
+        "command": "pico-8-toolbox.exportSheet",
+        "title": "%command.exportSheet%",
+        "category": "PICO-8"
+      },
+      {
+        "command": "pico-8-toolbox.showCode",
+        "title": "%command.showCode%",
+        "icon": "$(go-to-file)",
+        "category": "PICO-8"
+      },
+      {
+        "command": "pico-8-toolbox.selectPico8",
+        "title": "%command.selectPico8%",
+        "category": "PICO-8"
+      }
+    ],
+    "configuration": {
+      "title": "PICO-8 Toolbox",
+      "properties": {
+        "pico-8-toolbox.pico8Path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "%config.pico8Path%"
+        }
+      }
+    },
+    "submenus": [
+      {
+        "id": "pico-8-toolbox.export",
+        "label": "%submenu.export%",
+        "icon": "$(export)"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "pico-8-toolbox.showInCartView",
+          "when": "false"
+        },
+        {
+          "command": "pico-8-toolbox.run",
+          "when": "resourceFilename =~ /\\.p8(\\.png)?$/i"
+        },
+        {
+          "command": "pico-8-toolbox.convert",
+          "when": "resourceFilename =~ /\\.p8\\.png$/i"
+        },
+        {
+          "command": "pico-8-toolbox.exportHtml",
+          "when": "resourceFilename =~ /\\.p8(\\.png)?$/i"
+        },
+        {
+          "command": "pico-8-toolbox.exportBin",
+          "when": "resourceFilename =~ /\\.p8(\\.png)?$/i"
+        },
+        {
+          "command": "pico-8-toolbox.exportSheet",
+          "when": "resourceFilename =~ /\\.p8(\\.png)?$/i"
+        },
+        {
+          "command": "pico-8-toolbox.exportP8png",
+          "when": "resourceFilename =~ /\\.p8$/i"
+        },
+        {
+          "command": "pico-8-toolbox.showCode",
+          "when": "activeCustomEditorId == pico-8-toolbox.cart"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "pico-8-toolbox.openCartView",
+          "group": "navigation",
+          "when": "resourceFilename =~ /\\.p8$/i && activeCustomEditorId != pico-8-toolbox.cart"
+        },
+        {
+          "command": "pico-8-toolbox.openCartView",
+          "group": "navigation",
+          "when": "resourceFilename =~ /\\.lua$/i && pico-8-toolbox.active"
+        },
+        {
+          "command": "pico-8-toolbox.run",
+          "group": "navigation@1",
+          "when": "resourceFilename =~ /\\.p8(\\.png)?$/i || resourceFilename =~ /\\.lua$/i && pico-8-toolbox.active"
+        },
+        {
+          "submenu": "pico-8-toolbox.export",
+          "group": "navigation@2",
+          "when": "activeCustomEditorId == pico-8-toolbox.cart || activeCustomEditorId == pico-8-toolbox.cartImage"
+        },
+        {
+          "command": "pico-8-toolbox.showCode",
+          "group": "navigation@3",
+          "when": "activeCustomEditorId == pico-8-toolbox.cart"
+        },
+        {
+          "command": "pico-8-toolbox.convert",
+          "group": "1_cart@1",
+          "when": "activeCustomEditorId == pico-8-toolbox.cartImage"
+        }
+      ],
+      "pico-8-toolbox.export": [
+        {
+          "command": "pico-8-toolbox.exportHtml",
+          "group": "1_export@1"
+        },
+        {
+          "command": "pico-8-toolbox.exportBin",
+          "group": "1_export@2"
+        },
+        {
+          "command": "pico-8-toolbox.exportP8png",
+          "group": "1_export@3",
+          "when": "resourceFilename =~ /\\.p8$/i"
+        },
+        {
+          "command": "pico-8-toolbox.exportSheet",
+          "group": "1_export@4"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "pico-8-toolbox.run",
+          "group": "pico-8-toolbox@1",
+          "when": "resourceFilename =~ /\\.p8(\\.png)?$/i && !explorerResourceIsFolder"
+        },
+        {
+          "command": "pico-8-toolbox.convert",
+          "group": "pico-8-toolbox@2",
+          "when": "resourceFilename =~ /\\.p8\\.png$/i && !explorerResourceIsFolder"
+        },
+        {
+          "command": "pico-8-toolbox.openCartView",
+          "group": "pico-8-toolbox@3",
+          "when": "resourceFilename =~ /\\.p8$/i && !explorerResourceIsFolder"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.webview.json",
+    "vscode:prepublish": "node esbuild.mjs --production",
+    "test": "tsc -p tsconfig.json && mocha",
+    "package": "vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/mocha": "^10",
+    "@types/node": "^18",
+    "@types/pngjs": "^6.0.5",
+    "@types/vscode": "~1.85.0",
+    "@vscode/vsce": "^3.9.2",
+    "esbuild": "^0.28.2",
+    "mocha": "^10",
+    "typescript": "^5.4"
+  },
+  "dependencies": {
+    "pngjs": "^7.0.0"
+  }
+}

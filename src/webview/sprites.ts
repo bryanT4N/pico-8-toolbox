@@ -1,0 +1,313 @@
+import type { SharedRegion } from '../cart/cart';
+import type { Rect, WebviewStrings } from '../view/protocol';
+import type { Cell, Corners, ViewState, ZoomSetting } from '../view/viewState';
+import { FIRST_SHARED_SPRITE, spriteFlags, spritePixel } from '../cart/memory';
+import {
+  ARROW_STEPS, clampCell, cornersRect, growSelection, moveSelection, rectCorners, selectionCorners, spriteBound, spriteSelectable,
+} from '../view/viewState';
+import { zoomPercent } from '../view/zoom';
+import { clamp, element, px } from './dom';
+import { DIM, GRID, PixelImage, ringWidth, scrollBoxIntoView, selectionRing, themeColour } from './draw';
+import { PixelScroller } from './pixelScroller';
+import { artTools, ArtTools } from './tools';
+
+export interface SpriteTabInput {
+  memory: Uint8Array;
+  shared: SharedRegion;
+  state: ViewState['sprites'];
+  flag: number | null;
+  dpr: number;
+}
+
+// scroll is in pixels of the sheet.
+export interface SpriteTabEvents {
+  zoom(zoom: ZoomSetting): void;
+  grid(grid: boolean): void;
+  flag(flag: number | null): void;
+  select(selection: Rect): void;
+  scroll(scroll: { x: number; y: number }): void;
+}
+
+const SHEET = { width: 128, height: 128 };
+const BOUNDARY_ROW = FIRST_SHARED_SPRITE >> 4;
+// The blue of a light theme is too dark to see on black art, so the boundary over the sheet is PICO-8 blue, with a
+// black line under it that shows on light art.
+const BOUNDARY = '#29adff';
+const BOUNDARY_EDGE = '#000000';
+
+function sheetImage(memory: Uint8Array): HTMLCanvasElement {
+  const image = new PixelImage(128, 128);
+  for (let sprite = 0; sprite < 256; sprite++) {
+    const left = (sprite & 15) * 8, top = (sprite >> 4) * 8;
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) image.set(left + x, top + y, spritePixel(memory, sprite, x, y));
+  }
+  return image.done();
+}
+
+// Diagonal lines 1 device pixel wide over the dimmed rows, a dark one and a light one in every 6, so that the hatching
+// shows on light art and on black art alike.
+function hatchTile(): HTMLCanvasElement {
+  const period = 6;
+  const image = new ImageData(period, period);
+  for (let y = 0; y < period; y++) {
+    for (let x = 0; x < period; x++) {
+      const phase = (x + y) % period;
+      if (phase === 0) image.data.set([0, 0, 0, Math.round(0.55 * 255)], 4 * (y * period + x));
+      else if (phase === period / 2) image.data.set([255, 255, 255, Math.round(0.12 * 255)], 4 * (y * period + x));
+    }
+  }
+  const tile = document.createElement('canvas');
+  tile.width = tile.height = period;
+  tile.getContext('2d')!.putImageData(image, 0, 0);
+  return tile;
+}
+
+export class SpriteTab {
+  readonly element = element('div', 'pane sprites');
+  private readonly strings: WebviewStrings;
+  private readonly content: HTMLElement;
+  private readonly events: SpriteTabEvents;
+  private readonly toolbar: ArtTools;
+  private readonly scroller: PixelScroller;
+  private readonly sheetbox = element('div', 'sheetbox');
+  private readonly sheet = element('div', 'sheet');
+  private readonly canvas = element('canvas');
+  private readonly note = element('div', 'bnote');
+  private readonly noteText = element('span');
+  private readonly hoverCell = element('div', 'hcell');
+  private readonly tag = element('div', 'htag');
+  private readonly resize = new ResizeObserver(() => this.layout());
+  private readonly onKey = (event: KeyboardEvent) => this.key(event);
+  private input: SpriteTabInput | undefined;
+  private image: { memory: Uint8Array; canvas: HTMLCanvasElement } | undefined;
+  private hatch: HTMLCanvasElement | undefined;
+  private corners: Corners | undefined;
+  private dragging = false;
+  // The last place of the pointer over the sheet, in the coordinates of the window.
+  private pointer: { x: number; y: number } | undefined;
+
+  constructor(strings: WebviewStrings, content: HTMLElement, events: SpriteTabEvents) {
+    this.strings = strings;
+    this.content = content;
+    this.events = events;
+
+    this.toolbar = artTools(strings, {
+      flag: flag => events.flag(flag),
+      grid: grid => events.grid(grid),
+      zoomOut: () => events.zoom(this.scroller.zoomedOut()),
+      zoomIn: () => events.zoom(this.scroller.zoomedIn()),
+      fit: () => events.zoom('fit'),
+    });
+    this.scroller = new PixelScroller(this.sheet, scroll => events.scroll(scroll));
+
+    const columns = element('div', 'colnums', ...Array.from({ length: 16 }, (_, x) => element('span', '', x.toString(16).toUpperCase())));
+    const rows = element('div', 'rownums', ...Array.from({ length: 16 }, (_, y) => element('span', y >= BOUNDARY_ROW ? 'sh' : '', String(y * 16))));
+    columns.setAttribute('aria-hidden', 'true');
+    rows.setAttribute('aria-hidden', 'true');
+    this.sheet.append(this.canvas, columns, rows);
+    this.sheetbox.append(this.sheet);
+    this.note.append(element('b', '', strings.boundaryTitle), this.noteText);
+    this.scroller.element.append(this.sheetbox, this.note);
+    this.hoverCell.hidden = true;
+    this.tag.hidden = true;
+    this.tag.setAttribute('aria-hidden', 'true');
+    this.element.append(this.scroller.element, this.hoverCell, this.tag);
+
+    this.canvas.addEventListener('pointerdown', event => this.press(event));
+    const release = () => {
+      this.dragging = false;
+      this.showHover();
+    };
+    this.canvas.addEventListener('pointermove', event => {
+      this.pointer = { x: event.clientX, y: event.clientY };
+      // A release that the canvas did not see, outside the webview, shows as a move with no button down.
+      if (this.dragging && event.buttons === 0) release();
+      else if (this.dragging) this.drag(event);
+      else this.showHover();
+    });
+    this.canvas.addEventListener('pointerup', release);
+    this.canvas.addEventListener('pointercancel', release);
+    this.canvas.addEventListener('lostpointercapture', release);
+    this.canvas.addEventListener('pointerleave', () => {
+      this.pointer = undefined;
+      this.showHover();
+    });
+    this.scroller.element.addEventListener('scroll', () => this.showHover());
+    content.addEventListener('keydown', this.onKey);
+    this.resize.observe(content);
+  }
+
+  tools(): HTMLElement[] {
+    return this.toolbar.elements;
+  }
+
+  render(input: SpriteTabInput): void {
+    this.input = input;
+    this.noteText.textContent = input.shared === 'map' ? this.strings.boundaryMap : this.strings.boundaryShared;
+    this.layout();
+  }
+
+  scrollToSelected(): void {
+    const selection = this.input?.state.selection;
+    if (selection) this.bringIntoView(selection);
+  }
+
+  dispose(): void {
+    this.resize.disconnect();
+    this.content.removeEventListener('keydown', this.onKey);
+    this.scroller.dispose();
+  }
+
+  // The fit is the largest whole zoom at which the sheet and its numbers, in the padding of its box, fit in the content.
+  // A change of zoom keeps the selection in view.
+  private layout(): void {
+    const input = this.input;
+    if (!input || this.element.hidden) return;
+    const { state, dpr } = input, { selection } = state;
+    this.scroller.layout({ zoom: state.zoom, room: this.scroller.room(this.sheetbox), size: SHEET, dpr, scroll: state.scroll }, scale => {
+      this.toolbar.show({ flag: input.flag, grid: state.grid, zoom: zoomPercent(this.scroller.zoom, dpr), fitting: state.zoom === 'fit' });
+      this.draw(input);
+      this.canvas.style.width = this.canvas.style.height = px(128 * scale);
+      this.sheet.style.setProperty('--cell', px(8 * scale));
+    }, selection ? () => this.bringIntoView(selection) : undefined);
+    this.placeNote();
+    this.showHover();
+  }
+
+  // Scrolls the least that brings a block of sprites into view, with the ring around it.
+  private bringIntoView({ x, y, w, h }: Rect): void {
+    const { scale, zoom, element: scroller } = this.scroller;
+    if (!scale || !this.input) return;
+    const size = 8 * scale, margin = (ringWidth(zoom) + 1) / this.input.dpr;
+    const { offsetLeft, offsetTop } = this.sheet;
+    scrollBoxIntoView(scroller, offsetLeft + x * size - margin, offsetTop + y * size - margin, w * size + 2 * margin, h * size + 2 * margin);
+  }
+
+  private draw({ memory, shared, state, flag, dpr }: SpriteTabInput): void {
+    const canvas = this.canvas, size = 128 * this.scroller.zoom, cell = 8 * this.scroller.zoom;
+    if (canvas.width !== size) {
+      canvas.width = size;
+      canvas.height = size;
+    }
+    const context = canvas.getContext('2d')!;
+    context.imageSmoothingEnabled = false;
+    if (this.image?.memory !== memory) this.image = { memory, canvas: sheetImage(memory) };
+    context.drawImage(this.image.canvas, 0, 0, size, size);
+    const { rows } = spriteBound(shared);
+    if (flag !== null) {
+      context.fillStyle = DIM;
+      for (let sprite = 0; sprite < rows * 16; sprite++) {
+        if (!((spriteFlags(memory, sprite) >> flag) & 1)) context.fillRect((sprite & 15) * cell, (sprite >> 4) * cell, cell, cell);
+      }
+    }
+    if (rows < 16) {
+      const top = rows * cell;
+      this.hatch ??= hatchTile();
+      context.fillStyle = DIM;
+      context.fillRect(0, top, size, size - top);
+      context.fillStyle = context.createPattern(this.hatch, 'repeat')!;
+      context.fillRect(0, top, size, size - top);
+    }
+    if (state.grid) {
+      context.fillStyle = GRID;
+      for (let i = 1; i < 16; i++) {
+        context.fillRect(i * cell, 0, 1, size);
+        context.fillRect(0, i * cell, size, 1);
+      }
+    }
+    const line = Math.max(1, Math.round(dpr)), boundary = BOUNDARY_ROW * cell;
+    context.fillStyle = BOUNDARY;
+    for (let x = 0; x < size; x += 8 * line) context.fillRect(x, boundary, 4 * line, line);
+    context.fillStyle = BOUNDARY_EDGE;
+    for (let x = 0; x < size; x += 8 * line) context.fillRect(x, boundary + line, 4 * line, 1);
+    if (state.selection) {
+      const { x, y, w, h } = state.selection;
+      const box = { x: x * cell, y: y * cell, w: w * cell, h: h * cell };
+      selectionRing(context, box, { width: size, height: size }, ringWidth(this.scroller.zoom), themeColour('--accent', '#0078d4'));
+    }
+  }
+
+  // The container query hides the note in a narrow content; it is also left out where it would make the sheet scroll.
+  private placeNote(): void {
+    const { note, sheet } = this;
+    note.hidden = false;
+    note.style.left = px(sheet.offsetLeft + sheet.offsetWidth);
+    note.style.top = px(sheet.offsetTop + sheet.offsetHeight / 2);
+    note.hidden = note.offsetLeft + note.offsetWidth > this.scroller.element.clientWidth;
+  }
+
+  // The column and row under a point of the window, which may lie outside the sheet.
+  private cellAt(x: number, y: number): Cell {
+    const rect = this.canvas.getBoundingClientRect();
+    return { x: Math.floor((x - rect.left) * 16 / rect.width), y: Math.floor((y - rect.top) * 16 / rect.height) };
+  }
+
+  // The sprite under the pointer and its box in the pane, while no drag goes on and the sprite is in view.
+  private hovered(): { sprite: number; left: number; top: number; size: number; pane: DOMRect } | undefined {
+    if (!this.pointer || !this.input || this.dragging) return undefined;
+    const cell = this.cellAt(this.pointer.x, this.pointer.y);
+    if (cell.x < 0 || cell.x > 15 || cell.y < 0 || cell.y > 15) return undefined;
+    const pane = this.element.getBoundingClientRect(), sheet = this.canvas.getBoundingClientRect(), size = sheet.width / 16;
+    const left = sheet.left - pane.left + cell.x * size, top = sheet.top - pane.top + cell.y * size;
+    if (left >= pane.width || top >= pane.height || left + size <= 0 || top + size <= 0) return undefined;
+    return { sprite: cell.y * 16 + cell.x, left, top, size, pane };
+  }
+
+  private showHover(): void {
+    const hovered = this.hovered();
+    this.hoverCell.hidden = !hovered;
+    this.tag.hidden = !hovered;
+    if (!hovered || !this.input) return;
+    const { sprite, left, top, size, pane } = hovered;
+    this.canvas.classList.toggle('locked', !spriteSelectable(sprite, this.input.shared));
+    // The outline covers the part of the sprite in view, and the tag stays inside the content.
+    const visibleLeft = Math.max(0, left), visibleTop = Math.max(0, top);
+    Object.assign(this.hoverCell.style, {
+      left: px(visibleLeft),
+      top: px(visibleTop),
+      width: px(Math.min(pane.width, left + size) - visibleLeft),
+      height: px(Math.min(pane.height, top + size) - visibleTop),
+    });
+    this.tag.textContent = String(sprite);
+    this.tag.style.left = px(clamp(left, 0, pane.width - this.tag.getBoundingClientRect().width));
+    this.tag.style.top = px(top);
+    const cut = pane.top - this.tag.getBoundingClientRect().top;
+    if (cut > 0) this.tag.style.top = px(top + cut);
+  }
+
+  private press(event: PointerEvent): void {
+    const cell = this.cellAt(event.clientX, event.clientY);
+    const inside = cell.x >= 0 && cell.x < 16 && cell.y >= 0 && cell.y < 16;
+    if (event.button !== 0 || !this.input || !inside || !spriteSelectable(cell.y * 16 + cell.x, this.input.shared)) return;
+    this.canvas.setPointerCapture(event.pointerId);
+    this.dragging = true;
+    this.select({ anchor: cell, end: cell });
+  }
+
+  // A block reaches only as far as the sprites that can be selected.
+  private drag(event: PointerEvent): void {
+    if (!this.input || !this.corners) return;
+    const end = clampCell(this.cellAt(event.clientX, event.clientY), spriteBound(this.input.shared));
+    if (end.x !== this.corners.end.x || end.y !== this.corners.end.y) this.select({ anchor: this.corners.anchor, end });
+  }
+
+  // The arrows move the selection and keep its size; with Shift they move the corner opposite the anchor.
+  private key(event: KeyboardEvent): void {
+    const step = ARROW_STEPS[event.key], input = this.input;
+    if (!step || !input || this.element.hidden || event.target !== this.content || event.defaultPrevented) return;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    const selection = input.state.selection, bound = spriteBound(input.shared);
+    const corners = selection ? selectionCorners(this.corners, selection) : undefined;
+    const next = !corners ? rectCorners({ x: 0, y: 0, w: 1, h: 1 })
+      : event.shiftKey ? growSelection(corners, step, bound) : moveSelection(corners, step, bound);
+    this.select(next);
+    // The view follows the block, or with Shift the corner that moved.
+    this.bringIntoView(event.shiftKey ? { ...next.end, w: 1, h: 1 } : cornersRect(next));
+  }
+
+  private select(corners: Corners): void {
+    this.corners = corners;
+    this.events.select(cornersRect(corners));
+  }
+}

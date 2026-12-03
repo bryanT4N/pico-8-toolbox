@@ -1,0 +1,106 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import { Cart } from '../src/cart/cart';
+import { blankMemory, FLAGS, MAP, MUSIC, SFX, SFX_SIZE } from '../src/cart/memory';
+import { readP8 } from '../src/cart/p8';
+
+const ROOT = path.resolve(__dirname, '..', '..');
+
+export function fixture(name: string): string {
+  return path.join(ROOT, 'test', 'fixtures', name);
+}
+
+export function repoFile(...parts: string[]): string {
+  return path.join(ROOT, ...parts);
+}
+
+export function hex(bytes: Uint8Array): string {
+  return Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+export function cartText(sections: [string, string[]][]): string {
+  const lines = ['pico-8 cartridge // http://www.pico-8.com', 'version 42'];
+  for (const [header, rows] of sections) lines.push(header, ...rows);
+  return lines.join('\n') + '\n';
+}
+
+export function readDump(file: string): Map<number, string> {
+  const dump = new Map<number, string>();
+  for (const line of fs.readFileSync(file, 'latin1').split(/\r?\n/)) {
+    if (line === '') continue;
+    const [address, bytes] = line.split(':');
+    dump.set(parseInt(address, 16), bytes);
+  }
+  return dump;
+}
+
+export function memoryOf(sections: [string, string[]][]): Uint8Array {
+  const read = readP8(cartText(sections));
+  if (read.kind !== 'cart') throw new Error('cartText did not make a cart');
+  if (read.cart.unreadable.length > 0) throw new Error('unreadable: ' + JSON.stringify(read.cart.unreadable));
+  return read.cart.memory;
+}
+
+export function basicCart(): Cart {
+  const read = readP8(fs.readFileSync(fixture('basic.p8'), 'latin1'));
+  if (read.kind !== 'cart') throw new Error('basic.p8 is not a cart');
+  if (read.cart.unreadable.length > 0) throw new Error('unreadable: ' + JSON.stringify(read.cart.unreadable));
+  return read.cart;
+}
+
+function rowsUpTo(rows: Record<number, string>, missing: string): string[] {
+  const count = Math.max(-1, ...Object.keys(rows).map(Number)) + 1;
+  return Array.from({ length: count }, (_, r) => rows[r] ?? missing);
+}
+
+export function musicRows(rows: Record<number, string>): string[] {
+  return rowsUpTo(rows, '00 41424344');
+}
+
+export function sfxRows(rows: Record<number, string>): string[] {
+  return rowsUpTo(rows, '00100000' + '0'.repeat(160));
+}
+
+export function sfxLine(header: string, notes: string[]): string {
+  return header + [...notes, ...Array(32 - notes.length).fill('00000')].join('');
+}
+
+// The sprites, map cells, sfx and patterns of the demo cart that the design of the cart view shows.
+export function designCart(): Cart {
+  const m = blankMemory();
+  for (const sprite of [3, 18, 32, 33, 48, 49]) m[(sprite >> 4) * 512 + (sprite & 15) * 4] = 7;
+  m[FLAGS + 3] = 4;
+  m[FLAGS + 18] = 1;
+  m[MAP + 8 * 128 + 10] = 3;
+  m[MAP + 7 * 128 + 15] = 3;
+  m[MAP + 20 * 128 + 0] = 18;
+
+  // A note is two bytes, low byte first: the pitch in bits 0–5, the waveform in 6–8 and the volume in 9–11; bit 15
+  // makes the waveform an instrument number.
+  const note = (pitch: number, waveform: number, volume: number, instrument = false) =>
+    pitch | waveform << 6 | volume << 9 | (instrument ? 0x8000 : 0);
+  const sfx = (n: number, speed: number, notes: number[]) => {
+    const base = SFX + n * SFX_SIZE;
+    m[base + 65] = speed;
+    notes.forEach((value, i) => { m[base + 2 * i] = value & 0xff; m[base + 2 * i + 1] = value >> 8; });
+  };
+  sfx(0, 6, [note(24, 0, 5)]);
+  sfx(6, 2, [7, 6, 5, 4, 3, 2, 1].map(volume => note(24, 4, volume)));
+  for (const [n, speed] of [[8, 16], [10, 16], [11, 16], [14, 12], [12, 20], [13, 20]]) sfx(n, speed, [note(24, 0, 5)]);
+  sfx(9, 16, Array(15).fill(note(36, 6, 5, true)));
+
+  // Bit 7 of the first three channel bytes of a pattern holds its loop start, loop end and stop flags.
+  const NONE = [0, 0, 0, 0], LOOP_START = [0x80, 0, 0, 0], LOOP_END = [0, 0x80, 0, 0], STOP = [0, 0, 0x80, 0];
+  const pattern = (p: number, channels: number[], flags = NONE) =>
+    channels.forEach((channel, i) => { m[MUSIC + p * 4 + i] = channel | flags[i]; });
+  pattern(0, [8, 9, 10, 0x40 | 11], LOOP_START);
+  pattern(1, [8, 9, 10, 0x40 | 11]);
+  pattern(2, [8, 9, 10, 11]);
+  pattern(3, [8, 9, 10, 11], LOOP_END);
+  pattern(4, [14, 0x40 | 14, 0x40 | 14, 0x40 | 14], STOP);
+  pattern(8, [12, 13, 10, 0x40 | 11], LOOP_START);
+  pattern(9, [12, 13, 10, 0x40 | 11]);
+  pattern(10, [12, 13, 10, 11]);
+  pattern(11, [12, 13, 10, 11], LOOP_END);
+  return { format: 'p8', memory: m, label: undefined, hasLabel: false, unreadable: [], layout: undefined };
+}

@@ -1,0 +1,95 @@
+import * as assert from 'assert';
+import * as p8Module from '../src/cart/p8';
+import { chooseCart, findIncluders, includedFiles, includeNames, includesFile } from '../src/code/includes';
+import { cartText } from './helpers';
+
+describe('includes', () => {
+  const cart = ['pico-8 cartridge // http://www.pico-8.com', 'version 42', '__lua__',
+    '#include lib.lua\x0b', '#include  other.p8:2', '  #include indented.lua', '\t#include tabbed.lua:1', '#include hex.p8:a',
+    '#includenospace.lua', '#include\ttab.lua', '#INCLUDE upper.lua', '-- #include no.lua',
+    '--[[', '#include comment.lua', ']]', 's=[==[', '#include string.lua', ']==]', 's="[[" -- [[', '#include afterstring.lua',
+    '__gfx__', '#include gfx.lua', '__lua__', '#include second.lua', ''].join('\n');
+  it('reads the file names of the #include lines PICO-8 reads', () =>
+    assert.deepEqual(includeNames(cart), ['lib.lua', 'other.p8', 'indented.lua', 'tabbed.lua', 'hex.p8', 'afterstring.lua', 'second.lua']));
+  it('resolves included files from the cart folder, a name that starts with a backslash included', () => {
+    const text = cartText([['__lua__', ['#include sub/../lib.lua', '#include \\top.lua', '#include a\\b/c.lua:1']]]);
+    assert.deepEqual(includedFiles('C:\\g\\main.p8', text, 'win32'), ['C:\\g\\lib.lua', 'C:\\g\\top.lua', 'C:\\g\\a\\b\\c.lua']);
+    const posix = cartText([['__lua__', ['#include sub/../lib.lua', '#include a/b/c.lua:1']]]);
+    assert.deepEqual(includedFiles('/g/main.p8', posix, 'linux'), ['/g/lib.lua', '/g/a/b/c.lua']);
+  });
+  it('compares paths as the platform does', () => {
+    assert.equal(includesFile('C:\\g\\main.p8', cart, 'C:\\G\\LIB.lua', 'win32'), true);
+    assert.equal(includesFile('/g/main.p8', cart, '/g/LIB.lua', 'linux'), false);
+    assert.equal(includesFile('/g/main.p8', cart, '/g/lib.lua', 'linux'), true);
+  });
+  it('finds the carts in the same folder that include a file, among the files the commands take for a .p8, one named just .p8 too, and no .p8.png', async () => {
+    const files: Record<string, string> = { '/g/a.p8': cart, '/g/B.P8': cart, '/g/c.p8': cart.replace('lib.lua', 'x.lua'),
+      '/g/d.p8': cartText([['__lua__', ['\t#include lib.lua:1']]]), '/g/e.p8': cartText([['__lua__', ['--[[', '#include lib.lua', ']]']]]),
+      '/g/.p8': cart, '/g/f.p8.png': cart, '/g/lib.lua': '' };
+    const io = { list: async () => Object.keys(files).map(f => f.slice(3)), read: async (p: string) => files[p] };
+    assert.deepEqual(await findIncluders('/g/lib.lua', 'linux', io), ['/g/.p8', '/g/B.P8', '/g/a.p8', '/g/d.p8']);
+  });
+  it('reads no cart whose text lacks "#include ", and finds the same carts', async () => {
+    const files: Record<string, string> = { '/g/a.p8': cart, '/g/b.p8': cartText([['__lua__', ['spr(1)']]]),
+      '/g/c.p8': cartText([['__lua__', ['#includelib.lua', '#include\tlib.lua']]]), '/g/d.p8': cart.replace('lib.lua', 'x.lua') };
+    const io = { list: async () => Object.keys(files).map(f => f.slice(3)), read: async (p: string) => files[p] };
+    // The test counts the reads of carts through the module object, which includes.ts calls readP8 on.
+    const p8 = p8Module as unknown as { readP8: typeof p8Module.readP8 };
+    const readP8 = p8.readP8;
+    const parsed: string[] = [];
+    p8.readP8 = text => { parsed.push(Object.keys(files).find(f => files[f] === text) ?? text); return readP8(text); };
+    try {
+      assert.deepEqual(await findIncluders('/g/lib.lua', 'linux', io), ['/g/a.p8']);
+      assert.deepEqual(parsed.sort(), ['/g/a.p8', '/g/d.p8']);
+      assert.deepEqual([includeNames(files['/g/b.p8']), includeNames(files['/g/c.p8'])], [[], []]);
+    } finally {
+      p8.readP8 = readP8;
+    }
+  });
+  it('passes over a cart in the folder that cannot be read', async () => {
+    const io = { list: async () => ['a.p8', 'gone.p8', 'lib.lua'], read: async (p: string) => {
+      if (p === '/g/gone.p8') throw new Error('ENOENT');
+      return cartText([['__lua__', ['#include lib.lua']]]);
+    } };
+    assert.deepEqual(await findIncluders('/g/lib.lua', 'linux', io), ['/g/a.p8']);
+  });
+  it('chooses the most recently viewed includer, or the first', () => {
+    assert.equal(chooseCart(['/g/a.p8', '/g/b.p8'], ['/x/z.p8', '/g/b.p8'], 'linux'), '/g/b.p8');
+    assert.equal(chooseCart(['/g/a.p8', '/g/b.p8'], [], 'linux'), '/g/a.p8');
+    assert.equal(chooseCart([], ['/g/a.p8'], 'linux'), undefined);
+  });
+
+  const namesOf = (...sections: [string, string[]][]) => includeNames(cartText(sections));
+  const gfxRow = '0'.repeat(128);
+  it('steps over short strings and comments as PICO-8 does, and skips an empty file name', () =>
+    assert.deepEqual(namesOf(['__lua__', ['s="a\\', '#include escaped.lua"', "s='--[['", '#include quoted.lua', '//[[',
+      '#include slash.lua', '--[==[', '#include level.lua', ']]', ']==]', 'include={} n=#include -- x.lua', 't={} t[1]=1',
+      '#include bracket.lua', '#include br[[.lua', '#include next.lua', '#include ', '#include :1', 's="abc',
+      '#include unfinished.lua']]),
+    ['quoted.lua', 'slash.lua', 'bracket.lua', 'br[[.lua', 'next.lua', 'unfinished.lua']));
+  it('drops from both ends of a name the characters PICO-8 drops, which DEL is not', () =>
+    assert.deepEqual(namesOf(['__lua__', ['#include \x01\u00e9lib.lua\u2605\x1f', '#include \u00a0a.lua\x7f']]), ['lib.lua', 'a.lua\x7f']));
+  it('reads the #include lines after a long comment that the code does not close, as after a line comment', () => {
+    assert.deepEqual(namesOf(['__lua__', ['--[[ s=[==[', '#include a.lua', ']==]']]), ['a.lua']);
+    assert.deepEqual(namesOf(['__lua__', ['--[==[', ']]', '#include a.lua', 's=[[', '#include b.lua', ']]', '#include c.lua']],
+      ['__gfx__', [']==]']]), ['a.lua', 'c.lua']);
+    assert.deepEqual(namesOf(['__lua__', ['--[[', '#include a.lua']], ['__gfx__', [gfxRow]], ['__lua__', [']]', '#include b.lua']]),
+      ['b.lua']);
+  });
+  it('reads no #include line after a long string that the code does not close', () => {
+    assert.deepEqual(namesOf(['__lua__', ['s=[==[', ']]', '#include a.lua']], ['__gfx__', [gfxRow]], ['__lua__', ['#include b.lua']]), []);
+    assert.deepEqual(namesOf(['__lua__', ['s=[[', '#include a.lua']], ['__gfx__', [gfxRow]], ['__lua__', [']]', '#include b.lua']]),
+      ['b.lua']);
+  });
+  it('reads no #include line after ##end_p8', () => {
+    assert.deepEqual(namesOf(['__lua__', ['#include a.lua', '##end_p8', '#include b.lua']]), ['a.lua']);
+    assert.deepEqual(namesOf(['__lua__', ['#include a.lua']], ['__gfx__', [gfxRow]], ['##end_p8', []], ['__lua__', ['#include b.lua']]),
+      ['a.lua']);
+    assert.deepEqual(namesOf(['__lua__', ['--[[', '#include a.lua', '##end_p8', ']]', '#include b.lua']]), ['a.lua']);
+  });
+  it('reads a cart with CRLF line breaks and a BOM as it reads LF, and no names from text that is not a cart', () => {
+    assert.deepEqual(includeNames('\ufeff' + cart.replace(/\n/g, '\r\n')), includeNames(cart));
+    assert.deepEqual(includeNames('__lua__\n#include lib.lua\n'), []);
+    assert.deepEqual(includedFiles('/g/main.p8', '#include lib.lua\n', 'linux'), []);
+  });
+});

@@ -1,0 +1,322 @@
+import type { SharedRegion } from '../cart/cart';
+import type { TabId, WebviewStrings } from '../view/protocol';
+import type { Info, InfoPart, InfoTarget } from '../view/describe';
+import type { TabCounts } from '../view/viewState';
+import { format, partText } from '../view/describe';
+import { element, icon, overflows } from './dom';
+import { PopupMenu } from './menu';
+
+export interface ShellEvents {
+  tab(tab: TabId): void;
+  shared(shared: SharedRegion): void;
+}
+
+export interface InfoEvents {
+  link(target: InfoTarget): void;
+  highlight(): void;
+  copy(text: string): void;
+}
+
+// What cannot be shown, why, and the button that helps, if any.
+export interface NoticeView {
+  glyph: 'warning' | 'fileX';
+  title: string;
+  text: string;
+  button?: { text: string; secondary?: boolean; press(): void };
+}
+
+export interface Shell {
+  readonly tools: HTMLElement;
+  readonly content: HTMLElement;
+  setTabs(active: TabId, counts: TabCounts): void;
+  showNotice(notice: NoticeView | undefined): void;
+  showInfo(info: Info | undefined, events: InfoEvents): void;
+  showShared(shared: SharedRegion | undefined): void;
+  // Fits the tabs, the tools and the info bar to the width of the window; tabStep, if given, is the shown tab's own step
+  // in fitting the tools.
+  fit(tabStep?: () => void): void;
+}
+
+const COPIED_MS = 1200;
+
+// The steps that make the tabs smaller, in this order, while they overflow their row: they leave out their icons, their
+// padding narrows, and their counts go, which stay in their tooltips and labels.
+const TAB_STEPS = ['tabs-compact', 'tabs-narrow', 'tabs-no-counts'] as const;
+
+// The steps that make the tools smaller, in this order, while they overflow their row, each with what it acts on: the
+// SFX state chips drop their names, the Flags label goes, and Fit shows its icon in place of its word. Then comes the
+// tab's own step, and last TIGHT, which narrows the gaps between the groups of tools and the flag buttons, and drops the
+// separators, in tools of more than one group. A step with nothing to act on in the tools of the shown tab is not taken:
+// the steps before the tab's own one are measured against the fit it kept from an earlier render, so on Music, whose
+// tools none of them acts on, they would come and go from one render to the next.
+const TOOL_STEPS = [['f-names', '.chip .cname'], ['f-label', '.group.flags .glabel'], ['f-fit', '.fitbtn']] as const;
+const TIGHT = ['f-tight', ':scope > * + *'] as const;
+
+function noticeParts({ glyph, title, text, button }: NoticeView): HTMLElement[] {
+  const parts: HTMLElement[] = [element('div', `nglyph ${glyph}`, icon(glyph)), element('h2', 'ntitle', title), element('p', 'ntext', text)];
+  if (button) {
+    const node = element('button', button.secondary ? 'btn secondary' : 'btn', button.text);
+    node.addEventListener('click', () => button.press());
+    parts.push(node);
+  }
+  return parts;
+}
+
+export function noticePanel(notice: NoticeView): HTMLElement {
+  return element('div', 'notice', ...noticeParts(notice));
+}
+
+// The status item of the shared memory, at the right of line 1 on Sprites and Map. Its short form shows only the setting,
+// and its tooltip gives the whole status.
+function sharedStatus(strings: WebviewStrings, pick: (shared: SharedRegion) => void) {
+  const regionText: Record<SharedRegion, string> = { undecided: strings.sharedUndecided, sprites: strings.sharedSprites, map: strings.sharedMap };
+  const choices: [SharedRegion, string, string][] = [
+    ['undecided', strings.sharedUndecidedItem, strings.sharedUndecidedDesc],
+    ['sprites', strings.sharedSpritesItem, strings.sharedSpritesDesc],
+    ['map', strings.sharedMapItem, strings.sharedMapDesc],
+  ];
+  const [before, after = ''] = strings.sharedStatus.split('{0}');
+  const setting = element('span');
+  const button = element('button', 'sitem', element('span', '', element('span', 'sname', before), setting, element('span', 'sname', after)), icon('chevronUp'));
+  const title = element('div', 'mtitle', strings.sharedMenuTitle);
+  title.id = 'shared-menu-title';
+  const items = choices.map(([, name, description]) => {
+    const item = element('button', 'mitem', element('span', 'ck', icon('check', 14)), element('span', '', name), element('span', 'd', description));
+    item.setAttribute('role', 'menuitemradio');
+    return item;
+  });
+
+  const show = (shared: SharedRegion | undefined) => {
+    status.element.hidden = shared === undefined;
+    if (shared === undefined) {
+      status.close();
+      return;
+    }
+    setting.textContent = regionText[shared];
+    button.title = format(strings.sharedStatus, regionText[shared]);
+    choices.forEach(([region], index) => items[index].setAttribute('aria-checked', String(region === shared)));
+  };
+  const status = new PopupMenu('status', button, index => {
+    const [region] = choices[index];
+    show(region);
+    pick(region);
+  });
+  status.menu.setAttribute('aria-labelledby', title.id);
+  status.setItems(items, title);
+  return { element: status.element, show };
+}
+
+// The words of a template around {0}, with the nodes at {0}.
+function around(template: string, ...nodes: (Node | string)[]): (Node | string)[] {
+  const [before, after = ''] = template.split('{0}');
+  return [before, ...nodes, after].filter(node => node !== '');
+}
+
+export function createShell(strings: WebviewStrings, events: ShellEvents): Shell {
+  const names: [TabId, string][] = [
+    ['sprites', strings.tabSprites], ['map', strings.tabMap], ['sfx', strings.tabSfx], ['music', strings.tabMusic], ['label', strings.tabLabel],
+  ];
+  const tabList = element('div', 'tabs');
+  tabList.setAttribute('role', 'tablist');
+  const tabs = names.map(([id, name]) => {
+    const count = element('span', 'n');
+    const button = element('button', 'tab', icon(id), name, count);
+    button.id = `tab-${id}`;
+    button.setAttribute('role', 'tab');
+    button.addEventListener('click', () => events.tab(id));
+    tabList.append(button);
+    return { id, name, button, count };
+  });
+  const tools = element('div', 'tools');
+
+  // A notice takes the place of a tab whose section cannot be read.
+  const notice = element('div', 'notice');
+  notice.hidden = true;
+  const content = element('div', 'content', notice);
+  content.tabIndex = 0;
+  content.setAttribute('role', 'tabpanel');
+
+  // Three lines of one height whatever they hold, so that the content keeps its size. Each line that can be cut keeps its
+  // words in data-text, its tooltip once cut.
+  const left = element('div', 'ileft');
+  const status = sharedStatus(strings, events.shared);
+  const line2 = element('div', 'iline l2');
+  const line3 = element('div', 'iline l3');
+  const info = element('div', 'info', element('div', 'iline l1', left, status.element), line2, line3);
+  // The three lines are a live region that a screen reader reads as they change. The status item and its menu change only
+  // as they are used, and the short form only with the width, so they are left out of it.
+  info.setAttribute('aria-live', 'polite');
+  status.element.setAttribute('aria-live', 'off');
+  // A line that the focus has scrolled to a link past its ellipsis goes back to its start once the focus leaves it.
+  for (const line of [left, line2, line3]) {
+    line.addEventListener('focusout', event => {
+      if (!(event.relatedTarget instanceof Node && line.contains(event.relatedTarget))) line.scrollLeft = 0;
+    });
+  }
+  const head = element('div', 'vhead', tabList, tools);
+  document.body.replaceChildren(head, content, info);
+
+  // The parts call the latest events, since an unchanged info bar is not built again.
+  let infoEvents: InfoEvents | undefined;
+  let shownInfo: string | undefined;
+  let shownNotice = '';
+  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const codeButton = (code: string) => {
+    const mark = element('span', 'cp', icon('copy'));
+    const button = element('button', 'codebtn', code, mark);
+    button.title = strings.copy;
+    button.addEventListener('click', () => {
+      infoEvents?.copy(code);
+      mark.replaceChildren(icon('check'));
+      button.title = strings.copied;
+      clearTimeout(copiedTimer);
+      copiedTimer = setTimeout(() => {
+        mark.replaceChildren(icon('copy'));
+        button.title = strings.copy;
+      }, COPIED_MS);
+    });
+    return button;
+  };
+
+  // Following a link or toggling the highlight builds the bar again, which takes the focus from the button.
+  const linkButton = (text: string, target: InfoTarget) => {
+    const link = element('button', 'linkbtn', text);
+    link.addEventListener('click', () => {
+      infoEvents?.link(target);
+      content.focus({ preventScroll: true });
+    });
+    return link;
+  };
+
+  const partNode = (part: InfoPart): HTMLElement => {
+    switch (part.kind) {
+      case 'text':
+        return element('span', 'part', part.text);
+      case 'flags':
+        return element('span', 'part fdots', element('span', '', part.text), ...part.flags.map(flag => element('span', `fdot flag-${flag}`, String(flag))));
+      case 'state':
+        return element('span', 'part state', element('span', `dot st-${part.state}`), part.text);
+      case 'link':
+        return element('span', 'part', linkButton(part.text, part.target));
+      case 'list': {
+        const items = part.items.flatMap((item, i) => [
+          ...(i > 0 ? [strings.listSeparator] : []), ...around(item.template ?? '{0}', linkButton(item.text, item.target)),
+        ]);
+        return element('span', 'part', ...around(part.template, ...items));
+      }
+      case 'highlight': {
+        const toggle = element('button', 'lbtn', part.text);
+        toggle.addEventListener('click', () => {
+          infoEvents?.highlight();
+          info.querySelector<HTMLElement>('.lbtn')?.focus();
+        });
+        return element('span', 'part', toggle);
+      }
+    }
+  };
+
+  // A line keeps its scroll when its parts change, so a line built again starts at its start, wherever a focused link
+  // had scrolled it.
+  const fill = (line: HTMLElement, words: string, ...nodes: Node[]) => {
+    line.replaceChildren(...nodes);
+    line.dataset.text = words;
+    line.scrollLeft = 0;
+  };
+
+  const fillParts = (line: HTMLElement, parts: InfoPart[]) => {
+    const nodes = parts.flatMap((part, i) => {
+      const node = partNode(part);
+      if (i === 0) return [node];
+      const dot = element('span', 'mid', '·');
+      dot.setAttribute('aria-hidden', 'true');
+      return [dot, node];
+    });
+    fill(line, parts.map(part => partText(part, strings)).join(' · '), ...nodes);
+  };
+
+  // The status item drops the words around its setting before the title or the call is cut.
+  const fitInfo = () => {
+    info.classList.remove('short-status');
+    if (!status.element.hidden && overflows(left)) info.classList.add('short-status');
+    for (const line of [left, line2, line3]) {
+      if (overflows(line)) line.title = line.dataset.text ?? '';
+      else line.removeAttribute('title');
+    }
+  };
+
+  const fitTools = (tabStep?: () => void) => {
+    head.classList.remove(...TAB_STEPS);
+    for (const step of TAB_STEPS) {
+      if (!overflows(tabList)) break;
+      head.classList.add(step);
+    }
+    tools.classList.remove(...[...TOOL_STEPS, TIGHT].map(([step]) => step));
+    for (const [step, target] of TOOL_STEPS) {
+      if (!overflows(tools)) break;
+      if (tools.querySelector(target)) tools.classList.add(step);
+    }
+    // The tab's own step shows all it can again before it fits.
+    tabStep?.();
+    const [tight, groups] = TIGHT;
+    if (overflows(tools) && tools.querySelector(groups)) tools.classList.add(tight);
+  };
+
+  return {
+    tools,
+    content,
+    setTabs(active, counts) {
+      for (const { id, name, button, count } of tabs) {
+        button.setAttribute('aria-selected', String(id === active));
+        const n = id === 'map' || id === 'label' ? undefined : counts[id];
+        count.hidden = n === undefined;
+        count.textContent = n === undefined ? '' : String(n);
+        if (n === undefined) {
+          button.removeAttribute('title');
+          button.removeAttribute('aria-label');
+        } else {
+          button.title = format(strings.pair, name, n);
+          button.setAttribute('aria-label', button.title);
+        }
+      }
+      content.setAttribute('aria-labelledby', `tab-${active}`);
+    },
+    // As with the info bar, a notice is built again only when it changes, which keeps the focus on its button.
+    showNotice(value) {
+      notice.hidden = value === undefined;
+      const key = JSON.stringify(value) ?? '';
+      if (key === shownNotice) return;
+      shownNotice = key;
+      notice.replaceChildren(...(value === undefined ? [] : noticeParts(value)));
+    },
+    // Building the bar again would announce it again and drop the focus from a link in it.
+    showInfo(value, events) {
+      infoEvents = events;
+      const key = JSON.stringify(value) ?? '';
+      if (key === shownInfo) return;
+      shownInfo = key;
+      clearTimeout(copiedTimer);
+      if (value?.kind === 'item') {
+        const { title, code } = value;
+        if (code === undefined) fill(left, title, element('span', 'what', title));
+        else fill(left, `${title} ${code}`, element('span', 'what', title), codeButton(code));
+        fillParts(line2, value.properties);
+        fillParts(line3, value.relations);
+      } else {
+        if (value === undefined) fill(left, '');
+        else fill(left, value.text, element('span', 'none', value.text));
+        fill(line2, '');
+        fill(line3, '');
+      }
+      fitInfo();
+    },
+    showShared(shared) {
+      status.show(shared);
+      fitInfo();
+    },
+    fit(tabStep) {
+      fitTools(tabStep);
+      fitInfo();
+    },
+  };
+}
