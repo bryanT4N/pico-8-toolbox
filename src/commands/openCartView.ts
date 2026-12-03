@@ -25,9 +25,9 @@ export async function readText(fsPath: string): Promise<string> {
   return textOf(vscode.Uri.file(fsPath));
 }
 
-// PICO-8-LS scans the workspace folders only, so inside them its answer stands alone, even when it is empty. A file
-// outside them keeps the carts of its folder that include it, first, as without PICO-8-LS, and gains the others that
-// PICO-8-LS names. byLs: the carts are the answer of PICO-8-LS alone.
+// PICO-8-LS scans the workspace folders only, so inside them its answer stands alone, even when it is empty. For a file
+// outside them, the carts are those of its folder that include it, as without PICO-8-LS, then the others that PICO-8-LS
+// names, each group in its own order. byLs: the carts are the answer of PICO-8-LS alone.
 export async function includersOf(file: vscode.Uri): Promise<{ carts: string[]; byLs: boolean }> {
   const answer = await lsCartsIncluding(file);
   if (answer !== undefined && vscode.workspace.getWorkspaceFolder(file) !== undefined) return { carts: answer, byLs: true };
@@ -43,6 +43,12 @@ export async function includersOf(file: vscode.Uri): Promise<{ carts: string[]; 
     return first;
   });
   return { carts, byLs: false };
+}
+
+// Carts of the same name can include the file from several folders, so a cart outside the folder of the file is shown
+// with its path in the workspace, as Quick Open shows the folder of a file.
+export function inFolderOf(file: vscode.Uri, cart: string): boolean {
+  return pathKey(path.dirname(cart), process.platform) === pathKey(path.dirname(file.fsPath), process.platform);
 }
 
 // The carts viewed most recently come first, the others after them in their own order.
@@ -69,8 +75,11 @@ export async function chooseIncluder(file: vscode.Uri, recent: RecentCarts): Pro
   }
   const cart = includers.length === 1
     ? includers[0]
-    : (await vscode.window.showQuickPick(includers.map(includer => ({ label: path.basename(includer), includer })),
-      { placeHolder: vscode.l10n.t('Select a cart that includes {0}', name) }))?.includer;
+    : (await vscode.window.showQuickPick(includers.map(includer => ({
+      label: path.basename(includer),
+      description: inFolderOf(file, includer) ? undefined : vscode.workspace.asRelativePath(path.dirname(includer)),
+      includer,
+    })), { placeHolder: vscode.l10n.t('Select a cart that includes {0}', name) }))?.includer;
   return cart === undefined ? undefined : vscode.Uri.file(cart);
 }
 
