@@ -34,9 +34,9 @@ The cart view has three parts: the header, the content and the info bar.
   4. The song chips of Music that do not fit go into a menu (see [Music](#music)).
   5. The gaps between groups of tools narrow, their separators go and the flag buttons get narrower.
 
-  A name that goes stays in the tooltip of its chip or button. When the tabs do not fit their row, they leave out their icons, then take less padding, and in the narrowest views keep their counts only in their tooltips.
+  The state chips and Fit keep their names as tooltips, and the flag buttons keep their own, Flag 0 to Flag 7. When the tabs do not fit their row, they leave out their icons, then take less padding, and in the narrowest views keep their counts only in their tooltips.
 - When the shown tab has nothing for its tools to act on, as with a notice, the row of tools stays empty and keeps its height.
-- The content starts at the top of the view. The sprite sheet, the label and the grids of SFX and Music are centred across it, and the map fills it. Pixel art is drawn without blur at any display scale. No part of the view shows a scrollbar.
+- Under the header, the content of the shown tab starts at the top of the content area. The sprite sheet, the label and the grids of SFX and Music are centred across the area, and the map fills it. A notice stands in the middle of the area. Pixel art is drawn without blur at any display scale. No part of the view shows a scrollbar.
 - The info bar at the bottom describes the selection in three lines (see [Info bar](#info-bar)).
 
 The header and the info bar keep one height on every tab, for every selection and at every width. Switching tabs or selecting an item therefore leaves the size of the content unchanged, and the height of the content depends on the height of the view alone. Each tab works in a view of 360 × 400 pixels, so a cart view can sit beside code or beside a second cart. The view keeps its tab, selections, filters, zoom and scroll position while it is hidden.
@@ -62,11 +62,20 @@ Facts on one line are separated by middle dots. No line wraps: a line too long f
 | A pattern | Pattern n, `music(n)` | Its song and its flags | Its sound effects, and the sound effects on its channels that are off, with those channels |
 | The Label tab | Label 128 × 128, or Cart image 160 × 205 for a `.p8.png` | Nothing | Nothing |
 
-For sprite 0, line 3 says that `map()` leaves its cells empty, and line 2 of a cell of sprite 0 says that it is drawn as empty. Line 2 of an empty sprite says empty, and line 3 of a sprite that no map cell uses says not on the map. An empty pattern has no call, and its line 2 says empty. On the Label tab of a `.p8` without a label, line 1 says No label.
+Some items differ from the table:
+
+- Sprite 0: line 2 gives only its position, and its flags if it has any. Line 3 says that `map()` leaves its cells empty.
+- An empty sprite other than sprite 0, one with no flags and only pixels of colour 0: line 2 says empty in place of its flags. Line 3 gives the number of map cells that use it, or nothing if no cell does.
+- A sprite that is not empty and that no map cell uses: line 3 says not on the map.
+- A cell of sprite 0: line 2 says sprite 0, drawn as empty, and line 3 is empty.
+- An empty pattern: it has no call, and its line 2 says empty.
+- The Label tab of a `.p8` without a label: line 1 says No label in a muted colour.
+
+While the shared memory is Not set, line 3 of a sprite from 128 to 255 also names the map rows that share its memory (see [Shared memory](#shared-memory)).
 
 A list of numbers is written once, in order and without repeats. Each run of consecutive numbers is written as a range, as in SFX 4, 11–14, 16–19. On line 3 the instruments come first: they are at most SFX 0 to 7, so a cut line loses only the end of a longer list.
 
-A fact in the colour of a link opens what it names: a sprite, a sound effect, a pattern or a song. Each number or range in a list is a link to its first item. The number of map cells that use a sprite opens the map with those cells highlighted. For a map cell, Highlight them marks every cell that uses the same sprite, and Clear highlight removes the marks. A click on the call copies it to the clipboard.
+A fact in the colour of a link opens what it names. On line 3, each number or range of sound effects or patterns is a link to its first item. Channel numbers are plain text, and so is line 2 of a song. On line 2, the sprite of a map cell opens that sprite, except a sprite from 128 to 255 while the shared memory is set to Map. The song of a pattern opens that song. The number of map cells that use a sprite opens the map with those cells highlighted. For a map cell, Highlight them marks every cell that uses the same sprite, and Clear highlight removes the marks. A click on the call copies it to the clipboard.
 
 ### Sprites
 
@@ -90,7 +99,7 @@ Pointing at a cell shows its column, its row and its sprite. A click selects a c
 
 ### SFX
 
-The SFX tab shows the 64 sound effects as tiles in 4, 6 or 8 columns, which make 16, 11 or 8 rows. With 6 columns, the last row holds 4 tiles. The size of the view alone sets the columns and the size of the tiles. Each tile is between 1.25 and 2.5 times as wide as it is high, and of the three layouts the view takes the one with the largest tiles. A view of one size therefore always shows the same grid, whatever its size was before. The grid stands at the top of the view, centred across.
+The SFX tab shows the 64 sound effects as tiles in 4, 6 or 8 columns, which make 16, 11 or 8 rows. With 6 columns, the last row holds 4 tiles. The size of the view alone sets the columns and the size of the tiles. Each tile is between 1.25 and 2.5 times as wide as it is high, and of the three layouts the view takes the one with the largest tiles. A view of one size therefore always shows the same grid, whatever its size was before. The grid stands at the top of the content area, centred across.
 
 A tile shows its number at the top left and a dot in the colour of its state at the top right (see [Sound effect states](#sound-effect-states)). Both keep their place at every size. Under them is a graph of the pitch and the volume of each note, where the tile has room for the whole graph; otherwise the tile shows none. A waveform instrument shows a wave in place of the graph, with its name beside or under the wave where the name fits. An empty sound effect shows only its number, on a dashed border.
 
