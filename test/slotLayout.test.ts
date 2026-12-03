@@ -109,10 +109,12 @@ describe('the slot layout', () => {
     // are not whole CSS px, and leave the body less room than slotBody counts on.
     const rules = [...css().matchAll(/\n([^{}\n]*\.tile\b[^{}]*)\{([^}]*)\}/g)].map(([, selector, body]) => ({ selector: selector.trim(), body }));
     const own = rules.filter(rule => rule.selector.split(',').some(part => /^(\.music )?\.tile(?!.*::)\S*$/.test(part.trim())));
-    assert.ok(own.some(rule => rule.selector === '.tile'), 'cart.css has no rule for .tile');
     for (const { selector, body } of own) {
       assert.ok(!/(^|\s)(border|padding)(-(width|style|top|right|bottom|left))?\s*:/.test(body), `${selector} takes room for a border or a padding`);
     }
+    // The box lies at z-index -1 in the tile's own stacking context, where no background of the pane can cover it.
+    const tile = rules.find(rule => rule.selector === '.tile')?.body ?? '';
+    assert.ok(tile.includes('isolation: isolate;'), 'the tile is no stacking context of its own');
     const frame = rules.find(rule => rule.selector === '.tile::before')?.body ?? '';
     assert.ok(['position: absolute;', 'inset: 0;', 'z-index: -1;', 'border: 1px solid', 'background: var(--panel);'].every(part => frame.includes(part)),
       'cart.css frames no tile with a box under it');

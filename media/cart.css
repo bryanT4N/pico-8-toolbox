@@ -1057,12 +1057,13 @@ canvas {
    The frame and the background are those of a box laid under the whole tile, which takes no room in it, so that what
    the tile holds has the tile's own size, whole CSS px, less a padding of whole CSS px at every pixel ratio. A border
    of the tile itself would take its room in whole device pixels, less than 1 CSS px above a pixel ratio of 1 and more
-   below it. The box lies under what the tile holds and over the pane, as a size container is a stacking context, and
-   the tile clips 2 px outside it, so that the clip cuts neither the frame's rounded edge nor the ring of a selected
-   tile. */
+   below it. The box lies under what the tile holds, in the tile's own stacking context, so that no background of the
+   pane covers it, and the tile clips 2 px outside it, so that the clip cuts neither the frame's rounded edge nor the
+   ring of a selected tile. */
 .tile {
   container: tile / size;
   position: relative;
+  isolation: isolate;
   display: flex;
   min-width: 0;
   min-height: 0;
