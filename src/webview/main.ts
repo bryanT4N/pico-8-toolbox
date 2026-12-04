@@ -255,15 +255,18 @@ function buildUi(strings: WebviewStrings): Ui {
       save();
     },
   });
+  // A drop names the version of the show that its drag started on, as a key names that of the show it was pressed on.
   const sfx = new SfxTab(strings, shell.content, {
     filter: filter => change(() => { state.sfx.filter = filter; }),
     select: (n, how) => select(() => clickSfx(state.sfx, n, how)),
     menu: openMenu,
+    move: (numbers, to, version) => operate({ type: 'moveSfx', sfx: numbers, to, version }),
   });
   const music = new MusicTab(strings, shell.content, {
     select: selection => select(() => { state.music.selection = selection; }),
     toggle: song => select(() => toggleSong(state.music, song, shown?.data.analysis.sound?.songs ?? [])),
     menu: openMenu,
+    move: (song, to, version) => operate({ type: 'moveSong', song, to, version }),
   });
   const label = new LabelTab(strings, shell.content, {
     zoom: zoom => change(() => { state.label.zoom = zoom; }),
@@ -293,8 +296,9 @@ function unreadable(title: string, notice: Notice | undefined, { data, strings }
 // The notice of the shown tab when its section cannot be read, or else the drawing of the tab. A tab is shown before it
 // draws, since a hidden element has no layout to scroll or to keep the middle of the map by.
 function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: boolean }): NoticeView | (() => void) {
-  const { data, memory, strings } = shown;
+  const { data, memory, strings, version } = shown;
   const { graphics, sound } = data.analysis;
+  const writable = data.format === 'p8';
   switch (state.tab) {
     case 'sprites':
       if (data.notices.graphics || !graphics) return unreadable(strings.graphicsUnreadable, data.notices.graphics, shown);
@@ -314,13 +318,13 @@ function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: 
       if (data.notices.sound || !sound) return unreadable(strings.soundUnreadable, data.notices.sound, shown);
       return () => {
         ui.sfx.element.hidden = false;
-        ui.sfx.render({ memory, sound, state: state.sfx, dpr: devicePixelRatio });
+        ui.sfx.render({ memory, sound, state: state.sfx, dpr: devicePixelRatio, version, writable });
       };
     case 'music':
       if (data.notices.sound || !sound) return unreadable(strings.soundUnreadable, data.notices.sound, shown);
       return () => {
         ui.music.element.hidden = false;
-        ui.music.render({ memory, sound, state: state.music });
+        ui.music.render({ memory, sound, state: state.music, version, writable });
       };
     case 'label': {
       const label = data.label;

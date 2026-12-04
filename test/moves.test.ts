@@ -1,7 +1,7 @@
 import * as assert from 'assert';
 import { memoryOf, sfxLine, sfxRows } from './helpers';
 import { analyzeSound } from '../src/analysis/usage';
-import { mappingRuns, sfxMoveAllowed, sfxMoves } from '../src/sound/moves';
+import { mappingRuns, sfxMoveAllowed, sfxMoves, songColours } from '../src/sound/moves';
 
 const pairs = (moves: Map<number, number>) => [...moves].sort((a, b) => a[0] - b[0]);
 
@@ -29,5 +29,15 @@ describe('sfx moves', () => {
       { from: [0, 2], to: [16, 18] },
       { from: [9, 9], to: [21, 21] },
     ]);
+  });
+});
+
+describe('song colours', () => {
+  const songs = (...firsts: number[]) => firsts.map(first => ({ first, last: first, starts: [first], loopTo: null }));
+
+  it('colours a song by its first pattern, and a neighbour with the same colour by the next', () => {
+    assert.deepEqual(songColours(songs(0, 6, 7, 20)), [0, 1, 2, 3]);
+    assert.deepEqual(songColours(songs(3, 10)), [3, 4]);
+    assert.deepEqual(songColours(songs(10)), [4], 'the song at 10 keeps its colour once the song at 3 is deleted');
   });
 });

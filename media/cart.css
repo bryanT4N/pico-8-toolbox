@@ -32,6 +32,7 @@
   --same-sprite-line: var(--vscode-editor-findMatchHighlightBorder, var(--vscode-editor-findMatchBorder, var(--vscode-editorOverviewRuler-findMatchForeground, #d186167e)));
   --raised: var(--vscode-input-background, #313131);
   --warn: var(--vscode-editorWarning-foreground, #cca700);
+  --error: var(--vscode-errorForeground, #f85149);
   --done: var(--vscode-charts-green, #89d185);
   --button: var(--vscode-button-background, #0078d4);
   --button-fg: var(--vscode-button-foreground, #ffffff);
@@ -1224,6 +1225,32 @@ canvas {
   opacity: 0.28;
 }
 
+/* A drag fades the tiles it moves and frames the tiles it would land on, inside their frame, in the accent colour where
+   they can land and in the error colour where they cannot (design 7.5). These rules come after those of a hovered and
+   a selected tile, so that the frame of a landing takes the place of theirs. */
+.tile.dragged {
+  opacity: 0.4;
+}
+
+.tile.drop-ok::before, .tile.drop-no::before {
+  border-style: solid;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.tile.drop-no::before {
+  border-color: var(--error);
+  box-shadow: inset 0 0 0 1px var(--error);
+}
+
+body[data-drag], body[data-drag] * {
+  cursor: grabbing;
+}
+
+body[data-drag="no"], body[data-drag="no"] * {
+  cursor: not-allowed;
+}
+
 /* The padding is the same at every size, 4 px above and below and 5 px at the sides, 1 px of each under the frame, so
    that the header row never moves. 5 px is the most that leaves the narrowest tile, 36 px wide at 360 × 400, the
    2ch + 12 px of a number of two digits, the 4 px after it and the dot: 24.1 px in Consolas and 25.2 px in Courier New,
@@ -1345,7 +1372,8 @@ canvas {
   font-size: 12px;
 }
 
-/* The band colours of the songs, in order and repeating: on the dot of a song's chip and the band of its patterns. */
+/* The band colours of the songs, which music.ts gives each song by its first pattern (design 7.7): on the dot of a
+   song's chip and the band of its patterns. */
 .song-0 {
   background: #29adff;
 }

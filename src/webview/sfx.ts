@@ -2,6 +2,7 @@ import type { SfxState, SoundAnalysis } from '../analysis/usage';
 import type { WebviewStrings } from '../view/protocol';
 import type { SfxClick, SfxFilter, ViewState } from '../view/viewState';
 import { SFX_GRAPH_COLOURS, sfxGraphMarks, sfxHeader } from '../analysis/sfx';
+import { sfxMoveAllowed } from '../sound/moves';
 import { format, waveformName } from '../view/describe';
 import { SLOT_COUNT } from '../view/slotLayout';
 import { ARROW_STEPS, selectedSfx, SFX_FILTERS } from '../view/viewState';
@@ -9,18 +10,24 @@ import { element, icon, primaryKey } from './dom';
 import { paletteColour } from './draw';
 import { SlotGrid } from './slots';
 
+// version is that of the show that the memory came from, and writable whether the cart can be written, as a .p8.png
+// cannot.
 export interface SfxTabInput {
   memory: Uint8Array;
   sound: SoundAnalysis;
   state: ViewState['sfx'];
   dpr: number;
+  version: number;
+  writable: boolean;
 }
 
-// select makes the selection with a click or an arrow, and menu opens the menu of the selection at a point.
+// select makes the selection with a click or an arrow, menu opens the menu of the selection at a point, and move asks
+// for the sfx dragged, in order, to land from to, naming the version of the show that the drag started on.
 export interface SfxTabEvents {
   filter(filter: SfxFilter): void;
   select(sfx: number, how: SfxClick): void;
   menu(at: { x: number; y: number }): void;
+  move(sfx: number[], to: number, version: number): void;
 }
 
 function drawGraph(canvas: HTMLCanvasElement, memory: Uint8Array, sfx: number): void {
@@ -87,12 +94,26 @@ export class SfxTab {
       return { filter, button, count };
     });
 
-    // A right-click on a selected tile keeps the selection, and elsewhere selects its tile first (design 7.3).
+    // A right-click on a selected tile keeps the selection, and elsewhere selects its tile first (design 7.3). A press on
+    // a selected tile drags the selection, and elsewhere drags its tile, which it selects (design 7.5). What the drag
+    // checks and drops is what it started on, so that a show that comes during the drag changes neither.
     this.slots = new SlotGrid(strings.tabSfx, this.element, content, {
       select: (sfx, event) => events.select(sfx, primaryKey(event) ? 'toggle' : event.shiftKey ? 'extend' : 'one'),
       context: (sfx, at) => {
         if (!this.input || !selectedSfx(this.input.state).includes(sfx)) events.select(sfx, 'one');
         events.menu(at);
+      },
+      drag: sfx => {
+        const input = this.input;
+        if (!input?.writable) return undefined;
+        const selected = selectedSfx(input.state), held = selected.includes(sfx);
+        if (!held) events.select(sfx, 'one');
+        const dragged = held ? selected : [sfx];
+        return {
+          slots: dragged,
+          allowed: to => sfxMoveAllowed(input.sound, dragged, to),
+          drop: to => events.move(dragged, to, input.version),
+        };
       },
     });
     this.element.append(this.slots.element);

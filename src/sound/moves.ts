@@ -1,3 +1,4 @@
+import type { Song } from '../analysis/music';
 import type { SoundAnalysis } from '../analysis/usage';
 import { allChannelsOff, freeOnCart, patternAt } from '../analysis/music';
 
@@ -47,6 +48,18 @@ export function songMoveAllowed(memory: Uint8Array, sound: SoundAnalysis, song: 
   const before = to - 1, after = to + n;
   if (before >= 0 && !own(before) && playsOn(before)) return false;
   return !(after < 64 && !own(after) && playsOn(last) && !allChannelsOff(memory, after));
+}
+
+// The colour of each song, 0–5, from its first pattern rather than its place among the songs, so that a song pasted or
+// deleted leaves the colours of the others alone; a song that would take the colour of the song before it takes the
+// next one (design 7.7).
+export function songColours(songs: readonly Song[]): number[] {
+  const colours: number[] = [];
+  for (const { first } of songs) {
+    const colour = first % 6;
+    colours.push(colour === colours.at(-1) ? (colour + 1) % 6 : colour);
+  }
+  return colours;
 }
 
 // The pairs of a mapping from source to target, in the order of their sources, as runs for a result to name: sources

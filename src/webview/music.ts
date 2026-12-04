@@ -3,28 +3,32 @@ import type { SoundAnalysis } from '../analysis/usage';
 import type { MusicSelection, StringKey, WebviewStrings } from '../view/protocol';
 import type { ViewState } from '../view/viewState';
 import { channelOn, channelSfx, isDefaultPattern, patternAt, songIndexOf } from '../analysis/music';
+import { songColours, songMoveAllowed } from '../sound/moves';
 import { format } from '../view/describe';
 import { ARROW_STEPS, selectedSongs } from '../view/viewState';
 import { element, icon, overflows, primaryKey } from './dom';
 import { PopupMenu } from './menu';
 import { SlotGrid } from './slots';
 
+// version is that of the show that the memory came from, and writable whether the cart can be written, as a .p8.png
+// cannot.
 export interface MusicTabInput {
   memory: Uint8Array;
   sound: SoundAnalysis;
   state: ViewState['music'];
+  version: number;
+  writable: boolean;
 }
 
-// toggle adds a song to the selection or takes it out (Ctrl+click, ⌘+click on macOS), and menu opens the menu of the
-// selection at a point.
+// toggle adds a song to the selection or takes it out (Ctrl+click, ⌘+click on macOS), menu opens the menu of the
+// selection at a point, and move asks for the song dragged to start at to, naming the version of the show that the drag
+// started on.
 export interface MusicTabEvents {
   select(selection: MusicSelection): void;
   toggle(song: number): void;
   menu(at: { x: number; y: number }): void;
+  move(song: number, to: number, version: number): void;
 }
-
-// The stylesheet gives the songs in order the band colours song-0 to song-5, and the seventh song the first again.
-const songColour = (song: number) => `song-${song % 6}`;
 
 // The label of a tile states each flag of its pattern as a fact.
 const FLAGS: readonly { flag: 'loopStart' | 'loopEnd' | 'stop'; fact: StringKey }[] = [
@@ -54,8 +58,10 @@ export class MusicTab {
   private readonly slots: SlotGrid;
   private readonly onKey = (event: KeyboardEvent) => this.key(event);
   private input: MusicTabInput | undefined;
-  // The memory and the analysis that the chips and the tiles show.
+  // The memory and the analysis that the chips and the tiles show, and the colour of each song, which the stylesheet
+  // gives as the band colours song-0 to song-5.
   private filled: { memory: Uint8Array; sound: SoundAnalysis } | undefined;
+  private colours: number[] = [];
 
   constructor(strings: WebviewStrings, content: HTMLElement, events: MusicTabEvents) {
     this.strings = strings;
@@ -69,7 +75,10 @@ export class MusicTab {
     this.more = new PopupMenu('more', this.moreChip, index => events.select({ kind: 'song', song: this.shown + index }));
     this.more.menu.setAttribute('aria-labelledby', this.label.id);
     // Ctrl+click on a pattern of a song adds the song or takes it out, and elsewhere selects the pattern. A right-click
-    // on a pattern of a selected song keeps the selection, and elsewhere selects its pattern first (design 7.2, 7.3).
+    // on a pattern of a selected song keeps the selection, and elsewhere selects its pattern first (design 7.2, 7.3). A
+    // press on any pattern of a song drags the whole song, which it selects, and the pattern pressed lands on the pattern
+    // under the pointer (design 4.3, 7.5); a pattern of no song drags nothing. What the drag checks and drops is what it
+    // started on, so that a show that comes during the drag changes neither.
     const songOf = (pattern: number) => (this.input ? songIndexOf(this.input.sound.songs, pattern) : -1);
     this.slots = new SlotGrid(strings.tabMusic, this.element, content, {
       select: (pattern, event) => {
@@ -82,6 +91,16 @@ export class MusicTab {
         const kept = selection?.kind === 'pattern' ? selection.pattern === pattern : selectedSongs(selection).includes(songOf(pattern));
         if (!kept) events.select({ kind: 'pattern', pattern });
         events.menu(at);
+      },
+      drag: pattern => {
+        const input = this.input, song = songOf(pattern), found = input?.sound.songs[song];
+        if (!input?.writable || !found) return undefined;
+        events.select({ kind: 'song', song });
+        return {
+          slots: Array.from({ length: found.last - found.first + 1 }, (_, i) => found.first + i),
+          allowed: to => songMoveAllowed(input.memory, input.sound, song, to),
+          drop: to => events.move(song, to, input.version),
+        };
       },
     });
     // A song selects every pattern of it.
@@ -100,6 +119,7 @@ export class MusicTab {
     this.slots.layout();
     if (this.filled?.memory !== memory || this.filled.sound !== sound) {
       this.filled = { memory, sound };
+      this.colours = songColours(sound.songs);
       this.fillSongs(sound);
       this.slots.tiles.forEach((tile, p) => this.fill(tile, p, memory, sound));
       this.fittedFor = '';
@@ -117,7 +137,7 @@ export class MusicTab {
   private songChip(song: Song, k: number): HTMLButtonElement {
     const loops = song.loopTo !== null;
     const range = song.first === song.last ? String(song.first) : `${song.first}–${song.last}`;
-    const chip = element('button', 'chip', element('span', `dot ${songColour(k)}`), element('span', 'range', range), icon(loops ? 'loop' : 'stop'));
+    const chip = element('button', 'chip', element('span', `dot song-${this.colours[k]}`), element('span', 'range', range), icon(loops ? 'loop' : 'stop'));
     chip.setAttribute('aria-label', format(loops ? this.strings.songChipLoops : this.strings.songChipStops, song.first));
     return chip;
   }
@@ -199,7 +219,7 @@ export class MusicTab {
     tile.className = 'tile';
     const facts = FLAGS.filter(({ flag }) => pattern[flag]);
     tile.setAttribute('aria-label', facts.reduce((label, { fact }) => format(this.strings.pair, label, this.strings[fact]), name));
-    const band = song >= 0 ? [element('span', `band ${songColour(song)}`)] : [];
+    const band = song >= 0 ? [element('span', `band song-${this.colours[song]}`)] : [];
     const icons = this.flagIcons(pattern);
     const line = element('span', 'th', number, ...(icons.length > 0 ? [element('span', 'fl', ...icons)] : []));
     const boxes = pattern.channels.map(channel => element('span', channelOn(channel) ? 'ch' : 'ch off', String(channelSfx(channel))));
