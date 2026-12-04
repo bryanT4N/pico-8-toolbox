@@ -40,12 +40,12 @@ export type Outcome =
 
 type Words = Pick<OperationResult, 'summary' | 'call' | 'changed' | 'notes'>;
 
-const ascending = (numbers: Iterable<number>) => [...new Set(numbers)].sort((a, b) => a - b);
-const span = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, i) => first + i);
+export const ascending = (numbers: Iterable<number>) => [...new Set(numbers)].sort((a, b) => a - b);
+export const span = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, i) => first + i);
 const isRun = (numbers: readonly number[]) => numbers.every((n, i) => n === numbers[0] + i);
 // A map of a move holds only the slots that moved.
 const after = (map: ReadonlyMap<number, number>, slot: number) => map.get(slot) ?? slot;
-const tabOf = (clip: SoundClip) => (clip.kind === 'songs' ? 'music' : 'sfx');
+export const tabOf = (clip: SoundClip) => (clip.kind === 'songs' ? 'music' : 'sfx');
 
 // A link to an sfx of a group selects the whole group (design 7.6, Call 25).
 const sfxGroup = (all: readonly number[]) => (sfx: number): InfoTarget => (all.length > 1 ? { tab: 'sfx', sfx, all: [...all] } : { tab: 'sfx', sfx });

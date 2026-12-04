@@ -200,6 +200,10 @@ export const host = {
   openError: undefined as Error | undefined,
   commandError: undefined as Error | undefined,
   executed: [] as unknown[][],
+  // What a command does besides being recorded, as vscode.openWith opens a view.
+  execute: (...args: unknown[]): void => undefined,
+  // What happens while workspace.openTextDocument reads a file, before it gives the document.
+  opening: (uri: StubUri): void => undefined,
   messages: [] as string[],
   notifications: [] as Notification[],
   dialogs: [] as { kind: 'open' | 'save'; options: any }[],
@@ -242,6 +246,8 @@ export function resetHost(): void {
   host.openError = undefined;
   host.commandError = undefined;
   host.executed = [];
+  host.execute = () => undefined;
+  host.opening = () => undefined;
   host.messages = [];
   host.notifications = [];
   host.dialogs = [];
@@ -273,20 +279,28 @@ function notify(kind: Notification['kind']) {
   };
 }
 
-// Applies the replacements of each document from its end, so that the offsets of the others hold, and opens from the
-// disk a document that is not open, as VS Code does.
+// The open document of the uri, else one opened from the disk. VS Code gives a file with mixed line breaks one kind, the
+// one that most of them are, as CRLF only when more than half hold a CR.
+function documentOf(uri: StubUri): StubDocument {
+  const open = host.documents.find(document => document.uri.toString() === uri.toString());
+  if (open) return open;
+  const bytes = disk.get(uri.toString());
+  if (!bytes) throw new Error('no document ' + uri.toString());
+  const text = new TextDecoder().decode(bytes);
+  const breaks = text.match(/\r\n|\r|\n/g) ?? [];
+  const eol = breaks.filter(b => b.includes('\r')).length > breaks.length / 2 ? '\r\n' : '\n';
+  const document = textDocument(uri, text.replace(/\r\n|\r|\n/g, eol));
+  host.documents.push(document);
+  return document;
+}
+
+// Applies the replacements of each document from its end, so that the offsets of the others hold, and opens a document
+// that is not open, as VS Code does.
 async function applyEdit(edit: WorkspaceEdit): Promise<boolean> {
   host.workspaceEdits.push(edit);
   if (!host.applyResult) return false;
   for (const [uri, replacements] of edit.entries()) {
-    let document = host.documents.find(open => open.uri.toString() === uri.toString());
-    if (!document) {
-      const bytes = disk.get(uri.toString());
-      if (!bytes) throw new Error('no file ' + uri.toString());
-      document = textDocument(uri, new TextDecoder().decode(bytes));
-      host.documents.push(document);
-    }
-    const open = document as ReturnType<typeof textDocument>;
+    const open = documentOf(uri) as ReturnType<typeof textDocument>;
     const spans = replacements.map(({ range, newText }) => ({ start: open.offsetAt(range.start), end: open.offsetAt(range.end), newText }))
       .sort((a, b) => b.start - a.start || b.end - a.end);
     let text = open.getText();
@@ -360,11 +374,10 @@ const vscode = {
       const folder = host.workspaceFolders.find(root => slashed.startsWith(root + '/'));
       return folder === undefined ? fsPath : slashed.slice(folder.length + 1);
     },
-    // VS Code would also open a document from its file; here a test opens every document that the glue asks for.
+    // An open document, or one opened from its file on the disk once host.opening has run, as VS Code reads the file.
     openTextDocument: async (uri: StubUri) => {
-      const document = host.documents.find(open => open.uri.toString() === uri.toString());
-      if (!document) throw new Error('no document ' + uri.toString());
-      return document;
+      if (!host.documents.some(open => open.uri.toString() === uri.toString())) await host.opening(uri);
+      return documentOf(uri);
     },
     getConfiguration: (section: string) => ({
       get: (key: string) => host.settings.get(`${section}.${key}`),
@@ -422,6 +435,7 @@ const vscode = {
     executeCommand: async (...args: unknown[]) => {
       host.executed.push(args);
       if (host.commandError) throw host.commandError;
+      host.execute(...args);
     },
     registerCommand: (id: string, run: (...args: unknown[]) => unknown) => { host.commands.set(id, run); return registration(); },
   },

@@ -8,6 +8,7 @@ import { CartSource, CartViewDeps, showCartView } from '../src/view/cartView';
 import { partText } from '../src/view/describe';
 import { CartPanels } from '../src/view/panels';
 import type { HostMessage, OperationResult, SoundTarget, ViewMessage } from '../src/view/protocol';
+import { makeClip } from '../src/sound/paste';
 import { loadP8 } from '../src/view/providers';
 import { RecentCarts } from '../src/view/recent';
 import { ReloadNotice } from '../src/view/reloadNotice';
@@ -16,7 +17,7 @@ import { SoundClipboard } from '../src/view/soundClipboard';
 import { resultStrings } from '../src/view/strings';
 import { cartText, delay, lsApi, musicRows, sfxLine, sfxRows } from './helpers';
 
-const A = stubUri('/carts/a.p8'), B = stubUri('/carts/b.p8'), C = stubUri('/carts/c.p8');
+const A = stubUri('/carts/a.p8'), B = stubUri('/carts/b.p8'), C = stubUri('/carts/c.p8'), D = stubUri('/carts/d.p8');
 const LIB = stubUri('/carts/lib.lua'), MAIN = stubUri('/carts/main.lua');
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const en = resultStrings();
@@ -170,7 +171,7 @@ function open(deps: CartViewDeps, uri: StubUri, text: string, format: CartSource
   // Runs one message of the sound tools to its end.
   const act = (message: ViewMessage) => tools().handle(message);
   const activate = () => { panel.active = true; viewState.fire(); };
-  return { uri, document, posted, receive, panel, act, activate };
+  return { uri, document, posted, receive, panel, act, activate, close: () => disposed.fire() };
 }
 
 // Copies the song at pattern 0 of the source in a view of its own.
@@ -395,21 +396,50 @@ describe('the sound tools in the host', () => {
     const edited = b.document.getText();
     await b.act({ type: 'undo', id: pasted.id });
     assert.deepStrictEqual([b.document.getText(), host.workspaceEdits.length], [edited, 2]);
+
+    // A move that rewrote a literal in lib.lua greys Undo when lib.lua alone changes, which the view does not show.
+    const text = target(...SWAP_SOUND, ['#include lib.lua']);
+    disk.set(LIB.toString(), Buffer.from('sfx(9)\n'));
+    installLs(lsApi({ cartCode: async () => answer([D, LIB], literalCalls(LIB, 'sfx(9)\n')) }));
+    const d = open(deps, D, text);
+    await flush();
+    await d.act({ type: 'moveSfx', sfx: [9], to: 4 });
+    const moved = lastResult(d.posted)!;
+    assert.equal(undoables(d.posted).at(-1), moved.id);
+    const shows = d.posted.filter(m => m.type === 'show').length;
+    const lib = new vscode.WorkspaceEdit();
+    lib.replace(LIB as unknown as vscode.Uri, new vscode.Range(1, 0, 1, 0), '-- more\n');
+    await vscode.workspace.applyEdit(lib);
+    await flush();
+    assert.deepStrictEqual([d.posted.at(-1), d.posted.filter(m => m.type === 'show').length], [{ type: 'undoable', id: null }, shows]);
+    await d.act({ type: 'undo', id: moved.id });
+    assert.equal(textOf(LIB), 'sfx(4)\n-- more\n');
   });
 
-  it('shows the reload notice after the first write of the window until Don\'t Show Again', async () => {
-    const NOTICE = 'If this cart is open in PICO-8, load it there again. Saving it from PICO-8 would overwrite this change.';
-    host.answer = message => (message === NOTICE ? 'Don\'t Show Again' : undefined);
-    const { deps, stored, state } = world();
+  const NOTICE = 'If this cart is open in PICO-8, load it there again. Saving it from PICO-8 would overwrite this change.';
+
+  it('shows the reload notice once per window, after its first write', async () => {
+    const { deps, stored } = world();
     const a = await copySong(deps);
     const b = open(deps, B, GUARDED);
     await flush();
     await b.act({ type: 'paste', tab: 'music', replace: false });
     await flush();
     assert.deepStrictEqual(host.notifications, [{ kind: 'information', message: NOTICE, modal: false, items: ['Don\'t Show Again'] }]);
-    assert.equal(stored.get('pico-8-toolbox.hideReloadNotice'), true);
+    // Dismissed without Don't Show Again, it shows for no later write of the window, in this view or another.
     await a.act({ type: 'paste', tab: 'music', replace: false });
-    assert.equal(lastResult(a.posted)!.summary, 'Pasted the song');
+    await b.act({ type: 'undo', id: lastResult(b.posted)!.id });
+    await flush();
+    assert.deepStrictEqual([lastResult(a.posted)!.summary, lastResult(b.posted)!.summary], ['Pasted the song', 'Undid the change']);
+    assert.deepStrictEqual([host.notifications.length, stored.has('pico-8-toolbox.hideReloadNotice')], [1, false]);
+  });
+
+  it('keeps Don\'t Show Again of the reload notice for every later window', async () => {
+    host.answer = message => (message === NOTICE ? 'Don\'t Show Again' : undefined);
+    const { stored, state } = memento();
+    new ReloadNotice(state).afterWrite();
+    await flush();
+    assert.deepStrictEqual([host.notifications.length, stored.get('pico-8-toolbox.hideReloadNotice')], [1, true]);
     new ReloadNotice(state).afterWrite();
     await flush();
     assert.equal(host.notifications.length, 1);
@@ -486,21 +516,28 @@ describe('the sound tools in the host', () => {
 
   it('copies to another cart through a quick pick of the workspace\'s carts, recent first', async () => {
     const { deps } = world();
-    open(deps, B, GUARDED);
+    const b = open(deps, B, GUARDED);
     const a = open(deps, A, SOURCE);
     await flush();
     deps.recent.touch(B.fsPath);
     host.files = [C, B, A];
     host.pick = items => (items as vscode.QuickPickItem[]).find(item => item.label === 'c.p8');
+    // VS Code opens the view while it runs vscode.openWith, and the view then sends ready.
+    let c: View | undefined;
+    host.execute = command => { if (command === 'vscode.openWith') c = open(deps, C, GUARDED); };
     await a.act({ type: 'copyToCart', target: SONG_0 });
     const [{ items, options }] = host.quickPicks;
     assert.deepStrictEqual([(items as vscode.QuickPickItem[]).map(item => item.label), options], [['b.p8', 'c.p8', 'Browse…'], { placeHolder: 'Select the cart to copy to' }]);
     assert.deepStrictEqual(host.executed, [['vscode.openWith', C, 'pico-8-toolbox.cart', -2]]);
-    const c = open(deps, C, GUARDED);
-    const pasted = await waitFor(() => lastResult(c.posted));
+    const pasted = await waitFor(() => (c === undefined ? undefined : lastResult(c.posted)));
     assert.deepStrictEqual(lines(pasted).slice(0, 2), ['Pasted the song music(0)', 'added patterns 0–3, SFX 6, 8–11']);
-    assert.notEqual(c.document.getText(), GUARDED);
+    assert.notEqual(c!.document.getText(), GUARDED);
     assert.deepStrictEqual([host.clipboard, host.clipboardText, results(a.posted)], [[], '', []]);
+
+    // A view on screen sends no ready when it is shown again, so it takes the paste at once.
+    host.pick = items => (items as vscode.QuickPickItem[]).find(item => item.label === 'b.p8');
+    await a.act({ type: 'copyToCart', target: SONG_0 });
+    assert.deepStrictEqual([host.executed.length, lines(lastResult(b.posted)!)[0]], [1, 'Pasted the song music(0)']);
 
     // Browse… can pick the source itself, which takes the paste as a paste in the same cart.
     host.pick = items => (items as vscode.QuickPickItem[]).at(-1);
@@ -512,6 +549,153 @@ describe('the sound tools in the host', () => {
     // The source has no rows past SFX 14, so the paste inserted rows 15–18, which Undo takes out.
     await a.act({ type: 'undo', id: own.id });
     assert.equal(a.document.getText(), SOURCE);
+  });
+
+  it('drops a paste that waits for a view of a cart that does not open, or whose view closes first', async () => {
+    const { deps } = world();
+    const a = open(deps, A, SOURCE);
+    await flush();
+    host.files = [C];
+    host.pick = items => (items as vscode.QuickPickItem[])[0];
+    await a.act({ type: 'copyToCart', target: SONG_0 });
+    assert.deepStrictEqual([host.executed.length, deps.panels.takePendingPaste(C.toString())], [1, undefined]);
+    // A view of the cart opened later by hand gets no paste.
+    const c = open(deps, C, GUARDED);
+    await delay(50);
+    assert.deepStrictEqual([results(c.posted), c.document.getText()], [[], GUARDED]);
+
+    const read = readP8(SOURCE);
+    const clip = read.kind === 'cart' ? makeClip(A.toString(), 'a.p8', read.cart.memory, SONG_0) : undefined;
+    deps.panels.pasteWhenReady(C.toString(), clip!);
+    c.close();
+    assert.equal(deps.panels.takePendingPaste(C.toString()), undefined);
+  });
+
+  it('starts again when the cart changes while a code file of the edit opens', async () => {
+    const text = target(...SWAP_SOUND, ['#include lib.lua', 'sfx(9)']);
+    disk.set(LIB.toString(), Buffer.from('sfx(4)\n'));
+    installLs(lsApi({ cartCode: async () => answer([B, LIB], [...literalCalls(B, textOf(B)), ...literalCalls(LIB, 'sfx(4)\n')]) }));
+    const { deps } = world();
+    const b = open(deps, B, text);
+    await flush();
+    // Reading lib.lua takes a while, during which a line goes in before the code and the rows of the cart.
+    let opened = 0;
+    host.opening = () => {
+      opened++;
+      const edit = new vscode.WorkspaceEdit();
+      edit.replace(B as unknown as vscode.Uri, new vscode.Range(3, 0, 3, 0), '-- typed\r\n');
+      void vscode.workspace.applyEdit(edit);
+    };
+    await b.act({ type: 'moveSfx', sfx: [9], to: 4 });
+    // The swap leaves 4 with the notes of 9 and 9 with those of 4, and the song plays 4 where it played 9, all on the
+    // lines of the text with the typed line.
+    const swapped = target({ 4: note('18'), 9: note('20') }, { 0: '01 04424344', 1: '00 04424344', 2: '00 04424344', 3: '02 04424344' },
+      ['-- typed', '#include lib.lua', 'sfx(4)']);
+    assert.deepStrictEqual([opened, b.document.getText(), textOf(LIB)], [1, swapped, 'sfx(9)\n']);
+    assert.deepStrictEqual(lines(lastResult(b.posted)!), ['Swapped SFX 9 and 4', 'patterns 0–3 · 2 places in code', '']);
+    assert.equal(results(b.posted).length, 1);
+  });
+
+  it('rewrites a literal in an included file with mixed line breaks, and Undo puts it back as it was', async () => {
+    // VS Code opens the file with one kind of line break, the one most of them are, here LF.
+    const lib = 'function boom()\r\n sfx(4)\nend\n';
+    disk.set(LIB.toString(), Buffer.from(lib));
+    const text = target(...SWAP_SOUND, ['#include lib.lua']);
+    installLs(lsApi({ cartCode: async () => answer([B, LIB], literalCalls(LIB, lib)) }));
+    const { deps } = world();
+    const b = open(deps, B, text);
+    await flush();
+    await b.act({ type: 'moveSfx', sfx: [9], to: 4 });
+    assert.equal(textOf(LIB), 'function boom()\n sfx(9)\nend\n');
+    const moved = lastResult(b.posted)!;
+    host.pick = items => items[0];
+    await b.act({ type: 'showPlaces', id: moved.id });
+    assert.deepStrictEqual(host.shownDocuments.map(({ options }) => options), [{ viewColumn: -2, selection: new Range(1, 5, 1, 6) }]);
+    await b.act({ type: 'undo', id: moved.id });
+    assert.deepStrictEqual([textOf(LIB), b.document.getText()], ['function boom()\n sfx(4)\nend\n', text]);
+  });
+
+  it('keeps the places in code of the last result of each tab, and forgets those of an undone operation', async () => {
+    // The song at 0 plays sfx 9 and stops; the song at 8–9 plays sfx 9 and 14 and stops.
+    const text = target({ 4: note('20'), 9: note('18'), 14: note('24') }, { 0: '04 09424344', 8: '00 090e4344', 9: '04 090e4344' }, ['sfx(9)', 'music(8)']);
+    installLs(lsApi({ cartCode: async () => answer([B], literalCalls(B, textOf(B))) }));
+    const { deps } = world();
+    const b = open(deps, B, text);
+    await flush();
+    const offered = () => host.quickPicks.map(({ items, options }) => [(items as { label: string }[]).map(item => item.label), options]);
+    await b.act({ type: 'moveSfx', sfx: [9], to: 4 });
+    const sfxResult = lastResult(b.posted)!;
+    await b.act({ type: 'moveSong', song: 1, to: 20 });
+    const musicResult = lastResult(b.posted)!;
+    assert.deepStrictEqual([sfxResult.tab, musicResult.tab], ['sfx', 'music']);
+    await b.act({ type: 'showPlaces', id: sfxResult.id });
+    await b.act({ type: 'showPlaces', id: musicResult.id });
+    assert.deepStrictEqual(offered(), [[['b.p8, line 4'], { title: 'Places in code that changed' }], [['b.p8, line 5'], { title: 'Places in code that changed' }]]);
+    await b.act({ type: 'undo', id: musicResult.id });
+    await b.act({ type: 'showPlaces', id: musicResult.id });
+    await b.act({ type: 'showPlaces', id: sfxResult.id });
+    assert.equal(host.quickPicks.length, 3);
+    // A later result of the SFX tab takes the place of the first.
+    await b.act({ type: 'moveSfx', sfx: [4], to: 9 });
+    await b.act({ type: 'showPlaces', id: sfxResult.id });
+    assert.equal(host.quickPicks.length, 3);
+  });
+
+  it('stops an operation that waits when its view closes, before it asks or writes', async () => {
+    const lua = ['function _init()', ' sfx(9)', 'end', 'x = = 1'];
+    const text = target(...SWAP_SOUND, lua);
+    const error: Incomplete = { kind: 'syntax-error', file: B.toString(), range: { start: { line: 6, character: 4 }, end: { line: 6, character: 5 } }, message: 'unexpected symbol' };
+    let release: () => void = () => undefined;
+    const answered = new Promise<void>(resolve => { release = resolve; });
+    installLs(lsApi({ cartCode: async () => { await answered; return answer([B], literalCalls(B, textOf(B)), { incomplete: [error] }); } }));
+    host.answer = (message, items) => items[0];
+    const { deps } = world();
+    const b = open(deps, B, text);
+    await flush();
+    const moving = b.act({ type: 'moveSfx', sfx: [9], to: 4 });
+    b.close();
+    release();
+    await moving;
+    assert.deepStrictEqual([host.notifications, host.workspaceEdits.length, b.document.getText()], [[], 0, text]);
+  });
+
+  it('logs an operation that fails, without a rejection that nothing handles, and leaves the cart as it was', async () => {
+    // PICO-8-LS names lib.lua, which the disk no longer has, so that opening it fails.
+    const text = target(...SWAP_SOUND, ['#include lib.lua']);
+    installLs(lsApi({ cartCode: async () => answer([B, LIB], literalCalls(LIB, 'sfx(9)\n')) }));
+    const { deps } = world();
+    const b = open(deps, B, text);
+    await flush();
+    const logged: unknown[][] = [], rejected: unknown[] = [];
+    const log = console.error;
+    const reject = (reason: unknown) => { rejected.push(reason); };
+    console.error = (...args: unknown[]) => { logged.push(args); };
+    process.on('unhandledRejection', reject);
+    try {
+      b.receive.fire({ type: 'moveSfx', sfx: [9], to: 4 });
+      await waitFor(() => (logged.length > 0 ? true : undefined));
+      await flush();
+    } finally {
+      console.error = log;
+      process.off('unhandledRejection', reject);
+    }
+    assert.deepStrictEqual([logged.length, String(logged[0][1]), rejected], [1, 'Error: no document file:///carts/lib.lua', []]);
+    assert.deepStrictEqual([host.workspaceEdits.length, results(b.posted), b.document.getText()], [0, [], text]);
+  });
+
+  it('asks first about code read in part and then about files that other carts include', async () => {
+    const text = target(...SWAP_SOUND, ['#include lib.lua', 'x = = 1']);
+    disk.set(LIB.toString(), Buffer.from('sfx(9)\n'));
+    const error: Incomplete = { kind: 'syntax-error', file: B.toString(), range: { start: { line: 4, character: 4 }, end: { line: 4, character: 5 } }, message: 'unexpected symbol' };
+    const other = stubUri('/carts/other.p8');
+    installLs(lsApi({ cartCode: async () => answer([B, LIB], literalCalls(LIB, 'sfx(9)\n'), { incomplete: [error], carts: { [LIB.path]: [B, other] } }) }));
+    host.answer = (message, items) => items[0];
+    const { deps } = world();
+    const b = open(deps, B, text);
+    await flush();
+    await b.act({ type: 'moveSfx', sfx: [9], to: 4 });
+    assert.deepStrictEqual(host.notifications.filter(n => n.modal).map(n => n.items), [['Continue'], ['Change']]);
+    assert.deepStrictEqual([textOf(LIB), lines(lastResult(b.posted)!)[2]], ['sfx(4)\n', 'Not checked: code that PICO-8-LS could not read']);
   });
 
   it('replaces sfx and names the songs and the places in code that now play them', async () => {

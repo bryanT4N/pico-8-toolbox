@@ -24,9 +24,9 @@ import { format, ranges } from './describe';
 import { applyReplacements, stillApplied } from './edits';
 import type { AppliedEdit } from './edits';
 import { fields, isIndex, sfxNumbers, soundTarget } from './protocol';
-import type { HostMessage, SoundTarget, ViewMessage } from './protocol';
+import type { HostMessage, OperationResult, SoundTarget, ViewMessage } from './protocol';
 import { CART_VIEW } from './providers';
-import { fileName, patternsTemplate, wordResult } from './results';
+import { ascending, fileName, patternsTemplate, span, tabOf, wordResult } from './results';
 import type { CodeNote, Outcome } from './results';
 import { resultStrings } from './strings';
 
@@ -35,10 +35,15 @@ import { resultStrings } from './strings';
 let operations = 0;
 const nextId = () => ++operations;
 
-const span = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, i) => first + i);
-const ascending = (numbers: Iterable<number>) => [...new Set(numbers)].sort((a, b) => a - b);
-const tabOf = (clip: SoundClip) => (clip.kind === 'songs' ? 'music' : 'sfx');
 const lsRange = ({ start, end }: LsRange) => new vscode.Range(start.line, start.character, end.line, end.character);
+// PICO-8-LS writes a uri as vscode.Uri.toString() does; reading it back the same way makes it compare with a document's.
+const uriKey = (uri: string) => vscode.Uri.parse(uri).toString();
+
+// A failure that no operation expects, such as a file that cannot be read, has no words for the person; the extension
+// host's log keeps it.
+function report(error: unknown): void {
+  console.error('PICO-8 Toolbox: a sound operation failed', error);
+}
 
 // The answer of PICO-8-LS for the text open now. none: no answer, as without PICO-8-LS, absent where VS Code does not
 // give the extension; stale: the file whose text it has not read yet.
@@ -52,7 +57,8 @@ const STALE_AFTER_MS = 1000;
 // with unsaved changes where PICO-8-LS read the file from the disk, or one closed since PICO-8-LS read it open (Call 18).
 function staleFile(code: CartCode): string | undefined {
   return code.files.find(file => {
-    const open = vscode.workspace.textDocuments.find(document => document.uri.toString() === file.uri);
+    const key = uriKey(file.uri);
+    const open = vscode.workspace.textDocuments.find(document => document.uri.toString() === key);
     return file.version === null ? open?.isDirty === true : open?.version !== file.version;
   })?.uri;
 }
@@ -102,8 +108,8 @@ function arrangedPlan(result: ArrangeResult, answer: FreshAnswer, kinds: readonl
 }
 
 // The places in code of a result, for Show Places: those that the operation changed, or those that play what a replace
-// of sfx overwrote, in the text after the operation.
-interface Places { id: number; changed: boolean; places: { uri: vscode.Uri; range: vscode.Range }[] }
+// of sfx overwrote, in the text after the operation; tab is the tab of the result.
+interface Places { tab: 'sfx' | 'music'; changed: boolean; places: { uri: vscode.Uri; range: vscode.Range }[] }
 
 interface CartItem extends vscode.QuickPickItem { uri?: vscode.Uri }
 
@@ -117,7 +123,11 @@ export class SoundTools implements vscode.Disposable {
   private last: { id: number; tab: 'sfx' | 'music'; edit: AppliedEdit } | undefined;
   // The last paste refused for want of room for an instrument, whose result offers the fix (design 2.7).
   private refused: { id: number; clip: SoundClip; tab: 'sfx' | 'music'; at?: SoundTarget } | undefined;
-  private places: Places | undefined;
+  // The places of each result that the view can still show, the last of each tab, by id.
+  private readonly places = new Map<number, Places>();
+  private readonly latest = new Map<'sfx' | 'music', number>();
+  // An operation that was waiting when its view closed stops before it asks anything or writes.
+  private disposed = false;
   private readonly subscription: vscode.Disposable;
 
   constructor(private readonly source: CartSource, private readonly deps: CartViewDeps, private readonly post: (message: HostMessage) => void) {
@@ -129,7 +139,8 @@ export class SoundTools implements vscode.Disposable {
     });
   }
 
-  // false: the message is not one of the sound tools. A .p8.png is read-only, so only its copies do anything.
+  // false: the message is not one of the sound tools. A .p8.png is read-only, so only its copies do anything. A failure
+  // is logged, as the view waits for no answer.
   async handle(message: ViewMessage): Promise<boolean> {
     const writes = this.source.format === 'p8' && this.source.document !== undefined;
     const value = fields(message);
@@ -176,10 +187,10 @@ export class SoundTools implements vscode.Disposable {
         if (writes && id !== undefined) await this.queued(() => this.fix(id));
         return true;
       case 'showPlaces':
-        if (id !== undefined) await this.showPlaces(id);
+        if (id !== undefined) await this.showPlaces(id).then(undefined, report);
         return true;
       case 'installLs':
-        await vscode.commands.executeCommand('extension.open', PICO8_LS);
+        await Promise.resolve(vscode.commands.executeCommand('extension.open', PICO8_LS)).then(undefined, report);
         return true;
       default:
         return false;
@@ -196,19 +207,29 @@ export class SoundTools implements vscode.Disposable {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.subscription.dispose();
   }
 
   private queued(run: () => Promise<void>): Promise<void> {
-    const done = this.queue.then(run);
-    this.queue = done.then(undefined, () => undefined);
+    const done = this.queue.then(run).then(undefined, report);
+    this.queue = done;
     return done;
+  }
+
+  // Posts a result, which takes the place of the one before on its tab, and keeps its places in code while the view can
+  // show it.
+  private show(result: OperationResult, places?: Omit<Places, 'tab'>): void {
+    const before = this.latest.get(result.tab);
+    if (before !== undefined) this.places.delete(before);
+    this.latest.set(result.tab, result.id);
+    if (places !== undefined && places.places.length > 0) this.places.set(result.id, { tab: result.tab, ...places });
+    this.post({ type: 'result', result });
   }
 
   private refuse(tab: 'sfx' | 'music', action: Action, refusal: Refusal): { id: number; refusal: Refusal } {
     const id = nextId();
-    this.places = undefined;
-    this.post({ type: 'result', result: wordResult(id, { kind: 'refused', tab, action, refusal }, resultStrings()) });
+    this.show(wordResult(id, { kind: 'refused', tab, action, refusal }, resultStrings()));
     return { id, refusal };
   }
 
@@ -228,13 +249,14 @@ export class SoundTools implements vscode.Disposable {
     if (clip === undefined) return;
     const id = nextId();
     await this.deps.clipboard.set(clip, id);
-    this.places = undefined;
-    this.post({ type: 'result', result: wordResult(id, { kind: 'copied', clip }, resultStrings()) });
+    this.show(wordResult(id, { kind: 'copied', clip }, resultStrings()));
   }
 
   // One operation that writes (Calls 17–21): the text as it is now, an answer of PICO-8-LS for that text, the operation
-  // with its own questions, the questions about code, and one edit of the rows that change and the literals. A change
-  // of the text while the questions wait starts it again, as the ranges would point at other text.
+  // with its own questions, the questions about code, and one edit of the rows that change and the literals. The code
+  // files of the edit are opened before the last check, so that the ranges are made for the text of each open document
+  // and nothing awaits between that check and the edit. A change of any of them while the operation waits starts it
+  // again, as the ranges would point at other text.
   private async edit(tab: 'sfx' | 'music', action: Action,
     plan: (cart: { text: string; memory: Uint8Array }, answer: FreshAnswer) => Promise<Planned>): Promise<{ id: number; refusal: Refusal } | undefined> {
     const document = this.source.document;
@@ -245,15 +267,22 @@ export class SoundTools implements vscode.Disposable {
       if (read.kind !== 'cart') return undefined;
       if (firstUnreadable(read.cart, SOUND_SECTIONS) !== undefined) return this.refuse(tab, action, { kind: 'soundUnreadable' });
       const answer = await askCode(this.source.uri);
+      if (this.disposed) return undefined;
       if (answer.kind === 'stale') return this.refuse(tab, action, { kind: 'staleCode', file: answer.file });
       const planned = await plan({ text, memory: read.cart.memory }, answer);
-      if (planned === undefined) return undefined;
+      if (planned === undefined || this.disposed) return undefined;
       if (!('next' in planned)) return this.refuse(tab, action, planned);
       if (planned.renumbers && answer.kind === 'read' && !await this.confirmCode(answer.code, planned.edits)) return undefined;
       const write = writeSound(text, planned.next);
       if (write.kind === 'refused') return this.refuse(tab, 'change', { kind: 'slides' });
-      if (document.version !== version || (answer.kind === 'read' && staleFile(answer.code) !== undefined)) continue;
+      const files = [...new Set(planned.edits.map(edit => uriKey(edit.file)))].filter(file => file !== this.key);
+      for (const file of files) await vscode.workspace.openTextDocument(vscode.Uri.parse(file));
 
+      // From here to the edit nothing awaits.
+      if (this.disposed) return undefined;
+      if (document.version !== version || (answer.kind === 'read' && staleFile(answer.code) !== undefined)) continue;
+      const expected = new Map([[this.key, version]]);
+      for (const file of files) expected.set(file, vscode.workspace.textDocuments.find(open => open.uri.toString() === file)?.version ?? NaN);
       const id = nextId();
       const result = wordResult(id, planned.outcome, resultStrings());
       const replacements = [
@@ -262,7 +291,8 @@ export class SoundTools implements vscode.Disposable {
       ];
       let changed: Places['places'] = [];
       if (replacements.length > 0) {
-        const applied = await applyReplacements(replacements);
+        const applied = await applyReplacements(replacements, expected);
+        if (applied === 'changed') continue;
         // As for a file that cannot be written; the result says so, and Undo keeps the edit before.
         if (applied === undefined) return this.refuse(tab, 'change', { kind: 'notApplied' });
         // Undo's result shows where this one does, as a song pasted on the SFX tab shows on Music.
@@ -271,9 +301,8 @@ export class SoundTools implements vscode.Disposable {
         this.deps.notice.afterWrite();
       }
       const uses = (planned.uses ?? []).map(call => ({ uri: vscode.Uri.parse(call.file), range: lsRange(call.args[0].range) }));
-      this.places = changed.length > 0 ? { id, changed: true, places: changed } : uses.length > 0 ? { id, changed: false, places: uses } : undefined;
       this.post({ type: 'undoable', id: this.undoable() });
-      this.post({ type: 'result', result });
+      this.show(result, changed.length > 0 ? { changed: true, places: changed } : { changed: false, places: uses });
       return undefined;
     }
   }
@@ -290,7 +319,7 @@ export class SoundTools implements vscode.Disposable {
       if (await vscode.window.showWarningMessage(message, { modal: true }, go) !== go) return false;
     }
     const own = pathKey(this.source.uri.fsPath, process.platform);
-    const shared = code.files.filter(file => edits.some(edit => edit.file === file.uri)
+    const shared = code.files.filter(file => edits.some(edit => uriKey(edit.file) === uriKey(file.uri))
       && file.carts.some(cart => pathKey(vscode.Uri.parse(cart).fsPath, process.platform) !== own));
     if (shared.length > 0) {
       const change = vscode.l10n.t('Change');
@@ -436,20 +465,22 @@ export class SoundTools implements vscode.Disposable {
       return;
     }
     this.last = undefined;
-    if (await applyReplacements(last.edit.inverse) === undefined) {
+    const undone = await applyReplacements(last.edit.inverse, last.edit.versions);
+    if (undone === undefined || undone === 'changed') {
       this.last = last;
-      this.refuse(last.tab, 'change', { kind: 'notApplied' });
+      if (undone === undefined) this.refuse(last.tab, 'change', { kind: 'notApplied' });
+      else this.post({ type: 'undoable', id: this.undoable() });
       return;
     }
     this.deps.notice.afterWrite();
-    this.places = undefined;
-    this.post({ type: 'result', result: wordResult(nextId(), { kind: 'undone', tab: last.tab }, resultStrings()) });
+    this.places.delete(last.id);
+    this.show(wordResult(nextId(), { kind: 'undone', tab: last.tab }, resultStrings()));
     this.post({ type: 'undoable', id: this.undoable() });
   }
 
   private async showPlaces(id: number): Promise<void> {
-    const places = this.places;
-    if (places?.id !== id) return;
+    const places = this.places.get(id);
+    if (places === undefined) return;
     const items = places.places.map(place => ({ label: vscode.l10n.t('{0}, line {1}', fileName(place.uri.toString()), place.range.start.line + 1), place }));
     const title = places.changed ? vscode.l10n.t('Places in code that changed') : vscode.l10n.t('Places in code that use these SFX');
     const picked = await vscode.window.showQuickPick(items, { title });
@@ -481,9 +512,10 @@ export class SoundTools implements vscode.Disposable {
     try {
       await openCart(cart, CART_VIEW);
     } catch (error) {
-      this.deps.panels.takePendingPaste(key);
-      throw error;
+      report(error);
     }
+    // VS Code shows the view's panel when it opens one, and a paste left with no view would go to one opened later.
+    if (this.deps.panels.panels(key).length === 0) this.deps.panels.takePendingPaste(key);
   }
 
   // The .p8 files of the workspace but this one, those viewed most recently first and the rest by path, then Browse….
