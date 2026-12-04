@@ -4,7 +4,7 @@ import type { MusicSelection, StringKey, WebviewStrings } from '../view/protocol
 import type { ViewState } from '../view/viewState';
 import { channelOn, channelSfx, isDefaultPattern, patternAt, songIndexOf } from '../analysis/music';
 import { format } from '../view/describe';
-import { ARROW_STEPS } from '../view/viewState';
+import { ARROW_STEPS, selectedSongs } from '../view/viewState';
 import { element, icon, overflows, primaryKey } from './dom';
 import { PopupMenu } from './menu';
 import { SlotGrid } from './slots';
@@ -25,11 +25,6 @@ export interface MusicTabEvents {
 
 // The stylesheet gives the songs in order the band colours song-0 to song-5, and the seventh song the first again.
 const songColour = (song: number) => `song-${song % 6}`;
-
-// The songs that a selection names: one, several, or none for a pattern.
-export function selectedSongs(selection: MusicSelection | undefined): number[] {
-  return selection?.kind === 'song' ? [selection.song] : selection?.kind === 'songs' ? selection.songs : [];
-}
 
 // The label of a tile states each flag of its pattern as a fact.
 const FLAGS: readonly { flag: 'loopStart' | 'loopEnd' | 'stop'; fact: StringKey }[] = [
@@ -232,8 +227,8 @@ export class MusicTab {
     event.preventDefault();
     const selection = input.state.selection;
     if (selection?.kind !== 'pattern') {
-      const songs = selectedSongs(selection);
-      this.events.select({ kind: 'pattern', pattern: songs.length > 0 ? input.sound.songs[songs[0]].first : 0 });
+      const first = input.sound.songs[selectedSongs(selection)[0]];
+      this.events.select({ kind: 'pattern', pattern: first ? first.first : 0 });
       return;
     }
     const next = this.slots.step(selection.pattern, step);

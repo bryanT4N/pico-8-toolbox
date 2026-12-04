@@ -2,14 +2,16 @@ import type { Clip, HostMessage, Notice, OperationResult, RevealTarget, SoundTar
 import type { Info, InfoTarget } from '../view/describe';
 import { mapTile } from '../cart/memory';
 import { songIndexOf } from '../analysis/music';
-import { describeCells, describeLabel, describeMusic, describeSfxSet, describeSprites, format } from '../view/describe';
-import { ARROW_STEPS, clickSfx, dropStaleSelections, openTarget, parseViewState, selectedSfx, selectSfx, TabCounts, tabCounts } from '../view/viewState';
+import { describeCells, describeLabel, describeMusic, describeSfxSet, describeSprites, format, sfxTitle } from '../view/describe';
+import {
+  ARROW_STEPS, clickSfx, dropStaleSelections, openTarget, parseViewState, selectedSfx, selectSfx, TabCounts, tabCounts, toggleSong,
+} from '../view/viewState';
 import { MAC, primaryKey } from './dom';
 import { fromBase64 } from './draw';
 import { LabelTab } from './label';
 import { MapTab } from './map';
 import { ActionMenu, MenuAction } from './menu';
-import { MusicTab, selectedSongs } from './music';
+import { MusicTab } from './music';
 import { SfxTab } from './sfx';
 import { createShell, InfoEvents, noticePanel, NoticeView, Shell } from './shell';
 import { SpriteTab } from './sprites';
@@ -52,6 +54,11 @@ let result: OperationResult | undefined;
 let resultIsCopy = false;
 let clipboard: Clip | null = null;
 let undoable: number | null = null;
+// The selection of a result whose operation edited the cart names what the edit placed, as songs and patterns of the cart
+// after it, which comes with the next show of another version than after; until then the view keeps showing the cart
+// before the edit with its selection. A selection made in the view in the meantime takes its place; Escape, which
+// clears what the view shows now, does not.
+let pending: { tab: 'sfx' | 'music'; select: SoundTarget | null; after: number } | undefined;
 
 function change(update: () => void): void {
   update();
@@ -69,9 +76,25 @@ function dismiss(): void {
   resultIsCopy = false;
 }
 
+// The message goes first, so that nothing the render meets keeps it from the host.
 function operate(message: ViewMessage): void {
-  change(dismiss);
   vscode.postMessage(message);
+  change(dismiss);
+}
+
+// A selection made in the view takes the place of the one a result left pending.
+function select(update: () => void): void {
+  change(() => {
+    dismiss();
+    pending = undefined;
+    update();
+  });
+}
+
+function applySelect(tab: 'sfx' | 'music', target: SoundTarget | null): void {
+  if (target === null) clearSelection(tab);
+  else if (target.tab === 'sfx') selectSfx(state.sfx, target.sfx);
+  else state.music.selection = target.selection;
 }
 
 // The sound tab shown, where its section can be read; the other tabs, and one that shows a notice, take no sound keys.
@@ -90,11 +113,12 @@ function soundTarget(): SoundTarget | undefined {
   return undefined;
 }
 
-// The song of a selection of one song, or of a pattern in a song; -1 for none, and for several songs.
+// The song of a selection of one song, or of a pattern in a song; -1 for none, for several songs and for a song past
+// those shown.
 function selectedSong(): number {
   const selection = state.music.selection, songs = shown?.data.analysis.sound?.songs ?? [];
   if (selection === undefined || selection.kind === 'songs') return -1;
-  return selection.kind === 'song' ? selection.song : songIndexOf(songs, selection.pattern);
+  return selection.kind === 'song' ? (selection.song < songs.length ? selection.song : -1) : songIndexOf(songs, selection.pattern);
 }
 
 // What a copy takes: the selected sfx, or on Music songs, a pattern standing for its song; a pattern of no song has
@@ -108,9 +132,7 @@ function copyTarget(target: SoundTarget | undefined): SoundTarget | undefined {
 // and several songs or scattered sfx by count.
 function clipWords(clip: Clip, strings: WebviewStrings): string {
   if (clip.kind === 'songs') return clip.songs.length === 1 ? format(strings.songAt, clip.songs[0]) : format(strings.songCount, clip.songs.length);
-  const first = clip.sfx[0], last = clip.sfx[clip.sfx.length - 1];
-  if (clip.sfx.length === 1) return format(strings.sfx, first);
-  return last - first + 1 === clip.sfx.length ? format(strings.sfxRange, first, last) : format(strings.sfxCount, clip.sfx.length);
+  return sfxTitle(clip.sfx, strings);
 }
 
 // The keys of the menu's items, as the menu writes them (design 7.4). On macOS ⌘⌫ deletes, as in VS Code's lists, and so
@@ -235,27 +257,12 @@ function buildUi(strings: WebviewStrings): Ui {
   });
   const sfx = new SfxTab(strings, shell.content, {
     filter: filter => change(() => { state.sfx.filter = filter; }),
-    select: (n, how) => change(() => {
-      dismiss();
-      clickSfx(state.sfx, n, how);
-    }),
+    select: (n, how) => select(() => clickSfx(state.sfx, n, how)),
     menu: openMenu,
   });
   const music = new MusicTab(strings, shell.content, {
-    select: selection => change(() => {
-      dismiss();
-      state.music.selection = selection;
-    }),
-    // A selected pattern stands for its song when Ctrl+click adds another, and taking out all but one song leaves it.
-    toggle: song => change(() => {
-      dismiss();
-      const selection = state.music.selection, songs = shown?.data.analysis.sound?.songs ?? [];
-      const chosen = new Set(selection?.kind === 'pattern' ? [songIndexOf(songs, selection.pattern)].filter(k => k >= 0) : selectedSongs(selection));
-      if (chosen.has(song)) chosen.delete(song);
-      else chosen.add(song);
-      const list = [...chosen].sort((a, b) => a - b);
-      state.music.selection = list.length === 0 ? undefined : list.length === 1 ? { kind: 'song', song: list[0] } : { kind: 'songs', songs: list };
-    }),
+    select: selection => select(() => { state.music.selection = selection; }),
+    toggle: song => select(() => toggleSong(state.music, song, shown?.data.analysis.sound?.songs ?? [])),
     menu: openMenu,
   });
   const label = new LabelTab(strings, shell.content, {
@@ -384,8 +391,7 @@ window.addEventListener('resize', () => {
 // A target can come before the first show, so open only sets the state, the tab and the selection or, for a link to the
 // map, the highlight, and the next render scrolls to the selection or to the highlighted cells.
 function open(target: InfoTarget | RevealTarget): void {
-  change(() => {
-    dismiss();
+  select(() => {
     openTarget(state, target);
     scrollToSelection = true;
     scrollToHighlight = target.tab === 'map';
@@ -407,6 +413,16 @@ const infoEvents: InfoEvents = {
   fix: id => operate({ type: 'fix', id, version: shown?.version ?? 0 }),
   install: () => vscode.postMessage({ type: 'installLs' }),
 };
+
+function hasSelection(tab: TabId): boolean {
+  switch (tab) {
+    case 'sprites': return state.sprites.selection !== undefined;
+    case 'map': return state.map.selection !== undefined;
+    case 'sfx': return state.sfx.selection !== undefined;
+    case 'music': return state.music.selection !== undefined;
+    case 'label': return false;
+  }
+}
 
 function clearSelection(tab: TabId): void {
   switch (tab) {
@@ -445,10 +461,20 @@ function showInstead(notice: NoticeView): void {
 // pick, rather than making edit after edit while it is held. A message names the selection as the view has it, which
 // follows a move only once the host's result comes, and the version of the cart it showed, so that the host ignores a
 // second move sent before the view shows the first.
+// The keys that the view acts on go no further: VS Code's webview page forwards every keydown that reaches the window to
+// the workbench, whatever the page did with it, where Alt+← would also go back to the last editor. Keys that the view
+// does not act on go on as they came.
 document.addEventListener('keydown', event => {
   if (event.defaultPrevented || !ui || !shown) return;
+  const take = () => {
+    event.preventDefault();
+    event.stopPropagation();
+  };
   if (event.key === 'Escape') {
-    change(() => (result?.tab === state.tab ? dismiss() : clearSelection(state.tab)));
+    const closes = result?.tab === state.tab;
+    if (!closes && !hasSelection(state.tab)) return;
+    take();
+    change(() => (closes ? dismiss() : clearSelection(state.tab)));
     return;
   }
   const tab = soundTab();
@@ -459,7 +485,7 @@ document.addEventListener('keydown', event => {
   if (shortcut === 'copy' && getSelection()?.isCollapsed === false) return;
   const action = shortcut && soundActions(soundTarget(), shown.strings, png).flat().find(item => item.shortcut === shortcut);
   if (!moved && !action?.enabled) return;
-  event.preventDefault();
+  take();
   if (event.repeat) return;
   if (moved) operate(moved);
   else action?.run();
@@ -487,7 +513,15 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       const { data, strings } = message;
       const memory = fromBase64(data.memory);
       shown = { data, memory, strings, counts: tabCounts(memory, data.analysis, data.shared), version: message.version };
-      change(() => dropStaleSelections(state, data.analysis, data.shared));
+      // An open menu names what it acts on and the version of the last show, which this one replaces.
+      ui.menu.close();
+      change(() => {
+        if (pending && pending.after !== message.version) {
+          applySelect(pending.tab, pending.select);
+          pending = undefined;
+        }
+        dropStaleSelections(state, data.analysis, data.shared);
+      });
       break;
     }
     case 'notCart': {
@@ -508,21 +542,23 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       break;
     // The view shows the tab of the result, and the selection follows what the operation moved or placed, so that a song
     // pasted on the SFX tab shows on Music; null selects nothing, as after Delete Song, and none keeps the selection
-    // (design 7.6, Call 27).
+    // (design 7.6, Call 27). A result that can be undone made an edit, and its selection waits for the show of it; a
+    // result that made none selects at once.
     case 'result':
       change(() => {
+        const { tab, select: selection, undo } = message.result;
         result = message.result;
         resultIsCopy = clipboard?.id === result.id;
-        state.tab = result.tab;
-        const select = result.select;
-        if (select === null) clearSelection(result.tab);
-        else if (select?.tab === 'sfx') selectSfx(state.sfx, select.sfx);
-        else if (select?.tab === 'music') state.music.selection = select.selection;
+        state.tab = tab;
+        pending = undefined;
+        if (selection !== undefined && undo && shown) pending = { tab, select: selection, after: shown.version };
+        else if (selection !== undefined) applySelect(tab, selection);
       });
       break;
     // The clipboard names the copy it holds by the id of its result. Once it holds another copy, made here or in another
     // view, or nothing, the result of the copy no longer says what a paste would place, and closes (design 7.6).
     case 'clipboard':
+      ui?.menu.close();
       clipboard = message.holds;
       if (result && clipboard?.id === result.id) resultIsCopy = true;
       else if (resultIsCopy) dismiss();

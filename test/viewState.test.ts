@@ -6,7 +6,7 @@ import type { InfoTarget } from '../src/view/describe';
 import type { Rect, RevealTarget } from '../src/view/protocol';
 import {
   clampCell, clickSfx, cornersRect, defaultViewState, dropStaleSelections, growSelection, moveSelection, openTarget, parseViewState, rectCorners,
-  selectedSfx, selectionCorners, selectSfx, spriteBound, tabCounts, ViewState,
+  selectedSfx, selectedSongs, selectionCorners, selectSfx, spriteBound, tabCounts, toggleSong, ViewState,
 } from '../src/view/viewState';
 import { designCart } from './helpers';
 
@@ -133,6 +133,32 @@ describe('a selection of sfx', () => {
     assert.deepStrictEqual(kept({ filter: 'all', selection: 60, end: 70 }), { filter: 'all', selection: 60, end: 63 });
     assert.deepStrictEqual(kept({ filter: 'music', selection: 64 }), { filter: 'music' });
     assert.deepStrictEqual(kept({ filter: 'all', selection: 63 }), { filter: 'all', selection: 63 });
+  });
+});
+
+describe('a selection of songs', () => {
+  it('adds a song with Ctrl+click or takes it out, with a selected pattern standing for its song, down to one song and none', () => {
+    // designCart has songs at patterns 0–3, 4 and 8–11.
+    const { songs } = analyzeCart(designCart(), 'undecided').sound!;
+    const music: ViewState['music'] = { selection: { kind: 'pattern', pattern: 9 } };
+    const steps: [number, ViewState['music']['selection']][] = [
+      [0, { kind: 'songs', songs: [0, 2] }],
+      [1, { kind: 'songs', songs: [0, 1, 2] }],
+      [0, { kind: 'songs', songs: [1, 2] }],
+      [2, { kind: 'song', song: 1 }],
+      [1, undefined],
+      [2, { kind: 'song', song: 2 }],
+    ];
+    for (const [song, after] of steps) {
+      toggleSong(music, song, songs);
+      assert.deepStrictEqual(music.selection, after, `toggle ${song}`);
+    }
+    // A pattern of no song stands for nothing.
+    const free: ViewState['music'] = { selection: { kind: 'pattern', pattern: 30 } };
+    toggleSong(free, 1, songs);
+    assert.deepStrictEqual(free.selection, { kind: 'song', song: 1 });
+    assert.deepStrictEqual([selectedSongs({ kind: 'song', song: 2 }), selectedSongs({ kind: 'songs', songs: [0, 2] }), selectedSongs({ kind: 'pattern', pattern: 9 }),
+      selectedSongs(undefined)], [[2], [0, 2], [], []]);
   });
 });
 

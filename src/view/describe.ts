@@ -251,6 +251,15 @@ export function describeSfx(sfx: number | undefined, input: DescribeInput): Info
   return { kind: 'item', title: format(strings.sfx, sfx), code: `sfx(${sfx})`, properties, relations };
 }
 
+// Sfx as a title or a menu's Paste names them: one by its number, a run by its first and last, and others by their count
+// (design 7.2).
+export function sfxTitle(sfx: readonly number[], strings: Pick<WebviewStrings, 'sfx' | 'sfxRange' | 'sfxCount'>): string {
+  const numbers = [...new Set(sfx)].sort((a, b) => a - b);
+  const first = numbers[0], last = numbers[numbers.length - 1];
+  if (numbers.length === 1) return format(strings.sfx, first);
+  return last - first + 1 === numbers.length ? format(strings.sfxRange, first, last) : format(strings.sfxCount, numbers.length);
+}
+
 // Several sfx have no call (design 7.2). The title names them as a run where they are one, and else counts them; line 2
 // counts them by state, in the order of the filter chips; line 3 merges their relations: the instruments they play, the
 // patterns that hold any of them on a channel on or off, and the sfx that play any of them as an instrument.
@@ -258,8 +267,7 @@ export function describeSfxSet(selected: readonly number[], input: DescribeInput
   const { analysis: { sound }, strings } = input;
   const numbers = [...new Set(selected)].sort((a, b) => a - b);
   if (numbers.length <= 1 || !sound) return describeSfx(numbers[0], input);
-  const first = numbers[0], last = numbers[numbers.length - 1];
-  const title = last - first + 1 === numbers.length ? format(strings.sfxRange, first, last) : format(strings.sfxCount, numbers.length);
+  const title = sfxTitle(numbers, strings);
   const usages = numbers.map(n => sound.sfx[n]);
   const properties = STATE_ORDER.flatMap((state): InfoPart[] => {
     const count = usages.filter(usage => usage.state === state).length;
@@ -291,6 +299,7 @@ export function songChannels(memory: Uint8Array, song: Song): { on: number[]; mu
 
 function describeSong(index: number, sound: SoundAnalysis, { memory, strings }: DescribeInput): Info {
   const song = sound.songs[index];
+  if (!song) return none(strings);
   const span = patternsText(Array.from({ length: song.last - song.first + 1 }, (_, i) => song.first + i), strings);
   const { on, muted } = songChannels(memory, song);
   const properties = [
@@ -303,8 +312,11 @@ function describeSong(index: number, sound: SoundAnalysis, { memory, strings }: 
 }
 
 // Songs that Ctrl+click selects together have no call: line 2 names their patterns, and line 3 merges their instruments
-// and their sfx.
-function describeSongs(indexes: readonly number[], sound: SoundAnalysis, { strings }: DescribeInput): Info {
+// and their sfx. Songs past the analysis are left out, and one song left is described alone.
+function describeSongs(selected: readonly number[], sound: SoundAnalysis, input: DescribeInput): Info {
+  const { strings } = input;
+  const indexes = selected.filter(index => index < sound.songs.length);
+  if (indexes.length <= 1) return indexes.length === 1 ? describeSong(indexes[0], sound, input) : none(strings);
   const patterns = indexes.flatMap(index => {
     const { first, last } = sound.songs[index];
     return Array.from({ length: last - first + 1 }, (_, i) => first + i);

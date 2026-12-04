@@ -1,8 +1,10 @@
 import type { SharedRegion } from '../cart/cart';
+import type { Song } from '../analysis/music';
 import type { CartAnalysis, SfxState } from '../analysis/usage';
 import type { InfoTarget } from './describe';
 import type { MusicSelection, Rect, RevealTarget, TabId } from './protocol';
 import { blankSprite, FIRST_SHARED_SPRITE, spriteFlags } from '../cart/memory';
+import { songIndexOf } from '../analysis/music';
 import { fields, isIndex, musicSelection } from './protocol';
 import { MAP_LEVELS, MAX_ZOOM } from './zoom';
 
@@ -145,6 +147,22 @@ export function clickSfx(sfx: ViewState['sfx'], n: number, how: SfxClick): void 
     selectSfx(sfx, [...now]);
     if (sfx.picked && now.has(n)) sfx.selection = n;
   }
+}
+
+// The songs that a selection names: one, several, or none for a pattern.
+export function selectedSongs(selection: MusicSelection | undefined): number[] {
+  return selection?.kind === 'song' ? [selection.song] : selection?.kind === 'songs' ? selection.songs : [];
+}
+
+// Ctrl+click on a song adds it to the selected songs or takes it out, and a selected pattern stands for its song (design
+// 7.2). Two songs or more are a selection of songs, one is a song, and none is no selection.
+export function toggleSong(music: ViewState['music'], song: number, songs: readonly Song[]): void {
+  const selection = music.selection;
+  const chosen = new Set(selection?.kind === 'pattern' ? [songIndexOf(songs, selection.pattern)].filter(k => k >= 0) : selectedSongs(selection));
+  if (chosen.has(song)) chosen.delete(song);
+  else chosen.add(song);
+  const list = [...chosen].sort((a, b) => a - b);
+  music.selection = list.length === 0 ? undefined : list.length === 1 ? { kind: 'song', song: list[0] } : { kind: 'songs', songs: list };
 }
 
 // The shared sprites are map rows 32–63 when the shared region is the map.

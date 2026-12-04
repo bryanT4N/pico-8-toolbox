@@ -160,6 +160,10 @@ describe('the info bar', () => {
     is(describeMusic({ kind: 'songs', songs: [1, 2] }, design), { kind: 'item', title: '2 songs', properties: [text('patterns 4, 8–11')], relations: [list('SFX {0}', sfx('10–14'))] });
     is(describeMusic({ kind: 'songs', songs: [0, 1, 2] }, design), { kind: 'item', title: '3 songs', properties: [text('patterns 0–4, 8–11')],
       relations: [list('instruments SFX {0}', sfx('6')), list('SFX {0}', sfx('8–14'))] });
+    // A song past the three of the cart, as a result can name before the view shows its edit, is left out.
+    assert.deepStrictEqual([describeMusic({ kind: 'song', song: 3 }, design), describeMusic({ kind: 'songs', songs: [3, 4] }, design)],
+      [{ kind: 'none', text: 'No selection' }, { kind: 'none', text: 'No selection' }]);
+    assert.deepStrictEqual(describeMusic({ kind: 'songs', songs: [2, 3] }, design), describeMusic({ kind: 'song', song: 2 }, design));
     is(describeMusic({ kind: 'song', song: 0 }, design), item('Song at pattern 0', 'music(0)',
       [text('patterns 0–3, then back to 0'), text('channels 0–3'), text('channel 3 muted in 0–1')], [list('instruments SFX {0}', sfx('6')), list('SFX {0}', sfx('8–11'))]));
   });
