@@ -39,5 +39,11 @@ describe('song colours', () => {
     assert.deepEqual(songColours(songs(0, 6, 7, 20)), [0, 1, 2, 3]);
     assert.deepEqual(songColours(songs(3, 10)), [3, 4]);
     assert.deepEqual(songColours(songs(10)), [4], 'the song at 10 keeps its colour once the song at 3 is deleted');
+    assert.deepEqual(songColours(songs(5, 11)), [5, 0], 'the next colour after 5 is 0');
+  });
+
+  it('changes, after a song is deleted, only the songs that took the next colour along the chain after it', () => {
+    assert.deepEqual(songColours(songs(0, 6, 12, 18)), [0, 1, 0, 1]);
+    assert.deepEqual(songColours(songs(6, 12, 18)), [0, 1, 0], 'the songs at 6, 12 and 18 each change once the song at 0 is deleted');
   });
 });

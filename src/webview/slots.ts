@@ -9,8 +9,8 @@ const DIGITS = 32;
 const DRAG_START = 4;
 
 // The tiles that a press drags: slots, in order, which land on consecutive slots. allowed tells from the cart alone
-// whether they can land with the first at a slot; drop asks to land them there, allowed or not, since the host also
-// checks the code and says why a move is refused (design 7.5).
+// whether they can land with the first at a slot, a landing past either end of the grid included; drop asks to land
+// them there, allowed or not, since the host also checks the code and says why a move is refused (design 7.5).
 export interface SlotDrag {
   slots: number[];
   allowed(first: number): boolean;
@@ -31,7 +31,9 @@ export interface SlotEvents {
 // tiles stay out of the Tab order, and a click on one, or the release of a press on one, gives the focus back to the
 // content, which the press gave to the tile.
 // While tiles are dragged they fade, the tiles they would land on show a frame, of the accent colour where they can land
-// and of the error colour where they cannot, and the pointer shows which; Escape ends the drag where it is.
+// and of the error colour where they cannot, and the pointer shows which. Escape cancels the drag, and so do a lost
+// pointer, a window that loses the focus and a show of another version of the cart (cancel). The marks are data
+// attributes, which the tabs leave alone when they fill a tile anew.
 export class SlotGrid {
   readonly element = element('div', 'sgrid');
   readonly tiles: HTMLButtonElement[] = [];
@@ -49,9 +51,9 @@ export class SlotGrid {
     if (event.key !== 'Escape' || !this.dragging) return;
     event.preventDefault();
     event.stopPropagation();
-    this.endDrag();
-    this.content.focus({ preventScroll: true });
+    this.cancel();
   };
+  private readonly onBlur = () => this.cancel();
 
   constructor(label: string, private readonly pane: HTMLElement, private readonly content: HTMLElement, events: SlotEvents) {
     this.element.setAttribute('role', 'listbox');
@@ -76,16 +78,18 @@ export class SlotGrid {
     this.resize.observe(pane);
     this.resize.observe(this.digits);
     this.watchDrags(events);
+    addEventListener('blur', this.onBlur);
   }
 
   // A drag captures the pointer, so that the grid hears it outside the tiles, and the click that the browser sends after
   // a drag goes to the grid rather than to a tile. No click on a tile, which gives the focus back to the content, follows
-  // a drag or a press released on another tile, so the release gives it back. A move without the button, after a
-  // release that the grid did not hear, ends the press rather than leaving it to the next click, and leaves the focus
-  // where it is.
+  // a drag or a press released on another tile, so the release gives it back. A press ends any drag that its release
+  // did not end, and a move without the button, after a release that the grid did not hear, ends the press rather than
+  // leaving it to the next click.
   private watchDrags(events: SlotEvents): void {
     const grid = this.element;
     grid.addEventListener('pointerdown', event => {
+      this.endDrag();
       const slot = this.tiles.indexOf((event.target as Element).closest('.tile') as HTMLButtonElement);
       this.press = event.button === 0 && slot >= 0 ? { slot, x: event.clientX, y: event.clientY, pointer: event.pointerId, drags: true } : undefined;
     });
@@ -106,6 +110,8 @@ export class SlotGrid {
         this.dragging = { drag, grab: Math.max(0, drag.slots.indexOf(press.slot)) };
         grid.setPointerCapture(event.pointerId);
         document.addEventListener('keydown', this.onEscape, true);
+        for (const slot of drag.slots) this.tiles[slot].dataset.dragged = '';
+        document.body.dataset.drag = 'move';
       }
       this.over(event.clientX, event.clientY);
     });
@@ -113,11 +119,27 @@ export class SlotGrid {
     grid.addEventListener('pointerup', () => {
       const pressed = this.press !== undefined, dragging = this.dragging;
       this.endDrag();
-      if (pressed) this.content.focus({ preventScroll: true });
+      if (pressed) this.giveFocusBack();
       const to = dragging?.to;
       if (dragging && to !== undefined && to >= 0 && !this.inPlace(dragging.drag.slots, to)) dragging.drag.drop(to);
     });
-    grid.addEventListener('pointercancel', () => this.endDrag());
+    grid.addEventListener('pointercancel', () => this.cancel());
+    // The browser lets the capture go after every release, by when the release has dropped, so this cancels only a drag
+    // whose pointer went otherwise.
+    grid.addEventListener('lostpointercapture', () => this.cancel());
+  }
+
+  // Ends the press, and the drag that it became where it is, after which the focus goes back to the content, as on a
+  // release.
+  cancel(): void {
+    const dragged = this.dragging !== undefined;
+    this.endDrag();
+    if (dragged) this.giveFocusBack();
+  }
+
+  // Only from a tile, so that a menu that the press opened, as Ctrl+click does on macOS, keeps the focus.
+  private giveFocusBack(): void {
+    if (this.element.contains(document.activeElement)) this.content.focus({ preventScroll: true });
   }
 
   // Slots that are a run already starting at to stay where they are.
@@ -125,23 +147,23 @@ export class SlotGrid {
     return slots.every((slot, i) => slot === to + i);
   }
 
-  // The tile under the pointer takes the slot that was pressed; the slots land around it, as far as the grid goes. The
-  // dragged tiles fade again at each move, since a show during the drag fills the tiles anew.
+  // The tile under the pointer takes the slot that was pressed; the slots land around it, and the frames show on those
+  // that the grid has. Over a gap between the tiles the landing stays where it was, and outside the grid there is none.
   private over(x: number, y: number): void {
     const dragging = this.dragging!, { slots } = dragging.drag;
-    for (const tile of this.tiles) tile.classList.remove('drop-ok', 'drop-no');
-    for (const slot of slots) this.tiles[slot].classList.add('dragged');
     const slot = this.tiles.indexOf(document.elementFromPoint(x, y)?.closest('.tile') as HTMLButtonElement);
+    const box = this.element.getBoundingClientRect();
+    if (slot < 0 && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) return;
+    for (const tile of this.tiles) delete tile.dataset.landing;
     const to = slot < 0 ? undefined : slot - dragging.grab;
     dragging.to = to;
     if (to === undefined || this.inPlace(slots, to)) {
       document.body.dataset.drag = 'move';
       return;
     }
-    const n = slots.length;
-    const ok = to >= 0 && to + n <= SLOT_COUNT && dragging.drag.allowed(to);
-    for (let p = Math.max(0, to); p < Math.min(SLOT_COUNT, to + n); p++) this.tiles[p].classList.add(ok ? 'drop-ok' : 'drop-no');
-    document.body.dataset.drag = ok ? 'move' : 'no';
+    const landing = dragging.drag.allowed(to) ? 'ok' : 'no';
+    for (let p = Math.max(0, to); p < Math.min(SLOT_COUNT, to + slots.length); p++) this.tiles[p].dataset.landing = landing;
+    document.body.dataset.drag = landing === 'ok' ? 'move' : 'no';
   }
 
   // Ends the press, and the drag if it became one.
@@ -149,7 +171,10 @@ export class SlotGrid {
     this.press = undefined;
     if (!this.dragging) return;
     this.dragging = undefined;
-    for (const tile of this.tiles) tile.classList.remove('dragged', 'drop-ok', 'drop-no');
+    for (const tile of this.tiles) {
+      delete tile.dataset.dragged;
+      delete tile.dataset.landing;
+    }
     delete document.body.dataset.drag;
     document.removeEventListener('keydown', this.onEscape, true);
   }
@@ -185,6 +210,7 @@ export class SlotGrid {
 
   dispose(): void {
     this.endDrag();
+    removeEventListener('blur', this.onBlur);
     this.resize.disconnect();
   }
 }

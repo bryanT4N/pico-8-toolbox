@@ -50,9 +50,11 @@ export function songMoveAllowed(memory: Uint8Array, sound: SoundAnalysis, song: 
   return !(after < 64 && !own(after) && playsOn(last) && !allChannelsOff(memory, after));
 }
 
-// The colour of each song, 0–5, from its first pattern rather than its place among the songs, so that a song pasted or
-// deleted leaves the colours of the others alone; a song that would take the colour of the song before it takes the
-// next one (design 7.7).
+// The colour of each song, 0–5: its first pattern mod 6, or the next colour where that is the colour of the song before
+// it, so that two songs side by side never read as one band (design 7.7, Call 28). A song's colour follows from its own
+// first pattern and the colour of the song before it alone, so a song pasted or deleted changes the colour of the song
+// right after it only where that song took the next colour before or takes it now, and of each later song only where
+// the song before it changed and it, too, took or takes the next colour; every other song keeps its colour.
 export function songColours(songs: readonly Song[]): number[] {
   const colours: number[] = [];
   for (const { first } of songs) {

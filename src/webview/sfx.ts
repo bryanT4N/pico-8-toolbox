@@ -158,6 +158,11 @@ export class SfxTab {
     });
   }
 
+  // Ends a drag as Escape does, for a show of another version of the cart than the one that the drag started on.
+  cancelDrag(): void {
+    this.slots.cancel();
+  }
+
   dispose(): void {
     this.boxes.disconnect();
     this.slots.dispose();

@@ -516,6 +516,12 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       ui ??= buildUi(message.strings);
       const { data, strings } = message;
       const memory = fromBase64(data.memory);
+      // A drop names the version of the show that its drag started on, which the host ignores once the cart has another,
+      // so a show of another version ends the drag as Escape does, and the tiles show at once that it drops nothing.
+      if (shown && shown.version !== message.version) {
+        ui.sfx.cancelDrag();
+        ui.music.cancelDrag();
+      }
       shown = { data, memory, strings, counts: tabCounts(memory, data.analysis, data.shared), version: message.version };
       // An open menu names what it acts on and the version of the last show, which this one replaces.
       ui.menu.close();

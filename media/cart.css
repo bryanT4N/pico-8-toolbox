@@ -1225,20 +1225,25 @@ canvas {
   opacity: 0.28;
 }
 
-/* A drag fades the tiles it moves and frames the tiles it would land on, inside their frame, in the accent colour where
-   they can land and in the error colour where they cannot (design 7.5). These rules come after those of a hovered and
-   a selected tile, so that the frame of a landing takes the place of theirs. */
-.tile.dragged {
+/* A drag fades the tiles it moves, and a tile that a filter dims as much again, and frames the tiles it would land on,
+   inside their frame, in the accent colour where they can land and in the error colour where they cannot (design 7.5).
+   slots.ts marks them with data-dragged and data-landing. These rules come after those of a hovered and a selected
+   tile, so that the frame of a landing takes the place of theirs. */
+.tile[data-dragged] {
   opacity: 0.4;
 }
 
-.tile.drop-ok::before, .tile.drop-no::before {
+.tile.dim[data-dragged] {
+  opacity: 0.11;
+}
+
+.tile[data-landing]::before {
   border-style: solid;
   border-color: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 
-.tile.drop-no::before {
+.tile[data-landing="no"]::before {
   border-color: var(--error);
   box-shadow: inset 0 0 0 1px var(--error);
 }

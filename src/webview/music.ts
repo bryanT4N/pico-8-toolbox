@@ -127,6 +127,11 @@ export class MusicTab {
     this.showSelection(sound);
   }
 
+  // Ends a drag as Escape does, for a show of another version of the cart than the one that the drag started on.
+  cancelDrag(): void {
+    this.slots.cancel();
+  }
+
   dispose(): void {
     this.slots.dispose();
     this.content.removeEventListener('keydown', this.onKey);
