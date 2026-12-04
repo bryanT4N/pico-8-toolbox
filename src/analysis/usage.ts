@@ -29,23 +29,24 @@ export function analyzeCart(cart: Cart, shared: SharedRegion): CartAnalysis {
 // Channel i (0–3) off with its sfx number equal to i+1 is a placeholder and refers to no sfx; every
 // other off channel is a muted reference (design 3.1). The default row 41 42 43 44 falls out of this
 // rule naturally, since each of its channels holds exactly its placeholder number.
+export function isPlaceholder(channel: number, index: number): boolean {
+  return !channelOn(channel) && channelSfx(channel) === index + 1;
+}
+
 export function sfxOfPattern(memory: Uint8Array, pattern: number): { on: Set<number>; all: Set<number> } {
   const channels = patternAt(memory, pattern).channels;
   const on = new Set<number>();
   const all = new Set<number>();
   for (let i = 0; i < 4; i++) {
     const ch = channels[i];
-    if (channelOn(ch)) {
-      on.add(channelSfx(ch));
-      all.add(channelSfx(ch));
-    } else if (channelSfx(ch) !== i + 1) {
-      all.add(channelSfx(ch));
-    }
+    if (isPlaceholder(ch, i)) continue;
+    all.add(channelSfx(ch));
+    if (channelOn(ch)) on.add(channelSfx(ch));
   }
   return { on, all };
 }
 
-function analyzeSound(memory: Uint8Array): SoundAnalysis {
+export function analyzeSound(memory: Uint8Array): SoundAnalysis {
   const byPattern = Array.from({ length: 64 }, (_, p) => sfxOfPattern(memory, p));
   const patterns: number[][] = Array.from({ length: 64 }, () => []);
   const mutedPatterns: number[][] = Array.from({ length: 64 }, () => []);

@@ -1,0 +1,19 @@
+import type { Entry } from './playback';
+
+// What the user asked for when an operation was refused; the result opens with it ("Can't move: …").
+export type Action = 'move' | 'paste' | 'replace' | 'change';
+
+// Why an operation on sound was not done, with the numbers that its result names.
+export type Refusal =
+  | { kind: 'instrumentLeaves'; sfx: number; usedBy: number[] }          // move: an instrument would leave 0–7
+  | { kind: 'pastEnd'; action: 'move' | 'replace'; what: 'sfx' | 'pattern' }   // past SFX 63 or pattern 63
+  | { kind: 'patternsTaken'; patterns: [number, number] }                // move song onto patterns not free
+  | { kind: 'playsDifferently'; action: Action; entry?: Entry; at?: number }  // design 3.4; at: a selected start
+  | { kind: 'noInstrumentRoom'; instruments: number[]; notInstruments: number[]; fix?: [number, number][] }
+  | { kind: 'noSfxRoom'; need: number; free: number; from?: number; unused: number[] }
+  | { kind: 'noPatternRoom'; need: number; from?: number; longest?: [number, number] }
+  | { kind: 'replaceNeedsSong' } | { kind: 'replaceNeedsSfx' } | { kind: 'replaceOneSong'; songs: number }
+  | { kind: 'replaceLonger'; more: number; after: number }
+  | { kind: 'soundUnreadable' }
+  | { kind: 'slides' }                                                   // writer, Call 26
+  | { kind: 'staleCode'; file: string };                                 // Call 18

@@ -1,0 +1,60 @@
+import type { SoundAnalysis } from '../analysis/usage';
+import { allChannelsOff, isDefaultPattern, patternAt, songIndexOf } from '../analysis/music';
+
+// Where each sfx goes when the selected sfx, in order, are dragged to start at to (design 4.1): they land there on
+// consecutive numbers, and the sfx they land on that are not selected go, in their order, to the places that the
+// selected ones leave, in theirs. Two runs apart swap; a run that overlaps where it lands moves as one, and the sfx it
+// pushes aside fill in at its other end; scattered sfx gather.
+export function sfxMoves(selected: readonly number[], to: number): Map<number, number> {
+  const n = selected.length, moves = new Map<number, number>();
+  const chosen = new Set(selected), landing = new Set(Array.from({ length: n }, (_, i) => to + i));
+  selected.forEach((sfx, i) => moves.set(sfx, to + i));
+  const pushed = [...landing].filter(p => !chosen.has(p));
+  const freed = selected.filter(p => !landing.has(p));
+  pushed.forEach((p, i) => moves.set(p, freed[i]));
+  return moves;
+}
+
+// What a drag checks on the cart alone; the host checks the code too once the sfx are dropped. No sfx that plays as an
+// instrument may leave 0–7, and the sfx must stay inside 0–63. The waveform flag does not limit a move (design 3.3).
+export function sfxMoveAllowed(sound: SoundAnalysis, selected: readonly number[], to: number): boolean {
+  if (to < 0 || to + selected.length > 64) return false;
+  for (const [from, at] of sfxMoves(selected, to)) {
+    if (at > 7 && sound.sfx[from].usedAsInstrumentBy.length > 0) return false;
+  }
+  return true;
+}
+
+// A song can land where each pattern is an empty one that no song spans, or one of its own, and where it neither follows
+// a pattern that plays on into it nor plays on into a pattern after it. Its own patterns count as empty once it leaves.
+export function songMoveAllowed(memory: Uint8Array, sound: SoundAnalysis, song: number, to: number): boolean {
+  const { first, last } = sound.songs[song], n = last - first + 1;
+  if (to < 0 || to + n > 64) return false;
+  const own = (p: number) => p >= first && p <= last;
+  for (let p = to; p < to + n; p++) {
+    if (!own(p) && (!isDefaultPattern(memory, p) || songIndexOf(sound.songs, p) >= 0)) return false;
+  }
+  const playsOn = (p: number) => {
+    const { stop, loopEnd } = patternAt(memory, p);
+    return !allChannelsOff(memory, p) && !stop && !loopEnd;
+  };
+  const before = to - 1, after = to + n;
+  if (before >= 0 && !own(before) && playsOn(before)) return false;
+  return !(after < 64 && !own(after) && playsOn(last) && !allChannelsOff(memory, after));
+}
+
+// The pairs of a mapping from source to target, in the order of their sources, as runs for a result to name: sources
+// in a row that map to targets in a row make one run, and any other pair is a run of its own.
+export function mappingRuns(pairs: Iterable<readonly [number, number]>): { from: [number, number]; to: [number, number] }[] {
+  const runs: { from: [number, number]; to: [number, number] }[] = [];
+  for (const [from, to] of [...pairs].sort((a, b) => a[0] - b[0])) {
+    const run = runs.at(-1);
+    if (run && from === run.from[1] + 1 && to === run.to[1] + 1) {
+      run.from[1] = from;
+      run.to[1] = to;
+    } else {
+      runs.push({ from: [from, from], to: [to, to] });
+    }
+  }
+  return runs;
+}

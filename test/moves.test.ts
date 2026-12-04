@@ -1,0 +1,33 @@
+import * as assert from 'assert';
+import { memoryOf, sfxLine, sfxRows } from './helpers';
+import { analyzeSound } from '../src/analysis/usage';
+import { mappingRuns, sfxMoveAllowed, sfxMoves } from '../src/sound/moves';
+
+const pairs = (moves: Map<number, number>) => [...moves].sort((a, b) => a[0] - b[0]);
+
+describe('sfx moves', () => {
+  it('swaps two runs apart, shifts a run that overlaps where it lands, and gathers scattered sfx', () => {
+    assert.deepEqual(pairs(sfxMoves([4, 5], 9)), [[4, 9], [5, 10], [9, 4], [10, 5]]);
+    assert.deepEqual(pairs(sfxMoves([4, 5, 6], 5)), [[4, 5], [5, 6], [6, 7], [7, 4]]);
+    assert.deepEqual(pairs(sfxMoves([3, 9], 20)), [[3, 20], [9, 21], [20, 3], [21, 9]]);
+  });
+
+  it('does not let an sfx used as an instrument leave 0–7, dragged or pushed aside, nor any sfx go past 63', () => {
+    // Sfx 9 plays sfx 3 as an instrument (waveform digit b: instrument 3).
+    const m = memoryOf([['__sfx__', sfxRows({ 3: sfxLine('00100000', ['18350']), 9: sfxLine('00100000', ['18b50']) })]]);
+    const sound = analyzeSound(m);
+    assert.equal(sfxMoveAllowed(sound, [3], 20), false, 'dragged');
+    assert.equal(sfxMoveAllowed(sound, [20], 3), false, 'pushed aside');
+    assert.equal(sfxMoveAllowed(sound, [3], 5), true, 'inside 0–7');
+    assert.equal(sfxMoveAllowed(sound, [4], 20), true, 'not an instrument');
+    assert.equal(sfxMoveAllowed(sound, [10], 63), true, 'onto 63');
+    assert.equal(sfxMoveAllowed(sound, [10, 11], 63), false, 'past 63');
+  });
+
+  it('names a mapping as runs of sources and targets in a row', () => {
+    assert.deepEqual(mappingRuns([[0, 16], [1, 17], [2, 18], [9, 21]]), [
+      { from: [0, 2], to: [16, 18] },
+      { from: [9, 9], to: [21, 21] },
+    ]);
+  });
+});
