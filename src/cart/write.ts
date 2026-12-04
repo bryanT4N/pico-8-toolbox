@@ -32,11 +32,15 @@ export function musicRow(memory: Uint8Array, pattern: number): string {
   return hex(flags) + ' ' + Array.from(bytes, b => hex(b & 0x7f)).join('');
 }
 
+// An insert goes before a replacement that starts where it is, and inserts at one place keep their order.
+const byPlace = (a: TextReplace, b: TextReplace) => a.start - b.start || a.end - b.end;
+
 export function applyReplaces(text: string, edits: readonly TextReplace[]): string {
   let out = '', at = 0;
-  for (const edit of [...edits].sort((a, b) => a.start - b.start)) {
-    if (edit.start < at || edit.end < edit.start || edit.end > text.length)
-      throw new Error('The replacements overlap or leave the text.');
+  for (const edit of [...edits].sort(byPlace)) {
+    if (edit.end < edit.start) throw new Error('A replacement ends before it starts.');
+    if (edit.start < 0 || edit.end > text.length) throw new Error('A replacement lies outside the text.');
+    if (edit.start < at) throw new Error('The replacements overlap.');
     out += text.slice(at, edit.start) + edit.text;
     at = edit.end;
   }
@@ -65,6 +69,11 @@ function differingRows(a: Uint8Array, b: Uint8Array, section: SoundSection): num
 
 const soundRows = (a: Uint8Array, b: Uint8Array): Rows => ({ sfx: differingRows(a, b, 'sfx'), music: differingRows(a, b, 'music') });
 
+function insertBefore(layout: P8Layout, index: number, lines: string[]): TextReplace {
+  const start = layout.lines[index].start;
+  return { start, end: start, text: lines.map(l => l + layout.eol).join('') };
+}
+
 // New lines after a line, with a break first when that line is the last one and has none.
 function insertAfter(layout: P8Layout, index: number, lines: string[]): TextReplace {
   const line = layout.lines[index];
@@ -76,19 +85,18 @@ function newSection(layout: P8Layout, section: SoundSection, rows: string[]): Te
   const lines = [HEADER[section], ...rows];
   const later = SAVE_ORDER.slice(SAVE_ORDER.indexOf(section) + 1);
   const before = layout.sections.find(s => later.includes(s.name)) ?? layout.sections.find(s => TAIL.includes(s.name));
-  if (before) {
-    const start = layout.lines[before.header].start;
-    return { start, end: start, text: lines.map(l => l + layout.eol).join('') };
-  }
+  if (before) return insertBefore(layout, before.header, lines);
   // PICO-8 0.2.7 reads section names from the third line on (M1 fact 4), so a cart of one line gets a blank
   // second line.
   if (layout.lines.length < 2) lines.unshift('');
   return insertAfter(layout, layout.lines.length - 1, lines);
 }
 
-// Row r replaces the r-th row line across the spans of the section. Rows past the last one, from the first missing
-// one on, follow the last row of the last span (M1 fact 14), and each missing row takes its value in memory, which
-// for a missing sfx 0 has speed 1 (M1 fact 1, design 6.1).
+// Row r replaces the r-th row line across the spans of the section, a blank one included. The blank lines that end
+// the last span stay where they end the section, as PICO-8 ends __music__ with one (M1 fact 7), so new rows, from
+// the first of those blank lines or the first missing row on, go before them or after the last row of the last span
+// (M1 fact 14). Each new row takes its value in memory, which for a missing sfx 0 has speed 1 (M1 fact 1,
+// design 6.1).
 function sectionEdits(layout: P8Layout, next: Uint8Array, section: SoundSection, rows: number[]): TextReplace[] {
   if (rows.length === 0) return [];
   const rowsFrom = (from: number) =>
@@ -96,13 +104,20 @@ function sectionEdits(layout: P8Layout, next: Uint8Array, section: SoundSection,
   const spans = layout.sections.filter(s => s.name === section);
   if (spans.length === 0) return [newSection(layout, section, rowsFrom(0))];
   const rowLines = spans.flatMap(s => s.rows);
-  const edits = rows.filter(r => r < rowLines.length).map(r => {
+  const last = spans[spans.length - 1];
+  const blank = (line: number) => layout.lines[line].start === layout.lines[line].end;
+  let inPlace = rowLines.length;
+  for (let k = last.rows.length - 1; k >= 0 && blank(last.rows[k]); k--) inPlace--;
+  const edits = rows.filter(r => r < inPlace).map(r => {
     const { start, end } = layout.lines[rowLines[r]];
     return { start, end, text: ROW_TEXT[section](next, r) };
   });
-  const added = rowsFrom(rowLines.length);
-  const last = spans[spans.length - 1];
-  if (added.length > 0) edits.push(insertAfter(layout, last.rows.at(-1) ?? last.header, added));
+  const added = rowsFrom(inPlace);
+  if (added.length > 0) {
+    edits.push(inPlace < rowLines.length
+      ? insertBefore(layout, rowLines[inPlace], added)
+      : insertAfter(layout, last.rows.at(-1) ?? last.header, added));
+  }
   return edits;
 }
 
@@ -110,7 +125,7 @@ function sectionEdits(layout: P8Layout, next: Uint8Array, section: SoundSection,
 // wrong order.
 function soundEdits(layout: P8Layout, next: Uint8Array, rows: Rows): TextReplace[] {
   const edits = [...sectionEdits(layout, next, 'sfx', rows.sfx), ...sectionEdits(layout, next, 'music', rows.music)]
-    .sort((a, b) => a.start - b.start);
+    .sort(byPlace);
   const joined: TextReplace[] = [];
   for (const edit of edits) {
     const last = joined.at(-1);
@@ -123,8 +138,9 @@ function soundEdits(layout: P8Layout, next: Uint8Array, rows: Rows): TextReplace
 // The sound rows that the edited text reads differently from next.
 function misread(text: string, edits: TextReplace[], next: Uint8Array): Rows {
   const read = readP8(applyReplaces(text, edits));
-  if (read.kind !== 'cart' || firstUnreadable(read.cart, SOUND_SECTIONS)
-    || read.cart.memory.subarray(0, MUSIC).some((b, i) => b !== next[i]))
+  if (read.kind !== 'cart') throw new Error('The written text is not a .p8 cart.');
+  if (firstUnreadable(read.cart, SOUND_SECTIONS)) throw new Error('The sound of the written cart cannot be read.');
+  if (read.cart.memory.subarray(0, MUSIC).some((b, i) => b !== next[i]))
     throw new Error('The written cart reads differently outside its sound.');
   return soundRows(read.cart.memory, next);
 }
@@ -138,17 +154,17 @@ export function writeSound(text: string, next: Uint8Array): SoundWrite {
   if (read.kind !== 'cart') throw new Error('The text is not a .p8 cart.');
   const { memory, layout } = read.cart;
   if (firstUnreadable(read.cart, SOUND_SECTIONS)) throw new Error('The sound of the cart cannot be read.');
-  if (next.length !== MEMORY_SIZE || next.subarray(0, MUSIC).some((b, i) => b !== memory[i]))
-    throw new Error('The new memory differs outside the sound.');
+  if (next.length !== MEMORY_SIZE) throw new Error(`The new memory holds ${next.length} bytes instead of ${MEMORY_SIZE}.`);
+  if (next.subarray(0, MUSIC).some((b, i) => b !== memory[i])) throw new Error('The new memory differs outside the sound.');
 
   const changed = soundRows(memory, next);
   const edits = soundEdits(layout!, next, changed);
   const wrong = misread(text, edits, next);
   if (none(wrong)) return { kind: 'edits', edits };
-  // In a cart of version 10 or older, the first note with bit 15 or the first byte 66 or 67 of 0x40 or more turns
-  // off PICO-8's removal of slides from silent notes, so rows whose text holds such slides now read them; they are
-  // written from memory. Removing the last such byte turns the removal on, which no text of the rows can undo
-  // (M1 fact 15).
+  // In a cart of version 10 or older, or with no version, the first note with bit 15 or the first byte 66 or 67 of
+  // 0x40 or more turns off PICO-8's removal of slides from silent notes, so rows whose text holds such slides now read
+  // them; they are written from memory. Removing the last such byte turns the removal on, which no text of the rows
+  // can undo (M1 fact 15).
   const rewritten = soundEdits(layout!, next, { sfx: union(changed.sfx, wrong.sfx), music: union(changed.music, wrong.music) });
   return none(misread(text, rewritten, next)) ? { kind: 'edits', edits: rewritten } : { kind: 'refused', reason: 'slides' };
 }

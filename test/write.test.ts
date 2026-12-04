@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
-import { Cart } from '../src/cart/cart';
+import { Cart, P8Layout } from '../src/cart/cart';
 import { blankMemory, clearSilentSlides, MUSIC, SFX, SFX_SIZE } from '../src/cart/memory';
 import { readP8, sectionLines } from '../src/cart/p8';
 import { applyReplaces, musicRow, sfxRow, SoundWrite, TextReplace, writeSound } from '../src/cart/write';
@@ -39,6 +39,70 @@ function mulberry32(seed: number): () => number {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+const ROW_OF = { sfx: sfxRow, music: musicRow };
+const ROW_BYTES = { sfx: [SFX, SFX_SIZE], music: [MUSIC, 4] } as const;
+
+// The section and row number of each row line of a layout, by line index.
+function soundRowLines(layout: P8Layout): Map<number, ['sfx' | 'music', number]> {
+  const rows = new Map<number, ['sfx' | 'music', number]>();
+  for (const name of ['sfx', 'music'] as const)
+    layout.sections.filter(s => s.name === name).flatMap(s => s.rows).forEach((line, r) => rows.set(line, [name, r]));
+  return rows;
+}
+
+// The blank lines that end the last span of a section.
+function trailingBlanks(layout: P8Layout, name: 'sfx' | 'music'): number {
+  const rows = layout.sections.filter(s => s.name === name).at(-1)?.rows ?? [];
+  const blank = (line: number) => layout.lines[line].start === layout.lines[line].end;
+  let count = 0;
+  while (count < rows.length && blank(rows[rows.length - 1 - count])) count++;
+  return count;
+}
+
+// Each edit inserts at a line start or at the end of the text, or replaces the text of one row line (a blank one
+// included) whose row changed or whose text reads differently from memory (design 6.1). Each line an edit writes is
+// the header of a new section, the row of next at its place, or the blank second line a cart of one line needs, and
+// the blank lines that end a section still end it. Gives the number of rows written that did not change.
+function checkEdits(where: string, from: { text: string; cart: Cart }, to: { text: string; cart: Cart },
+  edits: readonly TextReplace[], next: Uint8Array): number {
+  const lines = from.cart.layout!.lines, after = to.cart.layout!;
+  const oldRows = soundRowLines(from.cart.layout!), newRows = soundRowLines(after);
+  const headers = new Map(after.sections.map(s => [s.header, s.name]));
+  for (const name of ['sfx', 'music'] as const)
+    assert.equal(trailingBlanks(after, name), trailingBlanks(from.cart.layout!, name), `${where}: the blank lines that end ${name}`);
+  let shift = 0, unchanged = 0;
+  for (const edit of [...edits].sort((a, b) => a.start - b.start || a.end - b.end)) {
+    const index = lines.findIndex(l => l.start === edit.start);
+    const fillsBlank = edit.start === edit.end && oldRows.has(index) && lines[index].end === edit.start
+      && !edit.text.includes('\n');
+    if (edit.start < edit.end || fillsBlank) {
+      const row = oldRows.get(index);
+      assert.ok(row && lines[index].end === edit.end, `${where}: the replacement at ${edit.start} is not the text of one row line`);
+      const [name, r] = row!;
+      const at = ROW_BYTES[name][0] + r * ROW_BYTES[name][1];
+      const changed = next.subarray(at, at + ROW_BYTES[name][1]).some((b, k) => b !== from.cart.memory[at + k]);
+      const asRead = from.text.slice(edit.start, edit.end) === ROW_OF[name](from.cart.memory, r);
+      assert.ok(changed || !asRead, `${where}: ${name} row ${r} did not change`);
+      if (!changed) unchanged++;
+    } else {
+      assert.ok(index >= 0 || edit.start === from.text.length, `${where}: the insert at ${edit.start} lies inside a line`);
+    }
+    const start = edit.start + shift, end = start + edit.text.length;
+    shift += edit.text.length - (edit.end - edit.start);
+    after.lines.forEach((line, index) => {
+      if (line.start < start || line.start >= end) return;
+      const content = to.text.slice(line.start, line.end);
+      const row = newRows.get(index), header = headers.get(index);
+      const newHeader = (header === 'sfx' || header === 'music') && content === `__${header}__`
+        && !from.cart.layout!.sections.some(s => s.name === header);
+      const neededBlank = index === 1 && content === '' && lines.length === 1;
+      const fine = line.end <= end && (row ? content === ROW_OF[row[0]](next, row[1]) : newHeader || neededBlank);
+      assert.ok(fine, `${where}: written line ${index + 1} is no new header, row of next or needed blank: ${content.slice(0, 24)}`);
+    });
+  }
+  return unchanged;
 }
 
 describe('writing sound rows', () => {
@@ -114,6 +178,30 @@ describe('writing sound rows', () => {
     const result = edits(writeSound(text, next));
     assert.deepEqual(result, [{ ...at(blank), text: '00 05424344' }]);
     assert.deepEqual(read(apply(text, result)), next);
+  });
+
+  it('appends rows before the blank lines that end the last section', () => {
+    const text = cart([...HEAD, '__music__', '00 01020304', '']);
+    const next = read(text);
+    next[MUSIC + 3 * 4] = 0x01;
+    const result = edits(writeSound(text, next));
+    assert.deepEqual(result, [{ ...at(text.length - 1), text: '00 41424344\n00 41424344\n00 01424344\n' }]);
+    const written = apply(text, result);
+    assert.ok(written.endsWith('\n00 01424344\n\n'));
+    assert.deepEqual(read(written), next);
+
+    // The blank line before a row is filled in place, and the two blank lines after the last row stay last.
+    const mixed = cart([...HEAD, '__music__', '00 01020304', '', '00 01020304', '', '']);
+    const changed = read(mixed);
+    changed[MUSIC + 1 * 4] = 0x05;
+    changed[MUSIC + 4 * 4] = 0x06;
+    const both = edits(writeSound(mixed, changed));
+    assert.deepEqual(both, [
+      { ...at(mixed.indexOf('\n\n') + 1), text: '00 05424344' },
+      { ...at(mixed.length - 2), text: '00 41424344\n00 06424344\n' },
+    ]);
+    assert.ok(apply(mixed, both).endsWith('\n00 06424344\n\n\n'));
+    assert.deepEqual(read(apply(mixed, both)), changed);
   });
 
   it('adds a missing section before the next one in PICO-8\'s order, else before __change_mask__, __meta: or ##end_p8, else at the end', () => {
@@ -200,10 +288,11 @@ describe('writing sound rows', () => {
     this.timeout(30000);
     const basic = load('basic.p8');
     // Notes with bit 15 keep PICO-8's slide removal off in the version 8 copy of basic.p8, so one more old cart, with
-    // the removal on, holds slides of silent notes in its text that its memory lacks (M1 fact 15).
+    // the removal on, holds slides of silent notes in its text that its memory lacks (M1 fact 15). Its sections end
+    // with a blank line, as PICO-8 ends __music__ (M1 fact 7).
     const slides = cart([...OLD, '__sfx__',
       ...Array.from({ length: 12 }, (_, r) => sfxLine('00100000', r % 3 === 0 ? ['18001', '24730', '00001'] : ['24730'])),
-      '__music__', '00 01020304']);
+      '', '__music__', '00 01020304', '']);
     const carts: [string, string, number][] = [
       ['basic.p8', basic, 42],
       ['sparse.p8', load('sparse.p8'), 42],
@@ -215,15 +304,8 @@ describe('writing sound rows', () => {
     const int = (n: number) => Math.floor(random() * n);
     let rewrites = 0;
     for (const [name, text, version] of carts) {
-      const before = read(text);
-      const layout = cartOf(text).layout!;
-      const rows = new Map<number, { line: number; base: number; size: number; asRead: boolean }>();
-      for (const [section, base, size, write] of [['sfx', SFX, SFX_SIZE, sfxRow], ['music', MUSIC, 4, musicRow]] as const) {
-        layout.sections.filter(s => s.name === section).flatMap(s => s.rows).forEach((line, r) => {
-          const { start, end } = layout.lines[line];
-          rows.set(start, { line, base: base + r * size, size, asRead: text.slice(start, end) === write(before, r) });
-        });
-      }
+      const original = { text, cart: cartOf(text) };
+      const before = original.cart.memory;
       for (let i = 0; i < 400; i++) {
         const next = before.slice();
         for (let n = 1 + int(4); n > 0; n--) {
@@ -244,18 +326,12 @@ describe('writing sound rows', () => {
         assert.equal(result.kind, firstDiff(cleared, next) === undefined ? 'edits' : 'refused', where);
         assert.ok(result.kind === 'edits' || version <= 10, where);
         if (result.kind === 'refused') continue;
+        const written = apply(text, result.edits);
+        const writtenCart = cartOf(written);
         // next equals the original memory outside the sound, so this compares the rest of memory with the original's.
-        const diff = firstDiff(read(apply(text, result.edits)), next);
+        const diff = firstDiff(writtenCart.memory, next);
         assert.equal(diff, undefined, `${where}: ${diff}`);
-        for (const edit of result.edits) {
-          if (edit.start === edit.end) continue;
-          const row = rows.get(edit.start);
-          assert.ok(row && layout.lines[row.line].end === edit.end, `${where}: edit at ${edit.start} is not one row line`);
-          const changed = next.subarray(row.base, row.base + row.size).some((b, k) => b !== before[row.base + k]);
-          // A row that did not change is written only when its text reads differently from memory (design 6.1).
-          assert.ok(changed || !row.asRead, `${where}: row at 0x${row.base.toString(16)} did not change`);
-          if (!changed) rewrites++;
-        }
+        rewrites += checkEdits(where, original, { text: written, cart: writtenCart }, result.edits, next);
       }
     }
     assert.ok(rewrites > 0, 'no change rewrote a row whose text holds a slide that memory lacks');
@@ -267,7 +343,28 @@ describe('writing sound rows', () => {
     assert.throws(() => writeSound(unreadable, read(unreadable)), /cannot be read/);
     const text = load('basic.p8');
     const next = read(text);
+    assert.throws(() => writeSound(text, next.slice(0, 100)), /holds 100 bytes instead of 17152/);
     next[0] ^= 1;
     assert.throws(() => writeSound(text, next), /differs outside the sound/);
+  });
+
+  it('applies replacements in any order, and throws for overlapping ones and ones outside the text', () => {
+    const text = 'abcdefghij';
+    const replaces: TextReplace[] = [
+      { start: 2, end: 2, text: 'X' }, { start: 2, end: 4, text: 'Y' }, { start: 4, end: 4, text: 'Z' },
+      { start: 6, end: 7, text: 'W' }, { start: 10, end: 10, text: '!' },
+    ];
+    const orders = (list: TextReplace[]): TextReplace[][] => list.length <= 1 ? [list]
+      : list.flatMap((first, i) => orders([...list.slice(0, i), ...list.slice(i + 1)]).map(rest => [first, ...rest]));
+    const all = orders(replaces);
+    assert.equal(all.length, 120);
+    for (const order of all) assert.equal(apply(text, order), 'abXYZefWhij!', JSON.stringify(order));
+    // Inserts at one place keep their order.
+    assert.equal(apply(text, [{ start: 1, end: 1, text: 'X' }, { start: 1, end: 1, text: 'Y' }]), 'aXYbcdefghij');
+    assert.throws(() => apply(text, [{ start: 2, end: 5, text: '' }, { start: 4, end: 6, text: '' }]), /overlap/);
+    assert.throws(() => apply(text, [{ start: 3, end: 3, text: 'X' }, { start: 2, end: 5, text: '' }]), /overlap/);
+    assert.throws(() => apply(text, [{ start: 8, end: 11, text: '' }]), /outside the text/);
+    assert.throws(() => apply(text, [{ start: -1, end: 0, text: '' }]), /outside the text/);
+    assert.throws(() => apply(text, [{ start: 5, end: 4, text: '' }]), /ends before it starts/);
   });
 });
