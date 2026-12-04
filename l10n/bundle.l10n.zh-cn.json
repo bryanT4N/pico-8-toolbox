@@ -282,5 +282,22 @@
   "VS Code did not apply the edit": "VS Code 未应用此修改",
   "Undid the change": "已撤销修改",
   "{0} changed while the edit was being prepared": "{0} 在准备修改期间已被更改",
-  "{0} could not be opened": "未能打开 {0}"
+  "{0} could not be opened": "未能打开 {0}",
+  "In music {0}": "{0} 个用于音乐",
+  "Instrument {0}": "{0} 个用作乐器",
+  "Not in music {0}": "{0} 个未用于音乐",
+  "Empty {0}": "{0} 个为空",
+  "{0} SFX": "{0} 个音效",
+  "{0} songs": "{0} 首歌曲",
+  "{0}": "用于{0}",
+  "SFX {0}–{1}": "音效 {0}–{1}",
+  "More Actions…": "更多操作…",
+  "Undo": "撤销",
+  "Paste": "粘贴",
+  "Paste: {0} ({1})": "粘贴：{0}（{1}）",
+  "Paste and Replace": "粘贴并替换",
+  "Copy to Another Cart…": "复制到其他卡带…",
+  "Move Earlier": "前移",
+  "Move Later": "后移",
+  "Delete Song": "删除歌曲"
 }

@@ -7,14 +7,16 @@ import { FLAGS, MAP, MUSIC, SFX, SFX_SIZE } from '../src/cart/memory';
 import { PNG_HEIGHT, PNG_WIDTH } from '../src/cart/p8png';
 import { analyzeCart, SfxState } from '../src/analysis/usage';
 import {
-  describeCells, DescribeInput, describeLabel, describeMusic, describeSfx, describeSprites, Info, InfoPart, InfoTarget, ListItem, listItems,
-  partText, ranges,
+  describeCells, DescribeInput, describeLabel, describeMusic, describeSfx, describeSfxSet, describeSprites, Info, InfoPart, InfoTarget, ListItem,
+  listItems, partText, ranges,
 } from '../src/view/describe';
 import type { WebviewStrings } from '../src/view/protocol';
 import { webviewStrings } from '../src/view/strings';
 import { designCart, memoryOf, musicRows, repoFile, sfxLine, sfxRows } from './helpers';
 
 const strings = webviewStrings();
+const bundleZh: Record<string, string> = JSON.parse(fs.readFileSync(repoFile('l10n', 'bundle.l10n.zh-cn.json'), 'utf8'));
+const zhStrings = Object.fromEntries(Object.entries(webviewStrings()).map(([k, v]) => [k, bundleZh[v] ?? v])) as WebviewStrings;
 
 function inputOf(cart: Cart, shared: SharedRegion = 'undecided'): DescribeInput {
   return { memory: cart.memory, analysis: analyzeCart(cart, shared), shared, strings };
@@ -127,13 +129,37 @@ describe('the info bar', () => {
     is(describeSfx(20, input), item('SFX 20', 'sfx(20)', [state('unused', 'Not in music'), text('speed 16'), text('waveform flag')], []));
   });
 
+  it('describes several sfx: a run by its numbers and others by their count, counted by state in the order of the chips on line 2, and their relations merged on line 3', () => {
+    // SFX 4 and 9 play SFX 2 as their instrument; pattern 0 plays SFX 4 and 5, and pattern 1 SFX 5 and 9; SFX 6 is empty.
+    const memory = memoryOf([
+      ['__sfx__', sfxRows({ 2: sfxLine('00100000', ['18300']), 4: sfxLine('00100000', ['18a30']), 5: sfxLine('00100000', ['18300']), 9: sfxLine('00100000', ['18a30']) })],
+      ['__music__', musicRows({ 0: '00 04054344', 1: '00 05094344' })],
+    ]);
+    const input = inputOf({ format: 'p8', memory, label: undefined, hasLabel: false, unreadable: [], layout: undefined });
+    is(describeSfxSet([6, 4, 5], input), { kind: 'item', title: 'SFX 4–6', properties: [state('music', 'In music 2'), state('empty', 'Empty 1')],
+      relations: [list('instruments SFX {0}', sfx('2')), list('patterns {0}', pattern('0–1'))] });
+    is(describeSfxSet([9, 2, 5, 20], input), { kind: 'item', title: '4 SFX', properties: [state('music', 'In music 2'), state('instrument', 'Instrument 1'), state('empty', 'Empty 1')],
+      relations: [list('instruments SFX {0}', sfx('2')), list('patterns {0}', pattern('0–1')), list('instrument of SFX {0}', sfx('4'), sfx('9'))] });
+    is(describeSfxSet([4, 20], input), { kind: 'item', title: '2 SFX', properties: [state('music', 'In music 1'), state('empty', 'Empty 1')],
+      relations: [list('instruments SFX {0}', sfx('2')), list('pattern {0}', pattern('0'))] });
+    // One sfx is described as alone, with its call, and none as no selection.
+    assert.deepStrictEqual(describeSfxSet([9], input), describeSfx(9, input));
+    assert.deepStrictEqual(describeSfxSet([], input), { kind: 'none', text: 'No selection' });
+
+    const zh = describeSfxSet([4, 5, 6], { ...input, strings: zhStrings });
+    assert.deepStrictEqual(zh.kind === 'item' && [zh.title, zh.properties.map(p => partText(p, zhStrings)).join(' · '), zh.relations.map(p => partText(p, zhStrings)).join(' · ')],
+      ['音效 4–6', '2 个用于音乐 · 1 个为空', '以音效 2 为乐器 · 用于模式 0–1']);
+  });
+
   it('describes a song: its patterns and channels on line 2, its instruments and its sfx as runs on line 3', () => {
     is(describeMusic({ kind: 'song', song: 2 }, design), item('Song at pattern 8', 'music(8)',
       [text('patterns 8–11, then back to 8'), text('channels 0–3'), text('channel 3 muted in 8–9')], [list('SFX {0}', sfx('10–13'))]));
     is(describeMusic({ kind: 'song', song: 1 }, design), item('Song at pattern 4', 'music(4)',
       [text('pattern 4, then stops'), text('channel 0 only')], [list('SFX {0}', sfx('14'))]));
-    // Until the view words several songs, a selection of them shows the first.
-    assert.deepStrictEqual(describeMusic({ kind: 'songs', songs: [1, 2] }, design), describeMusic({ kind: 'song', song: 1 }, design));
+    // Songs selected together have no call: line 2 names their patterns, and line 3 merges their instruments and sfx.
+    is(describeMusic({ kind: 'songs', songs: [1, 2] }, design), { kind: 'item', title: '2 songs', properties: [text('patterns 4, 8–11')], relations: [list('SFX {0}', sfx('10–14'))] });
+    is(describeMusic({ kind: 'songs', songs: [0, 1, 2] }, design), { kind: 'item', title: '3 songs', properties: [text('patterns 0–4, 8–11')],
+      relations: [list('instruments SFX {0}', sfx('6')), list('SFX {0}', sfx('8–14'))] });
     is(describeMusic({ kind: 'song', song: 0 }, design), item('Song at pattern 0', 'music(0)',
       [text('patterns 0–3, then back to 0'), text('channels 0–3'), text('channel 3 muted in 0–1')], [list('instruments SFX {0}', sfx('6')), list('SFX {0}', sfx('8–11'))]));
   });
@@ -228,8 +254,6 @@ describe('the info bar', () => {
 });
 
 describe('the Chinese of the info bar', () => {
-  const bundleZh: Record<string, string> = JSON.parse(fs.readFileSync(repoFile('l10n', 'bundle.l10n.zh-cn.json'), 'utf8'));
-  const zhStrings = Object.fromEntries(Object.entries(webviewStrings()).map(([k, v]) => [k, bundleZh[v] ?? v])) as WebviewStrings;
   const memory = memoryOf([
     ['__sfx__', sfxRows({ 6: sfxLine('00100000', ['18300']), 9: sfxLine('00100000', ['18e30']),
       8: sfxLine('00100000', ['18300']), 10: sfxLine('00100000', ['18300']), 11: sfxLine('00100000', ['18300']) })],

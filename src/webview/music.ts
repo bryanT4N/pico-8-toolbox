@@ -5,7 +5,7 @@ import type { ViewState } from '../view/viewState';
 import { channelOn, channelSfx, isDefaultPattern, patternAt, songIndexOf } from '../analysis/music';
 import { format } from '../view/describe';
 import { ARROW_STEPS } from '../view/viewState';
-import { element, icon, overflows } from './dom';
+import { element, icon, overflows, primaryKey } from './dom';
 import { PopupMenu } from './menu';
 import { SlotGrid } from './slots';
 
@@ -15,16 +15,21 @@ export interface MusicTabInput {
   state: ViewState['music'];
 }
 
+// toggle adds a song to the selection or takes it out (Ctrl+click, ⌘+click on macOS), and menu opens the menu of the
+// selection at a point.
 export interface MusicTabEvents {
   select(selection: MusicSelection): void;
+  toggle(song: number): void;
+  menu(at: { x: number; y: number }): void;
 }
 
 // The stylesheet gives the songs in order the band colours song-0 to song-5, and the seventh song the first again.
 const songColour = (song: number) => `song-${song % 6}`;
 
-// The selected song; until the tab shows several songs as selected, a selection of several shows its first.
-const selectedSong = (selection: MusicSelection | undefined) =>
-  selection?.kind === 'song' ? selection.song : selection?.kind === 'songs' ? selection.songs[0] : -1;
+// The songs that a selection names: one, several, or none for a pattern.
+export function selectedSongs(selection: MusicSelection | undefined): number[] {
+  return selection?.kind === 'song' ? [selection.song] : selection?.kind === 'songs' ? selection.songs : [];
+}
 
 // The label of a tile states each flag of its pattern as a fact.
 const FLAGS: readonly { flag: 'loopStart' | 'loopEnd' | 'stop'; fact: StringKey }[] = [
@@ -68,7 +73,22 @@ export class MusicTab {
     this.songs.setAttribute('aria-labelledby', this.label.id);
     this.more = new PopupMenu('more', this.moreChip, index => events.select({ kind: 'song', song: this.shown + index }));
     this.more.menu.setAttribute('aria-labelledby', this.label.id);
-    this.slots = new SlotGrid(strings.tabMusic, this.element, content, pattern => events.select({ kind: 'pattern', pattern }));
+    // Ctrl+click on a pattern of a song adds the song or takes it out, and elsewhere selects the pattern. A right-click
+    // on a pattern of a selected song keeps the selection, and elsewhere selects its pattern first (design 7.2, 7.3).
+    const songOf = (pattern: number) => (this.input ? songIndexOf(this.input.sound.songs, pattern) : -1);
+    this.slots = new SlotGrid(strings.tabMusic, this.element, content, {
+      select: (pattern, event) => {
+        const song = songOf(pattern);
+        if (primaryKey(event) && song >= 0) events.toggle(song);
+        else events.select({ kind: 'pattern', pattern });
+      },
+      context: (pattern, at) => {
+        const selection = this.input?.state.selection;
+        const kept = selection?.kind === 'pattern' ? selection.pattern === pattern : selectedSongs(selection).includes(songOf(pattern));
+        if (!kept) events.select({ kind: 'pattern', pattern });
+        events.menu(at);
+      },
+    });
     // A song selects every pattern of it.
     this.slots.element.setAttribute('aria-multiselectable', 'true');
     this.element.append(this.slots.element);
@@ -110,7 +130,13 @@ export class MusicTab {
   private fillSongs(sound: SoundAnalysis): void {
     this.chips = sound.songs.map((song, k) => {
       const chip = this.songChip(song, k);
-      chip.addEventListener('click', () => this.events.select({ kind: 'song', song: k }));
+      // A chip clicked with the mouse gives the keys back to the content, as a tile does, so that they act on the song at
+      // once (Call 31); one pressed from the keyboard keeps the focus.
+      chip.addEventListener('click', event => {
+        if (primaryKey(event)) this.events.toggle(k);
+        else this.events.select({ kind: 'song', song: k });
+        if (event.detail > 0) this.content.focus({ preventScroll: true });
+      });
       return chip;
     });
     const none = element('span', 'nosongs', this.strings.noSongs);
@@ -152,13 +178,12 @@ export class MusicTab {
   }
 
   private showSelection(sound: SoundAnalysis): void {
-    const selection = this.input?.state.selection, selected = selectedSong(selection);
-    this.chips.forEach((chip, k) => chip.setAttribute('aria-pressed', String(k === selected)));
-    this.moreChip.setAttribute('aria-pressed', String(selected >= this.shown));
-    this.moreItems.forEach((item, i) => item.setAttribute('aria-checked', String(this.shown + i === selected)));
-    const song = sound.songs[selected];
+    const selection = this.input?.state.selection, selected = new Set(selectedSongs(selection));
+    this.chips.forEach((chip, k) => chip.setAttribute('aria-pressed', String(selected.has(k))));
+    this.moreChip.setAttribute('aria-pressed', String([...selected].some(k => k >= this.shown)));
+    this.moreItems.forEach((item, i) => item.setAttribute('aria-checked', String(selected.has(this.shown + i))));
     this.slots.tiles.forEach((tile, p) => {
-      const outlined = song ? song.first <= p && p <= song.last : selection?.kind === 'pattern' && selection.pattern === p;
+      const outlined = selection?.kind === 'pattern' ? selection.pattern === p : selected.has(songIndexOf(sound.songs, p));
       tile.setAttribute('aria-selected', String(outlined));
     });
   }
@@ -198,7 +223,8 @@ export class MusicTab {
     return icons;
   }
 
-  // An arrow with nothing selected selects pattern 0, and with a song selected the song's first pattern.
+  // An arrow with nothing selected selects pattern 0, and with songs selected the first pattern of the first. Alt with
+  // an arrow moves the selected song, and the view takes it from wherever the focus is.
   private key(event: KeyboardEvent): void {
     const step = ARROW_STEPS[event.key], input = this.input;
     if (!step || !input || this.element.hidden || event.target !== this.content || event.defaultPrevented) return;
@@ -206,7 +232,8 @@ export class MusicTab {
     event.preventDefault();
     const selection = input.state.selection;
     if (selection?.kind !== 'pattern') {
-      this.events.select({ kind: 'pattern', pattern: selection ? input.sound.songs[selectedSong(selection)].first : 0 });
+      const songs = selectedSongs(selection);
+      this.events.select({ kind: 'pattern', pattern: songs.length > 0 ? input.sound.songs[songs[0]].first : 0 });
       return;
     }
     const next = this.slots.step(selection.pattern, step);

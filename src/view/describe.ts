@@ -92,6 +92,10 @@ export function partText(part: InfoPart, strings: Pick<WebviewStrings, 'listSepa
 }
 
 const STATE_TEXT: Record<SfxState, StringKey> = { empty: 'stateEmpty', music: 'stateMusic', instrument: 'stateInstrument', unused: 'stateUnused' };
+// The states in the order of the filter chips of the SFX tab, and the words for a count of sfx in one.
+const STATE_ORDER: readonly SfxState[] = ['music', 'instrument', 'unused', 'empty'];
+const stateCount = (state: SfxState, count: number, strings: WebviewStrings) =>
+  format({ music: strings.countMusic, instrument: strings.countInstrument, unused: strings.countUnused, empty: strings.countEmpty }[state], count);
 
 const none = (strings: WebviewStrings): Info => ({ kind: 'none', text: strings.noSelection });
 export const text = (value: string): InfoPart => ({ kind: 'text', text: value });
@@ -247,6 +251,30 @@ export function describeSfx(sfx: number | undefined, input: DescribeInput): Info
   return { kind: 'item', title: format(strings.sfx, sfx), code: `sfx(${sfx})`, properties, relations };
 }
 
+// Several sfx have no call (design 7.2). The title names them as a run where they are one, and else counts them; line 2
+// counts them by state, in the order of the filter chips; line 3 merges their relations: the instruments they play, the
+// patterns that hold any of them on a channel on or off, and the sfx that play any of them as an instrument.
+export function describeSfxSet(selected: readonly number[], input: DescribeInput): Info {
+  const { analysis: { sound }, strings } = input;
+  const numbers = [...new Set(selected)].sort((a, b) => a - b);
+  if (numbers.length <= 1 || !sound) return describeSfx(numbers[0], input);
+  const first = numbers[0], last = numbers[numbers.length - 1];
+  const title = last - first + 1 === numbers.length ? format(strings.sfxRange, first, last) : format(strings.sfxCount, numbers.length);
+  const usages = numbers.map(n => sound.sfx[n]);
+  const properties = STATE_ORDER.flatMap((state): InfoPart[] => {
+    const count = usages.filter(usage => usage.state === state).length;
+    return count > 0 ? [{ kind: 'state', state, text: stateCount(state, count, strings) }] : [];
+  });
+  const merged = (pick: (usage: SfxUsage) => number[]) => [...new Set(usages.flatMap(pick))];
+  const patterns = merged(usage => [...usage.patterns, ...usage.mutedPatterns]);
+  const relations = [
+    ...list(strings.instrumentsList, merged(usage => usage.instruments), sfxTarget),
+    ...list(format(strings.appearsIn, patternsTemplate(patterns.length, strings)), patterns, patternTarget),
+    ...list(strings.instrumentOf, merged(usage => usage.usedAsInstrumentBy), sfxTarget),
+  ];
+  return { kind: 'item', title, properties, relations };
+}
+
 export function songChannels(memory: Uint8Array, song: Song): { on: number[]; muted: { channel: number; patterns: number[] }[] } {
   const playing = new Set<number>();
   const off: number[][] = [[], [], [], []];
@@ -272,6 +300,18 @@ function describeSong(index: number, sound: SoundAnalysis, { memory, strings }: 
   ];
   const relations = [...list(strings.instrumentsList, sound.songInstruments[index], sfxTarget), ...list(usesSfx(strings), sound.songSfx[index], sfxTarget)];
   return { kind: 'item', title: format(strings.songAt, song.first), code: `music(${song.first})`, properties, relations };
+}
+
+// Songs that Ctrl+click selects together have no call: line 2 names their patterns, and line 3 merges their instruments
+// and their sfx.
+function describeSongs(indexes: readonly number[], sound: SoundAnalysis, { strings }: DescribeInput): Info {
+  const patterns = indexes.flatMap(index => {
+    const { first, last } = sound.songs[index];
+    return Array.from({ length: last - first + 1 }, (_, i) => first + i);
+  });
+  const merged = (lists: number[][]) => [...new Set(indexes.flatMap(index => lists[index]))];
+  const relations = [...list(strings.instrumentsList, merged(sound.songInstruments), sfxTarget), ...list(usesSfx(strings), merged(sound.songSfx), sfxTarget)];
+  return { kind: 'item', title: format(strings.songCount, indexes.length), properties: [text(patternsText(patterns, strings))], relations };
 }
 
 // Each muted sfx names the channels that hold it, so it is an item of its own rather than part of a run.
@@ -300,8 +340,7 @@ export function describeMusic(selection: MusicSelection | undefined, input: Desc
   if (!selection || !sound) return none(input.strings);
   switch (selection.kind) {
     case 'song': return describeSong(selection.song, sound, input);
-    // Until the view words several songs, it shows the first.
-    case 'songs': return describeSong(selection.songs[0], sound, input);
+    case 'songs': return describeSongs(selection.songs, sound, input);
     case 'pattern': return describePattern(selection.pattern, sound, input);
   }
 }

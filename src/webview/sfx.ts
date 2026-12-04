@@ -1,11 +1,11 @@
 import type { SfxState, SoundAnalysis } from '../analysis/usage';
 import type { WebviewStrings } from '../view/protocol';
-import type { SfxFilter, ViewState } from '../view/viewState';
+import type { SfxClick, SfxFilter, ViewState } from '../view/viewState';
 import { SFX_GRAPH_COLOURS, sfxGraphMarks, sfxHeader } from '../analysis/sfx';
 import { format, waveformName } from '../view/describe';
 import { SLOT_COUNT } from '../view/slotLayout';
-import { ARROW_STEPS, SFX_FILTERS } from '../view/viewState';
-import { element, icon } from './dom';
+import { ARROW_STEPS, selectedSfx, SFX_FILTERS } from '../view/viewState';
+import { element, icon, primaryKey } from './dom';
 import { paletteColour } from './draw';
 import { SlotGrid } from './slots';
 
@@ -16,9 +16,11 @@ export interface SfxTabInput {
   dpr: number;
 }
 
+// select makes the selection with a click or an arrow, and menu opens the menu of the selection at a point.
 export interface SfxTabEvents {
   filter(filter: SfxFilter): void;
-  select(sfx: number): void;
+  select(sfx: number, how: SfxClick): void;
+  menu(at: { x: number; y: number }): void;
 }
 
 function drawGraph(canvas: HTMLCanvasElement, memory: Uint8Array, sfx: number): void {
@@ -70,23 +72,40 @@ export class SfxTab {
     this.names = { all: strings.filterAll, music: strings.stateMusic, instrument: strings.stateInstrument, unused: strings.stateUnused, empty: strings.stateEmpty };
 
     // A second press on the chip that filters shows every sfx again, as All does. A state chip drops its name where the
-    // tools are short of room (Shell.fit), and keeps it as its tooltip and in its label.
+    // tools are short of room (Shell.fit), and keeps it as its tooltip and in its label. A chip clicked with the mouse
+    // gives the keys back to the content, as a tile does, so that they act on the selection at once (Call 31); one
+    // pressed from the keyboard keeps the focus.
     this.chips = SFX_FILTERS.map(filter => {
       const count = element('span', 'n');
       const all = filter === 'all';
       const button = element('button', 'chip', ...(all ? [] : [element('span', `dot st-${filter}`)]), element('span', all ? '' : 'cname', this.names[filter]), count);
       if (!all) button.title = this.names[filter];
-      button.addEventListener('click', () => events.filter(filter === this.input?.state.filter ? 'all' : filter));
+      button.addEventListener('click', event => {
+        events.filter(filter === this.input?.state.filter ? 'all' : filter);
+        if (event.detail > 0) content.focus({ preventScroll: true });
+      });
       return { filter, button, count };
     });
 
-    this.slots = new SlotGrid(strings.tabSfx, this.element, content, sfx => events.select(sfx));
+    // A right-click on a selected tile keeps the selection, and elsewhere selects its tile first (design 7.3).
+    this.slots = new SlotGrid(strings.tabSfx, this.element, content, {
+      select: (sfx, event) => events.select(sfx, primaryKey(event) ? 'toggle' : event.shiftKey ? 'extend' : 'one'),
+      context: (sfx, at) => {
+        if (!this.input || !selectedSfx(this.input.state).includes(sfx)) events.select(sfx, 'one');
+        events.menu(at);
+      },
+    });
     this.element.append(this.slots.element);
     content.addEventListener('keydown', this.onKey);
   }
 
   tools(): HTMLElement[] {
     return this.chips.map(chip => chip.button);
+  }
+
+  // The columns of the grid, which an arrow up or down steps across.
+  get columns(): number {
+    return this.slots.columns;
   }
 
   render(input: SfxTabInput): void {
@@ -111,8 +130,9 @@ export class SfxTab {
       button.setAttribute('aria-label', format(this.strings.pair, this.names[filter], counts[filter]));
       count.textContent = String(counts[filter]);
     }
+    const selected = new Set(selectedSfx(state));
     this.slots.tiles.forEach((tile, n) => {
-      tile.setAttribute('aria-selected', String(n === state.selection));
+      tile.setAttribute('aria-selected', String(selected.has(n)));
       tile.classList.toggle('dim', state.filter !== 'all' && state.filter !== sound.sfx[n].state);
     });
   }
@@ -168,18 +188,20 @@ export class SfxTab {
     }
   }
 
-  // An arrow with nothing selected selects SFX 0.
+  // An arrow with nothing selected selects SFX 0. An arrow steps from the end of a run, or from the sfx clicked last,
+  // and with Shift moves the end of the run from where it started. Alt with an arrow moves the selected sfx, and the
+  // view takes it from wherever the focus is.
   private key(event: KeyboardEvent): void {
     const step = ARROW_STEPS[event.key], input = this.input;
     if (!step || !input || this.element.hidden || event.target !== this.content || event.defaultPrevented) return;
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     event.preventDefault();
-    const selection = input.state.selection;
+    const { selection, end } = input.state;
     if (selection === undefined) {
-      this.events.select(0);
+      this.events.select(0, 'one');
       return;
     }
-    const next = this.slots.step(selection, step);
-    if (next !== undefined) this.events.select(next);
+    const next = this.slots.step(end ?? selection, step);
+    if (next !== undefined) this.events.select(next, event.shiftKey ? 'extend' : 'one');
   }
 }

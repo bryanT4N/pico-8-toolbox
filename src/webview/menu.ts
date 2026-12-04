@@ -1,4 +1,4 @@
-import { element } from './dom';
+import { clamp, element } from './dom';
 
 // A button that opens a menu of items: the shared-memory status item, and the songs that the Music tab's chips have no
 // room for. Opening the menu gives the focus to its checked item, or else its first, and the arrows move it from item to
@@ -70,5 +70,129 @@ export class PopupMenu {
       return;
     }
     event.preventDefault();
+  }
+}
+
+// An item of the menu of a sound tab: its words, the keys that do the same, which it shows at its right as VS Code's
+// menus do, and whether it can be picked now. An item that cannot is grey and keeps its place, so that the menu keeps
+// its height and its position (design 7.3).
+export interface MenuAction { label: string; keys?: string; enabled: boolean; run(): void }
+
+const MARGIN = 4;
+
+// The menu of the operations of a sound tab, which the More button of the info bar and a right-click on a tile open,
+// drawn in the page in the look of the menus above. From the button it opens upward, its right edge at the button's;
+// from a point it opens down and to the right, and upward or to the left where the window has no room that way; either
+// way it stays MARGIN px inside the window. Opening gives the focus to its first item that can be picked, and the arrows
+// move it among those. It closes on Escape, on a pick, when the focus leaves it and on a press anywhere else, and gives
+// the focus back to what it was given; a press on the button that opened it is left to the button, which closes it.
+export class ActionMenu {
+  readonly element = element('div', 'menu actions');
+  private items: HTMLButtonElement[] = [];
+  private anchor: HTMLElement | undefined;
+  private back: HTMLElement | undefined;
+  private readonly press = (event: PointerEvent) => {
+    const target = event.target as Node | null;
+    if (!this.element.contains(target) && !this.anchor?.contains(target)) this.close();
+  };
+
+  constructor(label: string) {
+    this.element.setAttribute('role', 'menu');
+    this.element.setAttribute('aria-label', label);
+    this.element.tabIndex = -1;
+    this.element.hidden = true;
+    this.element.addEventListener('keydown', event => this.key(event));
+    this.element.addEventListener('focusout', event => {
+      const next = event.relatedTarget as Node | null;
+      if (!this.element.contains(next) && !this.anchor?.contains(next)) this.close();
+    });
+  }
+
+  get open(): boolean {
+    return !this.element.hidden;
+  }
+
+  // at is the button that opens the menu, or the point of a right-click in CSS px of the window; back takes the focus
+  // when the menu closes.
+  show(groups: readonly (readonly MenuAction[])[], at: HTMLElement | { x: number; y: number }, back: HTMLElement): void {
+    this.anchor?.setAttribute('aria-expanded', 'false');
+    this.anchor = at instanceof HTMLElement ? at : undefined;
+    this.back = back;
+    this.anchor?.setAttribute('aria-expanded', 'true');
+    const nodes: HTMLElement[] = [];
+    this.items = [];
+    groups.forEach((group, g) => {
+      if (g > 0) {
+        const line = element('div', 'msep');
+        line.setAttribute('role', 'separator');
+        nodes.push(line);
+      }
+      for (const action of group) {
+        const label = element('span', 'mlabel', action.label);
+        label.dataset.text = action.label;
+        const item = element('button', 'mitem', label, element('span', 'mkey', action.keys ?? ''));
+        item.setAttribute('role', 'menuitem');
+        item.tabIndex = -1;
+        if (action.enabled) this.items.push(item);
+        else item.setAttribute('aria-disabled', 'true');
+        item.addEventListener('click', () => {
+          if (!action.enabled) return;
+          this.close();
+          action.run();
+        });
+        nodes.push(item);
+      }
+    });
+    this.element.replaceChildren(...nodes);
+    this.element.hidden = false;
+    this.place(at);
+    // A label too long for the menu at its widest ends in an ellipsis, with its words as its tooltip (design 7.3).
+    this.element.querySelectorAll<HTMLElement>('.mlabel').forEach(label => {
+      if (label.scrollWidth > label.clientWidth + 0.5) label.title = label.dataset.text ?? '';
+      else label.removeAttribute('title');
+    });
+    document.addEventListener('pointerdown', this.press, true);
+    (this.items[0] ?? this.element).focus({ preventScroll: true });
+  }
+
+  close(): void {
+    if (this.element.hidden) return;
+    this.element.hidden = true;
+    this.anchor?.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('pointerdown', this.press, true);
+    if (this.element.contains(document.activeElement) || document.activeElement === document.body) this.back?.focus({ preventScroll: true });
+  }
+
+  private place(at: HTMLElement | { x: number; y: number }): void {
+    const style = this.element.style;
+    style.left = style.top = '0px';
+    const { width, height } = this.element.getBoundingClientRect();
+    let left: number, top: number;
+    if (at instanceof HTMLElement) {
+      const r = at.getBoundingClientRect();
+      left = r.right - width;
+      top = r.top - MARGIN - height >= MARGIN ? r.top - MARGIN - height : r.bottom + MARGIN;
+    } else {
+      left = at.x + width + MARGIN <= innerWidth ? at.x : at.x - width;
+      top = at.y + height + MARGIN <= innerHeight ? at.y : at.y - height;
+    }
+    style.left = `${Math.round(clamp(left, MARGIN, innerWidth - width - MARGIN))}px`;
+    style.top = `${Math.round(clamp(top, MARGIN, innerHeight - height - MARGIN))}px`;
+  }
+
+  private key(event: KeyboardEvent): void {
+    const { items } = this, at = items.findIndex(item => item === document.activeElement);
+    const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+    if (step !== 0 && items.length > 0) {
+      items[at < 0 ? (step > 0 ? 0 : items.length - 1) : (at + step + items.length) % items.length].focus();
+    } else if (event.key === 'Home' || event.key === 'End') {
+      items[event.key === 'Home' ? 0 : items.length - 1]?.focus();
+    } else if (event.key === 'Escape' || event.key === 'Tab') {
+      this.close();
+    } else {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
   }
 }

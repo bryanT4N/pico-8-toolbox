@@ -5,6 +5,13 @@ import { element, px } from './dom';
 // The number of digits in the run that gives the width of one.
 const DIGITS = 32;
 
+// What a grid's tiles answer: a click, with the event for its modifier keys, and a right-click at its point in CSS px of
+// the window.
+export interface SlotEvents {
+  select(slot: number, event: MouseEvent): void;
+  context(slot: number, at: { x: number; y: number }): void;
+}
+
 // The 64 slots of the SFX or the Music tab: a listbox of tiles, laid out by slotLayout in the room of the pane and in the
 // font of a pattern's tile, and placed by the stylesheet at the top of the pane, in the middle across. The grid's
 // data-body names the body that slotBody gives its tiles, which the stylesheet shows. The content takes the keys, so the
@@ -18,16 +25,20 @@ export class SlotGrid {
   private readonly digits = element('span', 'digits', '0'.repeat(DIGITS));
   private readonly resize = new ResizeObserver(() => this.layout());
 
-  constructor(label: string, private readonly pane: HTMLElement, content: HTMLElement, select: (slot: number) => void) {
+  constructor(label: string, private readonly pane: HTMLElement, content: HTMLElement, events: SlotEvents) {
     this.element.setAttribute('role', 'listbox');
     this.element.setAttribute('aria-label', label);
     for (let slot = 0; slot < SLOT_COUNT; slot++) {
       const tile = element('button', 'tile');
       tile.tabIndex = -1;
       tile.setAttribute('role', 'option');
-      tile.addEventListener('click', () => {
-        select(slot);
+      tile.addEventListener('click', event => {
+        events.select(slot, event);
         content.focus({ preventScroll: true });
+      });
+      tile.addEventListener('contextmenu', event => {
+        event.preventDefault();
+        events.context(slot, { x: event.clientX, y: event.clientY });
       });
       this.tiles.push(tile);
     }

@@ -23,6 +23,13 @@ export function webviewStrings(): WebviewStrings {
     stateMusic: vscode.l10n.t('In music'),
     stateInstrument: vscode.l10n.t('Instrument'),
     stateUnused: vscode.l10n.t('Not in music'),
+    // How many of several selected sfx are in each state, and how many sfx or songs are selected.
+    countMusic: vscode.l10n.t('In music {0}'),
+    countInstrument: vscode.l10n.t('Instrument {0}'),
+    countUnused: vscode.l10n.t('Not in music {0}'),
+    countEmpty: vscode.l10n.t('Empty {0}'),
+    sfxCount: vscode.l10n.t('{0} SFX'),
+    songCount: vscode.l10n.t('{0} songs'),
     speed: vscode.l10n.t('speed {0}'),
     waveformInstrument: vscode.l10n.t('waveform instrument'),
     waveformFlag: vscode.l10n.t('waveform flag'),
@@ -77,7 +84,9 @@ export function webviewStrings(): WebviewStrings {
     // say the relation with a verb.
     patternsChannelOne: vscode.l10n.t('{0}, channel {1}'),
     patternsChannelMany: vscode.l10n.t('{0}, channels {1}'),
-    // The sfx of a song or a pattern, as a list template. English reads as the list alone; Chinese carries a verb.
+    // Templates around a list that read as the list alone in English, where Chinese needs a verb: the patterns that hold
+    // any of several sfx, and the sfx of a song or a pattern.
+    appearsIn: vscode.l10n.t('{0}'),
     usesSfx: vscode.l10n.t('{0} {1}'),
     mutedIn: vscode.l10n.t('muted in {0}'),
     instrumentOf: vscode.l10n.t('instrument of SFX {0}'),
@@ -125,6 +134,18 @@ export function webviewStrings(): WebviewStrings {
     notCartTitle: vscode.l10n.t('This file isn\'t a PICO-8 cart'),
     openAsText: vscode.l10n.t('Open as text'),
     readErrorTitle: vscode.l10n.t('This file can\'t be read'),
+    sfxRange: vscode.l10n.t('SFX {0}–{1}'),
+    // The menu of the sound tabs, and Undo of a result. Paste names what it would place and the file it came from.
+    moreActions: vscode.l10n.t('More Actions…'),
+    undo: vscode.l10n.t('Undo'),
+    paste: vscode.l10n.t('Paste'),
+    pasteWhat: vscode.l10n.t('Paste: {0} ({1})'),
+    pasteReplace: vscode.l10n.t('Paste and Replace'),
+    copyToCart: vscode.l10n.t('Copy to Another Cart…'),
+    clear: vscode.l10n.t('Clear'),
+    moveEarlier: vscode.l10n.t('Move Earlier'),
+    moveLater: vscode.l10n.t('Move Later'),
+    deleteSong: vscode.l10n.t('Delete Song'),
   };
 }
 

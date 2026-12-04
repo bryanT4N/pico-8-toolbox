@@ -107,6 +107,12 @@ export type StringKey =
   | 'stateMusic'
   | 'stateInstrument'
   | 'stateUnused'
+  | 'countMusic'
+  | 'countInstrument'
+  | 'countUnused'
+  | 'countEmpty'
+  | 'sfxCount'
+  | 'songCount'
   | 'speed'
   | 'waveformInstrument'
   | 'waveformFlag'
@@ -159,6 +165,7 @@ export type StringKey =
   | 'pair'
   | 'patternsChannelOne'
   | 'patternsChannelMany'
+  | 'appearsIn'
   | 'usesSfx'
   | 'mutedIn'
   | 'instrumentOf'
@@ -205,7 +212,18 @@ export type StringKey =
   | 'goToLine'
   | 'notCartTitle'
   | 'openAsText'
-  | 'readErrorTitle';
+  | 'readErrorTitle'
+  | 'sfxRange'
+  | 'moreActions'
+  | 'undo'
+  | 'paste'
+  | 'pasteWhat'
+  | 'pasteReplace'
+  | 'copyToCart'
+  | 'clear'
+  | 'moveEarlier'
+  | 'moveLater'
+  | 'deleteSong';
 
 export type WebviewStrings = Record<StringKey, string>;
 
