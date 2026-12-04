@@ -22,6 +22,10 @@ export interface MusicTabEvents {
 // The stylesheet gives the songs in order the band colours song-0 to song-5, and the seventh song the first again.
 const songColour = (song: number) => `song-${song % 6}`;
 
+// The selected song; until the tab shows several songs as selected, a selection of several shows its first.
+const selectedSong = (selection: MusicSelection | undefined) =>
+  selection?.kind === 'song' ? selection.song : selection?.kind === 'songs' ? selection.songs[0] : -1;
+
 // The label of a tile states each flag of its pattern as a fact.
 const FLAGS: readonly { flag: 'loopStart' | 'loopEnd' | 'stop'; fact: StringKey }[] = [
   { flag: 'loopStart', fact: 'loopStartFact' },
@@ -148,7 +152,7 @@ export class MusicTab {
   }
 
   private showSelection(sound: SoundAnalysis): void {
-    const selection = this.input?.state.selection, selected = selection?.kind === 'song' ? selection.song : -1;
+    const selection = this.input?.state.selection, selected = selectedSong(selection);
     this.chips.forEach((chip, k) => chip.setAttribute('aria-pressed', String(k === selected)));
     this.moreChip.setAttribute('aria-pressed', String(selected >= this.shown));
     this.moreItems.forEach((item, i) => item.setAttribute('aria-checked', String(this.shown + i === selected)));
@@ -202,7 +206,7 @@ export class MusicTab {
     event.preventDefault();
     const selection = input.state.selection;
     if (selection?.kind !== 'pattern') {
-      this.events.select({ kind: 'pattern', pattern: selection ? input.sound.songs[selection.song].first : 0 });
+      this.events.select({ kind: 'pattern', pattern: selection ? input.sound.songs[selectedSong(selection)].first : 0 });
       return;
     }
     const next = this.slots.step(selection.pattern, step);

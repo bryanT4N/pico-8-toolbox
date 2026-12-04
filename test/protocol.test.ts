@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { isRevealTarget } from '../src/view/protocol';
+import { isRevealTarget, musicSelection } from '../src/view/protocol';
 
 describe('reveal targets', () => {
   it('accepts a sprite 0–255, an sfx 0–63, and a song or a pattern 0–63', () => {
@@ -20,5 +20,14 @@ describe('reveal targets', () => {
       { tab: 'map', sprite: 1 }, { tab: 'label' }, { tab: 'toString', toString: 1 }, { sfx: 3 }, null, undefined, 3, 'sfx', [],
     ];
     assert.deepEqual(bad.map(isRevealTarget), bad.map(() => false));
+  });
+  it('takes a selection of two songs or more, sorted and without repeats, which is no reveal target', () => {
+    assert.deepEqual(musicSelection({ kind: 'songs', songs: [3, 1] }), { kind: 'songs', songs: [1, 3] });
+    const bad: unknown[] = [
+      { kind: 'songs', songs: [1] }, { kind: 'songs', songs: [] }, { kind: 'songs', songs: [2, 2] }, { kind: 'songs', songs: [1, 64] },
+      { kind: 'songs', songs: [1, 1.5] }, { kind: 'songs', songs: '1,3' }, { kind: 'songs', song: 1 },
+    ];
+    assert.deepEqual(bad.map(musicSelection), bad.map(() => undefined));
+    assert.equal(isRevealTarget({ tab: 'music', selection: { kind: 'songs', songs: [1, 3] } }), false);
   });
 });

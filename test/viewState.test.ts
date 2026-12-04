@@ -111,6 +111,7 @@ describe('selections the cart no longer has', () => {
     const music = (selection: ViewState['music']['selection']) => after('undecided', s => { s.music.selection = selection; }).music.selection;
     assert.deepStrictEqual([music({ kind: 'song', song: 2 }), music({ kind: 'song', song: 3 }), music({ kind: 'pattern', pattern: 63 })],
       [{ kind: 'song', song: 2 }, undefined, { kind: 'pattern', pattern: 63 }]);
+    assert.deepStrictEqual([music({ kind: 'songs', songs: [0, 2] }), music({ kind: 'songs', songs: [1, 3] })], [{ kind: 'songs', songs: [0, 2] }, undefined]);
   });
 
   it('drops a map selection that reaches past the last row of the map, 31, or 63 while the shared region is the map', () => {

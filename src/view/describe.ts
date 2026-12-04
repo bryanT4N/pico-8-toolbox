@@ -279,7 +279,12 @@ function describePattern(p: number, sound: SoundAnalysis, { memory, strings }: D
 export function describeMusic(selection: MusicSelection | undefined, input: DescribeInput): Info {
   const { sound } = input.analysis;
   if (!selection || !sound) return none(input.strings);
-  return selection.kind === 'song' ? describeSong(selection.song, sound, input) : describePattern(selection.pattern, sound, input);
+  switch (selection.kind) {
+    case 'song': return describeSong(selection.song, sound, input);
+    // Until the view words several songs, it shows the first.
+    case 'songs': return describeSong(selection.songs[0], sound, input);
+    case 'pattern': return describePattern(selection.pattern, sound, input);
+  }
 }
 
 // The label of a .p8 is 128 × 128, and the Label tab of a .p8.png shows the whole cart image.

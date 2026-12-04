@@ -6,9 +6,14 @@ export type TabId = 'sprites' | 'map' | 'sfx' | 'music' | 'label';
 // On the sprite sheet x and y count columns and rows of sprites, 0–15; on the map they count cells.
 export type Rect = { x: number; y: number; w: number; h: number };
 
-export type MusicSelection = { kind: 'song'; song: number } | { kind: 'pattern'; pattern: number };
+// songs is a selection of two songs or more, in ascending order.
+export type MusicSelection = { kind: 'song'; song: number } | { kind: 'pattern'; pattern: number } | { kind: 'songs'; songs: number[] };
 
 export type RevealTarget = { tab: 'sprites'; sprite: number } | { tab: 'sfx'; sfx: number } | { tab: 'music'; selection: MusicSelection };
+
+// What a sound operation reads its sfx or songs from, and what it selects when it is done; songs are indexes into the
+// analysis.
+export type SoundTarget = { tab: 'sfx'; sfx: number[] } | { tab: 'music'; selection: MusicSelection };
 
 export function isIndex(value: unknown, count: number): value is number {
   return Number.isInteger(value) && (value as number) >= 0 && (value as number) < count;
@@ -20,18 +25,25 @@ export function fields(value: unknown): Record<string, unknown> {
 
 // A command link and a saved view state can hold any value, so a selection from either is checked and copied.
 export function musicSelection(value: unknown): MusicSelection | undefined {
-  const { kind, song, pattern } = fields(value);
+  const { kind, song, pattern, songs } = fields(value);
   if (kind === 'song' && isIndex(song, 64)) return { kind, song };
   if (kind === 'pattern' && isIndex(pattern, 64)) return { kind, pattern };
+  if (kind === 'songs' && Array.isArray(songs) && songs.length >= 2 && songs.every(s => isIndex(s, 64)) && new Set(songs).size === songs.length) {
+    return { kind, songs: [...songs].sort((a, b) => a - b) };
+  }
   return undefined;
 }
 
+// A link reveals one song or one pattern, never several songs.
 export function isRevealTarget(value: unknown): value is RevealTarget {
   const target = fields(value);
   switch (target.tab) {
     case 'sprites': return isIndex(target.sprite, 256);
     case 'sfx': return isIndex(target.sfx, 64);
-    case 'music': return musicSelection(target.selection) !== undefined;
+    case 'music': {
+      const selection = musicSelection(target.selection);
+      return selection !== undefined && selection.kind !== 'songs';
+    }
     default: return false;
   }
 }

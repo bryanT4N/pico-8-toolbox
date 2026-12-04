@@ -32,8 +32,8 @@ function moveChannel(byte: number, index: number, sfx: ReadonlyMap<number, numbe
 }
 
 // A note with bit 15 plays the sfx that bits 6–8 number as an instrument, so an instrument can only be 0–7 (m3 §6);
-// every caller refuses a move that would take one out first.
-function moveInstruments(memory: Uint8Array, sfx: number, moves: ReadonlyMap<number, number>): void {
+// every caller keeps instruments there: a move that would take one out is refused first, and a paste places them there.
+export function moveInstruments(memory: Uint8Array, sfx: number, moves: ReadonlyMap<number, number>): void {
   for (let n = 0; n < 32; n++) {
     const at = sfxBase(sfx) + n * 2;
     const note = memory[at] | memory[at + 1] << 8;

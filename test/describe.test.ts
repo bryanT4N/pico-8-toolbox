@@ -132,6 +132,8 @@ describe('the info bar', () => {
       [text('patterns 8–11, then back to 8'), text('channels 0–3'), text('channel 3 muted in 8–9')], [list('SFX {0}', sfx('10–13'))]));
     is(describeMusic({ kind: 'song', song: 1 }, design), item('Song at pattern 4', 'music(4)',
       [text('pattern 4, then stops'), text('channel 0 only')], [list('SFX {0}', sfx('14'))]));
+    // Until the view words several songs, a selection of them shows the first.
+    assert.deepStrictEqual(describeMusic({ kind: 'songs', songs: [1, 2] }, design), describeMusic({ kind: 'song', song: 1 }, design));
     is(describeMusic({ kind: 'song', song: 0 }, design), item('Song at pattern 0', 'music(0)',
       [text('patterns 0–3, then back to 0'), text('channels 0–3'), text('channel 3 muted in 0–1')], [list('instruments SFX {0}', sfx('6')), list('SFX {0}', sfx('8–11'))]));
   });

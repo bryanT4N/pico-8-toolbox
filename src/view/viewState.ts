@@ -173,6 +173,7 @@ export function openTarget(state: ViewState, target: InfoTarget | RevealTarget):
 export function dropStaleSelections(state: ViewState, { graphics, sound }: CartAnalysis, shared: SharedRegion): void {
   const { sprites, map, music } = state;
   if (music.selection?.kind === 'song' && sound && music.selection.song >= sound.songs.length) music.selection = undefined;
+  if (music.selection?.kind === 'songs' && sound && music.selection.songs.some(song => song >= sound.songs.length)) music.selection = undefined;
   if (map.selection && graphics && map.selection.y + map.selection.h > graphics.mapRows) map.selection = undefined;
   if (shared !== 'map') return;
   if (sprites.selection && sprites.selection.y + sprites.selection.h > FIRST_SHARED_SPRITE >> 4) sprites.selection = undefined;
