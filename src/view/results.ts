@@ -350,6 +350,8 @@ function refusedWords(id: number, action: Action, refusal: Refusal, strings: Res
     case 'staleCode': return only(cant(format(strings.codeNotRead, fileName(refusal.file))));
     // Whatever was asked, the edit of the cart is what failed.
     case 'notApplied': return only(format(strings.cantChange, strings.notApplied));
+    case 'changedMeanwhile': return only(format(strings.cantChange, format(strings.changedMeanwhile, fileName(refusal.file))));
+    case 'fileUnavailable': return only(format(strings.cantChange, format(strings.fileUnavailable, fileName(refusal.file))));
   }
 }
 

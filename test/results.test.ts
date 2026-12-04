@@ -573,6 +573,15 @@ describe('the words of results', () => {
         refusal: { kind: 'notApplied' }, action: 'paste',
         en: alone('Can\'t change the cart: VS Code did not apply the edit'), zh: alone('无法修改卡带：VS Code 未应用此修改'),
       },
+      {
+        refusal: { kind: 'changedMeanwhile', file: 'file:///carts/main%20loop.lua' }, action: 'move',
+        en: alone('Can\'t change the cart: main loop.lua changed while the edit was being prepared'),
+        zh: alone('无法修改卡带：main loop.lua 在准备修改期间已被更改'),
+      },
+      {
+        refusal: { kind: 'fileUnavailable', file: 'file:///carts/lib.lua' }, action: 'move',
+        en: alone('Can\'t change the cart: lib.lua could not be opened'), zh: alone('无法修改卡带：未能打开 lib.lua'),
+      },
     ];
     for (const { refusal, action, en: english, zh: chinese } of rows) {
       const r = word({ kind: 'refused', tab: 'music', action, refusal });

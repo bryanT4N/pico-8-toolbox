@@ -4,8 +4,8 @@ export interface Replacement { uri: vscode.Uri; range: vscode.Range; text: strin
 
 // inverse[i] puts back the original text of the range that replacement i replaced, and its range is where the new text
 // of that replacement lies. versions holds each document's version right after the edit, by uri string, or NaN where
-// the text after the edit is not the text the edit made, as when VS Code changed a line break in it, which leaves
-// nothing that Undo can put back.
+// the text is not the one the edit made, because another change came before applyEdit resolved; the inverse ranges
+// would then point at other text, so Undo has nothing to put back.
 export interface AppliedEdit { inverse: Replacement[]; versions: Map<string, number> }
 
 // The offset where each line of a text starts, with lines broken as VS Code breaks them.
@@ -23,12 +23,12 @@ function positionIn(starts: readonly number[], offset: number): vscode.Position 
 
 // Applies the replacements as one WorkspaceEdit, which VS Code undoes as one step (design 6.1), and keeps what undoes
 // it. Every document of the edit must be open at the version that expected gives, which its ranges were made for;
-// nothing awaits between that check and the edit, so that no change can come between them. 'changed': a document is
-// not, and nothing was applied. undefined: VS Code did not apply the edit. Replacements of one document must not
-// overlap. Offsets and texts come from each document itself, and the inverse is worked out on the text that the edit
-// makes, so that a later change cannot move its ranges.
+// nothing awaits between that check and the edit, so that no change can come between them. changed: the uri of a
+// document that is not, and nothing was applied. undefined: VS Code did not apply the edit. Replacements of one document
+// must not overlap. Offsets and texts come from each document itself, and the inverse is worked out on the text that
+// the edit makes, so that a later change cannot move its ranges.
 export async function applyReplacements(replacements: readonly Replacement[], expected: ReadonlyMap<string, number>):
-  Promise<AppliedEdit | 'changed' | undefined> {
+  Promise<AppliedEdit | { changed: string } | undefined> {
   type Span = { index: number; start: number; end: number; text: string };
   const documents = new Map<string, { document: vscode.TextDocument; text: string; spans: Span[] }>();
   for (const [index, { uri, range, text }] of replacements.entries()) {
@@ -36,7 +36,7 @@ export async function applyReplacements(replacements: readonly Replacement[], ex
     let entry = documents.get(key);
     if (entry === undefined) {
       const document = vscode.workspace.textDocuments.find(open => open.uri.toString() === key);
-      if (document === undefined || document.version !== expected.get(key)) return 'changed';
+      if (document === undefined || document.version !== expected.get(key)) return { changed: key };
       documents.set(key, entry = { document, text: document.getText(), spans: [] });
     }
     entry.spans.push({ index, start: entry.document.offsetAt(range.start), end: entry.document.offsetAt(range.end), text });

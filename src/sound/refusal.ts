@@ -17,4 +17,6 @@ export type Refusal =
   | { kind: 'soundUnreadable' }
   | { kind: 'slides' }                                                   // writer, Call 26
   | { kind: 'staleCode'; file: string }                                  // Call 18
-  | { kind: 'notApplied' };                                              // VS Code refused the WorkspaceEdit
+  | { kind: 'notApplied' }                                               // VS Code refused the WorkspaceEdit
+  | { kind: 'changedMeanwhile'; file: string }                           // a document kept changing before the edit
+  | { kind: 'fileUnavailable'; file: string };                           // a code file of the edit could not be opened

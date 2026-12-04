@@ -203,6 +203,8 @@ export function resultStrings() {
     slidesBack: vscode.l10n.t('PICO-8 would then take the slides off the silent notes of this old cart'),
     codeNotRead: vscode.l10n.t('PICO-8-LS has not read the latest text of {0}'),
     notApplied: vscode.l10n.t('VS Code did not apply the edit'),
+    changedMeanwhile: vscode.l10n.t('{0} changed while the edit was being prepared'),
+    fileUnavailable: vscode.l10n.t('{0} could not be opened'),
     // Why a paste or a replace found no room, and the button that makes room for a paste.
     noRoomInstrument: vscode.l10n.t('No room for an instrument: 0–7 are all taken'),
     noRoomInstrumentReplace: vscode.l10n.t('Can\'t replace: no room for an instrument, 0–7 are all taken'),

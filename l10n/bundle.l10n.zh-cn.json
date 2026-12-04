@@ -280,5 +280,7 @@
   "Places in code that changed": "代码中修改的位置",
   "Places in code that use these SFX": "代码中使用这些音效的位置",
   "VS Code did not apply the edit": "VS Code 未应用此修改",
-  "Undid the change": "已撤销修改"
+  "Undid the change": "已撤销修改",
+  "{0} changed while the edit was being prepared": "{0} 在准备修改期间已被更改",
+  "{0} could not be opened": "未能打开 {0}"
 }

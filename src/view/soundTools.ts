@@ -52,6 +52,7 @@ type FreshAnswer = Exclude<CodeAnswer, { kind: 'stale' }>;
 
 const RETRY_MS = 100;
 const STALE_AFTER_MS = 1000;
+const MAX_RESTARTS = 3;
 
 // The file of the answer whose text PICO-8-LS read is not the text open now: a document open in another version, or one
 // with unsaved changes where PICO-8-LS read the file from the disk, or one closed since PICO-8-LS read it open (Call 18).
@@ -256,11 +257,16 @@ export class SoundTools implements vscode.Disposable {
   // with its own questions, the questions about code, and one edit of the rows that change and the literals. The code
   // files of the edit are opened before the last check, so that the ranges are made for the text of each open document
   // and nothing awaits between that check and the edit. A change of any of them while the operation waits starts it
-  // again, as the ranges would point at other text.
+  // again, as the ranges would point at other text, up to MAX_RESTARTS times; a text that keeps changing past them is
+  // refused, so that the operation neither asks its questions for ever nor holds up the view's other operations.
   private async edit(tab: 'sfx' | 'music', action: Action,
     plan: (cart: { text: string; memory: Uint8Array }, answer: FreshAnswer) => Promise<Planned>): Promise<{ id: number; refusal: Refusal } | undefined> {
     const document = this.source.document;
     if (document === undefined) return undefined;
+    const cart = document.uri.toString();
+    let restarts = 0;
+    // undefined: start again; else the refusal past the last restart.
+    const changedMeanwhile = (file: string) => (restarts++ < MAX_RESTARTS ? undefined : this.refuse(tab, 'change', { kind: 'changedMeanwhile', file }));
     for (;;) {
       const text = document.getText(), version = document.version;
       const read = readP8(text);
@@ -275,24 +281,57 @@ export class SoundTools implements vscode.Disposable {
       if (planned.renumbers && answer.kind === 'read' && !await this.confirmCode(answer.code, planned.edits)) return undefined;
       const write = writeSound(text, planned.next);
       if (write.kind === 'refused') return this.refuse(tab, 'change', { kind: 'slides' });
-      const files = [...new Set(planned.edits.map(edit => uriKey(edit.file)))].filter(file => file !== this.key);
-      for (const file of files) await vscode.workspace.openTextDocument(vscode.Uri.parse(file));
+      // A file that PICO-8-LS read open and that closed while the questions waited would open again at a new version,
+      // which could equal the one it read, so the answer is checked before the files open as well as after.
+      const before = answer.kind === 'read' ? staleFile(answer.code) : undefined;
+      if (before !== undefined) {
+        const refused = changedMeanwhile(before);
+        if (refused !== undefined) return refused;
+        continue;
+      }
+      // Each code file is keyed by the uri of the document that VS Code opens for it, which can differ from the one that
+      // PICO-8-LS gave, as in the case of its letters.
+      const opened = new Map<string, vscode.TextDocument>();
+      for (const file of new Set(planned.edits.map(edit => uriKey(edit.file)))) {
+        if (file === cart) continue;
+        try {
+          opened.set(file, await vscode.workspace.openTextDocument(vscode.Uri.parse(file)));
+        } catch {
+          return this.refuse(tab, 'change', { kind: 'fileUnavailable', file });
+        }
+      }
 
       // From here to the edit nothing awaits.
       if (this.disposed) return undefined;
-      if (document.version !== version || (answer.kind === 'read' && staleFile(answer.code) !== undefined)) continue;
-      const expected = new Map([[this.key, version]]);
-      for (const file of files) expected.set(file, vscode.workspace.textDocuments.find(open => open.uri.toString() === file)?.version ?? NaN);
+      const after = answer.kind === 'read' ? staleFile(answer.code) : undefined;
+      if (after !== undefined) {
+        const refused = changedMeanwhile(after);
+        if (refused !== undefined) return refused;
+        continue;
+      }
+      const uriOf = (file: string) => opened.get(uriKey(file))?.uri ?? document.uri;
+      // The cart is expected at the version read at the start, so that a change while the operation waited shows here.
+      const expected = new Map([[cart, version], ...[...opened.values()].map((open): [string, number] => [open.uri.toString(), open.version])]);
       const id = nextId();
       const result = wordResult(id, planned.outcome, resultStrings());
       const replacements = [
         ...write.edits.map(edit => ({ uri: document.uri, range: new vscode.Range(document.positionAt(edit.start), document.positionAt(edit.end)), text: edit.text })),
-        ...planned.edits.map(edit => ({ uri: vscode.Uri.parse(edit.file), range: lsRange(edit.range), text: edit.text })),
+        ...planned.edits.map(edit => ({ uri: uriOf(edit.file), range: lsRange(edit.range), text: edit.text })),
       ];
       let changed: Places['places'] = [];
+      // With nothing to write, the result still describes the text that the operation read.
+      if (replacements.length === 0 && document.version !== version) {
+        const refused = changedMeanwhile(cart);
+        if (refused !== undefined) return refused;
+        continue;
+      }
       if (replacements.length > 0) {
         const applied = await applyReplacements(replacements, expected);
-        if (applied === 'changed') continue;
+        if (applied !== undefined && 'changed' in applied) {
+          const refused = changedMeanwhile(applied.changed);
+          if (refused !== undefined) return refused;
+          continue;
+        }
         // As for a file that cannot be written; the result says so, and Undo keeps the edit before.
         if (applied === undefined) return this.refuse(tab, 'change', { kind: 'notApplied' });
         // Undo's result shows where this one does, as a song pasted on the SFX tab shows on Music.
@@ -456,17 +495,18 @@ export class SoundTools implements vscode.Disposable {
     });
   }
 
-  // Undo applies only while the documents are as the edit left them (Call 21). Its result takes the place of the result
-  // of the operation, which the cart no longer holds; one that VS Code does not apply leaves Undo as it was.
+  // Undo applies only while the documents are as the edit left them (Call 21): applyReplacements checks each against
+  // the version it had right after the edit. Its result takes the place of the result of the operation, which the cart
+  // no longer holds; one that VS Code does not apply leaves Undo as it was.
   private async undo(id: number): Promise<void> {
     const last = this.last;
-    if (last?.id !== id || !stillApplied(last.edit)) {
+    if (last?.id !== id) {
       this.post({ type: 'undoable', id: this.undoable() });
       return;
     }
     this.last = undefined;
     const undone = await applyReplacements(last.edit.inverse, last.edit.versions);
-    if (undone === undefined || undone === 'changed') {
+    if (undone === undefined || 'changed' in undone) {
       this.last = last;
       if (undone === undefined) this.refuse(last.tab, 'change', { kind: 'notApplied' });
       else this.post({ type: 'undoable', id: this.undoable() });
@@ -512,7 +552,10 @@ export class SoundTools implements vscode.Disposable {
     try {
       await openCart(cart, CART_VIEW);
     } catch (error) {
+      // No view was shown to take the paste, even where a hidden panel of the cart is left.
+      this.deps.panels.takePendingPaste(key);
       report(error);
+      return;
     }
     // VS Code shows the view's panel when it opens one, and a paste left with no view would go to one opened later.
     if (this.deps.panels.panels(key).length === 0) this.deps.panels.takePendingPaste(key);

@@ -137,8 +137,11 @@ function world() {
 type View = ReturnType<typeof open>;
 
 // Opens a cart view of the text on a fake panel that records what the host posts, with the text as an open document for
-// a .p8, and sends ready from the webview. A .p8.png has no document, and loads the cart of the text.
-function open(deps: CartViewDeps, uri: StubUri, text: string, format: CartSource['format'] = 'p8') {
+// a .p8, and sends ready from the webview. A .p8.png has no document, and loads the cart of the text. visible: false
+// gives a panel in the background; load replaces the loading of the cart.
+interface ViewOptions { format?: CartSource['format']; visible?: boolean; load?: CartSource['load'] }
+function open(deps: CartViewDeps, uri: StubUri, text: string, options: ViewOptions = {}) {
+  const format = options.format ?? 'p8';
   const document = textDocument(uri, text);
   if (format === 'p8') host.documents.push(document);
   const receive = new EventEmitter<ViewMessage>();
@@ -149,7 +152,7 @@ function open(deps: CartViewDeps, uri: StubUri, text: string, format: CartSource
   const posted: HostMessage[] = [];
   const panel = {
     active: true,
-    visible: true,
+    visible: options.visible ?? true,
     reveal: () => undefined,
     webview: {
       options: {},
@@ -162,9 +165,10 @@ function open(deps: CartViewDeps, uri: StubUri, text: string, format: CartSource
     onDidDispose: disposed.event,
     onDidChangeViewState: viewState.event,
   };
+  const load = options.load ?? (async () => loadP8(document));
   const source: CartSource = format === 'p8'
-    ? { uri: uri as unknown as vscode.Uri, format, document: document as unknown as vscode.TextDocument, load: async () => loadP8(document), onDidChange: changed.event }
-    : { uri: uri as unknown as vscode.Uri, format, load: async () => loadP8(document), onDidChange: changed.event };
+    ? { uri: uri as unknown as vscode.Uri, format, document: document as unknown as vscode.TextDocument, load, onDidChange: changed.event }
+    : { uri: uri as unknown as vscode.Uri, format, load, onDidChange: changed.event };
   showCartView(panel as unknown as vscode.WebviewPanel, source, deps);
   receive.fire({ type: 'ready' });
   const tools = () => deps.panels.soundTools(uri.toString()) ?? assert.fail('no sound tools for ' + uri.path);
@@ -191,6 +195,18 @@ function soundRowLines(text: string): Set<number> {
 
 describe('the sound tools in the host', () => {
   afterEach(resetHost);
+  // An operation that fails unexpectedly is logged and changes nothing, so every test that sees nothing happen must also
+  // see nothing logged; the one test that makes an operation fail empties the log itself.
+  let logged: unknown[][] = [];
+  const consoleError = console.error;
+  beforeEach(() => {
+    logged = [];
+    console.error = (...args: unknown[]) => { logged.push(args); };
+  });
+  afterEach(() => {
+    console.error = consoleError;
+    assert.deepStrictEqual(logged.map(args => args.map(String).join(' ')), []);
+  });
 
   it('copies a song in one view and pastes it in another, as one edit of the target\'s rows that Undo reverses', async () => {
     const { deps } = world();
@@ -569,6 +585,17 @@ describe('the sound tools in the host', () => {
     deps.panels.pasteWhenReady(C.toString(), clip!);
     c.close();
     assert.equal(deps.panels.takePendingPaste(C.toString()), undefined);
+
+    // A view of the cart in the background stays when VS Code fails to show it, and gets no paste later.
+    const hidden = open(deps, C, GUARDED, { visible: false });
+    await flush();
+    host.commandError = new Error('no editor');
+    await a.act({ type: 'copyToCart', target: SONG_0 });
+    assert.deepStrictEqual([deps.panels.takePendingPaste(C.toString()), logged.map(args => String(args[1]))], [undefined, ['Error: no editor']]);
+    logged = [];
+    hidden.receive.fire({ type: 'ready' });
+    await delay(50);
+    assert.deepStrictEqual(results(hidden.posted), []);
   });
 
   it('starts again when the cart changes while a code file of the edit opens', async () => {
@@ -659,28 +686,82 @@ describe('the sound tools in the host', () => {
     assert.deepStrictEqual([host.notifications, host.workspaceEdits.length, b.document.getText()], [[], 0, text]);
   });
 
-  it('logs an operation that fails, without a rejection that nothing handles, and leaves the cart as it was', async () => {
-    // PICO-8-LS names lib.lua, which the disk no longer has, so that opening it fails.
+  it('logs an operation that fails unexpectedly, without a rejection that nothing handles, and leaves the cart as it was', async () => {
+    // The cart cannot be read when the copy asks for it.
+    const { deps } = world();
+    const b = open(deps, B, GUARDED, { load: async () => { throw new Error('disk gone'); } });
+    await flush();
+    const rejected: unknown[] = [];
+    const reject = (reason: unknown) => { rejected.push(reason); };
+    process.on('unhandledRejection', reject);
+    try {
+      b.receive.fire({ type: 'copySound', target: SONG_0 });
+      await waitFor(() => (logged.length > 0 ? true : undefined));
+      await flush();
+    } finally {
+      process.off('unhandledRejection', reject);
+    }
+    assert.deepStrictEqual([logged.length, String(logged[0][1]), rejected], [1, 'Error: disk gone', []]);
+    assert.deepStrictEqual([host.workspaceEdits.length, results(b.posted), host.clipboard, b.document.getText()], [0, [], [], GUARDED]);
+    logged = [];
+  });
+
+  it('refuses an edit whose code file cannot be opened', async () => {
+    // PICO-8-LS names lib.lua, which the disk no longer has.
     const text = target(...SWAP_SOUND, ['#include lib.lua']);
     installLs(lsApi({ cartCode: async () => answer([B, LIB], literalCalls(LIB, 'sfx(9)\n')) }));
     const { deps } = world();
     const b = open(deps, B, text);
     await flush();
-    const logged: unknown[][] = [], rejected: unknown[] = [];
-    const log = console.error;
-    const reject = (reason: unknown) => { rejected.push(reason); };
-    console.error = (...args: unknown[]) => { logged.push(args); };
-    process.on('unhandledRejection', reject);
-    try {
-      b.receive.fire({ type: 'moveSfx', sfx: [9], to: 4 });
-      await waitFor(() => (logged.length > 0 ? true : undefined));
-      await flush();
-    } finally {
-      console.error = log;
-      process.off('unhandledRejection', reject);
-    }
-    assert.deepStrictEqual([logged.length, String(logged[0][1]), rejected], [1, 'Error: no document file:///carts/lib.lua', []]);
-    assert.deepStrictEqual([host.workspaceEdits.length, results(b.posted), b.document.getText()], [0, [], text]);
+    await b.act({ type: 'moveSfx', sfx: [9], to: 4 });
+    const refused = lastResult(b.posted)!;
+    assert.deepStrictEqual([lines(refused), refused.outcome, refused.tab], [['Can\'t change the cart: lib.lua could not be opened', '', ''], 'refused', 'sfx']);
+    assert.deepStrictEqual([host.workspaceEdits.length, b.document.getText()], [0, text]);
+  });
+
+  it('refuses an operation whose text keeps changing while it waits, after three restarts', async () => {
+    const text = target({ 9: note('18') }, { 0: '04 09424344' }, ['sfx(9)']);
+    const { deps } = world();
+    const b = open(deps, B, text);
+    await flush();
+    // Each time the question is open, a line of code goes in before the rows.
+    let asked = 0;
+    host.answer = (message, items) => {
+      if (message === 'SFX 9 is still in use. Clear it?') {
+        asked++;
+        const edit = new vscode.WorkspaceEdit();
+        edit.replace(B as unknown as vscode.Uri, new vscode.Range(3, 0, 3, 0), '-- typed\r\n');
+        void vscode.workspace.applyEdit(edit);
+      }
+      return items[0];
+    };
+    await b.act({ type: 'clearSfx', sfx: [9] });
+    assert.equal(asked, 4);
+    assert.deepStrictEqual(lines(lastResult(b.posted)!), ['Can\'t change the cart: b.p8 changed while the edit was being prepared', '', '']);
+    assert.deepStrictEqual([host.workspaceEdits.length, b.document.getText()], [4, text.replace('__lua__\r\n', '__lua__\r\n' + '-- typed\r\n'.repeat(4))]);
+  });
+
+  it('leaves nothing to undo when another change comes before the edit is done', async () => {
+    const { deps } = world();
+    await copySong(deps);
+    const b = open(deps, B, GUARDED);
+    await flush();
+    // Another extension changes the cart as soon as the paste's edit lands, before VS Code answers.
+    let once = true;
+    host.changed.event(event => {
+      if (!once || event.document !== b.document) return;
+      once = false;
+      const edit = new vscode.WorkspaceEdit();
+      edit.replace(B as unknown as vscode.Uri, new vscode.Range(2, 7, 2, 7), '\r\n-- more');
+      void vscode.workspace.applyEdit(edit);
+    });
+    await b.act({ type: 'paste', tab: 'music', replace: false });
+    const pasted = lastResult(b.posted)!;
+    assert.deepStrictEqual([pasted.summary, pasted.undo, undoables(b.posted).at(-1)], ['Pasted the song', true, null]);
+    const text = b.document.getText();
+    assert.ok(text.includes('__lua__\r\n-- more\r\n') && text !== GUARDED);
+    await b.act({ type: 'undo', id: pasted.id });
+    assert.deepStrictEqual([b.document.getText(), host.workspaceEdits.length, undoables(b.posted).at(-1)], [text, 2, null]);
   });
 
   it('asks first about code read in part and then about files that other carts include', async () => {
@@ -813,7 +894,7 @@ describe('the sound tools in the host', () => {
   it('copies from a .p8.png and refuses nothing else there', async () => {
     const image = stubUri('/carts/a.p8.png');
     const { deps } = world();
-    const a = open(deps, image, SOURCE, 'p8png');
+    const a = open(deps, image, SOURCE, { format: 'p8png' });
     await flush();
     await a.act({ type: 'copySound', target: SONG_0 });
     assert.deepStrictEqual(lines(lastResult(a.posted)!)[0], 'Copied the song at pattern 0');
