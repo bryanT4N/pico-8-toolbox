@@ -262,5 +262,21 @@
   "the longest run is pattern {0}": "最长的连续空模式为 {0}",
   "No room: the new song needs {0} more pattern after pattern {1}": "无法替换：模式 {1} 之后需要 {0} 个空模式",
   "No room: no free pattern": "无法粘贴：无空模式",
-  "No room: no free pattern from pattern {0}": "无法粘贴：自模式 {0} 起无空模式"
+  "No room: no free pattern from pattern {0}": "无法粘贴：自模式 {0} 起无空模式",
+  "SFX {0} is still in use. Clear it?": "音效 {0} 仍在使用。是否清空？",
+  "SFX {0} are still in use. Clear them?": "音效 {0} 仍在使用。是否清空？",
+  "Select the SFX to clear with the song": "选择要随歌曲一并清空的音效",
+  "These files are also included by other carts: {0}. Change their calls too?": "以下文件还被其他卡带包含：{0}。是否一并修改其中的调用？",
+  "Change": "修改",
+  "PICO-8-LS could not read all of the code ({0}). Calls it could not read will not change. Continue?": "语言服务器未能读取全部代码（{0}），其中未读取的调用不会修改。是否继续？",
+  "{0}, line {1}": "{0} 第 {1} 行",
+  "Continue": "继续",
+  "If this cart is open in PICO-8, load it there again. Saving it from PICO-8 would overwrite this change.": "若此卡带已在 PICO-8 中打开，须在 PICO-8 中重新 load，否则在 PICO-8 中保存将覆盖此修改。",
+  "Don't Show Again": "不再提示",
+  "Clear": "清空",
+  "Select the cart to copy to": "选择要复制到的卡带",
+  "Browse…": "浏览…",
+  "Copy to This Cart": "复制到此卡带",
+  "Places in code that changed": "代码中修改的位置",
+  "Places in code that use these SFX": "代码中使用这些音效的位置"
 }

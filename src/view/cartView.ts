@@ -9,7 +9,10 @@ import { cartViewHtml } from './html';
 import { CartPanels } from './panels';
 import { HostMessage, ViewMessage, WebviewStrings } from './protocol';
 import { RecentCarts } from './recent';
+import type { ReloadNotice } from './reloadNotice';
 import { SharedRegionStore } from './sharedRegion';
+import type { SoundClipboard } from './soundClipboard';
+import { SoundTools } from './soundTools';
 import { readErrorMessage, unreadableNotice, webviewStrings } from './strings';
 import { buildViewData } from './viewData';
 
@@ -36,6 +39,7 @@ function within(promise: Promise<void>, ms: number): Promise<void> {
 export interface CartSource {
   uri: vscode.Uri;
   format: 'p8' | 'p8png';
+  document?: vscode.TextDocument;
   load(): Promise<LoadedCart>;
   readonly onDidChange: vscode.Event<void>;
 }
@@ -46,6 +50,8 @@ export interface CartViewDeps {
   shared: SharedRegionStore;
   recent: RecentCarts;
   actions: Pick<Pico8Actions, 'run'>;
+  clipboard: SoundClipboard;
+  notice: ReloadNotice;
 }
 
 // Shows the text of a .p8 in the group that has it open, else beside, with the selection in the middle of the view. A
@@ -85,6 +91,12 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
   let asked = 0;
   let decision: Promise<void> = Promise.resolve();
   const post = (message: HostMessage) => void webview.postMessage(message);
+  // The sound tools finish an operation after waits and questions, by when the view may have closed.
+  const tools = new SoundTools(source, deps, message => { if (!disposed) post(message); });
+  // What a paste would place, as the system clipboard holds it now (Call 23).
+  const postClipboard = () => {
+    if (ready) void deps.clipboard.summary().then(holds => { if (!disposed) post({ type: 'clipboard', holds }); });
+  };
 
   const hostMessage = async (strings: WebviewStrings): Promise<HostMessage> => {
     const loaded = await source.load();
@@ -116,11 +128,18 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
     }
     if (disposed || request !== latest) return;
     post(reply);
+    // A change of the cart can leave Undo nothing to undo (Call 21).
+    if (reply.type === 'show') post({ type: 'undoable', id: tools.undoable() });
     // The first reply posted after a ready answers it, even when it comes from a later load.
     if (!answeringReady) return;
     answeringReady = false;
     const target = deps.panels.takePendingReveal(key);
-    if (target && reply.type === 'show') post({ type: 'reveal', target });
+    const clip = deps.panels.takePendingPaste(key);
+    if (reply.type !== 'show') return;
+    if (target) post({ type: 'reveal', target });
+    postClipboard();
+    // The paste of Copy to Another Cart, whose result this view shows (design 2.8).
+    if (clip) void tools.pasteClip(clip);
   };
 
   // The files of the code after the cart, which the view follows as they are saved, and the file of each #include that
@@ -149,6 +168,9 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
 
   const subscriptions = [
     deps.panels.register(key, panel),
+    deps.panels.registerSound(key, tools),
+    tools,
+    deps.clipboard.onDidChange(postClipboard),
     deps.panels.onDidRefresh(refreshed => { if (refreshed === key) void send(); }),
     source.onDidChange(() => {
       void send();
@@ -185,9 +207,16 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
         case 'openAsText':
           if (source.format === 'p8') void vscode.commands.executeCommand('vscode.openWith', source.uri, 'default');
           break;
+        default:
+          void tools.handle(message);
       }
     }),
-    panel.onDidChangeViewState(() => { if (panel.active) deps.recent.touch(source.uri.fsPath); }),
+    // Another program can have changed the system clipboard while the view was in the background.
+    panel.onDidChangeViewState(() => {
+      if (!panel.active) return;
+      deps.recent.touch(source.uri.fsPath);
+      postClipboard();
+    }),
   ];
   panel.onDidDispose(() => {
     disposed = true;

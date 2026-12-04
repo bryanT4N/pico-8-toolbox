@@ -106,6 +106,12 @@ async function pico8Ls(): Promise<Pico8LsApi | undefined> {
   }
 }
 
+// Whether VS Code gives the extension at all, installed and enabled; a result offers to install PICO-8-LS only when it
+// does not, since installing helps nothing for one that is there and gives no answer (Call 18).
+export async function lsPresent(): Promise<boolean> {
+  return vscode.extensions.getExtension(PICO8_LS) !== undefined;
+}
+
 const WAIT_SHOWN_AFTER_MS = 500;
 
 // PICO-8-LS answers once it has scanned the workspace, which takes seconds in a large one after VS Code starts. A command

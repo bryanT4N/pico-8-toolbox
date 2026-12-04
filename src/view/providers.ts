@@ -63,7 +63,7 @@ export class CartTextEditorProvider implements vscode.CustomTextEditorProvider {
       subscription.dispose();
       changed.dispose();
     });
-    showCartView(panel, { uri: document.uri, format: 'p8', load: async () => loadP8(document), onDidChange: changed.event }, this.deps);
+    showCartView(panel, { uri: document.uri, format: 'p8', document, load: async () => loadP8(document), onDidChange: changed.event }, this.deps);
   }
 }
 

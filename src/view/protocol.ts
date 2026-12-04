@@ -35,6 +35,23 @@ export function musicSelection(value: unknown): MusicSelection | undefined {
   return undefined;
 }
 
+// Sfx numbers from a message, at least one, in ascending order and each once.
+export function sfxNumbers(value: unknown): number[] | undefined {
+  if (!Array.isArray(value) || value.length === 0 || !value.every(sfx => isIndex(sfx, 64))) return undefined;
+  return [...new Set(value as number[])].sort((a, b) => a - b);
+}
+
+// A message can hold any value, so a target from one is checked and copied.
+export function soundTarget(value: unknown): SoundTarget | undefined {
+  const { tab, sfx, selection } = fields(value);
+  if (tab === 'sfx') {
+    const numbers = sfxNumbers(sfx);
+    return numbers === undefined ? undefined : { tab, sfx: numbers };
+  }
+  const music = tab === 'music' ? musicSelection(selection) : undefined;
+  return music === undefined ? undefined : { tab: 'music', selection: music };
+}
+
 // A link reveals one song or one pattern, never several songs.
 export function isRevealTarget(value: unknown): value is RevealTarget {
   const target = fields(value);
@@ -215,17 +232,37 @@ export interface OperationResult {
   select?: SoundTarget | null;
 }
 
+// clipboard says what a paste would place, or null for nothing, as the host reads the line that a copy wrote to the
+// system clipboard. undoable is the id of the operation that Undo would undo, or null while none can be (design 6.2).
 export type HostMessage =
   | { type: 'show'; data: ViewData; strings: WebviewStrings }
   | { type: 'notCart'; message: string; format: ViewData['format']; strings: WebviewStrings }
   | { type: 'readError'; message: string; strings: WebviewStrings }
-  | { type: 'reveal'; target: RevealTarget };
+  | { type: 'reveal'; target: RevealTarget }
+  | { type: 'result'; result: OperationResult }
+  | { type: 'clipboard'; holds: Clip | null }
+  | { type: 'undoable'; id: number | null };
 
-// run, goToLine and openAsText come from the buttons of the empty label and of the notices; line counts from 1.
+// run, goToLine and openAsText come from the buttons of the empty label and of the notices; line counts from 1. The rest
+// come from the sound tabs, and the host answers each operation with a result. A paste with nothing selected places
+// what the clipboard holds where design 2.4 puts it, and tab is the tab it was asked on. Songs are indexes into the
+// analysis (Call 17). undo, fix and showPlaces name the operation of a result; installLs comes from its link.
 export type ViewMessage =
   | { type: 'ready' }
   | { type: 'setShared'; shared: SharedRegion }
   | { type: 'copy'; text: string }
   | { type: 'run' }
   | { type: 'goToLine'; line: number }
-  | { type: 'openAsText' };
+  | { type: 'openAsText' }
+  | { type: 'copySound'; target: SoundTarget }
+  | { type: 'paste'; tab: 'sfx' | 'music'; at?: SoundTarget; replace: boolean }
+  | { type: 'copyToCart'; target: SoundTarget }
+  | { type: 'moveSfx'; sfx: number[]; to: number }
+  | { type: 'moveSong'; song: number; to: number }
+  | { type: 'swapSong'; song: number; with: 'earlier' | 'later' }
+  | { type: 'clearSfx'; sfx: number[] }
+  | { type: 'deleteSong'; song: number }
+  | { type: 'undo'; id: number }
+  | { type: 'fix'; id: number }
+  | { type: 'showPlaces'; id: number }
+  | { type: 'installLs' };

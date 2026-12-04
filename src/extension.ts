@@ -8,17 +8,23 @@ import { CartViewDeps } from './view/cartView';
 import { CartPanels } from './view/panels';
 import { CART_IMAGE_VIEW, CART_VIEW, CartImageEditorProvider, CartTextEditorProvider } from './view/providers';
 import { RecentCarts } from './view/recent';
+import { ReloadNotice } from './view/reloadNotice';
 import { SharedRegionStore } from './view/sharedRegion';
+import { SoundClipboard } from './view/soundClipboard';
 
 export function activate(context: vscode.ExtensionContext): void {
   const panels = new CartPanels();
   const shared = new SharedRegionStore(context.workspaceState);
   const recent = new RecentCarts();
   const actions = new Pico8Actions();
-  const deps: CartViewDeps = { extensionUri: context.extensionUri, panels, shared, recent, actions };
+  const clipboard = new SoundClipboard();
+  // The notice's Don't Show Again holds for every workspace (design 6.2).
+  const notice = new ReloadNotice(context.globalState);
+  const deps: CartViewDeps = { extensionUri: context.extensionUri, panels, shared, recent, actions, clipboard, notice };
   context.subscriptions.push(
     panels,
     shared,
+    clipboard,
     shared.onDidChange(uri => panels.refresh(uri.toString())),
     vscode.window.registerCustomEditorProvider(CART_VIEW, new CartTextEditorProvider(deps)),
     vscode.window.registerCustomEditorProvider(CART_IMAGE_VIEW, new CartImageEditorProvider(deps), { supportsMultipleEditorsPerDocument: true }),

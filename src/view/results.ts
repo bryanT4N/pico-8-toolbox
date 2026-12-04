@@ -68,7 +68,7 @@ function groupItems(template: string, numbers: readonly number[], target: (first
 }
 
 // The name of a file from its URI, which vscode.Uri.toString() writes with escapes.
-function fileName(uri: string): string {
+export function fileName(uri: string): string {
   const name = uri.slice(uri.lastIndexOf('/') + 1);
   try {
     return decodeURIComponent(name);
