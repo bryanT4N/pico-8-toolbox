@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { isRevealTarget } from '../src/view/protocol';
+import { isRevealTarget, isVersion, musicSelection } from '../src/view/protocol';
 
 describe('reveal targets', () => {
   it('accepts a sprite 0–255, an sfx 0–63, and a song or a pattern 0–63', () => {
@@ -20,5 +20,19 @@ describe('reveal targets', () => {
       { tab: 'map', sprite: 1 }, { tab: 'label' }, { tab: 'toString', toString: 1 }, { sfx: 3 }, null, undefined, 3, 'sfx', [],
     ];
     assert.deepEqual(bad.map(isRevealTarget), bad.map(() => false));
+  });
+  it('takes the version of a message that writes as a whole number from 0, the version of a cart without a document', () => {
+    const good: unknown[] = [0, 1, 42, 2 ** 31];
+    const bad: unknown[] = [-1, 1.5, '3', NaN, Infinity, null, undefined, [1], {}];
+    assert.deepEqual([good.map(isVersion), bad.map(isVersion)], [good.map(() => true), bad.map(() => false)]);
+  });
+  it('takes a selection of two songs or more, sorted and without repeats, which is no reveal target', () => {
+    assert.deepEqual(musicSelection({ kind: 'songs', songs: [3, 1] }), { kind: 'songs', songs: [1, 3] });
+    const bad: unknown[] = [
+      { kind: 'songs', songs: [1] }, { kind: 'songs', songs: [] }, { kind: 'songs', songs: [2, 2] }, { kind: 'songs', songs: [1, 64] },
+      { kind: 'songs', songs: [1, 1.5] }, { kind: 'songs', songs: '1,3' }, { kind: 'songs', song: 1 },
+    ];
+    assert.deepEqual(bad.map(musicSelection), bad.map(() => undefined));
+    assert.equal(isRevealTarget({ tab: 'music', selection: { kind: 'songs', songs: [1, 3] } }), false);
   });
 });

@@ -35,4 +35,10 @@ describe('runtime strings', () => {
     const used = (key: string) => texts.some(text => new RegExp(`\\bstrings\\.${key}\\b`).test(text));
     assert.deepEqual(Object.keys(webviewStrings()).filter(key => !used(key)), []);
   });
+  it('gives formal Chinese for the words the user named', () => {
+    assert.equal(bundleZh['Song at pattern {0}'], '起始于模式 {0} 的歌曲');
+    assert.equal(bundleZh['Songs'], '歌曲');
+    assert.equal(bundleZh['No selection'], '未选择');
+    assert.equal(bundleZh['instruments SFX {0}'], '以音效 {0} 为乐器');
+  });
 });

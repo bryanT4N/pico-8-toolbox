@@ -84,3 +84,10 @@ export function detectSongs(memory: Uint8Array): Song[] {
 export function songIndexOf(songs: readonly Song[], pattern: number): number {
   return songs.findIndex(s => s.first <= pattern && pattern <= s.last);
 }
+
+// A free pattern on the cart alone: exactly 41 42 43 44, whose flag bits are therefore clear, outside every song's
+// range, even a default row that a loop jumps over (Call 3 without its literals, design 3.2). A song move checks this
+// alone; freePatterns adds the music literals.
+export function freeOnCart(memory: Uint8Array, songs: readonly Song[], pattern: number): boolean {
+  return isDefaultPattern(memory, pattern) && songIndexOf(songs, pattern) < 0;
+}

@@ -5,8 +5,8 @@ import { analyzeCart } from '../src/analysis/usage';
 import type { InfoTarget } from '../src/view/describe';
 import type { Rect, RevealTarget } from '../src/view/protocol';
 import {
-  clampCell, cornersRect, defaultViewState, dropStaleSelections, growSelection, moveSelection, openTarget, parseViewState, rectCorners,
-  selectionCorners, spriteBound, tabCounts, ViewState,
+  clampCell, clickSfx, cornersRect, defaultViewState, dropStaleSelections, growSelection, moveSelection, openTarget, parseViewState, rectCorners,
+  selectedSfx, selectedSongs, selectionCorners, selectSfx, spriteBound, tabCounts, toggleSong, ViewState,
 } from '../src/view/viewState';
 import { designCart } from './helpers';
 
@@ -74,6 +74,94 @@ describe('saved view state', () => {
   });
 });
 
+describe('a selection of sfx', () => {
+  const sfxState = (change: (sfx: ViewState['sfx']) => void) => {
+    const sfx = defaultViewState().sfx;
+    change(sfx);
+    return sfx;
+  };
+
+  it('keeps a run from where it started to its end and picked sfx in order, which Ctrl+click toggles down to one sfx and none', () => {
+    assert.deepStrictEqual(sfxState(s => selectSfx(s, [6, 4, 5])), { filter: 'all', selection: 4, end: 6 });
+    assert.deepStrictEqual(sfxState(s => selectSfx(s, [9, 3, 5, 3])), { filter: 'all', selection: 3, picked: [3, 5, 9] });
+    assert.deepStrictEqual(sfxState(s => selectSfx(s, [7])), { filter: 'all', selection: 7 });
+    assert.deepStrictEqual(sfxState(s => selectSfx(s, [])), { filter: 'all' });
+    assert.deepStrictEqual([selectedSfx({ filter: 'all', selection: 6, end: 4 }), selectedSfx({ filter: 'all', selection: 5, picked: [3, 5, 9] }),
+      selectedSfx({ filter: 'all', selection: 7 }), selectedSfx({ filter: 'all' })], [[4, 5, 6], [3, 5, 9], [7], []]);
+
+    // Shift+click with nothing selected selects the one sfx, and then runs from it; Ctrl+click adds and takes out, and the
+    // sfx clicked last, while it stays picked, is where a Shift+click runs from.
+    const sfx = defaultViewState().sfx;
+    const steps: [number, 'one' | 'extend' | 'toggle', ViewState['sfx']][] = [
+      [4, 'extend', { filter: 'all', selection: 4 }],
+      [6, 'extend', { filter: 'all', selection: 4, end: 6 }],
+      [9, 'toggle', { filter: 'all', selection: 9, picked: [4, 5, 6, 9] }],
+      [5, 'toggle', { filter: 'all', selection: 4, picked: [4, 6, 9] }],
+      [11, 'extend', { filter: 'all', selection: 4, end: 11 }],
+      [5, 'toggle', { filter: 'all', selection: 4, picked: [4, 6, 7, 8, 9, 10, 11] }],
+      [12, 'one', { filter: 'all', selection: 12 }],
+      [14, 'toggle', { filter: 'all', selection: 14, picked: [12, 14] }],
+      [13, 'toggle', { filter: 'all', selection: 12, end: 14 }],
+      [12, 'toggle', { filter: 'all', selection: 13, end: 14 }],
+      [14, 'toggle', { filter: 'all', selection: 13 }],
+      [13, 'toggle', { filter: 'all' }],
+    ];
+    for (const [n, how, after] of steps) {
+      clickSfx(sfx, n, how);
+      assert.deepStrictEqual(sfx, after, `${how} ${n}`);
+    }
+
+    // A saved run or set of picked sfx comes back as it was saved, and one that is damaged as the one sfx.
+    const saved = (value: unknown) => parseViewState({ sfx: value }).sfx;
+    assert.deepStrictEqual([saved({ selection: 9, end: 4 }), saved({ selection: 5, picked: [9, 3, 5] })],
+      [{ filter: 'all', selection: 9, end: 4 }, { filter: 'all', selection: 5, picked: [3, 5, 9] }]);
+    assert.deepStrictEqual([saved({ selection: 9, end: 64 }), saved({ selection: 5, picked: [5] }), saved({ selection: 5, picked: [5, 5] }),
+      saved({ selection: 5, picked: [5, 70] }), saved({ end: 4, picked: [3, 5] })],
+    [{ filter: 'all', selection: 9 }, { filter: 'all', selection: 5 }, { filter: 'all', selection: 5 }, { filter: 'all', selection: 5 }, { filter: 'all' }]);
+  });
+
+  it('keeps the picked sfx and the run that the analysis has, and drops the numbers past it', () => {
+    const kept = (sfx: ViewState['sfx']) => {
+      const state = stateWith(s => { s.sfx = sfx; });
+      dropStaleSelections(state, analyzeCart(designCart(), 'undecided'), 'undecided');
+      return state.sfx;
+    };
+    assert.deepStrictEqual(kept({ filter: 'all', selection: 9, picked: [3, 9, 40] }), { filter: 'all', selection: 9, picked: [3, 9, 40] });
+    assert.deepStrictEqual(kept({ filter: 'all', selection: 9, picked: [3, 9, 70, 80] }), { filter: 'all', selection: 9, picked: [3, 9] });
+    assert.deepStrictEqual(kept({ filter: 'all', selection: 70, picked: [3, 9, 70] }), { filter: 'all', selection: 3, picked: [3, 9] });
+    assert.deepStrictEqual(kept({ filter: 'all', selection: 9, picked: [9, 70] }), { filter: 'all', selection: 9 });
+    assert.deepStrictEqual(kept({ filter: 'all', selection: 60, end: 70 }), { filter: 'all', selection: 60, end: 63 });
+    assert.deepStrictEqual(kept({ filter: 'music', selection: 64 }), { filter: 'music' });
+    assert.deepStrictEqual(kept({ filter: 'all', selection: 63 }), { filter: 'all', selection: 63 });
+  });
+});
+
+describe('a selection of songs', () => {
+  it('adds a song with Ctrl+click or takes it out, with a selected pattern standing for its song, down to one song and none', () => {
+    // designCart has songs at patterns 0–3, 4 and 8–11.
+    const { songs } = analyzeCart(designCart(), 'undecided').sound!;
+    const music: ViewState['music'] = { selection: { kind: 'pattern', pattern: 9 } };
+    const steps: [number, ViewState['music']['selection']][] = [
+      [0, { kind: 'songs', songs: [0, 2] }],
+      [1, { kind: 'songs', songs: [0, 1, 2] }],
+      [0, { kind: 'songs', songs: [1, 2] }],
+      [2, { kind: 'song', song: 1 }],
+      [1, undefined],
+      [2, { kind: 'song', song: 2 }],
+    ];
+    for (const [song, after] of steps) {
+      toggleSong(music, song, songs);
+      assert.deepStrictEqual(music.selection, after, `toggle ${song}`);
+    }
+    // A pattern of no song stands for nothing.
+    const free: ViewState['music'] = { selection: { kind: 'pattern', pattern: 30 } };
+    toggleSong(free, 1, songs);
+    assert.deepStrictEqual(free.selection, { kind: 'song', song: 1 });
+    assert.deepStrictEqual([selectedSongs({ kind: 'song', song: 2 }), selectedSongs({ kind: 'songs', songs: [0, 2] }), selectedSongs({ kind: 'pattern', pattern: 9 }),
+      selectedSongs(undefined)], [[2], [0, 2], [], []]);
+  });
+});
+
 describe('a target of a link or of a hover in code', () => {
   const selected = () => stateWith(state => {
     state.sprites.selection = { x: 0, y: 0, w: 2, h: 2 };
@@ -111,6 +199,7 @@ describe('selections the cart no longer has', () => {
     const music = (selection: ViewState['music']['selection']) => after('undecided', s => { s.music.selection = selection; }).music.selection;
     assert.deepStrictEqual([music({ kind: 'song', song: 2 }), music({ kind: 'song', song: 3 }), music({ kind: 'pattern', pattern: 63 })],
       [{ kind: 'song', song: 2 }, undefined, { kind: 'pattern', pattern: 63 }]);
+    assert.deepStrictEqual([music({ kind: 'songs', songs: [0, 2] }), music({ kind: 'songs', songs: [1, 3] })], [{ kind: 'songs', songs: [0, 2] }, undefined]);
   });
 
   it('drops a map selection that reaches past the last row of the map, 31, or 63 while the shared region is the map', () => {

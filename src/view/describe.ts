@@ -1,15 +1,17 @@
 import type { SharedRegion } from '../cart/cart';
 import type { CartAnalysis, GraphicsAnalysis, SfxState, SfxUsage, SoundAnalysis } from '../analysis/usage';
-import type { MusicSelection, Rect, StringKey, WebviewStrings } from './protocol';
+import { isPlaceholder } from '../analysis/usage';
+import type { MusicSelection, OperationResult, Rect, StringKey, WebviewStrings } from './protocol';
 import { blankSprite, FIRST_SHARED_SPRITE, mapTile, spriteFlags } from '../cart/memory';
 import { isEmptySfx, sfxHeader, sfxLoop } from '../analysis/sfx';
 import { channelOn, channelSfx, isDefaultPattern, patternAt, Song, songIndexOf } from '../analysis/music';
 
-// A link to the map opens it with every cell of the sprite highlighted.
+// A link to the map opens it with every cell of the sprite highlighted. A link to an sfx with all selects the whole group
+// that it is part of, such as the new sfx of a paste or the sfx that nothing uses.
 export type InfoTarget =
   | { tab: 'sprites'; sprite: number }
   | { tab: 'map'; highlight: number }
-  | { tab: 'sfx'; sfx: number }
+  | { tab: 'sfx'; sfx: number; all?: number[] }
   | { tab: 'music'; selection: MusicSelection };
 
 // A number, or a run of consecutive numbers written 'a–b', that links to its first item. template, if any, puts words
@@ -17,20 +19,26 @@ export type InfoTarget =
 export interface ListItem { text: string; target: InfoTarget; template?: string }
 
 // A list holds its items, joined by listSeparator, at {0} of its template. A highlight part is the map's toggle for the
-// cells that use the same sprite.
+// cells that use the same sprite. A code part of a result is a link that lists the places in code that operation id
+// changed or that play what it replaced, a fix part of a refused result the button that makes room and then does
+// operation id (design 2.7), and an install part the link that installs PICO-8-LS (design 5).
 export type InfoPart =
   | { kind: 'text'; text: string }
   | { kind: 'flags'; text: string; flags: number[] }
   | { kind: 'state'; state: SfxState; text: string }
   | { kind: 'link'; text: string; target: InfoTarget }
   | { kind: 'list'; template: string; items: ListItem[] }
-  | { kind: 'highlight'; text: string; on: boolean };
+  | { kind: 'highlight'; text: string; on: boolean }
+  | { kind: 'code'; text: string; id: number }
+  | { kind: 'fix'; text: string; id: number }
+  | { kind: 'install'; text: string };
 
 // An item fills the three lines of the info bar: its title and call, its properties, and its relations with the actions
-// that apply to it. A none fills only the first line.
+// that apply to it. A none fills only the first line. A result of an operation fills them until it is dismissed.
 export type Info =
   | { kind: 'none'; text: string }
-  | { kind: 'item'; title: string; code?: string; properties: InfoPart[]; relations: InfoPart[] };
+  | { kind: 'item'; title: string; code?: string; properties: InfoPart[]; relations: InfoPart[] }
+  | { kind: 'result'; result: OperationResult };
 
 export interface DescribeInput { memory: Uint8Array; analysis: CartAnalysis; shared: SharedRegion; strings: WebviewStrings }
 
@@ -55,7 +63,7 @@ function runs(numbers: readonly number[]): [number, number][] {
   return found;
 }
 
-const runText = ([first, last]: [number, number]) => (first === last ? String(first) : `${first}–${last}`);
+export const runText = ([first, last]: [number, number]) => (first === last ? String(first) : `${first}–${last}`);
 
 export function ranges(numbers: readonly number[], separator: string): string {
   return runs(numbers).map(runText).join(separator);
@@ -65,13 +73,17 @@ export function listItems(numbers: readonly number[], target: (first: number) =>
   return runs(numbers).map(run => ({ text: runText(run), target: target(run[0]) }));
 }
 
-// The words of a part, as the tooltip of a cut line and a hover in code give them.
-export function partText(part: InfoPart, strings: WebviewStrings): string {
+// The words of a part, as the tooltip of a cut line and a hover in code give them. The strings of the view and those of
+// a result each hold the separator of list items.
+export function partText(part: InfoPart, strings: Pick<WebviewStrings, 'listSeparator'>): string {
   switch (part.kind) {
     case 'text':
     case 'state':
     case 'link':
     case 'highlight':
+    case 'code':
+    case 'fix':
+    case 'install':
       return part.text;
     case 'flags':
       return `${part.text} ${part.flags.join(strings.listSeparator)}`;
@@ -81,15 +93,27 @@ export function partText(part: InfoPart, strings: WebviewStrings): string {
 }
 
 const STATE_TEXT: Record<SfxState, StringKey> = { empty: 'stateEmpty', music: 'stateMusic', instrument: 'stateInstrument', unused: 'stateUnused' };
+// The states in the order of the filter chips of the SFX tab, and the words for a count of sfx in one.
+const STATE_ORDER: readonly SfxState[] = ['music', 'instrument', 'unused', 'empty'];
+const stateCount = (state: SfxState, count: number, strings: WebviewStrings) =>
+  format({ music: strings.countMusic, instrument: strings.countInstrument, unused: strings.countUnused, empty: strings.countEmpty }[state], count);
 
 const none = (strings: WebviewStrings): Info => ({ kind: 'none', text: strings.noSelection });
-const text = (value: string): InfoPart => ({ kind: 'text', text: value });
+export const text = (value: string): InfoPart => ({ kind: 'text', text: value });
 const link = (value: string, target: InfoTarget): InfoPart => ({ kind: 'link', text: value, target });
 const sfxTarget = (sfx: number): InfoTarget => ({ tab: 'sfx', sfx });
 const patternTarget = (pattern: number): InfoTarget => ({ tab: 'music', selection: { kind: 'pattern', pattern } });
 
+// The songs that hold any of the patterns, as one selection of a song or several, or none where no pattern lies in a
+// song: a selection holds no run of patterns, so a group of them selects its songs (Call 25).
+export function songsTarget(songs: readonly Song[], patterns: readonly number[]): InfoTarget | undefined {
+  const indexes = [...new Set(patterns.map(p => songIndexOf(songs, p)).filter(index => index >= 0))].sort((a, b) => a - b);
+  if (indexes.length === 0) return undefined;
+  return { tab: 'music', selection: indexes.length === 1 ? { kind: 'song', song: indexes[0] } : { kind: 'songs', songs: indexes } };
+}
+
 // A list of numbers as runs of links, or no part for no numbers.
-function list(template: string, numbers: readonly number[], target: (first: number) => InfoTarget): InfoPart[] {
+export function list(template: string, numbers: readonly number[], target: (first: number) => InfoTarget): InfoPart[] {
   return numbers.length > 0 ? [{ kind: 'list', template, items: listItems(numbers, target) }] : [];
 }
 
@@ -101,6 +125,9 @@ function flagList(memory: Uint8Array, sprite: number): number[] {
 function flagsPart(flags: number[], strings: WebviewStrings): InfoPart {
   return flags.length > 0 ? { kind: 'flags', text: strings.flagsText, flags } : text(strings.noFlags);
 }
+
+// The template of the sfx that a song or a pattern plays, with the list of them at {0}.
+const usesSfx = (strings: WebviewStrings) => format(strings.usesSfx, strings.tabSfx, '{0}');
 
 // The words for n patterns, with the list of them at {0}.
 const patternsTemplate = (n: number, strings: WebviewStrings) => (n === 1 ? strings.patternOne : strings.patternMany);
@@ -189,13 +216,19 @@ function sfxChannels(memory: Uint8Array, sfx: number, usage: SfxUsage): { channe
   return { channels: [...channels], muted: [...muted] };
 }
 
+// A note's instrument number has 3 bits, so only sfx 0–7 can be instruments (m3 §6): outside 0–7 the waveform flag makes
+// no instrument, and the view names the flag itself.
+export function waveformName(sfx: number, strings: WebviewStrings): string {
+  return sfx < 8 ? strings.waveformInstrument : strings.waveformFlag;
+}
+
 function headerParts(memory: Uint8Array, sfx: number, strings: WebviewStrings): InfoPart[] {
   const header = sfxHeader(memory, sfx);
   const loop = sfxLoop(header);
   const parts = [text(format(strings.speed, header.speed))];
   if (loop.kind === 'loop') parts.push(text(format(strings.loopRange, loop.start, loop.end)));
   if (loop.kind === 'length') parts.push(text(format(strings.lengthNotes, loop.notes)));
-  if (header.waveform) parts.push(text(strings.waveformInstrument));
+  if (header.waveform) parts.push(text(waveformName(sfx, strings)));
   return parts;
 }
 
@@ -206,16 +239,49 @@ export function describeSfx(sfx: number | undefined, input: DescribeInput): Info
   const { channels, muted } = sfxChannels(memory, sfx, usage);
   const properties: InfoPart[] = [{ kind: 'state', state: usage.state, text: strings[STATE_TEXT[usage.state]] }];
   if (!isEmptySfx(memory, sfx)) properties.push(...headerParts(memory, sfx, strings));
-  const channelsText = format(channels.length === 1 ? strings.channelOne : strings.channelMany, ranges(channels, strings.listSeparator));
+  const onChannels = format(channels.length === 1 ? strings.patternsChannelOne : strings.patternsChannelMany,
+    patternsTemplate(usage.patterns.length, strings), ranges(channels, strings.listSeparator));
   // Here and for a song the instruments come first on line 3: they are at most SFX 0–7, so a line cut at its end loses only
   // the end of a longer list.
   const relations = [
     ...list(strings.instrumentsList, usage.instruments, sfxTarget),
-    ...list(format(strings.pair, patternsTemplate(usage.patterns.length, strings), channelsText), usage.patterns, patternTarget),
+    ...list(onChannels, usage.patterns, patternTarget),
     ...list(strings.instrumentOf, usage.usedAsInstrumentBy, sfxTarget),
     ...list(format(strings.mutedIn, patternsTemplate(muted.length, strings)), muted, patternTarget),
   ];
   return { kind: 'item', title: format(strings.sfx, sfx), code: `sfx(${sfx})`, properties, relations };
+}
+
+// Sfx as a title or a menu's Paste names them: one by its number, a run by its first and last, and others by their count
+// (design 7.2).
+export function sfxTitle(sfx: readonly number[], strings: Pick<WebviewStrings, 'sfx' | 'sfxRange' | 'sfxCount'>): string {
+  const numbers = [...new Set(sfx)].sort((a, b) => a - b);
+  const first = numbers[0], last = numbers[numbers.length - 1];
+  if (numbers.length === 1) return format(strings.sfx, first);
+  return last - first + 1 === numbers.length ? format(strings.sfxRange, first, last) : format(strings.sfxCount, numbers.length);
+}
+
+// Several sfx have no call (design 7.2). The title names them as a run where they are one, and else counts them; line 2
+// counts them by state, in the order of the filter chips; line 3 merges their relations: the instruments they play, the
+// patterns that hold any of them on a channel on or off, and the sfx that play any of them as an instrument.
+export function describeSfxSet(selected: readonly number[], input: DescribeInput): Info {
+  const { analysis: { sound }, strings } = input;
+  const numbers = [...new Set(selected)].sort((a, b) => a - b);
+  if (numbers.length <= 1 || !sound) return describeSfx(numbers[0], input);
+  const title = sfxTitle(numbers, strings);
+  const usages = numbers.map(n => sound.sfx[n]);
+  const properties = STATE_ORDER.flatMap((state): InfoPart[] => {
+    const count = usages.filter(usage => usage.state === state).length;
+    return count > 0 ? [{ kind: 'state', state, text: stateCount(state, count, strings) }] : [];
+  });
+  const merged = (pick: (usage: SfxUsage) => number[]) => [...new Set(usages.flatMap(pick))];
+  const patterns = merged(usage => [...usage.patterns, ...usage.mutedPatterns]);
+  const relations = [
+    ...list(strings.instrumentsList, merged(usage => usage.instruments), sfxTarget),
+    ...list(format(strings.appearsIn, patternsTemplate(patterns.length, strings)), patterns, patternTarget),
+    ...list(strings.instrumentOf, merged(usage => usage.usedAsInstrumentBy), sfxTarget),
+  ];
+  return { kind: 'item', title, properties, relations };
 }
 
 export function songChannels(memory: Uint8Array, song: Song): { on: number[]; muted: { channel: number; patterns: number[] }[] } {
@@ -234,6 +300,7 @@ export function songChannels(memory: Uint8Array, song: Song): { on: number[]; mu
 
 function describeSong(index: number, sound: SoundAnalysis, { memory, strings }: DescribeInput): Info {
   const song = sound.songs[index];
+  if (!song) return none(strings);
   const span = patternsText(Array.from({ length: song.last - song.first + 1 }, (_, i) => song.first + i), strings);
   const { on, muted } = songChannels(memory, song);
   const properties = [
@@ -241,8 +308,23 @@ function describeSong(index: number, sound: SoundAnalysis, { memory, strings }: 
     text(on.length === 1 ? format(strings.channelOnly, on[0]) : format(strings.channelMany, ranges(on, strings.listSeparator))),
     ...muted.map(({ channel, patterns }) => text(format(strings.channelMutedIn, channel, ranges(patterns, strings.listSeparator)))),
   ];
-  const relations = [...list(strings.instrumentsList, sound.songInstruments[index], sfxTarget), ...list(strings.sfxList, sound.songSfx[index], sfxTarget)];
+  const relations = [...list(strings.instrumentsList, sound.songInstruments[index], sfxTarget), ...list(usesSfx(strings), sound.songSfx[index], sfxTarget)];
   return { kind: 'item', title: format(strings.songAt, song.first), code: `music(${song.first})`, properties, relations };
+}
+
+// Songs that Ctrl+click selects together have no call: line 2 names their patterns, and line 3 merges their instruments
+// and their sfx. Songs past the analysis are left out, and one song left is described alone.
+function describeSongs(selected: readonly number[], sound: SoundAnalysis, input: DescribeInput): Info {
+  const { strings } = input;
+  const indexes = selected.filter(index => index < sound.songs.length);
+  if (indexes.length <= 1) return indexes.length === 1 ? describeSong(indexes[0], sound, input) : none(strings);
+  const patterns = indexes.flatMap(index => {
+    const { first, last } = sound.songs[index];
+    return Array.from({ length: last - first + 1 }, (_, i) => first + i);
+  });
+  const merged = (lists: number[][]) => [...new Set(indexes.flatMap(index => lists[index]))];
+  const relations = [...list(strings.instrumentsList, merged(sound.songInstruments), sfxTarget), ...list(usesSfx(strings), merged(sound.songSfx), sfxTarget)];
+  return { kind: 'item', title: format(strings.songCount, indexes.length), properties: [text(patternsText(patterns, strings))], relations };
 }
 
 // Each muted sfx names the channels that hold it, so it is an item of its own rather than part of a run.
@@ -255,13 +337,14 @@ function describePattern(p: number, sound: SoundAnalysis, { memory, strings }: D
   if (song >= 0) properties.push(link(format(strings.inSongAt, sound.songs[song].first), { tab: 'music', selection: { kind: 'song', song } }));
   const facts: [boolean, string][] = [[pattern.loopStart, strings.loopStartFact], [pattern.loopEnd, strings.loopEndFact], [pattern.stop, strings.stopFact]];
   for (const [set, fact] of facts) if (set) properties.push(text(fact));
-  const off = pattern.channels.flatMap((c, channel) => (channelOn(c) ? [] : [{ sfx: channelSfx(c), channel }]));
+  // A placeholder names no sfx, so only the other channels that are off hold one muted (design 3.1).
+  const off = pattern.channels.flatMap((c, channel) => (channelOn(c) || isPlaceholder(c, channel) ? [] : [{ sfx: channelSfx(c), channel }]));
   const muted = [...new Set(off.map(o => o.sfx))].sort((a, b) => a - b).map((sfx): ListItem => {
     const channels = off.filter(o => o.sfx === sfx).map(o => o.channel);
     const template = format(channels.length === 1 ? strings.mutedSfxChannel : strings.mutedSfxChannels, '{0}', ranges(channels, strings.listSeparator));
     return { text: String(sfx), target: sfxTarget(sfx), template };
   });
-  const relations = list(strings.sfxList, pattern.channels.filter(channelOn).map(channelSfx), sfxTarget);
+  const relations = list(usesSfx(strings), pattern.channels.filter(channelOn).map(channelSfx), sfxTarget);
   if (muted.length > 0) relations.push({ kind: 'list', template: strings.mutedSfx, items: muted });
   return { kind: 'item', title, code: `music(${p})`, properties, relations };
 }
@@ -269,7 +352,11 @@ function describePattern(p: number, sound: SoundAnalysis, { memory, strings }: D
 export function describeMusic(selection: MusicSelection | undefined, input: DescribeInput): Info {
   const { sound } = input.analysis;
   if (!selection || !sound) return none(input.strings);
-  return selection.kind === 'song' ? describeSong(selection.song, sound, input) : describePattern(selection.pattern, sound, input);
+  switch (selection.kind) {
+    case 'song': return describeSong(selection.song, sound, input);
+    case 'songs': return describeSongs(selection.songs, sound, input);
+    case 'pattern': return describePattern(selection.pattern, sound, input);
+  }
 }
 
 // The label of a .p8 is 128 × 128, and the Label tab of a .p8.png shows the whole cart image.

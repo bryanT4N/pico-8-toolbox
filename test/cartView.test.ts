@@ -1,6 +1,7 @@
 // The stub goes first, so that the glue below finds it in place of the vscode module.
 import {
-  disk, EventEmitter, host, installLs, Range, resetHost, StubDocument, stubUri, TabInputCustom, TabInputText, tabGroup, TextEditorRevealType, textDocument,
+  disk, EventEmitter, host, installLs, memento, Range, resetHost, StubDocument, stubUri, TabInputCustom, TabInputText, tabGroup, TextEditorRevealType,
+  textDocument,
 } from './vscodeStub';
 import * as assert from 'assert';
 import * as fs from 'fs';
@@ -14,7 +15,9 @@ import { CartPanels } from '../src/view/panels';
 import { HostMessage, RevealTarget, ViewMessage } from '../src/view/protocol';
 import { loadCart, loadP8 } from '../src/view/providers';
 import { RecentCarts } from '../src/view/recent';
+import { ReloadNotice } from '../src/view/reloadNotice';
 import { SharedRegionStore } from '../src/view/sharedRegion';
+import { SoundClipboard } from '../src/view/soundClipboard';
 import { basicCart, cartText, codeOf, delay, fixture, lsApi } from './helpers';
 
 const uri = stubUri('/carts/basic.p8') as unknown as vscode.Uri;
@@ -23,18 +26,6 @@ const KEY = 'pico-8-toolbox.sharedRegion:' + uri.toString();
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const cartLoad = async () => ({ kind: 'cart' as const, cart: basicCart() });
 const noActions: CartViewDeps['actions'] = { run: async () => undefined };
-
-function memento(values: Record<string, unknown> = {}, options: { failUpdate?: boolean } = {}) {
-  const stored = new Map(Object.entries(values));
-  const state = {
-    get: (key: string) => stored.get(key),
-    update: async (key: string, value: unknown) => {
-      if (options.failUpdate) throw new Error('storage full');
-      stored.set(key, value);
-    },
-  };
-  return { stored, state: state as unknown as vscode.Memento };
-}
 
 // Opens a cart view on a panel that records what the host posts and how often it is revealed, and sends ready from the
 // webview unless told not to. The view is of basic.p8, or of basic.p8.png when the format says so.
@@ -67,6 +58,8 @@ function open(load: CartSource['load'], state: vscode.Memento, options: OpenOpti
     shared: new SharedRegionStore(state),
     recent: new RecentCarts(),
     actions: options.actions ?? noActions,
+    clipboard: new SoundClipboard(),
+    notice: new ReloadNotice(memento().state),
   };
   const format = options.format ?? 'p8';
   const source: CartSource = { uri: format === 'p8' ? uri : imageUri, format, load, onDidChange: changed.event };
@@ -76,7 +69,10 @@ function open(load: CartSource['load'], state: vscode.Memento, options: OpenOpti
   return { posted, receive, panel, activate, change: () => changed.fire(), close: () => disposed.fire() };
 }
 
-const shown = (posted: HostMessage[]) => posted.map(m => (m.type === 'reveal' ? ['reveal', m.target] : [m.type]));
+// The messages that change what the view shows, without those of the sound tools, which say what a paste would place and
+// what Undo would undo.
+const views = (posted: HostMessage[]) => posted.filter(m => m.type !== 'clipboard' && m.type !== 'undoable');
+const shown = (posted: HostMessage[]) => views(posted).map(m => (m.type === 'reveal' ? ['reveal', m.target] : [m.type]));
 
 // The rejections that nothing handled while the steps ran, which VS Code would log as errors of the extension.
 async function unhandledDuring(steps: () => void): Promise<unknown[]> {
@@ -141,7 +137,7 @@ describe('cart view host', () => {
       [['notCart', 'This file is not a PICO-8 cart image: it does not read as a PNG image.', 'p8png']],
       [['notCart', 'This file is not a PICO-8 cart: its first line does not begin with "pico-8 cartridge".', 'p8']]]);
   });
-  it('ignores every message other than ready, setShared, copy, run, goToLine and openAsText', async () => {
+  it('ignores every message that neither the view nor its sound tools send', async () => {
     const { stored, state } = memento();
     const runs: unknown[] = [];
     const { posted, receive } = open(cartLoad, state, { actions: { run: async cart => { runs.push(cart); } } });
@@ -186,7 +182,7 @@ describe('cart view host', () => {
     await flush();
     receive.fire({ type: 'setShared', shared: 'map' });
     await flush();
-    assert.deepEqual(posted.map(m => m.type === 'show' ? m.data.shared : m.type), ['undecided', 'undecided']);
+    assert.deepEqual(views(posted).map(m => m.type === 'show' ? m.data.shared : m.type), ['undecided', 'undecided']);
   });
 });
 
@@ -236,14 +232,16 @@ describe('the shared memory from the code', () => {
     await flush();
     assert.deepEqual([last(), asked], ['map', 3]);
   });
-  it('asks PICO-8-LS nothing for a .p8.png, and decides nothing without PICO-8-LS', async () => {
+  it('asks PICO-8-LS nothing for a .p8.png, and decides nothing without PICO-8-LS; a cart without a document shows version 0', async () => {
     const without = open(cartLoad, memento().state);
     await flush();
     let asked = 0;
     installLs(lsApi({ cartCode: async () => { asked++; return codeOf([imageUri.toString()], [mapCall]); } }));
-    open(cartLoad, memento().state, { format: 'p8png' });
+    const image = open(cartLoad, memento().state, { format: 'p8png' });
     await flush();
     assert.deepEqual([sharedOf(without.posted), asked], [[['undecided', 'undecided', undefined]], 0]);
+    const versions = (posted: HostMessage[]) => posted.flatMap(m => (m.type === 'show' ? [m.version] : []));
+    assert.deepEqual([versions(without.posted), versions(image.posted)], [[0], [0]]);
   });
   it('waits for an answer that comes within 300 ms, and posts the first view once', async () => {
     installLs(lsApi({ cartCode: () => delay(100).then(() => codeOf([uri.toString()], [mapCall])) }));

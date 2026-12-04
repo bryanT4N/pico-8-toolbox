@@ -59,7 +59,7 @@ export type HoverPreview =
 // section that reads. The facts are the properties, then the relations, as the info bar shows them. A link of the bar
 // is plain text here, where the only link is Show in Cart View, and its highlight part is a button of the map, not a fact.
 function itemPreview(info: Info, png: Buffer | undefined, target: RevealTarget, strings: WebviewStrings): HoverPreview {
-  if (info.kind === 'none') throw new Error(`no item to preview: ${info.text}`);
+  if (info.kind !== 'item') throw new Error(`no item to preview: ${info.kind}`);
   const facts = [...info.properties, ...info.relations].filter(part => part.kind !== 'highlight').map(part => partText(part, strings));
   return { kind: 'item', title: info.title, png, facts, target };
 }

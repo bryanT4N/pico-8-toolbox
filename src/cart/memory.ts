@@ -9,6 +9,10 @@ export const SFX_SIZE = 68;
 // The sprites from this one to 255 share their memory with map rows 32–63.
 export const FIRST_SHARED_SPRITE = 128;
 
+// The address of the first byte of an sfx, and of a pattern.
+export const sfxBase = (sfx: number) => SFX + sfx * SFX_SIZE;
+export const patternBase = (pattern: number) => MUSIC + pattern * 4;
+
 // PICO-8 0.2.7 reads a missing music row as the pattern 41 42 43 44.
 // PICO-8 0.2.7 reads a missing sfx 0 row with the header 00 01 00 00 and any other missing sfx row with the
 // header 00 10 00 00. The header sits in bytes 64–67 of the sfx.

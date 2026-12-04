@@ -1,8 +1,10 @@
 import type { SharedRegion } from '../cart/cart';
+import type { Song } from '../analysis/music';
 import type { CartAnalysis, SfxState } from '../analysis/usage';
 import type { InfoTarget } from './describe';
 import type { MusicSelection, Rect, RevealTarget, TabId } from './protocol';
 import { blankSprite, FIRST_SHARED_SPRITE, spriteFlags } from '../cart/memory';
+import { songIndexOf } from '../analysis/music';
 import { fields, isIndex, musicSelection } from './protocol';
 import { MAP_LEVELS, MAX_ZOOM } from './zoom';
 
@@ -12,13 +14,16 @@ export type ZoomSetting = 'fit' | number;
 export type SfxFilter = 'all' | SfxState;
 
 // flag is the flag filter that Sprites and Map share. A map zoom is one of MAP_LEVELS, and null is the level nearest
-// 200 %. The scroll of the sprite sheet and of the label counts their pixels, and that of the map counts cells.
+// 200 %. The scroll of the sprite sheet and of the label counts their pixels, and that of the map counts cells. The
+// selected sfx run from selection, where a Shift+click or Shift with an arrow starts, to end, which they move; without
+// end the selection is the one sfx. picked, which Ctrl+click makes, holds two sfx or more in order and is then the
+// selection, with selection the one clicked last.
 export interface ViewState {
   tab: TabId;
   flag: number | null;
   sprites: { zoom: ZoomSetting; grid: boolean; selection?: Rect; scroll: { x: number; y: number } };
   map: { zoom: number | null; grid: boolean; selection?: Rect; highlight: number | null; scroll: { x: number; y: number } };
-  sfx: { filter: SfxFilter; selection?: number };
+  sfx: { filter: SfxFilter; selection?: number; end?: number; picked?: number[] };
   music: { selection?: MusicSelection };
   label: { zoom: ZoomSetting; scroll: { x: number; y: number } };
 }
@@ -84,13 +89,80 @@ export function parseViewState(saved: unknown): ViewState {
   parsed.map.scroll = scrollOffset(map.scroll);
 
   if (isOneOf(SFX_FILTERS, sfx.filter)) parsed.sfx.filter = sfx.filter;
-  if (isIndex(sfx.selection, 64)) parsed.sfx.selection = sfx.selection;
+  if (isIndex(sfx.selection, 64)) {
+    parsed.sfx.selection = sfx.selection;
+    const picked = sfx.picked;
+    if (Array.isArray(picked) && picked.length >= 2 && picked.every(n => isIndex(n, 64)) && new Set(picked).size === picked.length && picked.includes(sfx.selection)) {
+      parsed.sfx.picked = [...picked].sort((a, b) => a - b);
+    } else if (isIndex(sfx.end, 64)) {
+      parsed.sfx.end = sfx.end;
+    }
+  }
   const selection = musicSelection(fields(state.music).selection);
   if (selection) parsed.music.selection = selection;
 
   if (isZoom(label.zoom)) parsed.label.zoom = label.zoom;
   parsed.label.scroll = scrollOffset(label.scroll);
   return parsed;
+}
+
+// The selected sfx in order: the picked ones, the run from selection to end, or the one.
+export function selectedSfx({ selection, end, picked }: ViewState['sfx']): number[] {
+  if (selection === undefined) return [];
+  if (picked) return [...picked];
+  const first = Math.min(selection, end ?? selection), last = Math.max(selection, end ?? selection);
+  return Array.from({ length: last - first + 1 }, (_, i) => first + i);
+}
+
+// Selects sfx given in any order: consecutive ones as a run from the first, which a Shift+click extends from there, and
+// others as picked; none selects nothing.
+export function selectSfx(sfx: ViewState['sfx'], numbers: readonly number[]): void {
+  const sorted = [...new Set(numbers)].sort((a, b) => a - b);
+  delete sfx.selection;
+  delete sfx.end;
+  delete sfx.picked;
+  if (sorted.length === 0) return;
+  sfx.selection = sorted[0];
+  if (sorted.length === 1) return;
+  if (sorted[sorted.length - 1] - sorted[0] + 1 === sorted.length) sfx.end = sorted[sorted.length - 1];
+  else sfx.picked = sorted;
+}
+
+// How a click or an arrow selects an sfx: alone, as the end of a run from where the selection started (Shift), or added
+// to the selection or taken out of it (Ctrl, ⌘ on macOS; design 7.2). With nothing selected, each selects the sfx alone.
+// An sfx added to picked ones is where a Shift+click then runs from.
+export type SfxClick = 'one' | 'extend' | 'toggle';
+
+export function clickSfx(sfx: ViewState['sfx'], n: number, how: SfxClick): void {
+  if (sfx.selection === undefined || how === 'one') {
+    selectSfx(sfx, [n]);
+  } else if (how === 'extend') {
+    delete sfx.picked;
+    if (n === sfx.selection) delete sfx.end;
+    else sfx.end = n;
+  } else {
+    const now = new Set(selectedSfx(sfx));
+    if (now.has(n)) now.delete(n);
+    else now.add(n);
+    selectSfx(sfx, [...now]);
+    if (sfx.picked && now.has(n)) sfx.selection = n;
+  }
+}
+
+// The songs that a selection names: one, several, or none for a pattern.
+export function selectedSongs(selection: MusicSelection | undefined): number[] {
+  return selection?.kind === 'song' ? [selection.song] : selection?.kind === 'songs' ? selection.songs : [];
+}
+
+// Ctrl+click on a song adds it to the selected songs or takes it out, and a selected pattern stands for its song (design
+// 7.2). Two songs or more are a selection of songs, one is a song, and none is no selection.
+export function toggleSong(music: ViewState['music'], song: number, songs: readonly Song[]): void {
+  const selection = music.selection;
+  const chosen = new Set(selection?.kind === 'pattern' ? [songIndexOf(songs, selection.pattern)].filter(k => k >= 0) : selectedSongs(selection));
+  if (chosen.has(song)) chosen.delete(song);
+  else chosen.add(song);
+  const list = [...chosen].sort((a, b) => a - b);
+  music.selection = list.length === 0 ? undefined : list.length === 1 ? { kind: 'song', song: list[0] } : { kind: 'songs', songs: list };
 }
 
 // The shared sprites are map rows 32–63 when the shared region is the map.
@@ -147,8 +219,8 @@ export function growSelection({ anchor, end }: Corners, step: Cell, bound: Bound
   return { anchor, end: clampCell({ x: end.x + step.x, y: end.y + step.y }, bound) };
 }
 
-// A link in the info bar or a hover in code opens the tab it names and selects its sprite, sfx, song or pattern there;
-// a link to the map highlights every cell of a sprite.
+// A link in the info bar or a hover in code opens the tab it names and selects its sprite, sfx, song or pattern there,
+// or the group of sfx that a link to one of them names; a link to the map highlights every cell of a sprite.
 export function openTarget(state: ViewState, target: InfoTarget | RevealTarget): void {
   state.tab = target.tab;
   switch (target.tab) {
@@ -159,7 +231,7 @@ export function openTarget(state: ViewState, target: InfoTarget | RevealTarget):
       state.map.highlight = target.highlight;
       break;
     case 'sfx':
-      state.sfx.selection = target.sfx;
+      selectSfx(state.sfx, 'all' in target && target.all ? target.all : [target.sfx]);
       break;
     case 'music':
       state.music.selection = target.selection;
@@ -168,11 +240,19 @@ export function openTarget(state: ViewState, target: InfoTarget | RevealTarget):
 }
 
 // A new shared region, from the setting or from the code, a shorter map or fewer songs can leave a saved selection on
-// something the cart no longer shows, and describe would read past the end of the analysis. A section that cannot be
-// read has no analysis to check its selections against, and keeps them.
+// something the cart no longer shows, and describe would read past the end of the analysis. The sfx are checked by the
+// same rule: of a selection of several, those the analysis has stay selected. A section that cannot be read has no
+// analysis to check its selections against, and keeps them.
 export function dropStaleSelections(state: ViewState, { graphics, sound }: CartAnalysis, shared: SharedRegion): void {
-  const { sprites, map, music } = state;
+  const { sprites, map, sfx, music } = state;
+  const selected = selectedSfx(sfx);
+  if (sound && selected.some(n => n >= sound.sfx.length)) {
+    const last = sfx.selection;
+    selectSfx(sfx, selected.filter(n => n < sound.sfx.length));
+    if (sfx.picked && last !== undefined && sfx.picked.includes(last)) sfx.selection = last;
+  }
   if (music.selection?.kind === 'song' && sound && music.selection.song >= sound.songs.length) music.selection = undefined;
+  if (music.selection?.kind === 'songs' && sound && music.selection.songs.some(song => song >= sound.songs.length)) music.selection = undefined;
   if (map.selection && graphics && map.selection.y + map.selection.h > graphics.mapRows) map.selection = undefined;
   if (shared !== 'map') return;
   if (sprites.selection && sprites.selection.y + sprites.selection.h > FIRST_SHARED_SPRITE >> 4) sprites.selection = undefined;

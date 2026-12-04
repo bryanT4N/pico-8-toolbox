@@ -36,7 +36,7 @@ describe('finding PICO-8', () => {
     assert.deepEqual(locatePico8('/Applications/PICO-8.app', 'darwin', '/Users/u', () => false), { kind: 'settingNotFile', path: '/Applications/PICO-8.app' });
   });
   it('knows that PICO-8 on Windows cannot open a path outside ASCII', () => {
-    assert.equal(pico8CanOpen('C:/Users/Leixuan Tan/game.p8', 'win32'), true);
+    assert.equal(pico8CanOpen('C:/Users/Some One/game.p8', 'win32'), true);
     assert.equal(pico8CanOpen('C:/游戏/game.p8', 'win32'), false);
     assert.equal(pico8CanOpen('/home/u/游戏/game.p8', 'linux'), true);
   });

@@ -1,4 +1,5 @@
 import Module = require('module');
+import type { Memento } from 'vscode';
 
 export class Disposable {
   constructor(private readonly callOnDispose: () => void) {}
@@ -21,8 +22,41 @@ export function stubUri(path: string, fsPath = path): StubUri {
   return { scheme: 'file', path, fsPath, toString: () => 'file://' + path };
 }
 
+export class Position {
+  constructor(readonly line: number, readonly character: number) {}
+}
+
+// As in VS Code, a range is made of four numbers or of two positions. Its start and end are getters, so that a test
+// compares it with the four numbers alone.
 export class Range {
-  constructor(readonly startLine: number, readonly startCharacter: number, readonly endLine: number, readonly endCharacter: number) {}
+  readonly startLine: number;
+  readonly startCharacter: number;
+  readonly endLine: number;
+  readonly endCharacter: number;
+  constructor(...args: [number, number, number, number] | [Position, Position]) {
+    const [startLine, startCharacter, endLine, endCharacter] = args.length === 4
+      ? args : [args[0].line, args[0].character, args[1].line, args[1].character];
+    this.startLine = startLine;
+    this.startCharacter = startCharacter;
+    this.endLine = endLine;
+    this.endCharacter = endCharacter;
+  }
+  get start(): Position { return new Position(this.startLine, this.startCharacter); }
+  get end(): Position { return new Position(this.endLine, this.endCharacter); }
+}
+
+// The replacements of an edit, by document in the order the edit first names each.
+export class WorkspaceEdit {
+  private readonly byUri = new Map<string, [StubUri, { range: Range; newText: string }[]]>();
+  replace(uri: StubUri, range: Range, newText: string): void {
+    const key = uri.toString();
+    const entry = this.byUri.get(key) ?? [uri, []];
+    entry[1].push({ range, newText });
+    this.byUri.set(key, entry);
+  }
+  entries(): [StubUri, { range: Range; newText: string }[]][] {
+    return [...this.byUri.values()];
+  }
 }
 
 export class MarkdownString {
@@ -46,20 +80,72 @@ export class TabInputCustom {
   constructor(readonly uri: StubUri, readonly viewType: string) {}
 }
 
-export interface StubDocument { uri: StubUri; getText(): string; isDirty?: boolean; save?(): Promise<boolean> }
-
-// A document of the text, with its lines as VS Code counts them: a text that ends in a line break has an empty last line.
-export function textDocument(uri: StubUri, text: string) {
-  const lines = text.split(/\r?\n/);
-  return {
-    uri,
-    getText: () => text,
-    lineCount: lines.length,
-    lineAt: (line: number) => ({ text: lines[line], range: new Range(line, 0, line, lines[line].length) }),
-  };
+// setText is how workspace.applyEdit changes a document that textDocument made.
+export interface StubDocument {
+  uri: StubUri; getText(): string; isDirty?: boolean; save?(): Promise<boolean>; version?: number; setText?(text: string): void;
 }
 
-export interface Notification { kind: 'information' | 'warning' | 'error'; message: string; modal: boolean; items: string[] }
+// A document of the text, with its lines as VS Code counts them: a text that ends in a line break has an empty last line.
+// Its version starts at 1, and each change of its text adds 1 and leaves it with unsaved changes.
+export function textDocument(uri: StubUri, initial: string) {
+  let text = initial;
+  // The offset where each line starts and where its text ends.
+  const lines = () => {
+    const found: { start: number; end: number }[] = [];
+    const breaks = /\r\n|\r|\n/g;
+    let start = 0;
+    for (let m = breaks.exec(text); m !== null; m = breaks.exec(text)) {
+      found.push({ start, end: m.index });
+      start = m.index + m[0].length;
+    }
+    found.push({ start, end: text.length });
+    return found;
+  };
+  const document = {
+    uri,
+    version: 1,
+    isDirty: false,
+    getText: () => text,
+    get lineCount() { return lines().length; },
+    lineAt: (line: number) => {
+      const { start, end } = lines()[line];
+      return { text: text.slice(start, end), range: new Range(line, 0, line, end - start) };
+    },
+    positionAt: (offset: number) => {
+      const at = Math.max(0, Math.min(offset, text.length));
+      const all = lines();
+      const line = all.findIndex((l, i) => i === all.length - 1 || at < all[i + 1].start);
+      return new Position(line, Math.min(at, all[line].end) - all[line].start);
+    },
+    offsetAt: (position: Position) => {
+      const all = lines();
+      const line = all[Math.max(0, Math.min(position.line, all.length - 1))];
+      return Math.min(line.start + position.character, line.end);
+    },
+    setText: (next: string) => {
+      text = next;
+      document.version++;
+      document.isDirty = true;
+    },
+  };
+  return document;
+}
+
+// A Memento that keeps its values in stored, and whose update can fail.
+export function memento(values: Record<string, unknown> = {}, options: { failUpdate?: boolean } = {}) {
+  const stored = new Map(Object.entries(values));
+  const state = {
+    get: (key: string) => stored.get(key),
+    update: async (key: string, value: unknown) => {
+      if (options.failUpdate) throw new Error('storage full');
+      stored.set(key, value);
+    },
+  };
+  return { stored, state: state as unknown as Memento };
+}
+
+// detail, the second text of a modal, is there only when the message has one.
+export interface Notification { kind: 'information' | 'warning' | 'error'; message: string; modal: boolean; items: string[]; detail?: string }
 
 export interface StubTabGroup { viewColumn: number; tabs: { input: unknown; group: StubTabGroup }[] }
 
@@ -104,7 +190,8 @@ export const host = {
   workspaceFolders: [] as string[],
   tabGroups: [] as StubTabGroup[],
   activeTab: undefined as unknown,
-  pick: (items: readonly unknown[]): unknown => undefined,
+  // The answer of a quick pick: an item, or the items picked of one with canPickMany.
+  pick: (items: readonly unknown[], options?: unknown): unknown => undefined,
   answer: (message: string, items: readonly string[]): string | undefined => undefined,
   openDialog: (options: unknown): unknown => undefined,
   saveDialog: (options: unknown): unknown => undefined,
@@ -113,6 +200,10 @@ export const host = {
   openError: undefined as Error | undefined,
   commandError: undefined as Error | undefined,
   executed: [] as unknown[][],
+  // What a command does besides being recorded, as vscode.openWith opens a view.
+  execute: (...args: unknown[]): void => undefined,
+  // What happens while workspace.openTextDocument reads a file, before it gives the document.
+  opening: (uri: StubUri): void => undefined,
   messages: [] as string[],
   notifications: [] as Notification[],
   dialogs: [] as { kind: 'open' | 'save'; options: any }[],
@@ -125,9 +216,18 @@ export const host = {
   commands: new Map<string, (...args: unknown[]) => unknown>(),
   hoverProviders: [] as { selector: unknown; provider: unknown }[],
   customEditors: [] as string[],
+  // The texts written to the system clipboard, and the text it holds, which a test can set as another program would.
   clipboard: [] as string[],
+  clipboardText: '',
+  // The files that workspace.findFiles gives.
+  files: [] as StubUri[],
+  // What workspace.applyEdit answers, and every edit it was given.
+  applyResult: true,
+  workspaceEdits: [] as WorkspaceEdit[],
   // workspace.onDidSaveTextDocument, which a test fires for a document that it saves.
   saved: new EventEmitter<StubDocument>(),
+  // workspace.onDidChangeTextDocument, which workspace.applyEdit fires.
+  changed: new EventEmitter<{ document: StubDocument; contentChanges: unknown[] }>(),
 };
 
 export function resetHost(): void {
@@ -146,6 +246,8 @@ export function resetHost(): void {
   host.openError = undefined;
   host.commandError = undefined;
   host.executed = [];
+  host.execute = () => undefined;
+  host.opening = () => undefined;
   host.messages = [];
   host.notifications = [];
   host.dialogs = [];
@@ -158,18 +260,55 @@ export function resetHost(): void {
   host.hoverProviders = [];
   host.customEditors = [];
   host.clipboard = [];
+  host.clipboardText = '';
+  host.files = [];
+  host.applyResult = true;
+  host.workspaceEdits = [];
   host.saved.dispose();
+  host.changed.dispose();
 }
 
 // A message can take an options object, such as { modal: true }, before its buttons.
 function notify(kind: Notification['kind']) {
   return async (message: string, ...rest: unknown[]) => {
-    const options = typeof rest[0] === 'object' && rest[0] !== null ? rest.shift() as { modal?: boolean } : {};
+    const options = typeof rest[0] === 'object' && rest[0] !== null ? rest.shift() as { modal?: boolean; detail?: string } : {};
     const items = rest as string[];
-    host.notifications.push({ kind, message, modal: options.modal === true, items });
+    host.notifications.push({ kind, message, modal: options.modal === true, items, ...(options.detail === undefined ? {} : { detail: options.detail }) });
     if (kind === 'information') host.messages.push(message);
     return host.answer(message, items);
   };
+}
+
+// The open document of the uri, else one opened from the disk. VS Code gives a file with mixed line breaks one kind, the
+// one that most of them are, as CRLF only when more than half hold a CR.
+function documentOf(uri: StubUri): StubDocument {
+  const open = host.documents.find(document => document.uri.toString() === uri.toString());
+  if (open) return open;
+  const bytes = disk.get(uri.toString());
+  if (!bytes) throw new Error('no document ' + uri.toString());
+  const text = new TextDecoder().decode(bytes);
+  const breaks = text.match(/\r\n|\r|\n/g) ?? [];
+  const eol = breaks.filter(b => b.includes('\r')).length > breaks.length / 2 ? '\r\n' : '\n';
+  const document = textDocument(uri, text.replace(/\r\n|\r|\n/g, eol));
+  host.documents.push(document);
+  return document;
+}
+
+// Applies the replacements of each document from its end, so that the offsets of the others hold, and opens a document
+// that is not open, as VS Code does.
+async function applyEdit(edit: WorkspaceEdit): Promise<boolean> {
+  host.workspaceEdits.push(edit);
+  if (!host.applyResult) return false;
+  for (const [uri, replacements] of edit.entries()) {
+    const open = documentOf(uri) as ReturnType<typeof textDocument>;
+    const spans = replacements.map(({ range, newText }) => ({ start: open.offsetAt(range.start), end: open.offsetAt(range.end), newText }))
+      .sort((a, b) => b.start - a.start || b.end - a.end);
+    let text = open.getText();
+    for (const { start, end, newText } of spans) text = text.slice(0, start) + newText + text.slice(end);
+    open.setText(text);
+    host.changed.fire({ document: open, contentChanges: spans });
+  }
+  return true;
 }
 
 const FILE = 1;
@@ -180,7 +319,9 @@ const vscode = {
   EventEmitter,
   Hover,
   MarkdownString,
+  Position,
   Range,
+  WorkspaceEdit,
   TabInputCustom,
   TabInputText,
   ViewColumn: { Beside: -2 },
@@ -200,7 +341,15 @@ const vscode = {
     },
   },
   l10n: { t: (message: string, ...values: unknown[]) => message.replace(/\{(\d+)\}/g, (match, i: string) => String(values[Number(i)] ?? match)) },
-  env: { clipboard: { writeText: async (text: string) => { host.clipboard.push(text); } } },
+  env: {
+    clipboard: {
+      writeText: async (text: string) => {
+        host.clipboard.push(text);
+        host.clipboardText = text;
+      },
+      readText: async () => host.clipboardText,
+    },
+  },
   extensions: {
     // VS Code matches an extension id in any case.
     getExtension: (id: string) => (id.toLowerCase() === 'bryant4n.pico-8-ls' ? pico8Ls : undefined),
@@ -208,6 +357,9 @@ const vscode = {
   workspace: {
     get textDocuments() { return host.documents; },
     onDidSaveTextDocument: host.saved.event,
+    onDidChangeTextDocument: host.changed.event,
+    applyEdit,
+    findFiles: async () => [...host.files],
     getWorkspaceFolder: (uri: StubUri) => {
       const index = host.workspaceFolders.findIndex(folder => uri.path === folder || uri.path.startsWith(folder + '/'));
       if (index < 0) return undefined;
@@ -222,11 +374,10 @@ const vscode = {
       const folder = host.workspaceFolders.find(root => slashed.startsWith(root + '/'));
       return folder === undefined ? fsPath : slashed.slice(folder.length + 1);
     },
-    // VS Code would also open a document from its file; here a test opens every document that the glue asks for.
+    // An open document, or one opened from its file on the disk once host.opening has run, as VS Code reads the file.
     openTextDocument: async (uri: StubUri) => {
-      const document = host.documents.find(open => open.uri.toString() === uri.toString());
-      if (!document) throw new Error('no document ' + uri.toString());
-      return document;
+      if (!host.documents.some(open => open.uri.toString() === uri.toString())) await host.opening(uri);
+      return documentOf(uri);
     },
     getConfiguration: (section: string) => ({
       get: (key: string) => host.settings.get(`${section}.${key}`),
@@ -276,7 +427,7 @@ const vscode = {
     },
     showQuickPick: async (items: readonly unknown[], options: unknown) => {
       host.quickPicks.push({ items, options });
-      return host.pick(items);
+      return host.pick(items, options);
     },
     registerCustomEditorProvider: (viewType: string) => { host.customEditors.push(viewType); return registration(); },
   },
@@ -284,6 +435,7 @@ const vscode = {
     executeCommand: async (...args: unknown[]) => {
       host.executed.push(args);
       if (host.commandError) throw host.commandError;
+      host.execute(...args);
     },
     registerCommand: (id: string, run: (...args: unknown[]) => unknown) => { host.commands.set(id, run); return registration(); },
   },

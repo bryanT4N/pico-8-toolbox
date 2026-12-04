@@ -97,7 +97,8 @@ describe('hover in the code', () => {
     };
     const song = (n: number) => ({ tab: 'music', selection: { kind: 'song', song: n } });
     const pattern = (n: number) => ({ tab: 'music', selection: { kind: 'pattern', pattern: n } });
-    const muted = 'muted SFX 4 (channels 1–3)';
+    // 4 off on channel 3 is its placeholder and names no sfx (design 3.1).
+    const muted = 'muted SFX 4 (channels 1–2)';
     assert.deepEqual(await hover(4), { texts: ['**Song at pattern 4**', 'pattern 4, then stops · channel 0 only · SFX 4, 10'], target: song(1) });
     assert.deepEqual(await hover(5), { texts: ['**Song at pattern 60**', 'patterns 60–63, then stops · channel 0 only · SFX 4, 10'], target: song(2) });
     assert.deepEqual(await hover(6), { texts: ['**Pattern 1**', `in the song at 0 · SFX 8 · ${muted}`], target: pattern(1) });

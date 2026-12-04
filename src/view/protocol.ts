@@ -1,12 +1,14 @@
 import type { CodeRegion, SharedRegion } from '../cart/cart';
 import type { CartAnalysis } from '../analysis/usage';
+import type { MusicSelection, SoundTarget } from '../sound/target';
+import type { InfoPart } from './describe';
+
+export type { MusicSelection, SoundTarget } from '../sound/target';
 
 export type TabId = 'sprites' | 'map' | 'sfx' | 'music' | 'label';
 
 // On the sprite sheet x and y count columns and rows of sprites, 0–15; on the map they count cells.
 export type Rect = { x: number; y: number; w: number; h: number };
-
-export type MusicSelection = { kind: 'song'; song: number } | { kind: 'pattern'; pattern: number };
 
 export type RevealTarget = { tab: 'sprites'; sprite: number } | { tab: 'sfx'; sfx: number } | { tab: 'music'; selection: MusicSelection };
 
@@ -20,18 +22,48 @@ export function fields(value: unknown): Record<string, unknown> {
 
 // A command link and a saved view state can hold any value, so a selection from either is checked and copied.
 export function musicSelection(value: unknown): MusicSelection | undefined {
-  const { kind, song, pattern } = fields(value);
+  const { kind, song, pattern, songs } = fields(value);
   if (kind === 'song' && isIndex(song, 64)) return { kind, song };
   if (kind === 'pattern' && isIndex(pattern, 64)) return { kind, pattern };
+  if (kind === 'songs' && Array.isArray(songs) && songs.length >= 2 && songs.every(s => isIndex(s, 64)) && new Set(songs).size === songs.length) {
+    return { kind, songs: [...songs].sort((a, b) => a - b) };
+  }
   return undefined;
 }
 
+// Sfx numbers from a message, at least one, in ascending order and each once.
+export function sfxNumbers(value: unknown): number[] | undefined {
+  if (!Array.isArray(value) || value.length === 0 || !value.every(sfx => isIndex(sfx, 64))) return undefined;
+  return [...new Set(value as number[])].sort((a, b) => a - b);
+}
+
+// The version of the cart's document that the view last showed, which every message that writes names but undo: a whole
+// number, and 0 for a cart without a document.
+export function isVersion(value: unknown): value is number {
+  return Number.isInteger(value) && (value as number) >= 0;
+}
+
+// A message can hold any value, so a target from one is checked and copied.
+export function soundTarget(value: unknown): SoundTarget | undefined {
+  const { tab, sfx, selection } = fields(value);
+  if (tab === 'sfx') {
+    const numbers = sfxNumbers(sfx);
+    return numbers === undefined ? undefined : { tab, sfx: numbers };
+  }
+  const music = tab === 'music' ? musicSelection(selection) : undefined;
+  return music === undefined ? undefined : { tab: 'music', selection: music };
+}
+
+// A link reveals one song or one pattern, never several songs.
 export function isRevealTarget(value: unknown): value is RevealTarget {
   const target = fields(value);
   switch (target.tab) {
     case 'sprites': return isIndex(target.sprite, 256);
     case 'sfx': return isIndex(target.sfx, 64);
-    case 'music': return musicSelection(target.selection) !== undefined;
+    case 'music': {
+      const selection = musicSelection(target.selection);
+      return selection !== undefined && selection.kind !== 'songs';
+    }
     default: return false;
   }
 }
@@ -77,8 +109,15 @@ export type StringKey =
   | 'stateMusic'
   | 'stateInstrument'
   | 'stateUnused'
+  | 'countMusic'
+  | 'countInstrument'
+  | 'countUnused'
+  | 'countEmpty'
+  | 'sfxCount'
+  | 'songCount'
   | 'speed'
   | 'waveformInstrument'
+  | 'waveformFlag'
   | 'noSongs'
   | 'pattern'
   | 'loopStart'
@@ -123,10 +162,13 @@ export type StringKey =
   | 'filterAll'
   | 'patternOne'
   | 'patternMany'
-  | 'channelOne'
   | 'channelMany'
   | 'channelOnly'
   | 'pair'
+  | 'patternsChannelOne'
+  | 'patternsChannelMany'
+  | 'appearsIn'
+  | 'usesSfx'
   | 'mutedIn'
   | 'instrumentOf'
   | 'instrumentsList'
@@ -140,7 +182,6 @@ export type StringKey =
   | 'thenBack'
   | 'thenStops'
   | 'channelMutedIn'
-  | 'sfxList'
   | 'mutedSfx'
   | 'mutedSfxChannel'
   | 'mutedSfxChannels'
@@ -173,21 +214,84 @@ export type StringKey =
   | 'goToLine'
   | 'notCartTitle'
   | 'openAsText'
-  | 'readErrorTitle';
+  | 'readErrorTitle'
+  | 'sfxRange'
+  | 'moreActions'
+  | 'undo'
+  | 'paste'
+  | 'pasteWhat'
+  | 'pasteReplace'
+  | 'copyToCart'
+  | 'clear'
+  | 'moveEarlier'
+  | 'moveLater'
+  | 'deleteSong';
 
 export type WebviewStrings = Record<StringKey, string>;
 
+// What the last copy holds, which the menu's Paste names: the first patterns of its songs, or its sfx, and the file it
+// came from. id is that of the copy's result, which a later copy closes.
+export type Clip = { id: number; kind: 'songs'; songs: number[]; file: string } | { id: number; kind: 'sfx'; sfx: number[]; file: string };
+
+// The result of an operation of the sound tabs, which the host words. It takes the place of the three lines of the info
+// bar of its tab until the next selection, a click on a tile, Escape or the next operation: line 1 the summary, after
+// a check for an operation done or a warning for one refused, line 2 what changed with it and line 3 the numbering and
+// what was not checked. id names the operation for Undo, for the places in code that a part of kind code lists and for
+// the button of a part of kind fix. call, if any, follows the summary as a button that copies it. select is what the
+// selection becomes, as it follows what moved or what a paste placed, and the view shows its tab; null selects nothing,
+// as after Delete Song, and none keeps the selection (design 7.6, Call 27). version, on the result of an operation that
+// could edit the cart, is the version of the cart's document that select names: the one the edit gave it, or the one it
+// had where the edit changed only other files or nothing; the view applies select once it shows that version or a later
+// one, and at once without a version.
+export interface OperationResult {
+  id: number;
+  tab: 'sfx' | 'music';
+  outcome: 'done' | 'refused';
+  summary: string;
+  call?: string;
+  changed: InfoPart[];
+  notes: InfoPart[];
+  undo: boolean;
+  select?: SoundTarget | null;
+  version?: number;
+}
+
+// version is that of the cart's document that the data of a show was read from, 0 for a .p8.png. clipboard says what a
+// paste would place, or null for nothing, as the host reads the line that a copy wrote to the system clipboard. undoable
+// is the id of the operation that Undo would undo, or null while none can be (design 6.2).
 export type HostMessage =
-  | { type: 'show'; data: ViewData; strings: WebviewStrings }
+  | { type: 'show'; data: ViewData; strings: WebviewStrings; version: number }
   | { type: 'notCart'; message: string; format: ViewData['format']; strings: WebviewStrings }
   | { type: 'readError'; message: string; strings: WebviewStrings }
-  | { type: 'reveal'; target: RevealTarget };
+  | { type: 'reveal'; target: RevealTarget }
+  | { type: 'result'; result: OperationResult }
+  | { type: 'clipboard'; holds: Clip | null }
+  | { type: 'undoable'; id: number | null };
 
-// run, goToLine and openAsText come from the buttons of the empty label and of the notices; line counts from 1.
+// run, goToLine and openAsText come from the buttons of the empty label and of the notices; line counts from 1. The rest
+// come from the sound tabs, and the host answers each operation that it runs to its end with a result, but not one that
+// the person cancels in its question or that finds nothing to do. A paste with nothing selected places what the
+// clipboard holds where design 2.4 puts it, and tab is the tab it was asked on. Songs are indexes into the analysis
+// (Call 17). undo, fix and showPlaces name the operation of a result; installLs comes from its link. A message that
+// writes names the version of the show that the view acted on, and the host ignores it once the cart has another, as
+// when an earlier message's edit has moved what this one names. undo names none: it acts on no selection, and the host
+// checks the versions that its own edit left (Call 21), so an Undo sent before the view shows the edit still undoes it.
 export type ViewMessage =
   | { type: 'ready' }
   | { type: 'setShared'; shared: SharedRegion }
   | { type: 'copy'; text: string }
   | { type: 'run' }
   | { type: 'goToLine'; line: number }
-  | { type: 'openAsText' };
+  | { type: 'openAsText' }
+  | { type: 'copySound'; target: SoundTarget }
+  | { type: 'paste'; tab: 'sfx' | 'music'; at?: SoundTarget; replace: boolean; version: number }
+  | { type: 'copyToCart'; target: SoundTarget }
+  | { type: 'moveSfx'; sfx: number[]; to: number; version: number }
+  | { type: 'moveSong'; song: number; to: number; version: number }
+  | { type: 'swapSong'; song: number; with: 'earlier' | 'later'; version: number }
+  | { type: 'clearSfx'; sfx: number[]; version: number }
+  | { type: 'deleteSong'; song: number; version: number }
+  | { type: 'undo'; id: number }
+  | { type: 'fix'; id: number; version: number }
+  | { type: 'showPlaces'; id: number }
+  | { type: 'installLs' };

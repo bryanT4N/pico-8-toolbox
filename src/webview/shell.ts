@@ -6,15 +6,30 @@ import { format, partText } from '../view/describe';
 import { element, icon, overflows } from './dom';
 import { PopupMenu } from './menu';
 
+// more opens the menu of the sound tabs from its button.
 export interface ShellEvents {
   tab(tab: TabId): void;
   shared(shared: SharedRegion): void;
+  more(button: HTMLButtonElement): void;
 }
 
+// places lists the places in code of a result's code part, undo undoes the operation of a result, fix makes room and
+// does the operation that a result refused, and install installs PICO-8-LS.
 export interface InfoEvents {
   link(target: InfoTarget): void;
   highlight(): void;
   copy(text: string): void;
+  places(id: number): void;
+  undo(id: number): void;
+  fix(id: number): void;
+  install(): void;
+}
+
+// The buttons at the right of line 1 on the SFX and Music tabs, where Sprites and Map show the shared-memory status item:
+// More, and Undo left of it while a result that can be undone shows, grey once its operation can no longer be undone
+// (design 6.2, 7.1, Call 29). undo.id names that operation.
+export interface SoundButtons {
+  undo?: { id: number; enabled: boolean };
 }
 
 // What cannot be shown, why, and the button that helps, if any.
@@ -32,6 +47,7 @@ export interface Shell {
   showNotice(notice: NoticeView | undefined): void;
   showInfo(info: Info | undefined, events: InfoEvents): void;
   showShared(status: SharedStatus | undefined): void;
+  showButtons(buttons: SoundButtons | undefined): void;
   // Fits the tabs, the tools and the info bar to the width of the window; tabStep, if given, is the shown tab's own step
   // in fitting the tools.
   fit(tabStep?: () => void): void;
@@ -143,7 +159,12 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
     const button = element('button', 'tab', icon(id), name, count);
     button.id = `tab-${id}`;
     button.setAttribute('role', 'tab');
-    button.addEventListener('click', () => events.tab(id));
+    // A tab clicked with the mouse gives the keys to the content, as clicking an editor tab focuses the editor, so that
+    // they act on the tab at once (Call 31); a tab pressed from the keyboard keeps the focus.
+    button.addEventListener('click', event => {
+      events.tab(id);
+      if (event.detail > 0) content.focus({ preventScroll: true });
+    });
     tabList.append(button);
     return { id, name, button, count };
   });
@@ -162,11 +183,27 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
   const status = sharedStatus(strings, events.shared);
   const line2 = element('div', 'iline l2');
   const line3 = element('div', 'iline l3');
-  const info = element('div', 'info', element('div', 'iline l1', left, status.element), line2, line3);
+  // More has one size and one place in every state, so that Undo, which comes and goes left of it, moves nothing else.
+  const undo = element('button', 'undo', strings.undo);
+  const more = element('button', 'abtn more', icon('more'));
+  more.title = strings.moreActions;
+  more.setAttribute('aria-label', strings.moreActions);
+  more.setAttribute('aria-haspopup', 'menu');
+  more.setAttribute('aria-expanded', 'false');
+  const buttons = element('div', 'acts', undo, more);
+  buttons.hidden = true;
+  let undoId: number | undefined;
+  undo.addEventListener('click', () => {
+    if (undoId !== undefined && !undo.disabled) infoEvents?.undo(undoId);
+  });
+  more.addEventListener('click', () => events.more(more));
+  const info = element('div', 'info', element('div', 'iline l1', left, status.element, buttons), line2, line3);
   // The three lines are a live region that a screen reader reads as they change. The status item and its menu change only
-  // as they are used, and the short form only with the width, so they are left out of it.
+  // as they are used, and the short form only with the width, so they are left out of it, as are Undo and More, which
+  // come with the lines they act on.
   info.setAttribute('aria-live', 'polite');
   status.element.setAttribute('aria-live', 'off');
+  buttons.setAttribute('aria-live', 'off');
   // A line that the focus has scrolled to a link past its ellipsis goes back to its start once the focus leaves it.
   for (const line of [left, line2, line3]) {
     line.addEventListener('focusout', event => {
@@ -209,6 +246,22 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
     return link;
   };
 
+  const actionLink = (text: string, act: () => void) => {
+    const link = element('button', 'linkbtn', text);
+    link.addEventListener('click', act);
+    return link;
+  };
+
+  // The fix runs an operation, whose result builds the bar again, so the keys go back to the content.
+  const fixButton = (text: string, id: number) => {
+    const button = element('button', 'lbtn fixbtn', text);
+    button.addEventListener('click', () => {
+      infoEvents?.fix(id);
+      content.focus({ preventScroll: true });
+    });
+    return button;
+  };
+
   const partNode = (part: InfoPart): HTMLElement => {
     switch (part.kind) {
       case 'text':
@@ -229,10 +282,16 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
         const toggle = element('button', 'lbtn', part.text);
         toggle.addEventListener('click', () => {
           infoEvents?.highlight();
-          info.querySelector<HTMLElement>('.lbtn')?.focus();
+          info.querySelector<HTMLElement>('.part .lbtn')?.focus();
         });
         return element('span', 'part', toggle);
       }
+      case 'code':
+        return element('span', 'part', actionLink(part.text, () => infoEvents?.places(part.id)));
+      case 'fix':
+        return element('span', 'part', fixButton(part.text, part.id));
+      case 'install':
+        return element('span', 'part', actionLink(part.text, () => infoEvents?.install()));
     }
   };
 
@@ -322,6 +381,14 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
         else fill(left, `${title} ${code}`, element('span', 'what', title), codeButton(code));
         fillParts(line2, value.properties);
         fillParts(line3, value.relations);
+      } else if (value?.kind === 'result') {
+        // A check before the summary of an operation done, a warning before the reason one was refused (design 7.6).
+        const { outcome, summary, call, changed, notes } = value.result;
+        const mark = element('span', `rmark ${outcome}`, outcome === 'done' ? icon('check', 14) : icon('alert'));
+        if (call === undefined) fill(left, summary, mark, element('span', 'what', summary));
+        else fill(left, `${summary} ${call}`, mark, element('span', 'what', summary), codeButton(call));
+        fillParts(line2, changed);
+        fillParts(line3, notes);
       } else {
         if (value === undefined) fill(left, '');
         else fill(left, value.text, element('span', 'none', value.text));
@@ -332,6 +399,13 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
     },
     showShared(value) {
       status.show(value);
+      fitInfo();
+    },
+    showButtons(value) {
+      buttons.hidden = value === undefined;
+      undoId = value?.undo?.id;
+      undo.hidden = value?.undo === undefined;
+      undo.disabled = value?.undo?.enabled !== true;
       fitInfo();
     },
     fit(tabStep) {

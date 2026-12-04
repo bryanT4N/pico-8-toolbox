@@ -6,9 +6,6 @@ export interface SfxHeader { editor: number; speed: number; loopStart: number; l
 
 export type SfxLoop = { kind: 'none' } | { kind: 'loop'; start: number; end: number } | { kind: 'length'; notes: number };
 
-// Only sfx 0–7 can be instruments: a note with bit 15 set plays the sfx that its waveform bits number.
-const INSTRUMENTS = 8;
-
 export function noteAt(memory: Uint8Array, sfx: number, note: number): Note {
   const at = SFX + sfx * SFX_SIZE + note * 2;
   const value = memory[at] | memory[at + 1] << 8;
@@ -55,17 +52,18 @@ export function sfxGraphMarks(memory: Uint8Array, sfx: number, width: number, he
   return marks;
 }
 
-// In PICO-8 0.2.7, bit 7 of byte 66 of sfx 0–7 makes the sfx a waveform instrument: a note that uses it as an
-// instrument plays its 64 note bytes as samples.
+// In PICO-8 0.2.7, bit 7 of byte 66 is the waveform flag and its other 7 bits are the loop start. A note that uses an
+// sfx 0–7 with the flag as an instrument plays its 64 note bytes as samples (m3 §6), and the bit also changes how sfx(n)
+// plays the sfx, in any slot (m3 §6.1). The instrument rewrite skips every sfx with the flag (design 3.3); the analysis
+// reads the flag in every slot as well, so that it agrees with the rewrite and with sfxKey.
 export function sfxHeader(memory: Uint8Array, sfx: number): SfxHeader {
   const at = SFX + sfx * SFX_SIZE + 64;
-  const canBeWaveform = sfx < INSTRUMENTS;
   return {
     editor: memory[at],
     speed: memory[at + 1],
-    loopStart: canBeWaveform ? memory[at + 2] & 0x7f : memory[at + 2],
+    loopStart: memory[at + 2] & 0x7f,
     loopEnd: memory[at + 3],
-    waveform: canBeWaveform && (memory[at + 2] & 0x80) !== 0,
+    waveform: (memory[at + 2] & 0x80) !== 0,
   };
 }
 
