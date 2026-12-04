@@ -32,7 +32,7 @@ interface Ui {
   label: LabelTab;
 }
 
-// version is that of the cart's document that the data was read from, which every message that writes names.
+// version is that of the cart's document that the data was read from, which every message that writes names but undo.
 interface Shown { data: ViewData; memory: Uint8Array; strings: WebviewStrings; counts: TabCounts; version: number }
 
 const vscode = acquireVsCodeApi();
@@ -403,7 +403,7 @@ const infoEvents: InfoEvents = {
   }),
   copy: text => vscode.postMessage({ type: 'copy', text }),
   places: id => vscode.postMessage({ type: 'showPlaces', id }),
-  undo: id => operate({ type: 'undo', id, version: shown?.version ?? 0 }),
+  undo: id => operate({ type: 'undo', id }),
   fix: id => operate({ type: 'fix', id, version: shown?.version ?? 0 }),
   install: () => vscode.postMessage({ type: 'installLs' }),
 };

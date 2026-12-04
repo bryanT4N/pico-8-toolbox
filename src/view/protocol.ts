@@ -41,8 +41,8 @@ export function sfxNumbers(value: unknown): number[] | undefined {
   return [...new Set(value as number[])].sort((a, b) => a - b);
 }
 
-// The version of the cart's document that the view last showed, which every message that writes names: a whole number,
-// and 0 for a cart without a document.
+// The version of the cart's document that the view last showed, which every message that writes names but undo: a whole
+// number, and 0 for a cart without a document.
 export function isVersion(value: unknown): value is number {
   return Number.isInteger(value) && (value as number) >= 0;
 }
@@ -274,7 +274,8 @@ export type HostMessage =
 // clipboard holds where design 2.4 puts it, and tab is the tab it was asked on. Songs are indexes into the analysis
 // (Call 17). undo, fix and showPlaces name the operation of a result; installLs comes from its link. A message that
 // writes names the version of the show that the view acted on, and the host ignores it once the cart has another, as
-// when an earlier message's edit has moved what this one names.
+// when an earlier message's edit has moved what this one names. undo names none: it acts on no selection, and the host
+// checks the versions that its own edit left (Call 21), so an Undo sent before the view shows the edit still undoes it.
 export type ViewMessage =
   | { type: 'ready' }
   | { type: 'setShared'; shared: SharedRegion }
@@ -290,7 +291,7 @@ export type ViewMessage =
   | { type: 'swapSong'; song: number; with: 'earlier' | 'later'; version: number }
   | { type: 'clearSfx'; sfx: number[]; version: number }
   | { type: 'deleteSong'; song: number; version: number }
-  | { type: 'undo'; id: number; version: number }
+  | { type: 'undo'; id: number }
   | { type: 'fix'; id: number; version: number }
   | { type: 'showPlaces'; id: number }
   | { type: 'installLs' };

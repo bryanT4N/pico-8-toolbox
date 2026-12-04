@@ -136,7 +136,7 @@ function world() {
 
 type View = ReturnType<typeof open>;
 
-const WRITING: ReadonlySet<string> = new Set(['paste', 'moveSfx', 'moveSong', 'swapSong', 'clearSfx', 'deleteSong', 'undo', 'fix']);
+const WRITING: ReadonlySet<string> = new Set(['paste', 'moveSfx', 'moveSong', 'swapSong', 'clearSfx', 'deleteSong', 'fix']);
 
 // A message as a test sends it: one that writes may leave out its version, and then has that of the document, as from a
 // view that has shown the latest text.
@@ -702,6 +702,20 @@ describe('the sound tools in the host', () => {
       await b.tools().handle({ type: 'moveSfx', sfx: [11], to: 12, version: bad } as unknown as ViewMessage);
     }
     assert.deepStrictEqual([host.workspaceEdits.length, results(b.posted).length], [2, 2]);
+  });
+
+  it('undoes a paste with an Undo sent right after it, before the view shows the edit, as Undo names no version and checks its own edit', async () => {
+    const { deps } = world();
+    await copySong(deps);
+    const b = open(deps, B, GUARDED);
+    await flush();
+    const shown = b.document.version;
+    await b.act({ type: 'paste', tab: 'music', replace: false, version: shown });
+    const pasted = lastResult(b.posted)!;
+    assert.deepStrictEqual([host.workspaceEdits.length, b.document.version === shown], [1, false]);
+    // The view still shows the version before the paste, and its Undo carries none.
+    await b.tools().handle({ type: 'undo', id: pasted.id });
+    assert.deepStrictEqual([b.document.getText(), lines(lastResult(b.posted)!)], [GUARDED, ['Undid the change', '', '']]);
   });
 
   it('stops an operation that waits when its view closes, before it asks or writes', async () => {

@@ -141,12 +141,12 @@ export class SoundTools implements vscode.Disposable {
   }
 
   // false: the message is not one of the sound tools. A .p8.png is read-only, so only its copies do anything, and a
-  // message that writes needs the version of the show it was sent from. A failure is logged, as the view waits for no
-  // answer.
+  // message that writes needs the version of the show it was sent from, but undo, which its own edit's versions check.
+  // A failure is logged, as the view waits for no answer.
   async handle(message: ViewMessage): Promise<boolean> {
     const value = fields(message);
     const version = isVersion(value.version) ? value.version : undefined;
-    const writes = this.source.format === 'p8' && this.source.document !== undefined && version !== undefined;
+    const writes = this.source.format === 'p8' && this.source.document !== undefined;
     const id = isIndex(value.id, Number.MAX_SAFE_INTEGER) ? value.id : undefined;
     switch (message.type) {
       case 'copySound':
@@ -184,7 +184,7 @@ export class SoundTools implements vscode.Disposable {
         if (writes && Number.isInteger(message.song)) await this.written(version, () => this.deleteSong(message.song));
         return true;
       case 'undo':
-        if (writes && id !== undefined) await this.written(version, () => this.undo(id));
+        if (writes && id !== undefined) await this.queued(() => this.undo(id));
         return true;
       case 'fix':
         if (writes && id !== undefined) await this.written(version, () => this.fix(id));
