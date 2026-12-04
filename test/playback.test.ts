@@ -135,7 +135,7 @@ describe('playback simulator', () => {
       makeMusic(8, false),
       makeMusic(-1),
     ]);
-    const entries = entriesOf(new Uint8Array(0), songs, code);
+    const entries = entriesOf(songs, code);
     assert.deepEqual(entries.map(e => e.pattern), [0, 8, 0, 63, 8]);
     // Song entries carry song (first pattern of the song), call entries carry call.
     assert.strictEqual(entries[0].song, 0);
@@ -167,7 +167,7 @@ describe('playback simulator', () => {
     after[MUSIC + 21 * 4] = 0x1f;
 
     const song01: Song[] = [{ first: 0, last: 1, starts: [0], loopTo: null }];
-    const entries01 = entriesOf(before, song01, undefined);
+    const entries01 = entriesOf(song01, undefined);
 
     // A song that now runs into the next: patterns 0–1 on (no flags), 2 off, 3–4 on; turning on pattern 2 connects them.
     const before_a = blankMemory();
@@ -178,7 +178,7 @@ describe('playback simulator', () => {
       { first: 0, last: 1, starts: [0], loopTo: null },
       { first: 3, last: 4, starts: [3], loopTo: null },
     ];
-    const entries_a = entriesOf(before_a, songs_a, undefined);
+    const entries_a = entriesOf(songs_a, undefined);
     const changed_a = changedEntry(before_a, after_a, entries_a);
     assert.strictEqual(changed_a?.pattern, 0, 'a song that now runs into the next: entry at 0');
 
@@ -189,7 +189,7 @@ describe('playback simulator', () => {
     turnOn(before_b, 4); turnOn(before_b, 5); turnOn(before_b, 6); setLoopEnd(before_b, 6);
     const after_b = before_b.slice(); setLoopStart(after_b, 2);
     const songs_b: Song[] = [{ first: 4, last: 6, starts: [4], loopTo: null }];
-    const entries_b = entriesOf(before_b, songs_b, undefined);
+    const entries_b = entriesOf(songs_b, undefined);
     const changed_b = changedEntry(before_b, after_b, entries_b);
     assert.strictEqual(changed_b?.pattern, 4, 'loop end finds new loop start: entry at 4');
 

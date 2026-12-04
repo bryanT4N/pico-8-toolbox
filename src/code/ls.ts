@@ -108,7 +108,7 @@ async function pico8Ls(): Promise<Pico8LsApi | undefined> {
 
 // Whether VS Code gives the extension at all, installed and enabled; a result offers to install PICO-8-LS only when it
 // does not, since installing helps nothing for one that is there and gives no answer (Call 18).
-export async function lsPresent(): Promise<boolean> {
+export function lsPresent(): boolean {
   return vscode.extensions.getExtension(PICO8_LS) !== undefined;
 }
 

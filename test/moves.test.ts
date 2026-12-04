@@ -1,7 +1,7 @@
 import * as assert from 'assert';
-import { memoryOf, sfxLine, sfxRows } from './helpers';
+import { memoryOf, musicRows, sfxLine, sfxRows } from './helpers';
 import { analyzeSound } from '../src/analysis/usage';
-import { mappingRuns, sfxMoveAllowed, sfxMoves, songColours } from '../src/sound/moves';
+import { mappingRuns, sfxMoveAllowed, sfxMoves, songColours, songMoveAllowed } from '../src/sound/moves';
 
 const pairs = (moves: Map<number, number>) => [...moves].sort((a, b) => a[0] - b[0]);
 
@@ -29,6 +29,20 @@ describe('sfx moves', () => {
       { from: [0, 2], to: [16, 18] },
       { from: [9, 9], to: [21, 21] },
     ]);
+  });
+});
+
+describe('song moves', () => {
+  it('lets a song land where its patterns are free and nothing before plays on into it, also right before a song', () => {
+    // Song 0–1 ends because pattern 2 is off; the song at 20 stops; pattern 30 plays on into nothing.
+    const m = memoryOf([['__music__', musicRows({ 0: '00 08424344', 1: '00 09424344', 20: '04 0a424344', 30: '00 0b424344' })]]);
+    const sound = analyzeSound(m);
+    assert.equal(songMoveAllowed(m, sound, 0, 18), true, 'right before the song at 20, which the stop flag keeps apart');
+    assert.equal(songMoveAllowed(m, sound, 0, 21), true, 'right after the song at 20, which stops');
+    assert.equal(songMoveAllowed(m, sound, 0, 31), false, 'right after pattern 30, which plays on');
+    assert.equal(songMoveAllowed(m, sound, 0, 19), false, 'onto the song at 20');
+    assert.equal(songMoveAllowed(m, sound, 0, 1), true, 'onto its own patterns');
+    assert.equal(songMoveAllowed(m, sound, 0, 63), false, 'past 63');
   });
 });
 

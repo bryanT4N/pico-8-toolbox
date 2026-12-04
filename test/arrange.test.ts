@@ -3,6 +3,7 @@ import { MUSIC, SFX, SFX_SIZE } from '../src/cart/memory';
 import { noteAt } from '../src/analysis/sfx';
 import { codeOf, hex, memoryOf, musicRows, sfxLine, sfxRows } from './helpers';
 import { detectSongs } from '../src/analysis/music';
+import { analyzeSound } from '../src/analysis/usage';
 import { clearSfx, deleteSong, moveSfx, moveSong, orphans, placeSong, remap, swapSongs } from '../src/sound/arrange';
 import type { ArrangeResult, Arranged } from '../src/sound/arrange';
 import { codeSlots } from '../src/sound/slots';
@@ -98,6 +99,23 @@ describe('moving, clearing and deleting inside a cart', () => {
     assert.equal(sfxBytes(moved.memory, 20), sfxBytes(m, 20));
   });
 
+  it('writes an empty sfx that nothing plays in the empty form of the slot it moves to', () => {
+    // A blank sfx 0 reads at speed 1 (m3 §7), which no other slot reads as empty. Moved onto 0, sfx 5 pushes it to 5,
+    // where it is empty again.
+    const m = memoryOf([['__sfx__', sfxRows({ 5: sfxLine('00100000', ['18050']) })]]);
+    m[SFX + 65] = 1;
+    const moved = done(moveSfx(m, [5], 0, undefined));
+    assert.deepEqual([sfxBytes(moved.memory, 0), sfxBytes(moved.memory, 5)], [sfxBytes(m, 5), '00'.repeat(64) + '00100000']);
+    assert.equal(analyzeSound(moved.memory).sfx[5].state, 'empty');
+
+    // A pattern that plays the blank sfx 0 would play it at another speed, so it keeps its bytes, and so does one that
+    // a literal reaches.
+    const played = memoryOf([['__sfx__', sfxRows({ 5: sfxLine('00100000', ['18050']) })], ['__music__', musicRows({ 0: '04 00424344' })]]);
+    played[SFX + 65] = 1;
+    assert.equal(sfxBytes(done(moveSfx(played, [5], 0, undefined)).memory, 5), sfxBytes(played, 0));
+    assert.equal(sfxBytes(done(moveSfx(m, [5], 0, codeOf(['f'], [makeCall('sfx', 0)]))).memory, 5), sfxBytes(m, 0));
+  });
+
   it('refuses to move an instrument out of 0–7, dragged or pushed aside, and past 63', () => {
     const m = memoryOf([['__sfx__', sfxRows({
       3: sfxLine('00100000', ['18350']),
@@ -151,18 +169,43 @@ describe('moving, clearing and deleting inside a cart', () => {
     assert.throws(() => placeSong(m, m, song, 63, new Map()), RangeError);
   });
 
-  it('refuses a song move that would run into the next song or that a music literal would hear differently', () => {
+  it('gives a moved song that ends at a pattern with no channel on the stop flag only where it lands before a pattern that plays', () => {
     // Song 0–1 stops only because pattern 2 is off; song 20–22 ends with the stop flag.
     const m = memoryOf([['__music__', musicRows({
       0: '00 08424344', 1: '00 09424344', 20: '00 0a424344', 21: '00 0b424344', 22: '04 0c424344',
     })]]);
-    assert.deepEqual(moveSong(m, 0, 18, undefined),
-      { kind: 'refused', refusal: { kind: 'playsDifferently', action: 'move', entry: { pattern: 0, song: 0 } } });
+    // Right before the song at 20 it would run on into it; the stop flag on 19 ends it there, as pattern 2 did.
+    const before20 = done(moveSong(m, 0, 18, undefined));
+    assert.deepEqual([18, 19, 20].map(p => row(before20.memory, p)), ['08424344', '0942c344', '0a424344']);
+    // Before an empty pattern it ends as it did, and takes no flag.
+    const free = done(moveSong(m, 0, 10, undefined));
+    assert.deepEqual([10, 11].map(p => row(free.memory, p)), ['08424344', '09424344']);
+  });
+
+  it('swaps songs whose later one ends at a pattern with no channel on, giving it the stop flag only where the earlier one follows it', () => {
+    // The song at 0 stops; the song at 1–2 stops only because pattern 3 is off. Once swapped, 1–2 comes first, right
+    // before the song at 0, and the stop flag on its last pattern ends it there.
+    const touching = memoryOf([['__music__', musicRows({ 0: '04 08424344', 1: '00 09424344', 2: '00 0a424344' })]]);
+    const swapped = done(swapSongs(touching, 0, 1, undefined));
+    assert.deepEqual([0, 1, 2].map(p => row(swapped.memory, p)), ['09424344', '0a42c344', '0842c344']);
+    // With an empty pattern between them, the song that comes first ends at it as before, and takes no flag.
+    const apart = memoryOf([['__music__', musicRows({ 0: '04 08424344', 2: '00 09424344', 3: '00 0a424344' })]]);
+    const kept = done(swapSongs(apart, 0, 1, undefined));
+    assert.deepEqual([0, 1, 2, 3].map(p => row(kept.memory, p)), ['09424344', '0a424344', '41424344', '0842c344']);
+  });
+
+  it('refuses a song move that the song before would run into or that a music literal would hear differently', () => {
+    // Song 0–1 stops only because pattern 2 is off; song 20–22 ends with the stop flag.
+    const m = memoryOf([['__music__', musicRows({
+      0: '00 08424344', 1: '00 09424344', 20: '00 0a424344', 21: '00 0b424344', 22: '04 0c424344',
+    })]]);
+    assert.deepEqual(moveSong(m, 1, 2, undefined),
+      { kind: 'refused', refusal: { kind: 'playsDifferently', action: 'move', cause: 'entry', entry: { pattern: 0, song: 0 } } });
 
     // music(11) plays nothing now, and pattern 11 would hold the song's second pattern.
     const call = makeCall('music', 11);
     assert.deepEqual(moveSong(m, 0, 10, codeOf(['f'], [call])),
-      { kind: 'refused', refusal: { kind: 'playsDifferently', action: 'move', entry: { pattern: 11, call } } });
+      { kind: 'refused', refusal: { kind: 'playsDifferently', action: 'move', cause: 'entry', entry: { pattern: 11, call } } });
     assert.equal(moveSong(m, 0, 10, undefined).kind, 'done');
 
     assert.deepEqual(moveSong(m, 0, 21, undefined), { kind: 'refused', refusal: { kind: 'patternsTaken', patterns: [21, 22] } });

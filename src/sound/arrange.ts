@@ -1,4 +1,4 @@
-import { MUSIC, SFX, SFX_SIZE } from '../cart/memory';
+import { patternBase, sfxBase } from '../cart/memory';
 import { allChannelsOff, channelSfx, detectSongs, freeOnCart, nextPattern, patternAt } from '../analysis/music';
 import type { Song } from '../analysis/music';
 import { isEmptySfx } from '../analysis/sfx';
@@ -8,6 +8,7 @@ import { hasWaveformFlag } from './content';
 import { instrumentLeaving, sfxMoves } from './moves';
 import { changedEntry, entriesOf } from './playback';
 import type { Refusal } from './refusal';
+import { codeSlots, freeSfx } from './slots';
 import type { CodeSlots } from './slots';
 
 // sfx and patterns map old numbers to new ones, and hold only the slots that moved.
@@ -18,9 +19,6 @@ export type ArrangeResult = { kind: 'done'; arranged: Arranged } | { kind: 'refu
 const LOOP_START = 0, STOP = 2, FLAG = 0x80;
 // PICO-8 writes an empty pattern as 41 42 43 44 (m3 §7).
 const DEFAULT_ROW = [0x41, 0x42, 0x43, 0x44];
-
-const sfxBase = (sfx: number) => SFX + sfx * SFX_SIZE;
-const patternBase = (pattern: number) => MUSIC + pattern * 4;
 
 const movedOnly = (map: ReadonlyMap<number, number>) => new Map([...map].filter(([from, to]) => from !== to));
 
@@ -82,7 +80,7 @@ export function remap(memory: Uint8Array, sfx: ReadonlyMap<number, number>, patt
 // Writes the song's patterns from source into target from pattern to on, with their sfx numbers moved as sfx says. A
 // loop end that stops the music in the source, or sends it back to pattern 0, the song's own first pattern, would
 // search other patterns at the new place; the stop flag on that pattern, or a loop start on the placed first pattern,
-// keeps the song playing as it did (Call 9, m3 §4).
+// keeps the song playing as it did (Call 9, m3 §4), and so does the stop flag of stopRunOn on its last pattern.
 export function placeSong(target: Uint8Array, source: Uint8Array, song: Song, to: number, sfx: ReadonlyMap<number, number>): Uint8Array {
   if (to < 0 || to + song.last - song.first > 63) throw new RangeError(`patterns ${song.first}–${song.last} do not fit from ${to}`);
   const out = target.slice();
@@ -98,7 +96,19 @@ export function placeSong(target: Uint8Array, source: Uint8Array, song: Song, to
     if (next === undefined) out[placed(p) + STOP] |= FLAG;
     else if (next === 0 && to !== 0) out[patternBase(to) + LOOP_START] |= FLAG;
   }
+  stopRunOn(out, source, song, to);
   return out;
+}
+
+// A song whose last pattern has neither a loop end nor the stop flag ends at the next pattern, which has no channel on,
+// or past pattern 63 (m3 §4). Placed at to, right before a pattern of memory that plays, it would play on into it, so its
+// last pattern takes the stop flag, as a loop end that stops does (Call 9); before a pattern that plays nothing, or at
+// 63, it takes none.
+export function stopRunOn(memory: Uint8Array, source: Uint8Array, song: Song, to: number): void {
+  const { loopEnd, stop } = patternAt(source, song.last);
+  const last = to + song.last - song.first;
+  if (loopEnd || stop || allChannelsOff(source, song.last) || last === 63 || allChannelsOff(memory, last + 1)) return;
+  memory[patternBase(last) + STOP] |= FLAG;
 }
 
 function defaultRows(memory: Uint8Array, first: number, last: number): Uint8Array {
@@ -117,13 +127,16 @@ function songAt(songs: readonly Song[], index: number): Song {
 // (design 3.4).
 function checked(before: Uint8Array, songs: readonly Song[], after: Uint8Array, sfx: Map<number, number>,
   patterns: Map<number, number>, code: CartCode | undefined): ArrangeResult {
-  const entry = changedEntry(before, after, entriesOf(before, songs, code), p => patterns.get(p) ?? p);
-  if (entry !== undefined) return { kind: 'refused', refusal: { kind: 'playsDifferently', action: 'move', entry } };
+  const entry = changedEntry(before, after, entriesOf(songs, code), p => patterns.get(p) ?? p);
+  if (entry !== undefined) return { kind: 'refused', refusal: { kind: 'playsDifferently', action: 'move', cause: 'entry', entry } };
   return { kind: 'done', arranged: { memory: after, sfx, patterns } };
 }
 
 // Moves the selected sfx, in order, to start at to (design 4.1). An instrument may not leave 0–7, whether it is dragged
-// or pushed aside, since a note can only number 0–7 (design 3.3).
+// or pushed aside, since a note can only number 0–7 (design 3.3). A free sfx, empty and played by nothing, goes in the
+// empty form of the slot it moves to: a blank sfx 0 reads at speed 1, which no other slot reads as empty (m3 §7), and
+// would otherwise leave a slot that is neither free nor in use. An empty sfx that something plays keeps its bytes, as its
+// speed sets how long it plays.
 export function moveSfx(memory: Uint8Array, selected: readonly number[], to: number, code: CartCode | undefined): ArrangeResult {
   if (to < 0) throw new RangeError(`no sfx ${to}`);
   if (to + selected.length > 64) return { kind: 'refused', refusal: { kind: 'pastEnd', action: 'move', what: 'sfx' } };
@@ -131,7 +144,10 @@ export function moveSfx(memory: Uint8Array, selected: readonly number[], to: num
   const leaving = instrumentLeaving(sound, selected, to);
   if (leaving !== undefined) return { kind: 'refused', refusal: { kind: 'instrumentLeaves', ...leaving } };
   const sfx = movedOnly(sfxMoves(selected, to));
-  return checked(memory, sound.songs, remap(memory, sfx, new Map()), sfx, new Map(), code);
+  const after = remap(memory, sfx, new Map());
+  const free = freeSfx(sound, codeSlots(code));
+  for (const [from, at] of sfx) if (free[from] && !isEmptySfx(after, at)) writeEmpty(after, at);
+  return checked(memory, sound.songs, after, sfx, new Map(), code);
 }
 
 // Moves the song, an index into the analysis's songs, so that its first pattern lands on to. The patterns it lands on
@@ -181,21 +197,24 @@ export function swapSongs(memory: Uint8Array, song: number, other: number, code:
   for (let p = earlier.last + 1; p < later.first; p++) {
     after.set(memory.subarray(patternBase(p), patternBase(p + 1)), patternBase(betweenTo + p - earlier.last - 1));
   }
-  after = placeSong(after, memory, later, laterTo, new Map());
+  // The earlier song goes in first, so that the later one, placed before it, finds it there when it would play on into
+  // it (stopRunOn).
   after = placeSong(after, memory, earlier, earlierTo, new Map());
+  after = placeSong(after, memory, later, laterTo, new Map());
   return checked(memory, songs, after, new Map(), movedOnly(patterns), code);
 }
 
-// Writes each sfx as PICO-8 writes an empty one, 00 10 00 00 with zero notes (design 4.2, m3 §7). An sfx that is
-// empty already keeps its bytes: a blank sfx 0 reads at speed 1, and speed 16 would change the length of any pattern
-// that plays it (design 6.1, Call 15).
+// PICO-8 writes an empty sfx as 00 10 00 00 with zero notes (design 4.2, m3 §7).
+function writeEmpty(memory: Uint8Array, sfx: number): void {
+  memory.fill(0, sfxBase(sfx), sfxBase(sfx + 1));
+  memory[sfxBase(sfx) + 65] = 16;
+}
+
+// Writes each sfx as PICO-8 writes an empty one. An sfx that is empty already keeps its bytes: a blank sfx 0 reads at
+// speed 1, and speed 16 would change the length of any pattern that plays it (design 6.1, Call 15).
 export function clearSfx(memory: Uint8Array, sfx: readonly number[]): Uint8Array {
   const out = memory.slice();
-  for (const s of sfx) {
-    if (isEmptySfx(memory, s)) continue;
-    out.fill(0, sfxBase(s), sfxBase(s + 1));
-    out[sfxBase(s) + 65] = 16;
-  }
+  for (const s of sfx) if (!isEmptySfx(memory, s)) writeEmpty(out, s);
   return out;
 }
 

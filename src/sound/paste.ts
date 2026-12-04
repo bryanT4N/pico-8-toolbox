@@ -1,20 +1,20 @@
-import { SFX, SFX_SIZE } from '../cart/memory';
+import { sfxBase } from '../cart/memory';
 import { detectSongs, songIndexOf } from '../analysis/music';
 import type { Song } from '../analysis/music';
 import { isEmptySfx } from '../analysis/sfx';
 import { analyzeSound } from '../analysis/usage';
 import type { SoundAnalysis } from '../analysis/usage';
 import type { CartCode } from '../code/ls';
-import type { MusicSelection, SoundTarget } from '../view/protocol';
-import { clearSfx, deleteSong, moveInstruments, orphans, placeSong, remap } from './arrange';
+import { clearSfx, deleteSong, moveInstruments, orphans, placeSong, remap, stopRunOn } from './arrange';
 import type { Arranged } from './arrange';
 import { hasWaveformFlag, sfxContents, sfxKey, songContents } from './content';
 import type { Contents } from './content';
 import { changedEntry, entriesOf } from './playback';
 import type { Entry } from './playback';
 import type { Refusal } from './refusal';
-import { codeSlots, freePatterns, freeSfx } from './slots';
+import { ascending, codeSlots, freePatterns, freeSfx, span } from './slots';
 import type { CodeSlots } from './slots';
+import type { MusicSelection, SoundTarget } from './target';
 
 // A copy of songs or sfx (design 2.3). memory is the sound of the cart it came from as it was when copied, so that a
 // later change there does not change what is pasted. songs are the copied songs, and sfx the selected sfx in ascending
@@ -46,15 +46,12 @@ export interface Pasted {
 }
 export type PasteResult = { kind: 'done'; pasted: Pasted } | { kind: 'refused'; refusal: Refusal };
 
-const sfxBase = (sfx: number) => SFX + sfx * SFX_SIZE;
-const upTo = (from: number, to: number) => Array.from({ length: Math.max(0, to - from) }, (_, i) => from + i);
-const ascending = (list: Iterable<number>) => [...new Set(list)].sort((a, b) => a - b);
 const refused = (refusal: Refusal): PasteResult => ({ kind: 'refused', refusal });
 const targetsOf = (map: ReadonlyMap<number, number>, pick: (source: number) => boolean) =>
   ascending([...map].filter(([source]) => pick(source)).map(([, target]) => target));
 
 // A note can name only sfx 0–7 as its instrument (m3 §6).
-const LOW = upTo(0, 8), HIGH = upTo(8, 64);
+const LOW = span(0, 7), HIGH = span(8, 63);
 
 // The songs that a selection stands for, as indexes into the analysis; a selected pattern stands for its song (design
 // 2.3).
@@ -144,9 +141,9 @@ function placeSfx(source: Uint8Array, instruments: readonly number[], sfx: reado
     return { kind: 'refused', refusal: { kind: 'noInstrumentRoom', instruments: homeless, notInstruments } };
   }
 
-  const order = room.from === undefined ? [...HIGH, ...LOW] : upTo(room.from, 64);
+  const order = room.from === undefined ? [...HIGH, ...LOW] : span(room.from, 63);
   const stages = room.from !== undefined ? [lowest(order.filter(isFree))] : [
-    ...(room.sameCart ? [] : [reuse(upTo(0, 64))]),
+    ...(room.sameCart ? [] : [reuse(span(0, 63))]),
     own(isFree),
     lowest(HIGH.filter(isFreed)), lowest(HIGH.filter(isFree)), lowest(LOW.filter(isFreed)), lowest(LOW.filter(isFree)),
   ];
@@ -208,36 +205,46 @@ type SongsPlacing = { kind: 'placed'; memory: Uint8Array; placed: PlacedSong[] }
 // Places the songs in turn on the memory so far (Call 9). A song tries its source's first pattern, and then each first
 // pattern from 0 up whose run of free patterns is long enough, and takes the first where the target's entries and the
 // songs placed so far still play as they did. From a selected free pattern the first song goes there, and each later
-// one is sought from after the one before (design 2.4). With no run long enough the refusal names the longest; with
-// runs that all change some song, it says so (Call 10).
+// one is sought from after the one before (design 2.4). A song placed before takes the stop flag where the next one
+// lands right after it and it would play on into it (stopRunOn). With no run long enough the refusal names the longest
+// run of the target as found, which the view shows. Where every place changes some entry, or every place leaves a copied
+// song playing differently, the refusal says which (Call 10); where each place fails one way or the other, it names the
+// entries.
 function placeSongs(clip: SoundClip, memory: Uint8Array, sfx: ReadonlyMap<number, number>, code: CodeSlots,
   keepsEntries: (after: Uint8Array) => boolean, at: number | undefined): SongsPlacing {
   const placed: PlacedSong[] = [];
+  const longest = longestRun(freePatterns(memory, analyzeSound(memory), code));
   let out = memory;
   for (const song of clip.songs) {
     const need = song.last - song.first + 1;
     const free = freePatterns(out, analyzeSound(out), code);
-    const fits = (p: number) => p + need <= 64 && upTo(p, p + need).every(q => free[q]);
+    const fits = (p: number) => p + need <= 64 && span(p, p + need - 1).every(q => free[q]);
     const previous = placed.at(-1);
-    const candidates = at === undefined ? [song.first, ...upTo(0, 64)]
-      : previous === undefined ? [at] : upTo(previous.to + previous.song.last - previous.song.first + 1, 64);
+    const candidates = at === undefined ? [song.first, ...span(0, 63)]
+      : previous === undefined ? [at] : span(previous.to + previous.song.last - previous.song.first + 1, 63);
     const fitting = [...new Set(candidates)].filter(fits);
     if (fitting.length === 0) {
-      const longest = longestRun(free);
       const refusal: Refusal = at !== undefined ? { kind: 'noPatternRoom', need, from: at }
         : longest !== undefined ? { kind: 'noPatternRoom', need, longest } : { kind: 'noPatternRoom', need };
       return { kind: 'refused', refusal };
     }
     let accepted: { to: number; after: Uint8Array } | undefined;
+    let entryEverywhere = true, copyEverywhere = true;
     for (const to of fitting) {
       const after = placeSong(out, clip.memory, song, to, sfx);
-      if (keepsEntries(after) && [...placed, { song, to }].every(p => playsAsCopied(clip.memory, after, p))) {
+      for (const p of placed) stopRunOn(after, clip.memory, p.song, p.to);
+      const keeps = keepsEntries(after);
+      const asCopied = [...placed, { song, to }].every(p => playsAsCopied(clip.memory, after, p));
+      if (keeps && asCopied) {
         accepted = { to, after };
         break;
       }
+      entryEverywhere &&= !keeps;
+      copyEverywhere &&= !asCopied;
     }
     if (accepted === undefined) {
-      const refusal: Refusal = at === undefined ? { kind: 'playsDifferently', action: 'paste' } : { kind: 'playsDifferently', action: 'paste', at };
+      const cause = copyEverywhere && !entryEverywhere ? 'copy' : 'entry';
+      const refusal: Refusal = at === undefined ? { kind: 'playsDifferently', action: 'paste', cause } : { kind: 'playsDifferently', action: 'paste', cause, at };
       return { kind: 'refused', refusal };
     }
     placed.push({ song, to: accepted.to });
@@ -284,13 +291,13 @@ function pasteOnto(clip: SoundClip, into: PasteInto, moved: Arranged | undefined
   const sfx = new Map([...placement.instruments, ...placement.sfx]);
   const pairs = written(placement);
   // The fix moves only sfx that no note plays as an instrument, so every entry plays as it did in the target as found.
-  const entries = entriesOf(into.memory, detectSongs(into.memory), into.code);
+  const entries = entriesOf(detectSongs(into.memory), into.code);
   const keepsEntries = (after: Uint8Array) => changedEntry(into.memory, after, entries) === undefined;
   const songs = placeSongs(clip, writeSfx(base, clip.memory, pairs, placement.instruments), sfx, code, keepsEntries,
     clip.kind === 'songs' ? freePatternAt(into.at, base, sound, code) : undefined);
   if (songs.kind === 'refused') return songs;
   const patterns = new Map(songs.placed.flatMap(({ song, to }) =>
-    upTo(song.first, song.last + 1).map((p): [number, number] => [p, to + p - song.first])));
+    span(song.first, song.last).map((p): [number, number] => [p, to + p - song.first])));
   return { kind: 'done', pasted: {
     memory: songs.memory, sfx, patterns,
     added: { sfx: ascending(pairs.map(([, t]) => t)), patterns: ascending(patterns.values()) },
@@ -363,7 +370,7 @@ function replaceSong(clip: SoundClip, song: Song, into: PasteInto, selection: Mu
   if (old.first + length > 64) return refused({ kind: 'pastEnd', action: 'replace', what: 'pattern' });
   const code = codeSlots(into.code);
   const free = freePatterns(into.memory, sound, code);
-  if (upTo(old.last + 1, old.first + length).some(p => !free[p])) {
+  if (span(old.last + 1, old.first + length - 1).some(p => !free[p])) {
     return refused({ kind: 'replaceLonger', more: length - oldLength, after: old.last });
   }
   const deleted = deleteSong(into.memory, index);
@@ -379,14 +386,14 @@ function replaceSong(clip: SoundClip, song: Song, into: PasteInto, selection: Mu
   const pairs = written(placement);
   const after = placeSong(writeSfx(base, clip.memory, pairs, placement.instruments), clip.memory, song, old.first, sfx);
   const outside = (p: number) => (p < old.first || p > old.last ? p : undefined);
-  const entry = changedEntry(into.memory, after, entriesOf(into.memory, sound.songs, into.code), outside)
-    ?? (playsAsCopied(clip.memory, after, { song, to: old.first }) ? undefined : { pattern: old.first, song: old.first });
-  if (entry !== undefined) return refused({ kind: 'playsDifferently', action: 'replace', entry });
+  const entry = changedEntry(into.memory, after, entriesOf(sound.songs, into.code), outside);
+  if (entry !== undefined) return refused({ kind: 'playsDifferently', action: 'replace', cause: 'entry', entry });
+  if (!playsAsCopied(clip.memory, after, { song, to: old.first })) return refused({ kind: 'playsDifferently', action: 'replace', cause: 'copy' });
   const taken = new Set(sfx.values());
   const left = own.filter(s => !taken.has(s));
   return { kind: 'done', pasted: {
     memory: after, sfx,
-    patterns: new Map(upTo(song.first, song.last + 1).map((p): [number, number] => [p, old.first + p - song.first])),
+    patterns: new Map(span(song.first, song.last).map((p): [number, number] => [p, old.first + p - song.first])),
     added: { sfx: ascending(pairs.map(([, t]) => t)), patterns: [] },
     reused: reusedOf(placement),
     cleared: complete ? left : [], kept: complete ? [] : left,

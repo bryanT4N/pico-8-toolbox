@@ -219,6 +219,9 @@ export function resultStrings() {
     callPlaysDifferently: vscode.l10n.t('music({0}) in {1}, line {2}, would play differently'),
     anotherSongChanges: vscode.l10n.t('wherever the song goes, another song would play differently'),
     anotherSongChangesAt: vscode.l10n.t('at pattern {0}, another song would play differently'),
+    copyChanges: vscode.l10n.t('wherever the song goes, it would not play as in its cart'),
+    copyChangesAt: vscode.l10n.t('at pattern {0}, the song would not play as in its cart'),
+    newSongChanges: vscode.l10n.t('the new song would not play as in its cart'),
     copyHoldsSongs: vscode.l10n.t('the copy holds {0} songs'),
     soundUnreadable: vscode.l10n.t('the sound data of this cart cannot be read'),
     slidesBack: vscode.l10n.t('PICO-8 would then take the slides off the silent notes of this old cart'),
@@ -226,6 +229,7 @@ export function resultStrings() {
     notApplied: vscode.l10n.t('VS Code did not apply the edit'),
     changedMeanwhile: vscode.l10n.t('{0} changed while the edit was being prepared'),
     fileUnavailable: vscode.l10n.t('{0} could not be opened'),
+    unexpectedError: vscode.l10n.t('an unexpected error occurred'),
     // Why a paste or a replace found no room, and the button that makes room for a paste.
     noRoomInstrument: vscode.l10n.t('No room for an instrument: 0–7 are all taken'),
     noRoomInstrumentReplace: vscode.l10n.t('Can\'t replace: no room for an instrument, 0–7 are all taken'),

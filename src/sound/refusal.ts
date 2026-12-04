@@ -8,7 +8,9 @@ export type Refusal =
   | { kind: 'instrumentLeaves'; sfx: number; usedBy: number[] }          // move: an instrument would leave 0–7
   | { kind: 'pastEnd'; action: 'move' | 'replace'; what: 'sfx' | 'pattern' }   // past SFX 63 or pattern 63
   | { kind: 'patternsTaken'; patterns: [number, number] }                // move song onto patterns not free
-  | { kind: 'playsDifferently'; action: Action; entry?: Entry; at?: number }  // design 3.4; at: a selected start
+  // design 3.4. cause: an entry of the cart would play differently, which entry names, but for a paste, which tries
+  // many places; or copy, the placed song would not play as in its cart. at: a selected start.
+  | { kind: 'playsDifferently'; action: Action; cause: 'entry' | 'copy'; entry?: Entry; at?: number }
   | { kind: 'noInstrumentRoom'; instruments: number[]; notInstruments: number[]; fix?: [number, number][] }
   | { kind: 'noSfxRoom'; need: number; free: number; from?: number; unused: number[] }
   | { kind: 'noPatternRoom'; need: number; from?: number; longest?: [number, number] }
@@ -19,4 +21,5 @@ export type Refusal =
   | { kind: 'staleCode'; file: string }                                  // Call 18
   | { kind: 'notApplied' }                                               // VS Code refused the WorkspaceEdit
   | { kind: 'changedMeanwhile'; file: string }                           // a document kept changing before the edit
-  | { kind: 'fileUnavailable'; file: string };                           // a code file of the edit could not be opened
+  | { kind: 'fileUnavailable'; file: string }                            // a code file of the edit could not be opened
+  | { kind: 'unexpected' };                                              // an operation that writes threw

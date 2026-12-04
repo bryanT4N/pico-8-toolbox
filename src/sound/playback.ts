@@ -35,11 +35,7 @@ export function playFrom(memory: Uint8Array, pattern: number): Playthrough {
 // Lists the song starts (one entry per Song.starts entry, in Song.starts order, songs in array order),
 // then the slot of every music call that has a value, in the order the calls appear.
 // music(-1) reaches no slot and is omitted (m3 §2).
-export function entriesOf(
-  _memory: Uint8Array,
-  songs: readonly Song[],
-  code: CartCode | undefined,
-): Entry[] {
+export function entriesOf(songs: readonly Song[], code: CartCode | undefined): Entry[] {
   const entries: Entry[] = [];
   for (const song of songs) {
     for (const start of song.starts) {

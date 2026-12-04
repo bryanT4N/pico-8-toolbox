@@ -15,8 +15,9 @@ import { callsTo, renumberCalls, unnumberedCalls } from '../sound/codeEdits';
 import type { CodeEdit } from '../sound/codeEdits';
 import { makeClip, paste, replace } from '../sound/paste';
 import type { SoundClip } from '../sound/paste';
+import { playFrom } from '../sound/playback';
 import type { Action, Refusal } from '../sound/refusal';
-import { codeSlots, slotOfCall } from '../sound/slots';
+import { ascending, codeSlots, slotOfCall, span } from '../sound/slots';
 import type { SlotCall } from '../sound/slots';
 import { showCode } from './cartView';
 import type { CartSource, CartViewDeps } from './cartView';
@@ -26,8 +27,8 @@ import type { AppliedEdit } from './edits';
 import { fields, isIndex, isVersion, sfxNumbers, soundTarget } from './protocol';
 import type { HostMessage, OperationResult, SoundTarget, ViewMessage } from './protocol';
 import { CART_VIEW } from './providers';
-import { ascending, fileName, patternsTemplate, span, tabOf, wordResult } from './results';
-import type { CodeNote, Outcome } from './results';
+import { fileName, patternsTemplate, tabOf, wordResult } from './results';
+import type { Affected, CodeNote, Outcome } from './results';
 import { resultStrings } from './strings';
 
 // Every operation of every view has an id of its own, so that a view never takes the id of another view's result, as
@@ -39,10 +40,27 @@ const lsRange = ({ start, end }: LsRange) => new vscode.Range(start.line, start.
 // PICO-8-LS writes a uri as vscode.Uri.toString() does; reading it back the same way makes it compare with a document's.
 const uriKey = (uri: string) => vscode.Uri.parse(uri).toString();
 
-// A failure that no operation expects, such as a file that cannot be read, has no words for the person; the extension
-// host's log keeps it.
+// A failure that no operation expects, such as a file that cannot be read, is kept in the extension host's log.
 function report(error: unknown): void {
   console.error('PICO-8 Toolbox: a sound operation failed', error);
+}
+
+// What a replace of sfx affects besides itself, in the cart as it was (design 2.6): the songs that play an overwritten
+// sfx, on a channel or as an instrument; the sfx whose notes play one as an instrument, directly or through another
+// instrument, which now sound different wherever they play; and the calls in code to any of these.
+function affectedBy(memory: Uint8Array, overwritten: ReadonlySet<number>, code: CartCode | undefined): Affected & { uses: Call[] } {
+  const sound = analyzeSound(memory);
+  const songs = sound.songs.map((_, song) => song).filter(song => [...sound.songSfx[song], ...sound.songInstruments[song]].some(s => overwritten.has(s)));
+  const players = new Set<number>();
+  for (const queue = [...overwritten]; queue.length > 0;) {
+    for (const user of sound.sfx[queue.pop()!].usedAsInstrumentBy) {
+      if (players.has(user) || overwritten.has(user)) continue;
+      players.add(user);
+      queue.push(user);
+    }
+  }
+  const uses = code === undefined ? [] : callsTo(code, 'sfx', new Set([...overwritten, ...players]));
+  return { songs, sfx: ascending(players), calls: uses.length, uses };
 }
 
 // The answer of PICO-8-LS for the text open now. none: no answer, as without PICO-8-LS, absent where VS Code does not
@@ -72,7 +90,7 @@ async function askCode(cart: vscode.Uri): Promise<CodeAnswer> {
   for (;;) {
     const code = await showingWait(lsCartCode(cart));
     if (code === undefined || code.incomplete.some(entry => entry.kind === 'not-read')) {
-      return { kind: 'none', note: await lsPresent() ? 'unread' : 'absent' };
+      return { kind: 'none', note: lsPresent() ? 'unread' : 'absent' };
     }
     const stale = staleFile(code);
     if (stale === undefined) return { kind: 'read', code };
@@ -142,7 +160,8 @@ export class SoundTools implements vscode.Disposable {
 
   // false: the message is not one of the sound tools. A .p8.png is read-only, so only its copies do anything, and a
   // message that writes needs the version of the show it was sent from, but undo, which its own edit's versions check.
-  // A failure is logged, as the view waits for no answer.
+  // A failure is logged, and an operation that writes then says on its tab that the cart could not be changed, since the
+  // view closed the last result when it sent the message; a copy, which changes no cart, is only logged.
   async handle(message: ViewMessage): Promise<boolean> {
     const value = fields(message);
     const version = isVersion(value.version) ? value.version : undefined;
@@ -159,35 +178,35 @@ export class SoundTools implements vscode.Disposable {
         const tab = message.tab === 'sfx' || message.tab === 'music' ? message.tab : undefined;
         const at = message.at === undefined ? undefined : soundTarget(message.at);
         const valid = tab !== undefined && (message.at === undefined || at !== undefined) && typeof message.replace === 'boolean';
-        if (writes && valid) await this.written(version, () => this.pasteFromClipboard(tab, at, message.replace));
+        if (writes && valid) await this.written(version, tab, () => this.pasteFromClipboard(tab, at, message.replace));
         return true;
       }
       case 'moveSfx': {
         const sfx = sfxNumbers(message.sfx);
-        if (writes && sfx !== undefined && isIndex(message.to, 64)) await this.written(version, () => this.moveSfx(sfx, message.to));
+        if (writes && sfx !== undefined && isIndex(message.to, 64)) await this.written(version, 'sfx', () => this.moveSfx(sfx, message.to));
         return true;
       }
       case 'moveSong':
-        if (writes && Number.isInteger(message.song) && isIndex(message.to, 64)) await this.written(version, () => this.moveSong(message.song, message.to));
+        if (writes && Number.isInteger(message.song) && isIndex(message.to, 64)) await this.written(version, 'music', () => this.moveSong(message.song, message.to));
         return true;
       case 'swapSong':
         if (writes && Number.isInteger(message.song) && (message.with === 'earlier' || message.with === 'later')) {
-          await this.written(version, () => this.swapSong(message.song, message.with === 'earlier' ? message.song - 1 : message.song + 1));
+          await this.written(version, 'music', () => this.swapSong(message.song, message.with === 'earlier' ? message.song - 1 : message.song + 1));
         }
         return true;
       case 'clearSfx': {
         const sfx = sfxNumbers(message.sfx);
-        if (writes && sfx !== undefined) await this.written(version, () => this.clear(sfx));
+        if (writes && sfx !== undefined) await this.written(version, 'sfx', () => this.clear(sfx));
         return true;
       }
       case 'deleteSong':
-        if (writes && Number.isInteger(message.song)) await this.written(version, () => this.deleteSong(message.song));
+        if (writes && Number.isInteger(message.song)) await this.written(version, 'music', () => this.deleteSong(message.song));
         return true;
       case 'undo':
-        if (writes && id !== undefined) await this.queued(() => this.undo(id));
+        if (writes && id !== undefined) await this.queued(() => this.undo(id), this.last?.id === id ? this.last.tab : undefined);
         return true;
       case 'fix':
-        if (writes && id !== undefined) await this.written(version, () => this.fix(id));
+        if (writes && id !== undefined) await this.written(version, this.refused?.id === id ? this.refused.tab : undefined, () => this.fix(id));
         return true;
       case 'showPlaces':
         if (id !== undefined) await this.showPlaces(id).then(undefined, report);
@@ -202,7 +221,7 @@ export class SoundTools implements vscode.Disposable {
 
   // The paste of Copy to Another Cart…, where design 2.4 puts things, with its result in this view (design 2.8).
   async pasteClip(clip: SoundClip): Promise<void> {
-    if (this.source.format === 'p8' && this.source.document !== undefined) await this.queued(() => this.paste(clip, tabOf(clip), undefined, false, false));
+    if (this.source.format === 'p8' && this.source.document !== undefined) await this.queued(() => this.paste(clip, tabOf(clip), undefined, false, false), tabOf(clip));
   }
 
   undoable(): number | null {
@@ -214,8 +233,12 @@ export class SoundTools implements vscode.Disposable {
     this.subscription.dispose();
   }
 
-  private queued(run: () => Promise<void>): Promise<void> {
-    const done = this.queue.then(run).then(undefined, report);
+  // tab: the tab of an operation that writes, where its failure shows.
+  private queued(run: () => Promise<void>, tab?: 'sfx' | 'music'): Promise<void> {
+    const done = this.queue.then(run).then(undefined, error => {
+      report(error);
+      if (tab !== undefined && !this.disposed) this.refuse(tab, 'change', { kind: 'unexpected' });
+    });
     this.queue = done;
     return done;
   }
@@ -223,10 +246,10 @@ export class SoundTools implements vscode.Disposable {
   // A message that writes names its sfx or songs as the view showed them at version. When its turn comes, an edit since,
   // such as that of an earlier move sent before the view showed it, has moved what they name, and the message does
   // nothing, with no result; an operation that ended without an edit leaves the version, and the next message acts.
-  private written(version: number | undefined, run: () => Promise<void>): Promise<void> {
+  private written(version: number | undefined, tab: 'sfx' | 'music' | undefined, run: () => Promise<void>): Promise<void> {
     return this.queued(async () => {
       if (version !== undefined && this.source.document?.version === version) await run();
-    });
+    }, tab);
   }
 
   // Posts a result, which takes the place of the one before on its tab, and keeps its places in code while the view can
@@ -355,7 +378,8 @@ export class SoundTools implements vscode.Disposable {
       }
       const uses = (planned.uses ?? []).map(call => ({ uri: vscode.Uri.parse(call.file), range: lsRange(call.args[0].range) }));
       this.post({ type: 'undoable', id: this.undoable() });
-      this.show(result, changed.length > 0 ? { changed: true, places: changed } : { changed: false, places: uses });
+      // The selection names what the cart holds at the version the edit gave it, or kept where it changed no row.
+      this.show({ ...result, version: document.version }, changed.length > 0 ? { changed: true, places: changed } : { changed: false, places: uses });
       return undefined;
     }
   }
@@ -404,11 +428,8 @@ export class SoundTools implements vscode.Disposable {
       const note = noteOf(answer, edits, kinds);
       if (!replacing) return { next: pasted.memory, edits, renumbers: moved !== undefined, outcome: { kind: 'pasted', clip, pasted, code: note } };
       const overwritten = pasted.replaced !== undefined && 'sfx' in pasted.replaced ? new Set(pasted.replaced.sfx) : new Set<number>();
-      const sound = analyzeSound(memory);
-      const songs = overwritten.size === 0 ? []
-        : sound.songs.map((_, song) => song).filter(song => [...sound.songSfx[song], ...sound.songInstruments[song]].some(s => overwritten.has(s)));
-      const uses = code !== undefined && overwritten.size > 0 ? callsTo(code, 'sfx', overwritten) : [];
-      return { next: pasted.memory, edits, renumbers: false, uses, outcome: { kind: 'replaced', clip, pasted, affected: { songs, calls: uses.length }, code: note } };
+      const { uses, ...affected } = affectedBy(memory, overwritten, code);
+      return { next: pasted.memory, edits, renumbers: false, uses, outcome: { kind: 'replaced', clip, pasted, affected, code: note } };
     });
     if (refused?.refusal.kind === 'noInstrumentRoom' && refused.refusal.fix !== undefined) this.refused = { id: refused.id, clip, tab, at };
   }
@@ -452,7 +473,7 @@ export class SoundTools implements vscode.Disposable {
     await this.edit('sfx', 'change', async ({ memory }, answer) => {
       const clearing = sfx.filter(s => !isEmptySfx(memory, s));
       if (clearing.length === 0 || !await this.confirmClear(memory, clearing, codeOf(answer))) return undefined;
-      return { next: clearSfx(memory, clearing), edits: [], renumbers: false, outcome: { kind: 'cleared', sfx: clearing, code: noteOf(answer, [], ['sfx']) } };
+      return { next: clearSfx(memory, clearing), edits: [], renumbers: false, outcome: { kind: 'cleared', sfx: clearing, selected: sfx, code: noteOf(answer, [], ['sfx']) } };
     });
   }
 
@@ -500,12 +521,13 @@ export class SoundTools implements vscode.Disposable {
         if (picked === undefined) return undefined;
         cleared = ascending(picked.map(item => item.sfx));
       }
-      const silenced = code === undefined ? [] : callsTo(code, 'music', new Set(span(first, last)));
+      const next = clearSfx(deleted, cleared);
+      // A call into a pattern of the song that played nothing before, such as a default row that its loop jumps over,
+      // has lost nothing.
+      const silenced = code === undefined ? []
+        : callsTo(code, 'music', new Set(span(first, last))).filter(call => playFrom(memory, slotOfCall(call)!).steps.length > 0);
       const kinds: SlotCall[] = cleared.length > 0 ? ['music', 'sfx'] : ['music'];
-      return {
-        next: clearSfx(deleted, cleared), edits: [], renumbers: false,
-        outcome: { kind: 'deletedSong', song: first, cleared, silenced, code: noteOf(answer, [], kinds) },
-      };
+      return { next, edits: [], renumbers: false, outcome: { kind: 'deletedSong', song: first, cleared, silenced, code: noteOf(answer, [], kinds) } };
     });
   }
 

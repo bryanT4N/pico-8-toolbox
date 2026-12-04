@@ -79,7 +79,7 @@ function done(result: PasteResult): Pasted {
 // No song start and no music literal of the target plays differently (design 3.4); skip leaves out the entries that a
 // replace overwrites.
 function keepsEntries(before: Uint8Array, after: Uint8Array, code?: CartCode, skip?: (p: number) => number | undefined): void {
-  assert.equal(changedEntry(before, after, entriesOf(before, analyzeSound(before).songs, code), skip), undefined);
+  assert.equal(changedEntry(before, after, entriesOf(analyzeSound(before).songs, code), skip), undefined);
 }
 
 // The placed song plays from first as the copied one plays from its first pattern.
@@ -158,15 +158,43 @@ describe('pasting and replacing sound', () => {
     assert.deepEqual(pairs(pasted.patterns), [[0, 6], [1, 7], [2, 8], [3, 9]]);
     keepsEntries(before, pasted.memory);
     playsAsCopied(pasted.memory, 6);
+  });
 
-    // A copied song that ends with no flag would play on, at its own numbers 0–1, into the target's song at 2, so it
-    // goes to 3–4.
+  it('gives a copied song that ends at a pattern with no channel on the stop flag where it lands before a pattern that plays', () => {
+    // The copied song at 0–1 has no flag and ends because pattern 2 is off. Each free run of the target, 0–1 and 3–4,
+    // ends right before a song, into which the copy would play on; the stop flag on its last pattern ends it there.
     const playsOn = songsCart({ 0: '00 08424344', 1: '00 08424344' });
-    const stops = target({ sfx: { 20: OTHER }, music: { 2: '04 14424344' } });
-    const placed = done(paste(clipOf({ tab: 'music', selection: { kind: 'song', song: 0 } }, playsOn), into(stops)));
-    assert.deepEqual(pairs(placed.patterns), [[0, 3], [1, 4]]);
-    keepsEntries(stops, placed.memory);
-    playsAsCopied(placed.memory, 3, playsOn);
+    const song = clipOf({ tab: 'music', selection: { kind: 'song', song: 0 } }, playsOn);
+    const runs = target({ sfx: { 20: OTHER }, music: { 2: '04 14424344', 5: '04 14424344', ...rowsOf(span(6, 63), TAKEN) } });
+    const placed = done(paste(song, into(runs)));
+    assert.deepEqual(pairs(placed.patterns), [[0, 0], [1, 1]]);
+    assert.deepEqual([0, 1].map(p => row(placed.memory, p)), ['08424344', '0842c344']);
+    keepsEntries(runs, placed.memory);
+    playsAsCopied(placed.memory, 0, playsOn);
+
+    // Before an empty pattern it ends as it did, with no flag.
+    const free = done(paste(song, into(guarded())));
+    assert.deepEqual([0, 1].map(p => row(free.memory, p)), ['08424344', '08424344']);
+
+    // Two such songs pasted from a selected pattern go one right after the other, the first ending with the stop flag.
+    const twoSongs = songsCart({ 0: '00 08424344', 1: '00 08424344', 4: '00 08424344' });
+    const both = clipOf({ tab: 'music', selection: { kind: 'songs', songs: [0, 1] } }, twoSongs);
+    const adjacent = done(paste(both, into(guarded(), { at: { tab: 'music', selection: { kind: 'pattern', pattern: 30 } } })));
+    assert.deepEqual(pairs(adjacent.patterns), [[0, 30], [1, 31], [4, 32]]);
+    assert.deepEqual([30, 31, 32].map(p => row(adjacent.memory, p)), ['08424344', '0842c344', '08424344']);
+    keepsEntries(guarded(), adjacent.memory);
+    playsAsCopied(adjacent.memory, 30, twoSongs);
+    playsAsCopied(adjacent.memory, 32, twoSongs, 4);
+
+    // A three-pattern song of this kind replaces the song at 8–9, which ends the same way, and ends right before the song
+    // at 11.
+    const three = songsCart({ 0: '00 08424344', 1: '00 08424344', 2: '00 08424344' });
+    const close = target({ sfx: { 9: OTHER, 20: OTHER }, music: { 8: '00 09424344', 9: '00 09424344', 11: '04 14424344' } });
+    const replaced = done(replace(clipOf({ tab: 'music', selection: { kind: 'song', song: 0 } }, three),
+      into(close, { at: { tab: 'music', selection: { kind: 'song', song: 0 } } })));
+    assert.deepEqual([8, 9, 10, 11].map(p => row(replaced.memory, p)), ['08424344', '08424344', '0842c344', '1442c344']);
+    keepsEntries(close, replaced.memory, undefined, p => (p === 8 || p === 9 ? undefined : p));
+    playsAsCopied(replaced.memory, 8, three);
   });
 
   it('starts from a selected free slot', () => {
@@ -263,19 +291,28 @@ describe('pasting and replacing sound', () => {
     const free = [20, 21, 22, 30, 31];
     const before = target({ music: rowsOf(span(0, 63).filter(p => !free.includes(p)), TAKEN) });
     assert.deepEqual(paste(song0(), into(before)), refused({ kind: 'noPatternRoom', need: 4, longest: [20, 22] }));
+
+    // Of two songs of six patterns, the first takes 10–15 of the only free run, 10–19, and leaves the second too few; the
+    // refusal names the run as the target has it.
+    const sixes = songsCart({ ...rowsOf(span(0, 4), '00 08424344'), 5: '04 08424344', ...rowsOf(span(8, 12), '00 08424344'), 13: '04 08424344' });
+    const both = clipOf({ tab: 'music', selection: { kind: 'songs', songs: [0, 1] } }, sixes);
+    const onlyRun = target({ music: rowsOf(span(0, 63).filter(p => p < 10 || p > 19), TAKEN) });
+    assert.deepEqual(paste(both, into(onlyRun)), refused({ kind: 'noPatternRoom', need: 6, longest: [10, 19] }));
   });
 
   it('refuses when every run of free patterns would change how another song plays', () => {
     // Pattern 0 plays sfx 0 and goes on into the next pattern with a channel on; 1–4 are the only free run.
     const before = target({ music: { 0: '00 00424344', ...rowsOf(span(5, 63), TAKEN) } });
-    assert.deepEqual(paste(song0(), into(before)), refused({ kind: 'playsDifferently', action: 'paste' }));
+    assert.deepEqual(paste(song0(), into(before)), refused({ kind: 'playsDifferently', action: 'paste', cause: 'entry' }));
+    assert.deepEqual(paste(song0(), into(before, { at: { tab: 'music', selection: { kind: 'pattern', pattern: 1 } } })),
+      refused({ kind: 'playsDifferently', action: 'paste', cause: 'entry', at: 1 }));
   });
 
   it('replaces sfx in order and places the instruments they need', () => {
     // The song at 0 plays sfx 30 and the song at 10 plays sfx 21, and each stops. Sfx 6 is taken, so the instrument of
     // sfx 9 goes to 0.
     const before = target({ sfx: { 6: OTHER, 21: OTHER, 30: OTHER }, music: { 0: '04 1e424344', 10: '04 15424344' } });
-    const entries = entriesOf(before, analyzeSound(before).songs, undefined);
+    const entries = entriesOf(analyzeSound(before).songs, undefined);
     const copy = sfxCopy([8, 9, 10]);
     for (const selected of [[20, 21, 22], [20]]) {
       const replaced = done(replace(copy, into(before, { at: { tab: 'sfx', sfx: selected } })));
@@ -377,11 +414,12 @@ describe('pasting and replacing sound', () => {
     const song: SoundTarget = { tab: 'music', selection: { kind: 'song', song: 0 } };
     assert.deepEqual(replace(clipOf(song, six), into(before, { at: song })), refused({ kind: 'replaceLonger', more: 2, after: 11 }));
 
-    // A 3-pattern song with no flag over the 2-pattern song at 8–9 would play on into the song at 11.
-    const three = songsCart({ 0: '00 08424344', 1: '00 08424344', 2: '00 08424344' });
-    const close = target({ sfx: { 9: OTHER, 20: OTHER }, music: { 8: '00 09424344', 9: '00 09424344', 11: '04 14424344' } });
-    assert.deepEqual(replace(clipOf(song, three), into(close, { at: song })),
-      refused({ kind: 'playsDifferently', action: 'replace', entry: { pattern: 8, song: 8 } }));
+    // The loop end of the song at 12–13 finds no loop start and stops, as pattern 0 is off (m3 §4); a new song that loops
+    // on its own loop start at 8 would take that loop end back to 8.
+    const looping = songsCart({ 0: '03 08424344' });
+    const stopsAtEnd = target({ sfx: { 9: OTHER, 20: OTHER }, music: { 8: '04 09424344', 12: '00 14424344', 13: '02 14424344' } });
+    assert.deepEqual(replace(clipOf(song, looping), into(stopsAtEnd, { at: song })),
+      refused({ kind: 'playsDifferently', action: 'replace', cause: 'entry', entry: { pattern: 12, song: 12 } }));
     assert.deepEqual(replace(song0(), into(before, { at: { tab: 'sfx', sfx: [9] } })), refused({ kind: 'replaceNeedsSong' }));
     assert.deepEqual(replace(song0(), into(before, { at: { tab: 'music', selection: { kind: 'pattern', pattern: 20 } } })),
       refused({ kind: 'replaceNeedsSong' }));

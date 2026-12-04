@@ -32,8 +32,9 @@ export function sfxMoveAllowed(sound: SoundAnalysis, selected: readonly number[]
   return to >= 0 && to + selected.length <= 64 && instrumentLeaving(sound, selected, to) === undefined;
 }
 
-// A song can land where each pattern is an empty one that no song spans, or one of its own, and where it neither follows
-// a pattern that plays on into it nor plays on into a pattern after it. Its own patterns count as empty once it leaves.
+// A song can land where each pattern is an empty one that no song spans, or one of its own, and where it does not follow
+// a pattern that plays on into it. Its own patterns count as empty once it leaves. Where it would play on into a pattern
+// after it, its last pattern takes the stop flag (stopRunOn in arrange.ts), so that it ends as it did.
 export function songMoveAllowed(memory: Uint8Array, sound: SoundAnalysis, song: number, to: number): boolean {
   const { first, last } = sound.songs[song], n = last - first + 1;
   if (to < 0 || to + n > 64) return false;
@@ -41,13 +42,10 @@ export function songMoveAllowed(memory: Uint8Array, sound: SoundAnalysis, song: 
   for (let p = to; p < to + n; p++) {
     if (!own(p) && !freeOnCart(memory, sound.songs, p)) return false;
   }
-  const playsOn = (p: number) => {
-    const { stop, loopEnd } = patternAt(memory, p);
-    return !allChannelsOff(memory, p) && !stop && !loopEnd;
-  };
-  const before = to - 1, after = to + n;
-  if (before >= 0 && !own(before) && playsOn(before)) return false;
-  return !(after < 64 && !own(after) && playsOn(last) && !allChannelsOff(memory, after));
+  const before = to - 1;
+  if (before < 0 || own(before) || allChannelsOff(memory, before)) return true;
+  const { stop, loopEnd } = patternAt(memory, before);
+  return stop || loopEnd;
 }
 
 // The colour of each song, 0–5: its first pattern mod 6, or the next colour where that is the colour of the song before

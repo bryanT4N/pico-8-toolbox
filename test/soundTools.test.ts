@@ -868,6 +868,84 @@ describe('the sound tools in the host', () => {
       [['b.p8, line 4', 'b.p8, line 5'], { title: 'Places in code that use these SFX' }]);
   });
 
+  it('names among what a replace of sfx affects the sfx that play an overwritten one as an instrument, and the calls to them', async () => {
+    // Sfx 5, 20 and 21 play sfx 3 as an instrument (digit b), and sfx 25 plays sfx 5 (digit d). The song at 8 plays sfx 21,
+    // the song at 0 sfx 30, and code calls sfx(20) and sfx(3).
+    const text = target({ 3: INSTRUMENT, 5: sfxLine('00100000', ['18b50']), 20: sfxLine('00100000', ['18b50']), 21: sfxLine('00100000', ['18b50']),
+      25: sfxLine('00100000', ['18d50']), 30: note('18') }, { 0: '04 1e424344', 8: '04 15424344' }, ['sfx(20)', 'sfx(3)']);
+    installLs(lsApi({ cartCode: async () => answer([B], literalCalls(B, textOf(B))) }));
+    const { deps } = world();
+    const a = open(deps, A, SOURCE);
+    const b = open(deps, B, text);
+    await flush();
+    await a.act({ type: 'copySound', target: { tab: 'sfx', sfx: [8] } });
+    await b.act({ type: 'paste', tab: 'sfx', at: { tab: 'sfx', sfx: [3] }, replace: true });
+    assert.deepStrictEqual(lines(lastResult(b.posted)!), ['Replaced SFX 3 sfx(3)', 'affected: the song at pattern 8, SFX 5, 20–21, 25 · 2 places in code', '']);
+    await b.act({ type: 'showPlaces', id: lastResult(b.posted)!.id });
+    assert.deepStrictEqual(host.quickPicks.map(({ items }) => (items as { label: string }[]).map(item => item.label)), [['b.p8, line 4', 'b.p8, line 5']]);
+  });
+
+  it('selects after Clear every sfx it was asked to clear, the empty ones included', async () => {
+    const text = target({ 4: note('20'), 5: note('21'), 7: note('22'), 8: note('23') }, {});
+    const { deps } = world();
+    const b = open(deps, B, text);
+    await flush();
+    await b.act({ type: 'clearSfx', sfx: [4, 5, 6, 7, 8] });
+    const cleared = lastResult(b.posted)!;
+    assert.deepStrictEqual([lines(cleared)[0], cleared.select], ['Cleared 4 SFX', { tab: 'sfx', sfx: [4, 5, 6, 7, 8] }]);
+  });
+
+  it('names in the result of an edit the version of the cart that shows it, which an edit of an included file alone leaves', async () => {
+    const { deps } = world();
+    await copySong(deps);
+    const b = open(deps, B, GUARDED);
+    await flush();
+    const shown = b.document.version;
+    await b.act({ type: 'paste', tab: 'music', replace: false });
+    const pasted = lastResult(b.posted)!;
+    assert.deepStrictEqual([pasted.version, b.document.version > shown], [b.document.version, true]);
+
+    // SFX 20 and 30 are empty, and only lib.lua plays SFX 20: the move rewrites the literal and no row of the cart.
+    const lib = 'sfx(20)\n';
+    disk.set(LIB.toString(), Buffer.from(lib));
+    installLs(lsApi({ cartCode: async () => answer([D, LIB], literalCalls(LIB, lib)) }));
+    const d = open(deps, D, target({}, {}, ['#include lib.lua']));
+    await flush();
+    const before = d.document.version;
+    await d.act({ type: 'moveSfx', sfx: [20], to: 30 });
+    const moved = lastResult(d.posted)!;
+    assert.deepStrictEqual([textOf(LIB), d.document.version, moved.version, moved.select], ['sfx(30)\n', before, before, { tab: 'sfx', sfx: [30] }]);
+  });
+
+  it('says that an operation failed unexpectedly, on its tab, and logs the error', async () => {
+    // The question before clearing an sfx in use fails.
+    const text = target({ 9: note('18') }, { 0: '04 09424344' });
+    const { deps } = world();
+    const b = open(deps, B, text);
+    await flush();
+    host.answer = () => { throw new Error('no dialog'); };
+    await b.act({ type: 'clearSfx', sfx: [9] });
+    const refused = lastResult(b.posted)!;
+    assert.deepStrictEqual([lines(refused), refused.outcome, refused.tab], [['Can\'t change the cart: an unexpected error occurred', '', ''], 'refused', 'sfx']);
+    assert.deepStrictEqual([logged.length, String(logged[0][1]), host.workspaceEdits.length, b.document.getText()], [1, 'Error: no dialog', 0, text]);
+    logged = [];
+  });
+
+  it('names after deleting a song only the music calls that played something before and nothing now', async () => {
+    // The song at 8 loops back over the default row at 9 to its loop start at 8, so its range takes in 9, which plays
+    // nothing.
+    const text = target({ 9: note('18') }, { 8: '01 09424344', 10: '02 09424344' }, ['#include main.lua']);
+    const main = 'music(8)\nmusic(9)\nmusic(10)\n';
+    installLs(lsApi({ cartCode: async () => answer([B, MAIN], literalCalls(MAIN, main)) }));
+    host.pick = () => [];
+    const { deps } = world();
+    const b = open(deps, B, text);
+    await flush();
+    await b.act({ type: 'deleteSong', song: 0 });
+    assert.deepStrictEqual(lines(lastResult(b.posted)!), ['Deleted the song at pattern 8', '',
+      'music(8) in main.lua, line 1, no longer plays anything · music(10) in main.lua, line 3, no longer plays anything']);
+  });
+
   it('moves a song and swaps songs named by their index, with the music literals, and ignores messages out of range', async () => {
     // The song at 0 plays sfx 9 and stops; the song at 8–9 plays sfx 9 and 14 and stops, and code calls music(8).
     const text = target({ 9: note('18'), 14: note('24') }, { 0: '04 09424344', 8: '00 090e4344', 9: '04 090e4344' }, ['music(8)']);

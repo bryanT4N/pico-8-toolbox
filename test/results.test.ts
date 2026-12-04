@@ -237,7 +237,7 @@ describe('the words of results', () => {
     ]);
     const clip = clipOf(songAt(0), fiveBars());
     const done = pasted(replace(clip, into(old, { at: songAt(1) })));
-    const r = says({ kind: 'replaced', clip, pasted: done, affected: { songs: [], calls: 0 }, code: CHECKED },
+    const r = says({ kind: 'replaced', clip, pasted: done, affected: { songs: [], sfx: [], calls: 0 }, code: CHECKED },
       ['Replaced the song music(8)', 'cleared SFX 14, no longer used · patterns 8–12 (1 more) · added SFX 10–13', 'renumbered: SFX 9 → 13'],
       ['已替换歌曲 music(8)', '清空不再使用的音效 14 · 模式 8–12（增加 1 个） · 新增音效 10–13', '编号变更：音效 9 → 13']);
     assert.deepStrictEqual([r.tab, r.undo, r.select], ['music', true, songAt(1)]);
@@ -253,7 +253,7 @@ describe('the words of results', () => {
       ['__music__', musicRows({ 0: '04 14424344', 8: '01 090a0b0c', 9: '00 090a0b0c', 10: '00 0d0e4344', 11: '00 090a0b0c', 12: '02 090a0b0c' })],
     ]);
     const done = pasted(replace(song0(), into(old, { code: undefined, at: { tab: 'music', selection: { kind: 'pattern', pattern: 10 } } })));
-    says({ kind: 'replaced', clip: song0(), pasted: done, affected: { songs: [], calls: 0 }, code: { kind: 'unread' } },
+    says({ kind: 'replaced', clip: song0(), pasted: done, affected: { songs: [], sfx: [], calls: 0 }, code: { kind: 'unread' } },
       ['Replaced the song music(8)', 'patterns 8–11 (1 fewer) · added SFX 6, 13, 15–17',
         'renumbered: SFX 8 → 13, 9–11 → 15–17 · kept SFX 9–12, 14 (code not checked) · numbers in code not checked'],
       ['已替换歌曲 music(8)', '模式 8–11（减少 1 个） · 新增音效 6、13、15–17',
@@ -268,7 +268,7 @@ describe('the words of results', () => {
     const done = pasted(replace(clip, into(played, { code, at: { tab: 'sfx', sfx: [20] } })));
     const sound = analyzeSound(played);
     const songs = sound.songs.map((_, i) => i).filter(i => [...sound.songSfx[i], ...sound.songInstruments[i]].includes(20));
-    const affected = { songs, calls: callsTo(code, 'sfx', new Set([20])).length };
+    const affected = { songs, sfx: [], calls: callsTo(code, 'sfx', new Set([20])).length };
     const r = says({ kind: 'replaced', clip, pasted: done, affected, code: CHECKED },
       ['Replaced SFX 20 sfx(20)', 'affected: the song at pattern 0 · 2 places in code', ''],
       ['已替换音效 20 sfx(20)', '受影响：起始于模式 0 的歌曲 · 代码中 2 处', '']);
@@ -284,10 +284,21 @@ describe('the words of results', () => {
       const onlyCode = pasted(replace(clip, into(called, { code: callers, at: { tab: 'sfx', sfx: [30] } })));
       const sound30 = analyzeSound(called);
       const noSongs = sound30.songs.map((_, i) => i).filter(i => [...sound30.songSfx[i], ...sound30.songInstruments[i]].includes(30));
-      const words = says({ kind: 'replaced', clip, pasted: onlyCode, affected: { songs: noSongs, calls: callsTo(callers, 'sfx', new Set([30])).length }, code: CHECKED },
+      const words = says({ kind: 'replaced', clip, pasted: onlyCode, affected: { songs: noSongs, sfx: [], calls: callsTo(callers, 'sfx', new Set([30])).length }, code: CHECKED },
         ['Replaced SFX 30 sfx(30)', english, ''], ['已替换音效 30 sfx(30)', chinese, '']);
       assert.deepStrictEqual(words.changed, [{ kind: 'code', text: english, id: 7 }]);
     }
+
+    // The sfx that play an overwritten sfx as an instrument follow the songs, as one group that selects itself, and lead
+    // the line where no song plays it.
+    const withSfx = says({ kind: 'replaced', clip, pasted: done, affected: { songs, sfx: [5, 21, 22, 25], calls: 2 }, code: CHECKED },
+      ['Replaced SFX 20 sfx(20)', 'affected: the song at pattern 0, SFX 5, 21–22, 25 · 2 places in code', ''],
+      ['已替换音效 20 sfx(20)', '受影响：起始于模式 0 的歌曲、音效 5、21–22、25 · 代码中 2 处', '']);
+    const group = { tab: 'sfx', all: [5, 21, 22, 25] };
+    assert.deepStrictEqual(listPart(withSfx.changed[0]).items.map(item => item.target), [songAt(0), { ...group, sfx: 5 }, { ...group, sfx: 21 }, { ...group, sfx: 25 }]);
+    const sfxOnly = says({ kind: 'replaced', clip, pasted: done, affected: { songs: [], sfx: [21], calls: 0 }, code: CHECKED },
+      ['Replaced SFX 20 sfx(20)', 'affected: SFX 21', ''], ['已替换音效 20 sfx(20)', '受影响：音效 21', '']);
+    assert.deepStrictEqual(listPart(sfxOnly.changed[0]).items.map(item => item.target), [{ tab: 'sfx', sfx: 21 }]);
   });
 
   it('words the refusal without room for an instrument, with its fix', () => {
@@ -386,11 +397,14 @@ describe('the words of results', () => {
     const swapped = says({ kind: 'swappedSongs', songs: [0, 8], arranged: arranged(swapSongs(memory, 0, 1, undefined)), code: CHECKED },
       ['Swapped the songs at patterns 0 and 8', '', ''], ['已对调起始于模式 0 与模式 8 的歌曲', '', '']);
     assert.deepStrictEqual(swapped.select, songAt(1));
-    const cleared = says({ kind: 'cleared', sfx: [9], code: CHECKED }, ['Cleared SFX 9', '', ''], ['已清空音效 9', '', '']);
+    const cleared = says({ kind: 'cleared', sfx: [9], selected: [9], code: CHECKED }, ['Cleared SFX 9', '', ''], ['已清空音效 9', '', '']);
     assert.deepStrictEqual([cleared.undo, cleared.select], [true, { tab: 'sfx', sfx: [9] }]);
-    says({ kind: 'cleared', sfx: [9, 10], code: CHECKED }, ['Cleared SFX 9–10', '', ''], ['已清空音效 9–10', '', '']);
-    says({ kind: 'cleared', sfx: [4, 9], code: { kind: 'unread' } }, ['Cleared 2 SFX', '', 'numbers in code not checked'],
+    says({ kind: 'cleared', sfx: [9, 10], selected: [9, 10], code: CHECKED }, ['Cleared SFX 9–10', '', ''], ['已清空音效 9–10', '', '']);
+    says({ kind: 'cleared', sfx: [4, 9], selected: [4, 9], code: { kind: 'unread' } }, ['Cleared 2 SFX', '', 'numbers in code not checked'],
       ['已清空 2 个音效', '', '未检查代码中的编号']);
+    // Clear keeps every sfx selected, the empty ones that it left as they were included (Call 27).
+    const run = says({ kind: 'cleared', sfx: [4, 5, 7, 8], selected: [4, 5, 6, 7, 8], code: CHECKED }, ['Cleared 4 SFX', '', ''], ['已清空 4 个音效', '', '']);
+    assert.deepStrictEqual(run.select, { tab: 'sfx', sfx: [4, 5, 6, 7, 8] });
   });
 
   it('words a deleted song and the calls that no longer play', () => {
@@ -418,7 +432,7 @@ describe('the words of results', () => {
 
     // The song of one pattern replaces the song at 8–9, which alone played sfx 14.
     const shorter = pasted(replace(clipOf(songAt(0), oneBar()), into(twoSongs(), { at: songAt(1) })));
-    says({ kind: 'replaced', clip: clipOf(songAt(0), oneBar()), pasted: shorter, affected: { songs: [], calls: 0 }, code: CHECKED },
+    says({ kind: 'replaced', clip: clipOf(songAt(0), oneBar()), pasted: shorter, affected: { songs: [], sfx: [], calls: 0 }, code: CHECKED },
       ['Replaced the song music(8)', 'cleared SFX 14, no longer used · pattern 8 (1 fewer) · added SFX 8', ''],
       ['已替换歌曲 music(8)', '清空不再使用的音效 14 · 模式 8（减少 1 个） · 新增音效 8', '']);
 
@@ -495,7 +509,7 @@ describe('the words of results', () => {
         en: alone('Can\'t move: patterns 21–22 are not free'), zh: alone('无法移动：模式 21–22 不是空模式'),
       },
       {
-        refusal: refusalOf(moveSong(stops, 0, 18, undefined)), action: 'move',
+        refusal: refusalOf(moveSong(stops, 1, 2, undefined)), action: 'move',
         en: alone('Can\'t move: the song at pattern 0 would play differently'), zh: alone('无法移动：起始于模式 0 的歌曲的播放将改变'),
       },
       {
@@ -509,6 +523,24 @@ describe('the words of results', () => {
       {
         refusal: refusalOf(paste(song0(), into(playsOn))), action: 'paste',
         en: alone('Can\'t paste: wherever the song goes, another song would play differently'), zh: alone('无法粘贴：歌曲放入任何空位都将改变其他歌曲的播放'),
+      },
+      // The copied song does not play as in its cart, at every place tried or at the selected one, or once it replaces the
+      // song; a stop flag where it would play on into a song after it leaves the sound modules no such case to show.
+      {
+        refusal: { kind: 'playsDifferently', action: 'paste', cause: 'copy' }, action: 'paste',
+        en: alone('Can\'t paste: wherever the song goes, it would not play as in its cart'), zh: alone('无法粘贴：歌曲放入任何空位后，播放都将与来源卡带不同'),
+      },
+      {
+        refusal: { kind: 'playsDifferently', action: 'paste', cause: 'copy', at: 30 }, action: 'paste',
+        en: alone('Can\'t paste: at pattern 30, the song would not play as in its cart'), zh: alone('无法粘贴：放入模式 30 后，歌曲的播放将与来源卡带不同'),
+      },
+      {
+        refusal: { kind: 'playsDifferently', action: 'replace', cause: 'copy' }, action: 'replace',
+        en: alone('Can\'t replace: the new song would not play as in its cart'), zh: alone('无法替换：新歌曲的播放将与来源卡带不同'),
+      },
+      {
+        refusal: { kind: 'playsDifferently', action: 'replace', cause: 'entry', entry: { pattern: 12, song: 12 } }, action: 'replace',
+        en: alone('Can\'t replace: the song at pattern 12 would play differently'), zh: alone('无法替换：起始于模式 12 的歌曲的播放将改变'),
       },
       {
         refusal: refusalOf(paste(song0(), into(takenBut([20, 21, 22, 30, 31])))), action: 'paste',
@@ -581,6 +613,10 @@ describe('the words of results', () => {
       {
         refusal: { kind: 'fileUnavailable', file: 'file:///carts/lib.lua' }, action: 'move',
         en: alone('Can\'t change the cart: lib.lua could not be opened'), zh: alone('无法修改卡带：未能打开 lib.lua'),
+      },
+      {
+        refusal: { kind: 'unexpected' }, action: 'paste',
+        en: alone('Can\'t change the cart: an unexpected error occurred'), zh: alone('无法修改卡带：出现意外错误'),
       },
     ];
     for (const { refusal, action, en: english, zh: chinese } of rows) {

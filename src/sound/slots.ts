@@ -4,6 +4,12 @@ import type { SoundAnalysis } from '../analysis/usage';
 
 export type SlotCall = 'sfx' | 'music';
 
+// Slot numbers in ascending order, each once.
+export const ascending = (numbers: Iterable<number>) => [...new Set(numbers)].sort((a, b) => a - b);
+
+// The slots from first to last, none when last comes before first.
+export const span = (first: number, last: number) => Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => first + i);
+
 // Floors the value first, then maps it to a slot (Call 4, m3 §2):
 //   sfx:   -1, -2 → none; ≤ -3 → 0; ≥ 64 → 63.
 //   music: -1 → none;      ≤ -2 → 0; ≥ 64 → 63.

@@ -1,20 +1,16 @@
 import type { CodeRegion, SharedRegion } from '../cart/cart';
 import type { CartAnalysis } from '../analysis/usage';
+import type { MusicSelection, SoundTarget } from '../sound/target';
 import type { InfoPart } from './describe';
+
+export type { MusicSelection, SoundTarget } from '../sound/target';
 
 export type TabId = 'sprites' | 'map' | 'sfx' | 'music' | 'label';
 
 // On the sprite sheet x and y count columns and rows of sprites, 0–15; on the map they count cells.
 export type Rect = { x: number; y: number; w: number; h: number };
 
-// songs is a selection of two songs or more, in ascending order.
-export type MusicSelection = { kind: 'song'; song: number } | { kind: 'pattern'; pattern: number } | { kind: 'songs'; songs: number[] };
-
 export type RevealTarget = { tab: 'sprites'; sprite: number } | { tab: 'sfx'; sfx: number } | { tab: 'music'; selection: MusicSelection };
-
-// What a sound operation reads its sfx or songs from, and what it selects when it is done; songs are indexes into the
-// analysis.
-export type SoundTarget = { tab: 'sfx'; sfx: number[] } | { tab: 'music'; selection: MusicSelection };
 
 export function isIndex(value: unknown, count: number): value is number {
   return Number.isInteger(value) && (value as number) >= 0 && (value as number) < count;
@@ -243,7 +239,10 @@ export type Clip = { id: number; kind: 'songs'; songs: number[]; file: string } 
 // what was not checked. id names the operation for Undo, for the places in code that a part of kind code lists and for
 // the button of a part of kind fix. call, if any, follows the summary as a button that copies it. select is what the
 // selection becomes, as it follows what moved or what a paste placed, and the view shows its tab; null selects nothing,
-// as after Delete Song, and none keeps the selection (design 7.6, Call 27).
+// as after Delete Song, and none keeps the selection (design 7.6, Call 27). version, on the result of an operation that
+// could edit the cart, is the version of the cart's document that select names: the one the edit gave it, or the one it
+// had where the edit changed only other files or nothing; the view applies select once it shows that version or a later
+// one, and at once without a version.
 export interface OperationResult {
   id: number;
   tab: 'sfx' | 'music';
@@ -254,6 +253,7 @@ export interface OperationResult {
   notes: InfoPart[];
   undo: boolean;
   select?: SoundTarget | null;
+  version?: number;
 }
 
 // version is that of the cart's document that the data of a show was read from, 0 for a .p8.png. clipboard says what a
