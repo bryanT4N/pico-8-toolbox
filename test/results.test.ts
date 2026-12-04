@@ -275,6 +275,19 @@ describe('the words of results', () => {
     assert.deepStrictEqual([r.tab, r.select], ['sfx', { tab: 'sfx', sfx: [20] }]);
     assert.deepStrictEqual(listPart(r.changed[0]).items.map(item => item.target), [songAt(0)]);
     assert.deepStrictEqual(r.changed[1], { kind: 'code', text: '2 places in code', id: 7 });
+
+    // No song plays sfx 30, and code calls it twice, or once: those places are what the replace affects, as it changes
+    // no code.
+    const called = memoryOf([['__sfx__', sfxRows({ 30: OTHER })]]);
+    for (const [calls, english, chinese] of [[2, 'affected: 2 places in code', '受影响：代码中 2 处'], [1, 'affected: 1 place in code', '受影响：代码中 1 处']] as const) {
+      const callers = codeOf([DST], span(1, calls).map(line => call('sfx', 30, line)));
+      const onlyCode = pasted(replace(clip, into(called, { code: callers, at: { tab: 'sfx', sfx: [30] } })));
+      const sound30 = analyzeSound(called);
+      const noSongs = sound30.songs.map((_, i) => i).filter(i => [...sound30.songSfx[i], ...sound30.songInstruments[i]].includes(30));
+      const words = says({ kind: 'replaced', clip, pasted: onlyCode, affected: { songs: noSongs, calls: callsTo(callers, 'sfx', new Set([30])).length }, code: CHECKED },
+        ['Replaced SFX 30 sfx(30)', english, ''], ['已替换音效 30 sfx(30)', chinese, '']);
+      assert.deepStrictEqual(words.changed, [{ kind: 'code', text: english, id: 7 }]);
+    }
   });
 
   it('words the refusal without room for an instrument, with its fix', () => {
@@ -316,7 +329,7 @@ describe('the words of results', () => {
     const one = arranged(moveSfx(memory, [9], 20, undefined));
     const r = says({ kind: 'movedSfx', selected: [9], arranged: one, code: CHECKED },
       ['Moved SFX 9 to 20 sfx(20)', 'patterns 0–3', ''], ['已将音效 9 移至 20 sfx(20)', '模式 0–3', '']);
-    assert.deepStrictEqual(listPart(r.changed[0]).items.map(item => item.target), [{ tab: 'music', selection: { kind: 'pattern', pattern: 0 } }]);
+    assert.deepStrictEqual(listPart(r.changed[0]).items.map(item => item.target), [songAt(0)]);
     says({ kind: 'movedSfx', selected: [8, 9], arranged: arranged(moveSfx(memory, [8, 9], 30, undefined)), code: CHECKED },
       ['Moved SFX 8–9 to 30–31', 'patterns 0–3', ''], ['已将音效 8–9 移至 30–31', '模式 0–3', '']);
     const gathered = says({ kind: 'movedSfx', selected: [4, 9], arranged: arranged(moveSfx(memory, [4, 9], 20, undefined)), code: CHECKED },
@@ -324,6 +337,20 @@ describe('the words of results', () => {
     assert.deepStrictEqual(gathered.select, { tab: 'sfx', sfx: [20, 21] });
     says({ kind: 'movedSfx', selected: [6], arranged: arranged(moveSfx(instrumentCart(), [6], 3, undefined)), code: CHECKED },
       ['Moved SFX 6 to 3 sfx(3)', 'instruments in SFX 9', ''], ['已将音效 6 移至 3 sfx(3)', '音效 9 中的乐器编号', '']);
+  });
+
+  it('links a group of patterns to the songs that hold them, and leaves a group in no song as words', () => {
+    // Sfx 9 plays in the song at 0 and in the song at 8–9: each run selects both songs.
+    const two = says({ kind: 'movedSfx', selected: [9], arranged: arranged(moveSfx(twoSongs(), [9], 20, undefined)), code: CHECKED },
+      ['Moved SFX 9 to 20 sfx(20)', 'patterns 0, 8–9', ''], ['已将音效 9 移至 20 sfx(20)', '模式 0、8–9', '']);
+    const both: SoundTarget = { tab: 'music', selection: { kind: 'songs', songs: [0, 1] } };
+    assert.deepStrictEqual(listPart(two.changed[0]).items.map(item => item.target), [both, both]);
+
+    // Sfx 11 is muted in pattern 30, which no song spans.
+    const muted = memoryOf([['__sfx__', sfxRows({ 11: note('18') })], ['__music__', musicRows({ 30: '00 4b424344' })]]);
+    const alone = says({ kind: 'movedSfx', selected: [11], arranged: arranged(moveSfx(muted, [11], 20, undefined)), code: CHECKED },
+      ['Moved SFX 11 to 20 sfx(20)', 'pattern 30', ''], ['已将音效 11 移至 20 sfx(20)', '模式 30', '']);
+    assert.deepStrictEqual(alone.changed, [{ kind: 'text', text: 'pattern 30' }]);
   });
 
   it('words the refusal to move an instrument', () => {
@@ -402,8 +429,10 @@ describe('the words of results', () => {
 
     // The free patterns are 20 and 30, or 20–22, 30 and 31: the longest run is one pattern, or three.
     const takenBut = (free: number[]) => memoryOf([['__music__', musicRows(rowsOf(span(0, 63).filter(p => !free.includes(p)), TAKEN))]]);
-    says({ kind: 'refused', tab: 'music', action: 'paste', refusal: refusalOf(paste(song0(), into(takenBut([20, 30])))) },
+    const single = says({ kind: 'refused', tab: 'music', action: 'paste', refusal: refusalOf(paste(song0(), into(takenBut([20, 30])))) },
       ['No room: no 4 free patterns in a row', 'the longest run is pattern 20', ''], ['无法粘贴：缺少连续 4 个空模式', '最长的连续空模式为 20', '']);
+    // A free run lies in no song, so it is words alone.
+    assert.deepStrictEqual(single.changed, [{ kind: 'text', text: 'the longest run is pattern 20' }]);
     says({ kind: 'refused', tab: 'music', action: 'paste', refusal: refusalOf(paste(song0(), into(takenBut([20, 21, 22, 30, 31])))) },
       ['No room: no 4 free patterns in a row', 'the longest run is patterns 20–22', ''], ['无法粘贴：缺少连续 4 个空模式', '最长的连续空模式为 20–22', '']);
   });
@@ -434,75 +463,110 @@ describe('the words of results', () => {
     const stops = memoryOf([['__music__', musicRows({ 0: '00 08424344', 1: '00 09424344', 20: '00 0a424344', 21: '00 0b424344', 22: '04 0c424344' })]]);
     // Pattern 0 plays sfx 0 and goes on into the next pattern; patterns 1–4 are the only free run.
     const playsOn = memoryOf([['__music__', musicRows({ 0: '00 00424344', ...rowsOf(span(5, 63), TAKEN) })]]);
-    const fewFree = memoryOf([['__music__', musicRows(rowsOf(span(0, 63).filter(p => ![20, 21, 22, 30, 31].includes(p)), TAKEN))]]);
+    const takenBut = (free: number[]) => memoryOf([['__music__', musicRows(rowsOf(span(0, 63).filter(p => !free.includes(p)), TAKEN))]]);
     // A copied song of six patterns, and a target whose song at 8–11 has pattern 12 taken after it.
     const six = memoryOf([['__sfx__', sfxRows({ 8: note('18') })], ['__music__', musicRows({ ...rowsOf(span(0, 4), '00 08424344'), 5: '02 08424344' })]]);
     const short = memoryOf([
       ['__sfx__', sfxRows({ 9: OTHER })],
       ['__music__', musicRows({ 8: '01 09424344', 9: '00 09424344', 10: '00 09424344', 11: '02 09424344', 12: TAKEN })],
     ]);
+    // Songs of four patterns and of one, each stopping: from pattern 60 the first takes 60–63 and leaves the second none.
+    const fourAndOne = memoryOf([
+      ['__sfx__', sfxRows({ 8: note('18') })],
+      ['__music__', musicRows({ 0: '00 08424344', 1: '00 08424344', 2: '00 08424344', 3: '04 08424344', 8: '04 08424344' })],
+    ]);
     const atPattern = (pattern: number): SoundTarget => ({ tab: 'music', selection: { kind: 'pattern', pattern } });
     const both = clipOf({ tab: 'music', selection: { kind: 'songs', songs: [0, 1] } });
-    const rows: { refusal: Refusal; action: Action; en: string; zh: string }[] = [
-      { refusal: refusalOf(moveSfx(swapCart(), [8, 9], 63, undefined)), action: 'move', en: 'Can\'t move: past SFX 63', zh: '无法移动：超出音效 63' },
-      { refusal: refusalOf(moveSong(stops, 0, 63, undefined)), action: 'move', en: 'Can\'t move: past pattern 63', zh: '无法移动：超出模式 63' },
+    const alone = (line: string) => [line, '', ''];
+    const rows: { refusal: Refusal; action: Action; en: string[]; zh: string[] }[] = [
+      { refusal: refusalOf(moveSfx(swapCart(), [8, 9], 63, undefined)), action: 'move', en: alone('Can\'t move: past SFX 63'), zh: alone('无法移动：超出音效 63') },
+      { refusal: refusalOf(moveSong(stops, 0, 63, undefined)), action: 'move', en: alone('Can\'t move: past pattern 63'), zh: alone('无法移动：超出模式 63') },
       {
         refusal: refusalOf(replace(sfxCopy([8, 9]), into(empty, { at: { tab: 'sfx', sfx: [63] } }))), action: 'replace',
-        en: 'Can\'t replace: past SFX 63', zh: '无法替换：超出音效 63',
+        en: alone('Can\'t replace: past SFX 63'), zh: alone('无法替换：超出音效 63'),
       },
-      { refusal: refusalOf(moveSong(stops, 0, 21, undefined)), action: 'move', en: 'Can\'t move: patterns 21–22 are not free', zh: '无法移动：模式 21–22 不是空模式' },
+      {
+        refusal: refusalOf(moveSong(stops, 0, 21, undefined)), action: 'move',
+        en: alone('Can\'t move: patterns 21–22 are not free'), zh: alone('无法移动：模式 21–22 不是空模式'),
+      },
       {
         refusal: refusalOf(moveSong(stops, 0, 18, undefined)), action: 'move',
-        en: 'Can\'t move: the song at pattern 0 would play differently', zh: '无法移动：起始于模式 0 的歌曲的播放将改变',
+        en: alone('Can\'t move: the song at pattern 0 would play differently'), zh: alone('无法移动：起始于模式 0 的歌曲的播放将改变'),
       },
       {
         refusal: refusalOf(moveSong(stops, 0, 10, codeOf([MAIN], [call('music', 11, 4, MAIN)]))), action: 'move',
-        en: 'Can\'t move: music(11) in main.lua, line 5, would play differently', zh: '无法移动：main.lua 第 5 行的 music(11) 的播放将改变',
+        en: alone('Can\'t move: music(11) in main.lua, line 5, would play differently'), zh: alone('无法移动：main.lua 第 5 行的 music(11) 的播放将改变'),
       },
       {
         refusal: refusalOf(paste(song0(), into(playsOn, { at: atPattern(1) }))), action: 'paste',
-        en: 'Can\'t paste: at pattern 1, another song would play differently', zh: '无法粘贴：放入模式 1 将改变其他歌曲的播放',
+        en: alone('Can\'t paste: at pattern 1, another song would play differently'), zh: alone('无法粘贴：放入模式 1 将改变其他歌曲的播放'),
       },
       {
         refusal: refusalOf(paste(song0(), into(playsOn))), action: 'paste',
-        en: 'Can\'t paste: wherever the song goes, another song would play differently', zh: '无法粘贴：歌曲放入任何空位都将改变其他歌曲的播放',
+        en: alone('Can\'t paste: wherever the song goes, another song would play differently'), zh: alone('无法粘贴：歌曲放入任何空位都将改变其他歌曲的播放'),
       },
-      { refusal: refusalOf(paste(song0(), into(fewFree))), action: 'paste', en: 'No room: no 4 free patterns in a row', zh: '无法粘贴：缺少连续 4 个空模式' },
+      {
+        refusal: refusalOf(paste(song0(), into(takenBut([20, 21, 22, 30, 31])))), action: 'paste',
+        en: ['No room: no 4 free patterns in a row', 'the longest run is patterns 20–22', ''], zh: ['无法粘贴：缺少连续 4 个空模式', '最长的连续空模式为 20–22', ''],
+      },
+      {
+        refusal: refusalOf(paste(song0(), into(takenBut([])))), action: 'paste',
+        en: ['No room: no 4 free patterns in a row', 'no free pattern', ''], zh: ['无法粘贴：缺少连续 4 个空模式', '无空模式', ''],
+      },
+      {
+        refusal: refusalOf(paste(clipOf(songAt(0), oneBar()), into(takenBut([])))), action: 'paste',
+        en: alone('No room: no free pattern'), zh: alone('无法粘贴：无空模式'),
+      },
       {
         refusal: refusalOf(paste(song0(), into(empty, { at: atPattern(62) }))), action: 'paste',
-        en: 'No room: no 4 free patterns in a row from pattern 62', zh: '无法粘贴：自模式 62 起缺少连续 4 个空模式',
+        en: alone('No room: no 4 free patterns in a row from pattern 62'), zh: alone('无法粘贴：自模式 62 起缺少连续 4 个空模式'),
+      },
+      {
+        refusal: refusalOf(paste(clipOf({ tab: 'music', selection: { kind: 'songs', songs: [0, 1] } }, fourAndOne), into(takenBut(span(60, 63)), { at: atPattern(60) }))),
+        action: 'paste', en: alone('No room: no free pattern from pattern 60'), zh: alone('无法粘贴：自模式 60 起无空模式'),
       },
       {
         refusal: refusalOf(paste(sfxCopy([8, 12]), into(empty, { at: { tab: 'sfx', sfx: [63] } }))), action: 'paste',
-        en: 'No room: 1 SFX slot short from SFX 63', zh: '无法粘贴：自音效 63 起缺少 1 个空音效',
+        en: ['No room: 1 SFX slot short from SFX 63', '2 SFX to place, free slots: 1', ''], zh: ['无法粘贴：自音效 63 起缺少 1 个空音效', '需要 2 个空音效，可用 1 个', ''],
       },
       {
         refusal: refusalOf(replace(song0(), into(empty, { at: { tab: 'sfx', sfx: [9] } }))), action: 'replace',
-        en: 'To replace a song, select it on the Music tab first', zh: '请先在“音乐”页选择要替换的歌曲',
+        en: alone('To replace a song, select it on the Music tab first'), zh: alone('请先在“音乐”页选择要替换的歌曲'),
       },
       {
         refusal: refusalOf(replace(sfxCopy([8]), into(empty, { at: songAt(0) }))), action: 'replace',
-        en: 'To replace SFX, select them on the SFX tab first', zh: '请先在“音效”页选择要替换的音效',
+        en: alone('To replace SFX, select them on the SFX tab first'), zh: alone('请先在“音效”页选择要替换的音效'),
       },
-      { refusal: refusalOf(replace(both, into(short, { at: songAt(0) }))), action: 'replace', en: 'Can\'t replace: the copy holds 2 songs', zh: '无法替换：复制的内容包含 2 首歌曲' },
+      {
+        refusal: refusalOf(replace(both, into(short, { at: songAt(0) }))), action: 'replace',
+        en: alone('Can\'t replace: the copy holds 2 songs'), zh: alone('无法替换：复制的内容包含 2 首歌曲'),
+      },
       {
         refusal: refusalOf(replace(clipOf(songAt(0), six), into(short, { at: songAt(0) }))), action: 'replace',
-        en: 'No room: the new song needs 2 more patterns after pattern 11', zh: '无法替换：模式 11 之后需要 2 个空模式',
+        en: alone('No room: the new song needs 2 more patterns after pattern 11'), zh: alone('无法替换：模式 11 之后需要 2 个空模式'),
+      },
+      {
+        refusal: refusalOf(replace(clipOf(songAt(0), fiveBars()), into(short, { at: songAt(0) }))), action: 'replace',
+        en: alone('No room: the new song needs 1 more pattern after pattern 11'), zh: alone('无法替换：模式 11 之后需要 1 个空模式'),
       },
       // The sound modules never refuse for these: the host and the writer do.
-      { refusal: { kind: 'soundUnreadable' }, action: 'paste', en: 'Can\'t paste: the sound data of this cart cannot be read', zh: '无法粘贴：无法读取此卡带的声音数据' },
+      {
+        refusal: { kind: 'soundUnreadable' }, action: 'paste',
+        en: alone('Can\'t paste: the sound data of this cart cannot be read'), zh: alone('无法粘贴：无法读取此卡带的声音数据'),
+      },
       {
         refusal: { kind: 'slides' }, action: 'change',
-        en: 'Can\'t change the cart: PICO-8 would then take the slides off the silent notes of this old cart', zh: '无法修改卡带：修改后 PICO-8 将去除此旧版卡带中静音音符的滑音',
+        en: alone('Can\'t change the cart: PICO-8 would then take the slides off the silent notes of this old cart'),
+        zh: alone('无法修改卡带：修改后 PICO-8 将去除此旧版卡带中静音音符的滑音'),
       },
       {
         refusal: { kind: 'staleCode', file: 'file:///carts/main%20loop.lua' }, action: 'move',
-        en: 'Can\'t move: PICO-8-LS has not read the latest text of main loop.lua', zh: '无法移动：语言服务器尚未读取 main loop.lua 的最新内容',
+        en: alone('Can\'t move: PICO-8-LS has not read the latest text of main loop.lua'), zh: alone('无法移动：语言服务器尚未读取 main loop.lua 的最新内容'),
       },
     ];
     for (const { refusal, action, en: english, zh: chinese } of rows) {
       const r = word({ kind: 'refused', tab: 'music', action, refusal });
-      assert.deepStrictEqual([r.en.summary, r.zh.summary], [english, chinese], JSON.stringify(refusal));
+      assert.deepStrictEqual([lines(r.en, en), lines(r.zh, zh)], [english, chinese], JSON.stringify(refusal));
       assert.deepStrictEqual([r.en.outcome, r.en.undo, r.en.call, r.en.select], ['refused', false, undefined, undefined]);
     }
   });

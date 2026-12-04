@@ -7,7 +7,7 @@ import type { CodeEdit } from '../sound/codeEdits';
 import { mappingRuns } from '../sound/moves';
 import type { Pasted, SoundClip } from '../sound/paste';
 import type { Action, Refusal } from '../sound/refusal';
-import { format, list, listItems, ranges, runText } from './describe';
+import { format, list, listItems, ranges, runText, songsTarget, text } from './describe';
 import type { InfoPart, InfoTarget, ListItem } from './describe';
 import type { OperationResult, SoundTarget } from './protocol';
 import type { resultStrings } from './strings';
@@ -39,7 +39,6 @@ export type Outcome =
 
 type Words = Pick<OperationResult, 'summary' | 'call' | 'changed' | 'notes'>;
 
-const text = (value: string): InfoPart => ({ kind: 'text', text: value });
 const ascending = (numbers: Iterable<number>) => [...new Set(numbers)].sort((a, b) => a - b);
 const span = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, i) => first + i);
 const isRun = (numbers: readonly number[]) => numbers.every((n, i) => n === numbers[0] + i);
@@ -49,11 +48,17 @@ const tabOf = (clip: SoundClip) => (clip.kind === 'songs' ? 'music' : 'sfx');
 
 // A link to an sfx of a group selects the whole group (design 7.6, Call 25).
 const sfxGroup = (all: readonly number[]) => (sfx: number): InfoTarget => (all.length > 1 ? { tab: 'sfx', sfx, all: [...all] } : { tab: 'sfx', sfx });
-const patternLink = (pattern: number): InfoTarget => ({ tab: 'music', selection: { kind: 'pattern', pattern } });
 
 function sfxList(template: string, numbers: readonly number[]): InfoPart[] {
   const all = ascending(numbers);
   return list(template, all, sfxGroup(all));
+}
+
+// A group of patterns selects the songs of memory that hold its patterns; a group in no song is words alone.
+function patternList(template: string, patterns: readonly number[], memory: Uint8Array, strings: ResultStrings): InfoPart[] {
+  if (patterns.length === 0) return [];
+  const songs = songsTarget(detectSongs(memory), patterns);
+  return songs === undefined ? [text(format(template, ranges(patterns, strings.listSeparator)))] : list(template, patterns, () => songs);
 }
 
 // The runs of one group inside a list of several, the first carrying the group's words, as 'SFX {0}' carries 20–23 in
@@ -76,8 +81,10 @@ function fileName(uri: string): string {
 const callPlace = (call: Call, slot: number): [number, string, number] =>
   [call.args[0]?.value ?? slot, fileName(call.file), call.range.start.line + 1];
 
-function placesInCode(id: number, count: number, strings: ResultStrings): InfoPart[] {
-  return count > 0 ? [{ kind: 'code', text: format(count === 1 ? strings.placeInCode : strings.placesInCode, count), id }] : [];
+// The link that lists the places in code, with words around it at {0} of template.
+function placesInCode(id: number, count: number, strings: ResultStrings, template = '{0}'): InfoPart[] {
+  const places = format(count === 1 ? strings.placeInCode : strings.placesInCode, count);
+  return count > 0 ? [{ kind: 'code', text: format(template, places), id }] : [];
 }
 
 const editCount = (code: CodeNote) => (code.kind === 'checked' ? code.edits.length : 0);
@@ -118,12 +125,15 @@ function renumbering(patterns: Iterable<readonly [number, number]>, sfx: Iterabl
   return parts.map(text);
 }
 
-// The new patterns and sfx as one list, each group selecting itself: the patterns select the placed songs.
+// The new patterns and sfx as one list, each group selecting itself: the patterns select the songs placed on them.
 function addedPart(pasted: Pasted, strings: ResultStrings): InfoPart[] {
   const { patterns, sfx } = pasted.added;
-  const { select } = pasted;
-  const songs = (first: number): InfoTarget => (select.tab === 'music' ? { tab: 'music', selection: select.selection } : patternLink(first));
-  const items = [...groupItems(patternsTemplate(patterns.length, strings), patterns, songs), ...groupItems(strings.sfx, sfx, sfxGroup(sfx))];
+  const songs = songsTarget(detectSongs(pasted.memory), patterns);
+  if (patterns.length > 0 && songs === undefined) throw new Error('the patterns of a paste lie in no song');
+  const items = [
+    ...(songs === undefined ? [] : groupItems(patternsTemplate(patterns.length, strings), patterns, () => songs)),
+    ...groupItems(strings.sfx, sfx, sfxGroup(sfx)),
+  ];
   return items.length > 0 ? [{ kind: 'list', template: strings.added, items }] : [];
 }
 
@@ -205,24 +215,29 @@ function replacedResult(id: number, clip: SoundClip, pasted: Pasted, affected: {
     // A longer song has two patterns at least, as the old one had one at least.
     const template = length > before ? format(strings.patternsMore, '{0}', length - before)
       : length < before ? format(length === 1 ? strings.patternFewer : strings.patternsFewer, '{0}', before - length) : patternsTemplate(length, strings);
-    const song = (): InfoTarget => (pasted.select.tab === 'music' ? { tab: 'music', selection: pasted.select.selection } : patternLink(replaced.song));
     return {
       summary: strings.replacedSong,
       call: `music(${replaced.song})`,
-      changed: [...sfxList(strings.clearedUnused, pasted.cleared), ...list(template, span(replaced.song, replaced.song + length - 1), song), ...adds],
+      changed: [
+        ...sfxList(strings.clearedUnused, pasted.cleared),
+        ...patternList(template, span(replaced.song, replaced.song + length - 1), pasted.memory, strings),
+        ...adds,
+      ],
       notes: [...renumbering([], pasted.sfx, strings, false), ...sfxList(strings.keptSfx, pasted.kept), ...codeNotes(code, strings)],
     };
   }
+  // A replace changes no code, so the places in code that play the new sfx stay under affected, which the songs open
+  // when there are any.
   const songs = detectSongs(pasted.memory);
-  const affects: InfoPart[] = affected.songs.length === 0 ? [] : [{
+  const affects: InfoPart[] = affected.songs.length === 0 ? placesInCode(id, affected.calls, strings, strings.affected) : [{
     kind: 'list',
     template: strings.affected,
     items: affected.songs.map(song => ({ text: format(strings.theSongAt, songs[song].first), target: { tab: 'music', selection: { kind: 'song', song } } })),
-  }];
+  }, ...placesInCode(id, affected.calls, strings)];
   return {
     summary: format(strings.replacedSfx, ranges(replaced.sfx, strings.listSeparator)),
     ...(replaced.sfx.length === 1 ? { call: `sfx(${replaced.sfx[0]})` } : {}),
-    changed: [...affects, ...placesInCode(id, affected.calls, strings), ...adds],
+    changed: [...affects, ...adds],
     notes: [...renumbering([], [...pasted.sfx].filter(([source]) => !clip.sfx.includes(source)), strings, false), ...codeNotes(code, strings)],
   };
 }
@@ -235,7 +250,7 @@ function rewritten(arranged: Arranged, strings: ResultStrings): InfoPart[] {
   const { sfx } = analyzeSound(arranged.memory);
   const patterns = ascending(moved.flatMap(s => [...sfx[s].patterns, ...sfx[s].mutedPatterns]));
   const instruments = ascending(moved.filter(s => s < 8).flatMap(s => sfx[s].usedAsInstrumentBy));
-  return [...list(patternsTemplate(patterns.length, strings), patterns, patternLink), ...sfxList(strings.instrumentsIn, instruments)];
+  return [...patternList(patternsTemplate(patterns.length, strings), patterns, arranged.memory, strings), ...sfxList(strings.instrumentsIn, instruments)];
 }
 
 // Selected sfx in a row that land apart from where they were, on slots that held sfx, swap with those (design 4.1); the
@@ -316,15 +331,19 @@ function refusedWords(id: number, action: Action, refusal: Refusal, strings: Res
       return { summary, changed: [text(format(strings.sfxToPlace, need, free)), ...sfxList(unused.length === 1 ? strings.unusedOne : strings.unusedMany, unused)], notes: [] };
     }
     case 'noPatternRoom': {
+      // The longest run is free, so no song holds it to select. A song of one pattern is refused only where no pattern
+      // is free, which line 1 says already.
       const { need, from, longest } = refusal;
-      const changed = longest === undefined ? (from === undefined ? [text(strings.noFreePattern)] : [])
-        : list(longest[0] === longest[1] ? strings.longestRunOne : strings.longestRun, span(...longest), patternLink);
-      return { summary: from === undefined ? format(strings.noRoomPatterns, need) : format(strings.noRoomPatternsFrom, from, need), changed, notes: [] };
+      const changed = longest !== undefined ? [text(format(longest[0] === longest[1] ? strings.longestRunOne : strings.longestRun, runText(longest)))]
+        : from === undefined && need > 1 ? [text(strings.noFreePattern)] : [];
+      const summary = from === undefined ? (need === 1 ? strings.noRoomPattern : format(strings.noRoomPatterns, need))
+        : need === 1 ? format(strings.noRoomPatternFrom, from) : format(strings.noRoomPatternsFrom, from, need);
+      return { summary, changed, notes: [] };
     }
     case 'replaceNeedsSong': return only(strings.replaceNeedsSong);
     case 'replaceNeedsSfx': return only(strings.replaceNeedsSfx);
     case 'replaceOneSong': return only(cant(format(strings.copyHoldsSongs, refusal.songs)));
-    case 'replaceLonger': return only(format(strings.replaceLonger, refusal.more, refusal.after));
+    case 'replaceLonger': return only(format(refusal.more === 1 ? strings.replaceLongerOne : strings.replaceLonger, refusal.more, refusal.after));
     case 'soundUnreadable': return only(cant(strings.soundUnreadable));
     case 'slides': return only(cant(strings.slidesBack));
     case 'staleCode': return only(cant(format(strings.codeNotRead, fileName(refusal.file))));

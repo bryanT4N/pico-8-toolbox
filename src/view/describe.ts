@@ -94,10 +94,18 @@ export function partText(part: InfoPart, strings: Pick<WebviewStrings, 'listSepa
 const STATE_TEXT: Record<SfxState, StringKey> = { empty: 'stateEmpty', music: 'stateMusic', instrument: 'stateInstrument', unused: 'stateUnused' };
 
 const none = (strings: WebviewStrings): Info => ({ kind: 'none', text: strings.noSelection });
-const text = (value: string): InfoPart => ({ kind: 'text', text: value });
+export const text = (value: string): InfoPart => ({ kind: 'text', text: value });
 const link = (value: string, target: InfoTarget): InfoPart => ({ kind: 'link', text: value, target });
 const sfxTarget = (sfx: number): InfoTarget => ({ tab: 'sfx', sfx });
 const patternTarget = (pattern: number): InfoTarget => ({ tab: 'music', selection: { kind: 'pattern', pattern } });
+
+// The songs that hold any of the patterns, as one selection of a song or several, or none where no pattern lies in a
+// song: a selection holds no run of patterns, so a group of them selects its songs (Call 25).
+export function songsTarget(songs: readonly Song[], patterns: readonly number[]): InfoTarget | undefined {
+  const indexes = [...new Set(patterns.map(p => songIndexOf(songs, p)).filter(index => index >= 0))].sort((a, b) => a - b);
+  if (indexes.length === 0) return undefined;
+  return { tab: 'music', selection: indexes.length === 1 ? { kind: 'song', song: indexes[0] } : { kind: 'songs', songs: indexes } };
+}
 
 // A list of numbers as runs of links, or no part for no numbers.
 export function list(template: string, numbers: readonly number[], target: (first: number) => InfoTarget): InfoPart[] {
