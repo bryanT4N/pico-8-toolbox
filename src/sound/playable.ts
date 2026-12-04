@@ -22,7 +22,6 @@ function musicPlayable(memory: Uint8Array, sound: SoundAnalysis, selection: Musi
     if (song === undefined) return { kind: 'nothing', why: 'none' };
     return { kind: 'items', items: [{ kind: 'music', pattern: song.first }] };
   }
-  // 'songs': each song in ascending order; skip those the cart does not have.
   const items: PlayItem[] = [];
   for (const idx of selection.songs) {
     const song = sound.songs[idx];
