@@ -68,7 +68,8 @@ describe('hover previews', () => {
       kind: 'item',
       title: 'Pattern 1',
       png: undefined,
-      facts: ['in the song at 0', 'SFX 8', 'muted SFX 4 (channels 1–3)'],
+      // 4 off on channel 3 is its placeholder and names no sfx (design 3.1).
+      facts: ['in the song at 0', 'SFX 8', 'muted SFX 4 (channels 1–2)'],
       target: { tab: 'music', selection: { kind: 'pattern', pattern: 1 } },
     });
     assert.deepEqual(previewOf(cart, 'music', 3),

@@ -1,5 +1,6 @@
 import type { SharedRegion } from '../cart/cart';
 import type { CartAnalysis, GraphicsAnalysis, SfxState, SfxUsage, SoundAnalysis } from '../analysis/usage';
+import { isPlaceholder } from '../analysis/usage';
 import type { MusicSelection, OperationResult, Rect, StringKey, WebviewStrings } from './protocol';
 import { blankSprite, FIRST_SHARED_SPRITE, mapTile, spriteFlags } from '../cart/memory';
 import { isEmptySfx, sfxHeader, sfxLoop } from '../analysis/sfx';
@@ -336,7 +337,8 @@ function describePattern(p: number, sound: SoundAnalysis, { memory, strings }: D
   if (song >= 0) properties.push(link(format(strings.inSongAt, sound.songs[song].first), { tab: 'music', selection: { kind: 'song', song } }));
   const facts: [boolean, string][] = [[pattern.loopStart, strings.loopStartFact], [pattern.loopEnd, strings.loopEndFact], [pattern.stop, strings.stopFact]];
   for (const [set, fact] of facts) if (set) properties.push(text(fact));
-  const off = pattern.channels.flatMap((c, channel) => (channelOn(c) ? [] : [{ sfx: channelSfx(c), channel }]));
+  // A placeholder names no sfx, so only the other channels that are off hold one muted (design 3.1).
+  const off = pattern.channels.flatMap((c, channel) => (channelOn(c) || isPlaceholder(c, channel) ? [] : [{ sfx: channelSfx(c), channel }]));
   const muted = [...new Set(off.map(o => o.sfx))].sort((a, b) => a - b).map((sfx): ListItem => {
     const channels = off.filter(o => o.sfx === sfx).map(o => o.channel);
     const template = format(channels.length === 1 ? strings.mutedSfxChannel : strings.mutedSfxChannels, '{0}', ranges(channels, strings.listSeparator));

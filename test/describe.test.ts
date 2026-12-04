@@ -216,11 +216,24 @@ describe('the info bar', () => {
     is(describeMusic({ kind: 'pattern', pattern: 30 }, design), { kind: 'item', title: 'Pattern 30', properties: [text('empty')], relations: [] });
   });
 
-  it('lists the muted sfx of a pattern that has every channel off, by number', () => {
+  it('lists the muted sfx of a pattern that has every channel off, by number, without its placeholders', () => {
+    // Channels 2 and 3 hold 3 and 4, their placeholders, which name no sfx (design 3.1).
     const cart = designCart();
     cart.memory.set([0x69, 0x6a, 0x43, 0x44], MUSIC + 20 * 4);
     is(describeMusic({ kind: 'pattern', pattern: 20 }, inputOf(cart)), item('Pattern 20', 'music(20)', [],
-      [list('muted SFX {0}', sfx('3', '{0} (channel 2)'), sfx('4', '{0} (channel 3)'), sfx('41', '{0} (channel 0)'), sfx('42', '{0} (channel 1)'))]));
+      [list('muted SFX {0}', sfx('41', '{0} (channel 0)'), sfx('42', '{0} (channel 1)'))]));
+  });
+
+  it('leaves out a placeholder and lists a muted reference of the same number on another channel, as the sfx states count them', () => {
+    // SFX 2 off on channel 1 is its placeholder, and off on channel 2 a muted reference; 4 on channel 3 is a placeholder
+    // (design 3.1).
+    const cart = designCart();
+    cart.memory.set([8, 0x42, 0x42, 0x44], MUSIC + 20 * 4);
+    const input = inputOf(cart);
+    is(describeMusic({ kind: 'pattern', pattern: 20 }, input), item('Pattern 20', 'music(20)',
+      [link('in the song at 20', { tab: 'music', selection: { kind: 'song', song: 3 } })],
+      [list('SFX {0}', sfx('8')), list('muted SFX {0}', sfx('2', '{0} (channel 2)'))]));
+    assert.deepStrictEqual([input.analysis.sound!.sfx[2].mutedPatterns, input.analysis.sound!.sfx[4].mutedPatterns], [[20], []]);
   });
 
   it('says No selection on every tab with nothing selected, and when the section has no analysis', () => {
