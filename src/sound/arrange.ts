@@ -1,14 +1,13 @@
 import { MUSIC, SFX, SFX_SIZE } from '../cart/memory';
-import { allChannelsOff, channelSfx, detectSongs, nextPattern, patternAt } from '../analysis/music';
+import { allChannelsOff, channelSfx, detectSongs, freeOnCart, nextPattern, patternAt } from '../analysis/music';
 import type { Song } from '../analysis/music';
 import { isEmptySfx } from '../analysis/sfx';
 import { analyzeSound, isPlaceholder } from '../analysis/usage';
 import type { CartCode } from '../code/ls';
 import { hasWaveformFlag } from './content';
-import { sfxMoves } from './moves';
+import { instrumentLeaving, sfxMoves } from './moves';
 import { changedEntry, entriesOf } from './playback';
 import type { Refusal } from './refusal';
-import { codeSlots, freePatterns } from './slots';
 import type { CodeSlots } from './slots';
 
 // sfx and patterns map old numbers to new ones, and hold only the slots that moved.
@@ -48,17 +47,35 @@ function moveInstruments(memory: Uint8Array, sfx: number, moves: ReadonlyMap<num
   }
 }
 
-// Each moved sfx and pattern takes the bytes its source had, and then every pattern and every note follows the sfx
-// that moved. An sfx with the waveform flag keeps its bytes wherever it is: they play as samples, and rewriting them
-// would change its sound (design 3.3, m3 §6.2).
-export function remap(memory: Uint8Array, sfx: ReadonlyMap<number, number>, patterns: ReadonlyMap<number, number>): Uint8Array {
-  const out = memory.slice();
-  for (const [from, to] of sfx) out.set(memory.subarray(sfxBase(from), sfxBase(from + 1)), sfxBase(to));
-  for (const [from, to] of patterns) out.set(memory.subarray(patternBase(from), patternBase(from + 1)), patternBase(to));
-  for (let p = 0; p < 64; p++) {
-    for (let i = 0; i < 4; i++) out[patternBase(p) + i] = moveChannel(out[patternBase(p) + i], i, sfx);
+// The map completed to a permutation of the slots it touches, as remap says.
+function whole(map: ReadonlyMap<number, number>, what: string): Map<number, number> {
+  const targets = new Set(map.values());
+  if (targets.size < map.size) throw new RangeError(`two ${what} slots move to one`);
+  for (const slot of [...map.keys(), ...targets]) {
+    if (!Number.isInteger(slot) || slot < 0 || slot > 63) throw new RangeError(`no ${what} slot ${slot}`);
   }
-  for (let s = 0; s < 64; s++) if (!hasWaveformFlag(out, s)) moveInstruments(out, s, sfx);
+  const vacated = [...map.keys()].filter(slot => !targets.has(slot)).sort((a, b) => a - b);
+  const taken = [...targets].filter(slot => !map.has(slot)).sort((a, b) => a - b);
+  const result = new Map(map);
+  taken.forEach((slot, i) => result.set(slot, vacated[i]));
+  return result;
+}
+
+// Each moved sfx and pattern takes the bytes its source had, and then every pattern and every note follows the sfx
+// that moved. A map may give only part of a permutation: the slots that it moves something onto without moving them
+// go, in ascending order, to the slots that it vacates, in ascending order, so {3→40} swaps 3 and 40 and no bytes are
+// lost or left behind. A map that moves two slots to one, or reaches outside 0–63, throws. An sfx with the waveform
+// flag keeps its bytes wherever it is: they play as samples, and rewriting them would change its sound (design 3.3,
+// m3 §6.2).
+export function remap(memory: Uint8Array, sfx: ReadonlyMap<number, number>, patterns: ReadonlyMap<number, number>): Uint8Array {
+  const sfxMap = whole(sfx, 'sfx'), patternMap = whole(patterns, 'pattern');
+  const out = memory.slice();
+  for (const [from, to] of sfxMap) out.set(memory.subarray(sfxBase(from), sfxBase(from + 1)), sfxBase(to));
+  for (const [from, to] of patternMap) out.set(memory.subarray(patternBase(from), patternBase(from + 1)), patternBase(to));
+  for (let p = 0; p < 64; p++) {
+    for (let i = 0; i < 4; i++) out[patternBase(p) + i] = moveChannel(out[patternBase(p) + i], i, sfxMap);
+  }
+  for (let s = 0; s < 64; s++) if (!hasWaveformFlag(out, s)) moveInstruments(out, s, sfxMap);
   return out;
 }
 
@@ -67,6 +84,7 @@ export function remap(memory: Uint8Array, sfx: ReadonlyMap<number, number>, patt
 // search other patterns at the new place; the stop flag on that pattern, or a loop start on the placed first pattern,
 // keeps the song playing as it did (Call 9, m3 §4).
 export function placeSong(target: Uint8Array, source: Uint8Array, song: Song, to: number, sfx: ReadonlyMap<number, number>): Uint8Array {
+  if (to < 0 || to + song.last - song.first > 63) throw new RangeError(`patterns ${song.first}–${song.last} do not fit from ${to}`);
   const out = target.slice();
   const placed = (p: number) => patternBase(to + p - song.first);
   for (let p = song.first; p <= song.last; p++) {
@@ -110,12 +128,9 @@ export function moveSfx(memory: Uint8Array, selected: readonly number[], to: num
   if (to < 0) throw new RangeError(`no sfx ${to}`);
   if (to + selected.length > 64) return { kind: 'refused', refusal: { kind: 'pastEnd', action: 'move', what: 'sfx' } };
   const sound = analyzeSound(memory);
-  const moves = sfxMoves(selected, to);
-  for (const [from, at] of moves) {
-    const usedBy = sound.sfx[from].usedAsInstrumentBy;
-    if (at > 7 && usedBy.length > 0) return { kind: 'refused', refusal: { kind: 'instrumentLeaves', sfx: from, usedBy } };
-  }
-  const sfx = movedOnly(moves);
+  const leaving = instrumentLeaving(sound, selected, to);
+  if (leaving !== undefined) return { kind: 'refused', refusal: { kind: 'instrumentLeaves', ...leaving } };
+  const sfx = movedOnly(sfxMoves(selected, to));
   return checked(memory, sound.songs, remap(memory, sfx, new Map()), sfx, new Map(), code);
 }
 
@@ -132,10 +147,15 @@ export function moveSong(memory: Uint8Array, song: number, to: number, code: Car
   // Free on the cart alone: a music literal that reaches a landing pattern is an entry, so the playback check refuses
   // the move when the literal would play differently, and its refusal names the call, where "not free" would name a
   // pattern that the view shows empty (design 3.4, 7.5).
-  const free = freePatterns(memory, sound, codeSlots(undefined));
-  const taken: number[] = [];
-  for (let p = to; p < to + length; p++) if (!free[p] && !own(p)) taken.push(p);
-  if (taken.length > 0) return { kind: 'refused', refusal: { kind: 'patternsTaken', patterns: [taken[0], taken[taken.length - 1]] } };
+  const taken = (p: number) => !own(p) && !freeOnCart(memory, sound.songs, p);
+  let first = to;
+  while (first < to + length && !taken(first)) first++;
+  if (first < to + length) {
+    // The first run of taken patterns, so that the refusal never names a free one between two that are taken.
+    let last = first;
+    while (last + 1 < to + length && taken(last + 1)) last++;
+    return { kind: 'refused', refusal: { kind: 'patternsTaken', patterns: [first, last] } };
+  }
   const patterns = new Map<number, number>();
   for (let p = moving.first; p <= moving.last; p++) patterns.set(p, to + p - moving.first);
   const after = placeSong(defaultRows(memory, moving.first, moving.last), memory, moving, to, new Map());

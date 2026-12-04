@@ -79,6 +79,7 @@ export type StringKey =
   | 'stateUnused'
   | 'speed'
   | 'waveformInstrument'
+  | 'waveformFlag'
   | 'noSongs'
   | 'pattern'
   | 'loopStart'

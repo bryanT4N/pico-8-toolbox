@@ -1,5 +1,5 @@
 import type { SoundAnalysis } from '../analysis/usage';
-import { allChannelsOff, isDefaultPattern, patternAt, songIndexOf } from '../analysis/music';
+import { allChannelsOff, freeOnCart, patternAt } from '../analysis/music';
 
 // Where each sfx goes when the selected sfx, in order, are dragged to start at to (design 4.1): they land there on
 // consecutive numbers, and the sfx they land on that are not selected go, in their order, to the places that the
@@ -15,14 +15,20 @@ export function sfxMoves(selected: readonly number[], to: number): Map<number, n
   return moves;
 }
 
+// The first sfx of the move, dragged or pushed aside, that some note plays as an instrument and that would leave 0–7,
+// where a note's instrument number cannot reach it (design 3.3, m3 §6), with the sfx that play it.
+export function instrumentLeaving(sound: SoundAnalysis, selected: readonly number[], to: number): { sfx: number; usedBy: number[] } | undefined {
+  for (const [from, at] of sfxMoves(selected, to)) {
+    const usedBy = sound.sfx[from].usedAsInstrumentBy;
+    if (at > 7 && usedBy.length > 0) return { sfx: from, usedBy };
+  }
+  return undefined;
+}
+
 // What a drag checks on the cart alone; the host checks the code too once the sfx are dropped. No sfx that plays as an
 // instrument may leave 0–7, and the sfx must stay inside 0–63. The waveform flag does not limit a move (design 3.3).
 export function sfxMoveAllowed(sound: SoundAnalysis, selected: readonly number[], to: number): boolean {
-  if (to < 0 || to + selected.length > 64) return false;
-  for (const [from, at] of sfxMoves(selected, to)) {
-    if (at > 7 && sound.sfx[from].usedAsInstrumentBy.length > 0) return false;
-  }
-  return true;
+  return to >= 0 && to + selected.length <= 64 && instrumentLeaving(sound, selected, to) === undefined;
 }
 
 // A song can land where each pattern is an empty one that no song spans, or one of its own, and where it neither follows
@@ -32,7 +38,7 @@ export function songMoveAllowed(memory: Uint8Array, sound: SoundAnalysis, song: 
   if (to < 0 || to + n > 64) return false;
   const own = (p: number) => p >= first && p <= last;
   for (let p = to; p < to + n; p++) {
-    if (!own(p) && (!isDefaultPattern(memory, p) || songIndexOf(sound.songs, p) >= 0)) return false;
+    if (!own(p) && !freeOnCart(memory, sound.songs, p)) return false;
   }
   const playsOn = (p: number) => {
     const { stop, loopEnd } = patternAt(memory, p);

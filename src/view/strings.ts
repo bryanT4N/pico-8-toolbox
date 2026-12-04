@@ -25,6 +25,7 @@ export function webviewStrings(): WebviewStrings {
     stateUnused: vscode.l10n.t('Not in music'),
     speed: vscode.l10n.t('speed {0}'),
     waveformInstrument: vscode.l10n.t('waveform instrument'),
+    waveformFlag: vscode.l10n.t('waveform flag'),
     noSongs: vscode.l10n.t('No songs'),
     pattern: vscode.l10n.t('Pattern {0}'),
     loopStart: vscode.l10n.t('Loop start'),

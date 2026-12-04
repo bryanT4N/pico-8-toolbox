@@ -2,7 +2,7 @@ import type { SfxState, SoundAnalysis } from '../analysis/usage';
 import type { WebviewStrings } from '../view/protocol';
 import type { SfxFilter, ViewState } from '../view/viewState';
 import { SFX_GRAPH_COLOURS, sfxGraphMarks, sfxHeader } from '../analysis/sfx';
-import { format } from '../view/describe';
+import { format, waveformName } from '../view/describe';
 import { SLOT_COUNT } from '../view/slotLayout';
 import { ARROW_STEPS, SFX_FILTERS } from '../view/viewState';
 import { element, icon } from './dom';
@@ -134,7 +134,7 @@ export class SfxTab {
       tile.replaceChildren(element('span', 'tin', element('span', 'th', number)));
       return;
     }
-    const name = this.strings.waveformInstrument, waveform = sfxHeader(memory, sfx).waveform;
+    const name = waveformName(sfx, this.strings), waveform = sfxHeader(memory, sfx).waveform;
     tile.setAttribute('aria-label', waveform ? format(this.strings.pair, label, name) : label);
     const picture = waveform ? element('span', 'wave', icon('wave', 16, name), element('span', '', name)) : element('span', 'gr', element('canvas'));
     tile.replaceChildren(element('span', 'tin', element('span', 'th', number, element('span', `dot st-${state}`)), picture));

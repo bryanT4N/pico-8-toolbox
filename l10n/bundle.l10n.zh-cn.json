@@ -67,6 +67,7 @@
   "loop {0}–{1}": "循环 {0}–{1}",
   "length {0}": "仅播放前 {0} 个音符",
   "waveform instrument": "波形乐器",
+  "waveform flag": "波形标志",
   "Songs": "歌曲",
   "No songs": "无",
   "Song at pattern {0}, loops": "起始于模式 {0} 的歌曲，循环播放",

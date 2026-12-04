@@ -2,7 +2,8 @@ import * as assert from 'assert';
 import { MUSIC, SFX, SFX_SIZE } from '../src/cart/memory';
 import { noteAt } from '../src/analysis/sfx';
 import { codeOf, hex, memoryOf, musicRows, sfxLine, sfxRows } from './helpers';
-import { clearSfx, deleteSong, moveSfx, moveSong, orphans, remap, swapSongs } from '../src/sound/arrange';
+import { detectSongs } from '../src/analysis/music';
+import { clearSfx, deleteSong, moveSfx, moveSong, orphans, placeSong, remap, swapSongs } from '../src/sound/arrange';
 import type { ArrangeResult, Arranged } from '../src/sound/arrange';
 import { codeSlots } from '../src/sound/slots';
 import type { Call } from '../src/code/ls';
@@ -52,9 +53,25 @@ describe('moving, clearing and deleting inside a cart', () => {
     assert.deepEqual(noteAt(instruments.memory, 9, 1), noteAt(m, 9, 1));
     assert.equal(sfxBytes(instruments.memory, 5), sfxBytes(m, 3));
 
-    // A moved pattern takes its source's bytes and then follows the sfx that moved, as every other pattern does.
+    // A moved pattern takes its source's bytes and then follows the sfx that moved, as every other pattern does; the
+    // default row that 0 lands on goes back to 0.
     const both = remap(m, new Map([[9, 4], [4, 9]]), new Map([[0, 7]]));
-    assert.equal(row(both, 7), '0442434c');
+    assert.deepEqual([0, 7].map(p => row(both, p)), ['41424344', '0442434c']);
+  });
+
+  it('completes a map to the slots that it vacates, and throws on two slots moved to one', () => {
+    // Pattern 0 plays sfx 3 on channel 0 and sfx 40 on channel 1.
+    const m = memoryOf([
+      ['__sfx__', sfxRows({ 3: sfxLine('00100000', ['18350']), 40: sfxLine('00100000', ['20050']) })],
+      ['__music__', musicRows({ 0: '00 03284344' })],
+    ]);
+    // 40 is not a source, so it goes to 3, the source that nothing lands on, and the pattern follows both.
+    const moved = remap(m, new Map([[3, 40]]), new Map());
+    assert.deepEqual([sfxBytes(moved, 40), sfxBytes(moved, 3)], [sfxBytes(m, 3), sfxBytes(m, 40)]);
+    assert.equal(row(moved, 0), '28034344');
+    assert.throws(() => remap(m, new Map([[3, 5], [4, 5]]), new Map()), RangeError);
+    assert.throws(() => remap(m, new Map(), new Map([[0, 9], [1, 9]])), RangeError);
+    assert.throws(() => remap(m, new Map([[3, 64]]), new Map()), RangeError);
   });
 
   it('leaves the bytes of sfx with the waveform flag alone when instruments move', () => {
@@ -123,6 +140,17 @@ describe('moving, clearing and deleting inside a cart', () => {
     assert.deepEqual(done(swapSongs(m, 1, 0, undefined)), swapped);
   });
 
+  it('places a song with its sfx numbers moved, keeping the off and flag bits and the placeholders, inside patterns 0–63', () => {
+    // Pattern 0 (loop start): sfx 8 on, the placeholder 42, a muted reference to 8. Pattern 1 (stop): a muted reference
+    // to 2 on channel 0, sfx 8 on, the placeholder 43 under the stop flag.
+    const m = memoryOf([['__music__', musicRows({ 0: '01 08424844', 1: '04 42084344' })]]);
+    const [song] = detectSongs(m);
+    const placed = placeSong(m, m, song, 20, new Map([[8, 30], [2, 31]]));
+    assert.deepEqual([20, 21].map(p => row(placed, p)), ['9e425e44', '5f1ec344']);
+    assert.deepEqual([0, 1].map(p => row(placed, p)), [row(m, 0), row(m, 1)]);
+    assert.throws(() => placeSong(m, m, song, 63, new Map()), RangeError);
+  });
+
   it('refuses a song move that would run into the next song or that a music literal would hear differently', () => {
     // Song 0–1 stops only because pattern 2 is off; song 20–22 ends with the stop flag.
     const m = memoryOf([['__music__', musicRows({
@@ -138,6 +166,11 @@ describe('moving, clearing and deleting inside a cart', () => {
     assert.equal(moveSong(m, 0, 10, undefined).kind, 'done');
 
     assert.deepEqual(moveSong(m, 0, 21, undefined), { kind: 'refused', refusal: { kind: 'patternsTaken', patterns: [21, 22] } });
+    // Patterns 30 and 32 hold muted references and 31 is free: the refusal names the run of taken patterns at 30 only.
+    const gaps = memoryOf([['__music__', musicRows({
+      0: '00 08424344', 1: '00 09424344', 2: '04 0a424344', 30: '00 4b424344', 32: '00 4c424344',
+    })]]);
+    assert.deepEqual(moveSong(gaps, 0, 30, undefined), { kind: 'refused', refusal: { kind: 'patternsTaken', patterns: [30, 30] } });
     assert.deepEqual(moveSong(m, 0, 63, undefined),
       { kind: 'refused', refusal: { kind: 'pastEnd', action: 'move', what: 'pattern' } });
   });
@@ -175,6 +208,8 @@ describe('moving, clearing and deleting inside a cart', () => {
     const after = deleteSong(m, 0);
     assert.deepEqual(orphans(after, [3, 8, 9], codeSlots(codeOf(['f'], [makeCall('sfx', 8)]))), [9]);
     assert.deepEqual(orphans(after, [3, 8, 9], codeSlots(undefined)), [8, 9]);
+    // 4 is used only by 9 and 5 only by 4, both listed, so they are listed too; 3 is still kept by sfx 20.
+    assert.deepEqual(orphans(after, [3, 4, 5, 8, 9], codeSlots(undefined)), [4, 5, 8, 9]);
 
     // A muted reference outside any song keeps 9, so its instrument 4 stays, and then 4's instrument 5; sfx 10 is
     // empty.

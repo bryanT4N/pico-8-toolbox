@@ -192,13 +192,19 @@ function sfxChannels(memory: Uint8Array, sfx: number, usage: SfxUsage): { channe
   return { channels: [...channels], muted: [...muted] };
 }
 
+// A note's instrument number has 3 bits, so only sfx 0–7 can be instruments (m3 §6): outside 0–7 the waveform flag makes
+// no instrument, and the view names the flag itself.
+export function waveformName(sfx: number, strings: WebviewStrings): string {
+  return sfx < 8 ? strings.waveformInstrument : strings.waveformFlag;
+}
+
 function headerParts(memory: Uint8Array, sfx: number, strings: WebviewStrings): InfoPart[] {
   const header = sfxHeader(memory, sfx);
   const loop = sfxLoop(header);
   const parts = [text(format(strings.speed, header.speed))];
   if (loop.kind === 'loop') parts.push(text(format(strings.loopRange, loop.start, loop.end)));
   if (loop.kind === 'length') parts.push(text(format(strings.lengthNotes, loop.notes)));
-  if (header.waveform) parts.push(text(strings.waveformInstrument));
+  if (header.waveform) parts.push(text(waveformName(sfx, strings)));
   return parts;
 }
 

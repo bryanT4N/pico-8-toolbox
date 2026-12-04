@@ -117,6 +117,16 @@ describe('the info bar', () => {
     is(describeSfx(20, input), item('SFX 20', 'sfx(20)', [state('empty', 'Empty')], []));
   });
 
+  it('names the waveform flag of an sfx outside 0–7, which no note can play as an instrument, apart from a waveform instrument', () => {
+    const cart = designCart();
+    const header = (n: number) => SFX + n * SFX_SIZE + 64;
+    cart.memory[header(6) + 2] = 0x80;
+    cart.memory[header(20) + 2] = 0x80;
+    const input = inputOf(cart);
+    is(describeSfx(6, input), item('SFX 6', 'sfx(6)', [state('instrument', 'Instrument'), text('speed 2'), text('waveform instrument')], [list('instrument of SFX {0}', sfx('9'))]));
+    is(describeSfx(20, input), item('SFX 20', 'sfx(20)', [state('unused', 'Not in music'), text('speed 16'), text('waveform flag')], []));
+  });
+
   it('describes a song: its patterns and channels on line 2, its instruments and its sfx as runs on line 3', () => {
     is(describeMusic({ kind: 'song', song: 2 }, design), item('Song at pattern 8', 'music(8)',
       [text('patterns 8–11, then back to 8'), text('channels 0–3'), text('channel 3 muted in 8–9')], [list('SFX {0}', sfx('10–13'))]));

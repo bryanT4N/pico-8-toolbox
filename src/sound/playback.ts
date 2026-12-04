@@ -1,6 +1,6 @@
 import { channelOn, channelSfx, nextPattern, patternAt, allChannelsOff } from '../analysis/music';
 import { sfxKey } from './content';
-import { slotOfValue } from './slots';
+import { slotOfCall } from './slots';
 import type { Song } from '../analysis/music';
 import type { Call, CartCode } from '../code/ls';
 
@@ -34,7 +34,7 @@ export function playFrom(memory: Uint8Array, pattern: number): Playthrough {
 
 // Lists the song starts (one entry per Song.starts entry, in Song.starts order, songs in array order),
 // then the slot of every music call that has a value, in the order the calls appear.
-// music(-1) gives slotOfValue undefined and is omitted (m3 §2).
+// music(-1) reaches no slot and is omitted (m3 §2).
 export function entriesOf(
   _memory: Uint8Array,
   songs: readonly Song[],
@@ -48,12 +48,8 @@ export function entriesOf(
   }
   if (code !== undefined) {
     for (const call of code.calls) {
-      if (call.name !== 'music') continue;
-      const arg0 = call.args[0];
-      if (arg0 === undefined || arg0.value === undefined) continue;
-      const slot = slotOfValue('music', arg0.value);
-      if (slot === undefined) continue;
-      entries.push({ pattern: slot, call });
+      const slot = slotOfCall(call);
+      if (call.name === 'music' && slot !== undefined) entries.push({ pattern: slot, call });
     }
   }
   return entries;
