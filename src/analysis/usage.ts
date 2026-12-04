@@ -29,7 +29,7 @@ export function analyzeCart(cart: Cart, shared: SharedRegion): CartAnalysis {
 // Channel i (0–3) off with its sfx number equal to i+1 is a placeholder and refers to no sfx; every
 // other off channel is a muted reference (design 3.1). The default row 41 42 43 44 falls out of this
 // rule naturally, since each of its channels holds exactly its placeholder number.
-function sfxOfPattern(memory: Uint8Array, pattern: number): { on: Set<number>; all: Set<number> } {
+export function sfxOfPattern(memory: Uint8Array, pattern: number): { on: Set<number>; all: Set<number> } {
   const channels = patternAt(memory, pattern).channels;
   const on = new Set<number>();
   const all = new Set<number>();

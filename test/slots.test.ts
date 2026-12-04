@@ -48,10 +48,10 @@ describe('code slots and free slots', () => {
 
   it('counts as free a default pattern outside every song that no music literal reaches', () => {
     // Song spans 0–2 (pattern 0 loopStart ON, pattern 2 loopEnd ON → both visits include 0 and 2 by range).
-    // Pattern 1 is the default 41 42 43 44 inside the range → not free.
+    // Pattern 1 is not in musicRows so memoryOf fills it with 41 42 43 44 (the default); inside the song range → not free.
     // Pattern 10: '01 41424344' → ch0 bit-7 set → not isDefaultPattern → not free.
     // Pattern 11: '00 4142434c' → ch3=0x4c≠0x44 → not isDefaultPattern, muted ref to sfx 12 → not free.
-    // Pattern 12: default, reached by music(12) → not free.
+    // Pattern 12 is not in musicRows so memoryOf fills it with 41 42 43 44 (the default); reached by music(12) → not free.
     // Pattern 13: default, outside songs, no literal → free.
     const m = memoryOf([['__music__', musicRows({ 0: '01 08424344', 2: '02 08424344', 10: '01 41424344', 11: '00 4142434c' })]]);
     const sound = analyzeCart({ format: 'p8', memory: m, label: undefined, hasLabel: false, unreadable: [], layout: undefined }, 'undecided').sound!;

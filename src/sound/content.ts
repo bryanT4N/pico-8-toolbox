@@ -1,6 +1,6 @@
 import { SFX, SFX_SIZE } from '../cart/memory';
-import { patternAt, channelOn, channelSfx } from '../analysis/music';
 import { instrumentClosure } from '../analysis/sfx';
+import { sfxOfPattern } from '../analysis/usage';
 import type { SoundAnalysis } from '../analysis/usage';
 
 // Marker used as the key of an sfx that is part of a cycle among instruments, to end recursion without
@@ -62,23 +62,12 @@ export function sfxKey(memory: Uint8Array, sfx: number): string {
 
 export interface Contents { patterns: number[]; sfx: number[]; instruments: number[] }
 
-// Collects the sfx that the patterns of the given songs refer to (channels that are on and muted
-// references, but not placeholders under design 3.1) as the raw set, then separates it into sfx
+// Collects the sfx that the patterns of the given songs refer to (on channels + muted refs, no
+// placeholders, via the usage analysis's sfxOfPattern) as the raw set, then separates it into sfx
 // (not in the instrument closure) and instruments (the closure). Source numbers, ascending.
 function collectAndSeparate(memory: Uint8Array, patternList: number[]): { sfx: number[]; instruments: number[] } {
   const rawSfx = new Set<number>();
-  for (const p of patternList) {
-    const channels = patternAt(memory, p).channels;
-    for (let i = 0; i < 4; i++) {
-      const ch = channels[i];
-      if (channelOn(ch)) {
-        rawSfx.add(channelSfx(ch));
-      } else if (channelSfx(ch) !== i + 1) {
-        // Off channel whose number is not i+1 is a muted reference, not a placeholder (design 3.1).
-        rawSfx.add(channelSfx(ch));
-      }
-    }
-  }
+  for (const p of patternList) for (const s of sfxOfPattern(memory, p).all) rawSfx.add(s);
   return separateInstruments(memory, rawSfx);
 }
 
