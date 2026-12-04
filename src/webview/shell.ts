@@ -233,6 +233,11 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
         });
         return element('span', 'part', toggle);
       }
+      // A part that acts on an operation shows its words, as no view message carries the action.
+      case 'code':
+      case 'fix':
+      case 'install':
+        return element('span', 'part', part.text);
     }
   };
 
@@ -322,6 +327,12 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
         else fill(left, `${title} ${code}`, element('span', 'what', title), codeButton(code));
         fillParts(line2, value.properties);
         fillParts(line3, value.relations);
+      } else if (value?.kind === 'result') {
+        const { summary, call, changed, notes } = value.result;
+        if (call === undefined) fill(left, summary, element('span', 'what', summary));
+        else fill(left, `${summary} ${call}`, element('span', 'what', summary), codeButton(call));
+        fillParts(line2, changed);
+        fillParts(line3, notes);
       } else {
         if (value === undefined) fill(left, '');
         else fill(left, value.text, element('span', 'none', value.text));

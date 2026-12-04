@@ -1,15 +1,16 @@
 import type { SharedRegion } from '../cart/cart';
 import type { CartAnalysis, GraphicsAnalysis, SfxState, SfxUsage, SoundAnalysis } from '../analysis/usage';
-import type { MusicSelection, Rect, StringKey, WebviewStrings } from './protocol';
+import type { MusicSelection, OperationResult, Rect, StringKey, WebviewStrings } from './protocol';
 import { blankSprite, FIRST_SHARED_SPRITE, mapTile, spriteFlags } from '../cart/memory';
 import { isEmptySfx, sfxHeader, sfxLoop } from '../analysis/sfx';
 import { channelOn, channelSfx, isDefaultPattern, patternAt, Song, songIndexOf } from '../analysis/music';
 
-// A link to the map opens it with every cell of the sprite highlighted.
+// A link to the map opens it with every cell of the sprite highlighted. A link to an sfx with all selects the whole group
+// that it is part of, such as the new sfx of a paste or the sfx that nothing uses.
 export type InfoTarget =
   | { tab: 'sprites'; sprite: number }
   | { tab: 'map'; highlight: number }
-  | { tab: 'sfx'; sfx: number }
+  | { tab: 'sfx'; sfx: number; all?: number[] }
   | { tab: 'music'; selection: MusicSelection };
 
 // A number, or a run of consecutive numbers written 'a–b', that links to its first item. template, if any, puts words
@@ -17,20 +18,26 @@ export type InfoTarget =
 export interface ListItem { text: string; target: InfoTarget; template?: string }
 
 // A list holds its items, joined by listSeparator, at {0} of its template. A highlight part is the map's toggle for the
-// cells that use the same sprite.
+// cells that use the same sprite. A code part of a result is a link that lists the places in code that operation id
+// changed or that play what it replaced, a fix part of a refused result the button that makes room and then does
+// operation id (design 2.7), and an install part the link that installs PICO-8-LS (design 5).
 export type InfoPart =
   | { kind: 'text'; text: string }
   | { kind: 'flags'; text: string; flags: number[] }
   | { kind: 'state'; state: SfxState; text: string }
   | { kind: 'link'; text: string; target: InfoTarget }
   | { kind: 'list'; template: string; items: ListItem[] }
-  | { kind: 'highlight'; text: string; on: boolean };
+  | { kind: 'highlight'; text: string; on: boolean }
+  | { kind: 'code'; text: string; id: number }
+  | { kind: 'fix'; text: string; id: number }
+  | { kind: 'install'; text: string };
 
 // An item fills the three lines of the info bar: its title and call, its properties, and its relations with the actions
-// that apply to it. A none fills only the first line.
+// that apply to it. A none fills only the first line. A result of an operation fills them until it is dismissed.
 export type Info =
   | { kind: 'none'; text: string }
-  | { kind: 'item'; title: string; code?: string; properties: InfoPart[]; relations: InfoPart[] };
+  | { kind: 'item'; title: string; code?: string; properties: InfoPart[]; relations: InfoPart[] }
+  | { kind: 'result'; result: OperationResult };
 
 export interface DescribeInput { memory: Uint8Array; analysis: CartAnalysis; shared: SharedRegion; strings: WebviewStrings }
 
@@ -55,7 +62,7 @@ function runs(numbers: readonly number[]): [number, number][] {
   return found;
 }
 
-const runText = ([first, last]: [number, number]) => (first === last ? String(first) : `${first}–${last}`);
+export const runText = ([first, last]: [number, number]) => (first === last ? String(first) : `${first}–${last}`);
 
 export function ranges(numbers: readonly number[], separator: string): string {
   return runs(numbers).map(runText).join(separator);
@@ -65,13 +72,17 @@ export function listItems(numbers: readonly number[], target: (first: number) =>
   return runs(numbers).map(run => ({ text: runText(run), target: target(run[0]) }));
 }
 
-// The words of a part, as the tooltip of a cut line and a hover in code give them.
-export function partText(part: InfoPart, strings: WebviewStrings): string {
+// The words of a part, as the tooltip of a cut line and a hover in code give them. The strings of the view and those of
+// a result each hold the separator of list items.
+export function partText(part: InfoPart, strings: Pick<WebviewStrings, 'listSeparator'>): string {
   switch (part.kind) {
     case 'text':
     case 'state':
     case 'link':
     case 'highlight':
+    case 'code':
+    case 'fix':
+    case 'install':
       return part.text;
     case 'flags':
       return `${part.text} ${part.flags.join(strings.listSeparator)}`;
@@ -89,7 +100,7 @@ const sfxTarget = (sfx: number): InfoTarget => ({ tab: 'sfx', sfx });
 const patternTarget = (pattern: number): InfoTarget => ({ tab: 'music', selection: { kind: 'pattern', pattern } });
 
 // A list of numbers as runs of links, or no part for no numbers.
-function list(template: string, numbers: readonly number[], target: (first: number) => InfoTarget): InfoPart[] {
+export function list(template: string, numbers: readonly number[], target: (first: number) => InfoTarget): InfoPart[] {
   return numbers.length > 0 ? [{ kind: 'list', template, items: listItems(numbers, target) }] : [];
 }
 

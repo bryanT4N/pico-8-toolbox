@@ -1,5 +1,6 @@
 import type { CodeRegion, SharedRegion } from '../cart/cart';
 import type { CartAnalysis } from '../analysis/usage';
+import type { InfoPart } from './describe';
 
 export type TabId = 'sprites' | 'map' | 'sfx' | 'music' | 'label';
 
@@ -190,6 +191,29 @@ export type StringKey =
   | 'readErrorTitle';
 
 export type WebviewStrings = Record<StringKey, string>;
+
+// What the last copy holds, which the menu's Paste names: the first patterns of its songs, or its sfx, and the file it
+// came from. id is that of the copy's result, which a later copy closes.
+export type Clip = { id: number; kind: 'songs'; songs: number[]; file: string } | { id: number; kind: 'sfx'; sfx: number[]; file: string };
+
+// The result of an operation of the sound tabs, which the host words. It takes the place of the three lines of the info
+// bar of its tab until the next selection, a click on a tile, Escape or the next operation: line 1 the summary, after
+// a check for an operation done or a warning for one refused, line 2 what changed with it and line 3 the numbering and
+// what was not checked. id names the operation for Undo, for the places in code that a part of kind code lists and for
+// the button of a part of kind fix. call, if any, follows the summary as a button that copies it. select is what the
+// selection becomes, as it follows what moved or what a paste placed, and the view shows its tab; null selects nothing,
+// as after Delete Song, and none keeps the selection (design 7.6, Call 27).
+export interface OperationResult {
+  id: number;
+  tab: 'sfx' | 'music';
+  outcome: 'done' | 'refused';
+  summary: string;
+  call?: string;
+  changed: InfoPart[];
+  notes: InfoPart[];
+  undo: boolean;
+  select?: SoundTarget | null;
+}
 
 export type HostMessage =
   | { type: 'show'; data: ViewData; strings: WebviewStrings }
