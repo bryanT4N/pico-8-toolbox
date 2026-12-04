@@ -54,11 +54,11 @@ let result: OperationResult | undefined;
 let resultIsCopy = false;
 let clipboard: Clip | null = null;
 let undoable: number | null = null;
-// The selection of a result whose operation edited the cart names what the edit placed, as songs and patterns of the cart
-// after it, which comes with the next show of another version than after; until then the view keeps showing the cart
+// The selection of a result names what the operation placed, as songs and patterns of the cart at the version that the
+// result names, which comes with the show of that version or a later one; until then the view keeps showing the cart
 // before the edit with its selection. A selection made in the view in the meantime takes its place; Escape, which
 // clears what the view shows now, does not.
-let pending: { tab: 'sfx' | 'music'; select: SoundTarget | null; after: number } | undefined;
+let pending: { tab: 'sfx' | 'music'; select: SoundTarget | null; version: number } | undefined;
 
 function change(update: () => void): void {
   update();
@@ -196,11 +196,18 @@ function soundActions(target: SoundTarget | undefined, strings: WebviewStrings, 
   return groups.map(group => group.filter(item => !png || !item.writes)).filter(group => group.length > 0);
 }
 
+// Alt with an arrow and no other modifier: on SFX a move by a place or a row of the grid, on Music a swap with the song
+// before or after (design 4.1, 4.3).
+function altArrow(event: KeyboardEvent, tab: 'sfx' | 'music'): boolean {
+  if (!event.altKey || event.shiftKey || event.ctrlKey || event.metaKey) return false;
+  return tab === 'sfx' ? ARROW_STEPS[event.key] !== undefined : event.key === 'ArrowLeft' || event.key === 'ArrowRight';
+}
+
 // Alt with an arrow moves one sfx or a run by a place, or by a row of the grid, as one run starting at to. Scattered sfx
 // have no step, and a step that would leave 0–63 does nothing (design 4.1, Call 16).
 function sfxMove(event: KeyboardEvent, columns: number, version: number): ViewMessage | undefined {
   const step = ARROW_STEPS[event.key];
-  if (!step || !event.altKey || event.shiftKey || event.ctrlKey || event.metaKey || state.sfx.picked) return undefined;
+  if (!step || !altArrow(event, 'sfx') || state.sfx.picked) return undefined;
   const sfx = selectedSfx(state.sfx);
   if (sfx.length === 0) return undefined;
   const to = sfx[0] + step.x + step.y * columns;
@@ -467,7 +474,9 @@ function showInstead(notice: NoticeView): void {
 // second move sent before the view shows the first.
 // The keys that the view acts on go no further: VS Code's webview page forwards every keydown that reaches the window to
 // the workbench, whatever the page did with it, where Alt+← would also go back to the last editor. Keys that the view
-// does not act on go on as they came.
+// does not act on go on as they came, but Alt with an arrow, which the view takes on a sound tab while anything is
+// selected, moving it or doing nothing, so that the same key never moves a song in one press and leaves the cart view
+// in the next.
 document.addEventListener('keydown', event => {
   if (event.defaultPrevented || !ui || !shown) return;
   const take = () => {
@@ -488,11 +497,11 @@ document.addEventListener('keydown', event => {
   const shortcut = moved ? undefined : shortcutOf(event);
   if (shortcut === 'copy' && getSelection()?.isCollapsed === false) return;
   const action = shortcut && soundActions(soundTarget(), shown.strings, png).flat().find(item => item.shortcut === shortcut);
-  if (!moved && !action?.enabled) return;
+  if (!moved && !action?.enabled && !(altArrow(event, tab) && soundTarget() !== undefined)) return;
   take();
   if (event.repeat) return;
   if (moved) operate(moved);
-  else action?.run();
+  else if (action?.enabled) action.run();
 });
 
 // A window moved to a screen of another pixel density can keep its size in CSS pixels, which the ResizeObserver of a
@@ -526,7 +535,7 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       // An open menu names what it acts on and the version of the last show, which this one replaces.
       ui.menu.close();
       change(() => {
-        if (pending && pending.after !== message.version) {
+        if (pending && message.version >= pending.version) {
           applySelect(pending.tab, pending.select);
           pending = undefined;
         }
@@ -552,17 +561,18 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       break;
     // The view shows the tab of the result, and the selection follows what the operation moved or placed, so that a song
     // pasted on the SFX tab shows on Music; null selects nothing, as after Delete Song, and none keeps the selection
-    // (design 7.6, Call 27). A result that can be undone made an edit, and its selection waits for the show of it; a
-    // result that made none selects at once.
+    // (design 7.6, Call 27). The selection waits for the show of the version that the result names, unless the view
+    // shows it already, as after a slow edit whose show came first or one that changed only an included file.
     case 'result':
       change(() => {
-        const { tab, select: selection, undo } = message.result;
+        const { tab, select: selection, version } = message.result;
         result = message.result;
         resultIsCopy = clipboard?.id === result.id;
         state.tab = tab;
         pending = undefined;
-        if (selection !== undefined && undo && shown) pending = { tab, select: selection, after: shown.version };
-        else if (selection !== undefined) applySelect(tab, selection);
+        if (selection === undefined) return;
+        if (version !== undefined && (shown?.version ?? 0) < version) pending = { tab, select: selection, version };
+        else applySelect(tab, selection);
       });
       break;
     // The clipboard names the copy it holds by the id of its result. Once it holds another copy, made here or in another
