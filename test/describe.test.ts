@@ -1,6 +1,7 @@
 // The stub goes first, so that the strings below find it in place of the vscode module.
 import './vscodeStub';
 import * as assert from 'assert';
+import * as fs from 'fs';
 import { Cart, SharedRegion } from '../src/cart/cart';
 import { FLAGS, MAP, MUSIC, SFX, SFX_SIZE } from '../src/cart/memory';
 import { PNG_HEIGHT, PNG_WIDTH } from '../src/cart/p8png';
@@ -9,8 +10,9 @@ import {
   describeCells, DescribeInput, describeLabel, describeMusic, describeSfx, describeSprites, Info, InfoPart, InfoTarget, ListItem, listItems,
   partText, ranges,
 } from '../src/view/describe';
+import type { WebviewStrings } from '../src/view/protocol';
 import { webviewStrings } from '../src/view/strings';
-import { designCart } from './helpers';
+import { designCart, memoryOf, musicRows, repoFile, sfxLine, sfxRows } from './helpers';
 
 const strings = webviewStrings();
 
@@ -210,5 +212,29 @@ describe('the info bar', () => {
     assert.equal(ranges([9, 0, 1, 2, 3, 8, 11], ', '), '0–3, 8–9, 11');
     assert.equal(ranges([5, 5, 7, 6], ', '), '5–7');
     assert.equal(ranges([], ', '), '');
+  });
+});
+
+describe('the Chinese of the info bar', () => {
+  const bundleZh: Record<string, string> = JSON.parse(fs.readFileSync(repoFile('l10n', 'bundle.l10n.zh-cn.json'), 'utf8'));
+  const zhStrings = Object.fromEntries(Object.entries(webviewStrings()).map(([k, v]) => [k, bundleZh[v] ?? v])) as WebviewStrings;
+  const memory = memoryOf([
+    ['__sfx__', sfxRows({ 6: sfxLine('00100000', ['18300']), 9: sfxLine('00100000', ['18e30']),
+      8: sfxLine('00100000', ['18300']), 10: sfxLine('00100000', ['18300']), 11: sfxLine('00100000', ['18300']) })],
+    ['__music__', musicRows({ 0: '00 08090a0b', 1: '00 08090a0b', 2: '00 08090a0b', 3: '02 08090a0b' })],
+  ]);
+  const testCart: Cart = { format: 'p8', memory, label: undefined, hasLabel: false, unreadable: [], layout: undefined };
+  const enInput: DescribeInput = { memory, analysis: analyzeCart(testCart, 'undecided'), shared: 'undecided', strings };
+  const zhInput: DescribeInput = { ...enInput, strings: zhStrings };
+  const parts = (info: Info, s: WebviewStrings) => info.kind === 'item' ? info.relations.map(p => partText(p, s)).join(' · ') : '';
+
+  it('words the relations of an sfx and a song with verbs', () => {
+    assert.equal(parts(describeSfx(9, zhInput), zhStrings), '以音效 6 为乐器 · 用于模式 0–3（声道 1）');
+    assert.equal(parts(describeMusic({ kind: 'song', song: 0 }, zhInput), zhStrings), '以音效 6 为乐器 · 使用音效 8–11');
+  });
+
+  it('gives the same English as on main with the new templates', () => {
+    assert.equal(parts(describeSfx(9, enInput), strings), 'instruments SFX 6 · patterns 0–3, channel 1');
+    assert.equal(parts(describeMusic({ kind: 'song', song: 0 }, enInput), strings), 'instruments SFX 6 · SFX 8–11');
   });
 });

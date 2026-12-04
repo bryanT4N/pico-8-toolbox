@@ -69,10 +69,15 @@ export function webviewStrings(): WebviewStrings {
     filterAll: vscode.l10n.t('All'),
     patternOne: vscode.l10n.t('pattern {0}'),
     patternMany: vscode.l10n.t('patterns {0}'),
-    channelOne: vscode.l10n.t('channel {0}'),
     channelMany: vscode.l10n.t('channels {0}'),
     channelOnly: vscode.l10n.t('channel {0} only'),
     pair: vscode.l10n.t('{0}, {1}'),
+    // The patterns that play an sfx and its channels, as one phrase. A template of its own, unlike pair, lets the Chinese
+    // say the relation with a verb.
+    patternsChannelOne: vscode.l10n.t('{0}, channel {1}'),
+    patternsChannelMany: vscode.l10n.t('{0}, channels {1}'),
+    // The sfx of a song or a pattern, as a list template. English reads as the list alone; Chinese carries a verb.
+    usesSfx: vscode.l10n.t('{0} {1}'),
     mutedIn: vscode.l10n.t('muted in {0}'),
     instrumentOf: vscode.l10n.t('instrument of SFX {0}'),
     instrumentsList: vscode.l10n.t('instruments SFX {0}'),
@@ -86,7 +91,6 @@ export function webviewStrings(): WebviewStrings {
     thenBack: vscode.l10n.t('{0}, then back to {1}'),
     thenStops: vscode.l10n.t('{0}, then stops'),
     channelMutedIn: vscode.l10n.t('channel {0} muted in {1}'),
-    sfxList: vscode.l10n.t('SFX {0}'),
     mutedSfx: vscode.l10n.t('muted SFX {0}'),
     mutedSfxChannel: vscode.l10n.t('{0} (channel {1})'),
     mutedSfxChannels: vscode.l10n.t('{0} (channels {1})'),

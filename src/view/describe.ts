@@ -102,6 +102,9 @@ function flagsPart(flags: number[], strings: WebviewStrings): InfoPart {
   return flags.length > 0 ? { kind: 'flags', text: strings.flagsText, flags } : text(strings.noFlags);
 }
 
+// The template of the sfx that a song or a pattern plays, with the list of them at {0}.
+const usesSfx = (strings: WebviewStrings) => format(strings.usesSfx, strings.tabSfx, '{0}');
+
 // The words for n patterns, with the list of them at {0}.
 const patternsTemplate = (n: number, strings: WebviewStrings) => (n === 1 ? strings.patternOne : strings.patternMany);
 
@@ -206,12 +209,13 @@ export function describeSfx(sfx: number | undefined, input: DescribeInput): Info
   const { channels, muted } = sfxChannels(memory, sfx, usage);
   const properties: InfoPart[] = [{ kind: 'state', state: usage.state, text: strings[STATE_TEXT[usage.state]] }];
   if (!isEmptySfx(memory, sfx)) properties.push(...headerParts(memory, sfx, strings));
-  const channelsText = format(channels.length === 1 ? strings.channelOne : strings.channelMany, ranges(channels, strings.listSeparator));
+  const onChannels = format(channels.length === 1 ? strings.patternsChannelOne : strings.patternsChannelMany,
+    patternsTemplate(usage.patterns.length, strings), ranges(channels, strings.listSeparator));
   // Here and for a song the instruments come first on line 3: they are at most SFX 0–7, so a line cut at its end loses only
   // the end of a longer list.
   const relations = [
     ...list(strings.instrumentsList, usage.instruments, sfxTarget),
-    ...list(format(strings.pair, patternsTemplate(usage.patterns.length, strings), channelsText), usage.patterns, patternTarget),
+    ...list(onChannels, usage.patterns, patternTarget),
     ...list(strings.instrumentOf, usage.usedAsInstrumentBy, sfxTarget),
     ...list(format(strings.mutedIn, patternsTemplate(muted.length, strings)), muted, patternTarget),
   ];
@@ -241,7 +245,7 @@ function describeSong(index: number, sound: SoundAnalysis, { memory, strings }: 
     text(on.length === 1 ? format(strings.channelOnly, on[0]) : format(strings.channelMany, ranges(on, strings.listSeparator))),
     ...muted.map(({ channel, patterns }) => text(format(strings.channelMutedIn, channel, ranges(patterns, strings.listSeparator)))),
   ];
-  const relations = [...list(strings.instrumentsList, sound.songInstruments[index], sfxTarget), ...list(strings.sfxList, sound.songSfx[index], sfxTarget)];
+  const relations = [...list(strings.instrumentsList, sound.songInstruments[index], sfxTarget), ...list(usesSfx(strings), sound.songSfx[index], sfxTarget)];
   return { kind: 'item', title: format(strings.songAt, song.first), code: `music(${song.first})`, properties, relations };
 }
 
@@ -261,7 +265,7 @@ function describePattern(p: number, sound: SoundAnalysis, { memory, strings }: D
     const template = format(channels.length === 1 ? strings.mutedSfxChannel : strings.mutedSfxChannels, '{0}', ranges(channels, strings.listSeparator));
     return { text: String(sfx), target: sfxTarget(sfx), template };
   });
-  const relations = list(strings.sfxList, pattern.channels.filter(channelOn).map(channelSfx), sfxTarget);
+  const relations = list(usesSfx(strings), pattern.channels.filter(channelOn).map(channelSfx), sfxTarget);
   if (muted.length > 0) relations.push({ kind: 'list', template: strings.mutedSfx, items: muted });
   return { kind: 'item', title, code: `music(${p})`, properties, relations };
 }
