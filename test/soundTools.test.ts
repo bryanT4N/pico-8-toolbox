@@ -754,7 +754,7 @@ describe('the sound tools in the host', () => {
     assert.deepStrictEqual([host.notifications, host.workspaceEdits.length, b.document.getText()], [[], 0, text]);
   });
 
-  it('logs an operation that fails unexpectedly, without a rejection that nothing handles, and leaves the cart as it was', async () => {
+  it('says that a copy failed unexpectedly and logs it, without a rejection that nothing handles, and leaves the cart as it was', async () => {
     // The cart cannot be read when the copy asks for it.
     const { deps } = world();
     const b = open(deps, B, GUARDED, { load: async () => { throw new Error('disk gone'); } });
@@ -770,7 +770,9 @@ describe('the sound tools in the host', () => {
       process.off('unhandledRejection', reject);
     }
     assert.deepStrictEqual([logged.length, String(logged[0][1]), rejected], [1, 'Error: disk gone', []]);
-    assert.deepStrictEqual([host.workspaceEdits.length, results(b.posted), host.clipboard, b.document.getText()], [0, [], [], GUARDED]);
+    const refused = lastResult(b.posted)!;
+    assert.deepStrictEqual([lines(refused), refused.outcome, refused.tab], [['Can\'t copy: an unexpected error occurred', '', ''], 'refused', 'music']);
+    assert.deepStrictEqual([host.workspaceEdits.length, results(b.posted).length, host.clipboard, b.document.getText()], [0, 1, [], GUARDED]);
     logged = [];
   });
 

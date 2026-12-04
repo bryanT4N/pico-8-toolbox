@@ -1,7 +1,7 @@
 import type { Entry } from './playback';
 
 // What the user asked for when an operation was refused; the result opens with it ("Can't move: …").
-export type Action = 'move' | 'paste' | 'replace' | 'change';
+export type Action = 'move' | 'paste' | 'replace' | 'change' | 'copy';
 
 // Why an operation on sound was not done, with the numbers that its result names.
 export type Refusal =
@@ -13,7 +13,9 @@ export type Refusal =
   | { kind: 'playsDifferently'; action: Action; cause: 'entry' | 'copy'; entry?: Entry; at?: number }
   | { kind: 'noInstrumentRoom'; instruments: number[]; notInstruments: number[]; fix?: [number, number][] }
   | { kind: 'noSfxRoom'; need: number; free: number; from?: number; unused: number[] }
-  | { kind: 'noPatternRoom'; need: number; from?: number; longest?: [number, number] }
+  // longest: the longest free run that the song met; left: the songs of the paste placed before it took part of the free
+  // runs of the target, and longest is what they left.
+  | { kind: 'noPatternRoom'; need: number; from?: number; longest?: [number, number]; left?: true }
   | { kind: 'replaceNeedsSong' } | { kind: 'replaceNeedsSfx' } | { kind: 'replaceOneSong'; songs: number }
   | { kind: 'replaceLonger'; more: number; after: number }
   | { kind: 'soundUnreadable' }

@@ -299,7 +299,8 @@ function playsDifferently({ action, cause, entry, at }: Extract<Refusal, { kind:
 
 // Line 1 says why, line 2 gives the numbers involved, and line 3 holds the button that makes room (design 2.7, 7.6).
 function refusedWords(id: number, action: Action, refusal: Refusal, strings: ResultStrings): Words {
-  const cant = (reason: string) => format({ move: strings.cantMove, paste: strings.cantPaste, replace: strings.cantReplace, change: strings.cantChange }[action], reason);
+  const cant = (reason: string) =>
+    format({ move: strings.cantMove, paste: strings.cantPaste, replace: strings.cantReplace, change: strings.cantChange, copy: strings.cantCopy }[action], reason);
   const only = (summary: string): Words => ({ summary, changed: [], notes: [] });
   const sep = strings.listSeparator;
   // A replace places instruments and sfx as a paste does, and a refusal for want of sfx slots names the replace; a selected
@@ -339,8 +340,10 @@ function refusedWords(id: number, action: Action, refusal: Refusal, strings: Res
     case 'noPatternRoom': {
       // The longest run is free, so no song holds it to select. A song of one pattern is refused only where no pattern
       // is free, which line 1 says already.
-      const { need, from, longest } = refusal;
-      const changed = longest !== undefined ? [text(format(longest[0] === longest[1] ? strings.longestRunOne : strings.longestRun, runText(longest)))]
+      const { need, from, longest, left } = refusal;
+      const one = longest !== undefined && longest[0] === longest[1];
+      const run = left ? (one ? strings.longestRunLeftOne : strings.longestRunLeft) : one ? strings.longestRunOne : strings.longestRun;
+      const changed = longest !== undefined ? [text(format(run, runText(longest)))]
         : from === undefined && need > 1 ? [text(strings.noFreePattern)] : [];
       const summary = from === undefined ? (need === 1 ? strings.noRoomPattern : format(strings.noRoomPatterns, need))
         : need === 1 ? format(strings.noRoomPatternFrom, from) : format(strings.noRoomPatternsFrom, from, need);
@@ -357,7 +360,8 @@ function refusedWords(id: number, action: Action, refusal: Refusal, strings: Res
     case 'notApplied': return only(format(strings.cantChange, strings.notApplied));
     case 'changedMeanwhile': return only(format(strings.cantChange, format(strings.changedMeanwhile, fileName(refusal.file))));
     case 'fileUnavailable': return only(format(strings.cantChange, format(strings.fileUnavailable, fileName(refusal.file))));
-    case 'unexpected': return only(format(strings.cantChange, strings.unexpectedError));
+    // Whatever an operation that writes was asked to do, it failed to change the cart; a copy failed to copy.
+    case 'unexpected': return only(format(action === 'copy' ? strings.cantCopy : strings.cantChange, strings.unexpectedError));
   }
 }
 

@@ -160,8 +160,8 @@ export class SoundTools implements vscode.Disposable {
 
   // false: the message is not one of the sound tools. A .p8.png is read-only, so only its copies do anything, and a
   // message that writes needs the version of the show it was sent from, but undo, which its own edit's versions check.
-  // A failure is logged, and an operation that writes then says on its tab that the cart could not be changed, since the
-  // view closed the last result when it sent the message; a copy, which changes no cart, is only logged.
+  // A failure is logged, and the operation says on its tab that it failed, since the view closed the last result when it
+  // sent the message: one that writes that the cart could not be changed, and a copy that it could not copy.
   async handle(message: ViewMessage): Promise<boolean> {
     const value = fields(message);
     const version = isVersion(value.version) ? value.version : undefined;
@@ -171,7 +171,7 @@ export class SoundTools implements vscode.Disposable {
       case 'copySound':
       case 'copyToCart': {
         const target = soundTarget(message.target);
-        if (target !== undefined) await this.queued(() => (message.type === 'copySound' ? this.copy(target) : this.copyToCart(target)));
+        if (target !== undefined) await this.queued(() => (message.type === 'copySound' ? this.copy(target) : this.copyToCart(target)), target.tab, 'copy');
         return true;
       }
       case 'paste': {
@@ -233,11 +233,11 @@ export class SoundTools implements vscode.Disposable {
     this.subscription.dispose();
   }
 
-  // tab: the tab of an operation that writes, where its failure shows.
-  private queued(run: () => Promise<void>, tab?: 'sfx' | 'music'): Promise<void> {
+  // tab: where the failure of the operation shows, and action: what it was, a copy or a change of the cart.
+  private queued(run: () => Promise<void>, tab?: 'sfx' | 'music', action: 'copy' | 'change' = 'change'): Promise<void> {
     const done = this.queue.then(run).then(undefined, error => {
       report(error);
-      if (tab !== undefined && !this.disposed) this.refuse(tab, 'change', { kind: 'unexpected' });
+      if (tab !== undefined && !this.disposed) this.refuse(tab, action, { kind: 'unexpected' });
     });
     this.queue = done;
     return done;

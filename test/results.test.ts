@@ -489,6 +489,10 @@ describe('the words of results', () => {
       ['__sfx__', sfxRows({ 9: OTHER })],
       ['__music__', musicRows({ 8: '01 09424344', 9: '00 09424344', 10: '00 09424344', 11: '02 09424344', 12: TAKEN })],
     ]);
+    // Songs of six patterns at 0 and 8, each stopping.
+    const sixes = memoryOf([['__sfx__', sfxRows({ 8: note('18') })], ['__music__', musicRows({
+      ...rowsOf(span(0, 4), '00 08424344'), 5: '04 08424344', ...rowsOf(span(8, 12), '00 08424344'), 13: '04 08424344',
+    })]]);
     // Songs of four patterns and of one, each stopping: from pattern 60 the first takes 60–63 and leaves the second none.
     const fourAndOne = memoryOf([
       ['__sfx__', sfxRows({ 8: note('18') })],
@@ -549,6 +553,17 @@ describe('the words of results', () => {
       {
         refusal: refusalOf(paste(song0(), into(takenBut([])))), action: 'paste',
         en: ['No room: no 4 free patterns in a row', 'no free pattern', ''], zh: ['无法粘贴：缺少连续 4 个空模式', '无空模式', ''],
+      },
+      // Two songs of six patterns, where the only free run, 10–19 or 10–16, holds the first and leaves the second too few.
+      {
+        refusal: refusalOf(paste(clipOf({ tab: 'music', selection: { kind: 'songs', songs: [0, 1] } }, sixes), into(takenBut(span(10, 19))))), action: 'paste',
+        en: ['No room: no 6 free patterns in a row', 'the longest run left after the songs before it is patterns 16–19', ''],
+        zh: ['无法粘贴：缺少连续 6 个空模式', '放入前面的歌曲后，最长的连续空模式为 16–19', ''],
+      },
+      {
+        refusal: refusalOf(paste(clipOf({ tab: 'music', selection: { kind: 'songs', songs: [0, 1] } }, sixes), into(takenBut(span(10, 16))))), action: 'paste',
+        en: ['No room: no 6 free patterns in a row', 'the longest run left after the songs before it is pattern 16', ''],
+        zh: ['无法粘贴：缺少连续 6 个空模式', '放入前面的歌曲后，最长的连续空模式为 16', ''],
       },
       {
         refusal: refusalOf(paste(clipOf(songAt(0), oneBar()), into(takenBut([])))), action: 'paste',
@@ -614,9 +629,14 @@ describe('the words of results', () => {
         refusal: { kind: 'fileUnavailable', file: 'file:///carts/lib.lua' }, action: 'move',
         en: alone('Can\'t change the cart: lib.lua could not be opened'), zh: alone('无法修改卡带：未能打开 lib.lua'),
       },
+      // An operation that writes failed, whatever was asked, or a copy did.
       {
         refusal: { kind: 'unexpected' }, action: 'paste',
         en: alone('Can\'t change the cart: an unexpected error occurred'), zh: alone('无法修改卡带：出现意外错误'),
+      },
+      {
+        refusal: { kind: 'unexpected' }, action: 'copy',
+        en: alone('Can\'t copy: an unexpected error occurred'), zh: alone('无法复制：出现意外错误'),
       },
     ];
     for (const { refusal, action, en: english, zh: chinese } of rows) {

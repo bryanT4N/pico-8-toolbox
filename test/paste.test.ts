@@ -292,12 +292,12 @@ describe('pasting and replacing sound', () => {
     const before = target({ music: rowsOf(span(0, 63).filter(p => !free.includes(p)), TAKEN) });
     assert.deepEqual(paste(song0(), into(before)), refused({ kind: 'noPatternRoom', need: 4, longest: [20, 22] }));
 
-    // Of two songs of six patterns, the first takes 10–15 of the only free run, 10–19, and leaves the second too few; the
-    // refusal names the run as the target has it.
+    // Of two songs of six patterns, the first takes 10–15 of the only free run, 10–19, and leaves the second 16–19: the
+    // refusal names the run that the second song met, and says that the song before it left it.
     const sixes = songsCart({ ...rowsOf(span(0, 4), '00 08424344'), 5: '04 08424344', ...rowsOf(span(8, 12), '00 08424344'), 13: '04 08424344' });
     const both = clipOf({ tab: 'music', selection: { kind: 'songs', songs: [0, 1] } }, sixes);
     const onlyRun = target({ music: rowsOf(span(0, 63).filter(p => p < 10 || p > 19), TAKEN) });
-    assert.deepEqual(paste(both, into(onlyRun)), refused({ kind: 'noPatternRoom', need: 6, longest: [10, 19] }));
+    assert.deepEqual(paste(both, into(onlyRun)), refused({ kind: 'noPatternRoom', need: 6, longest: [16, 19], left: true }));
   });
 
   it('refuses when every run of free patterns would change how another song plays', () => {

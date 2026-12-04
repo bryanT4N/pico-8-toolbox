@@ -207,13 +207,13 @@ type SongsPlacing = { kind: 'placed'; memory: Uint8Array; placed: PlacedSong[] }
 // songs placed so far still play as they did. From a selected free pattern the first song goes there, and each later
 // one is sought from after the one before (design 2.4). A song placed before takes the stop flag where the next one
 // lands right after it and it would play on into it (stopRunOn). With no run long enough the refusal names the longest
-// run of the target as found, which the view shows. Where every place changes some entry, or every place leaves a copied
+// run that the song met: that of the target as found, which the view shows, or, for a later song, the one that the songs
+// before it left, which the refusal says. Where every place changes some entry, or every place leaves a copied
 // song playing differently, the refusal says which (Call 10); where each place fails one way or the other, it names the
 // entries.
 function placeSongs(clip: SoundClip, memory: Uint8Array, sfx: ReadonlyMap<number, number>, code: CodeSlots,
   keepsEntries: (after: Uint8Array) => boolean, at: number | undefined): SongsPlacing {
   const placed: PlacedSong[] = [];
-  const longest = longestRun(freePatterns(memory, analyzeSound(memory), code));
   let out = memory;
   for (const song of clip.songs) {
     const need = song.last - song.first + 1;
@@ -224,8 +224,10 @@ function placeSongs(clip: SoundClip, memory: Uint8Array, sfx: ReadonlyMap<number
       : previous === undefined ? [at] : span(previous.to + previous.song.last - previous.song.first + 1, 63);
     const fitting = [...new Set(candidates)].filter(fits);
     if (fitting.length === 0) {
+      const longest = longestRun(free);
       const refusal: Refusal = at !== undefined ? { kind: 'noPatternRoom', need, from: at }
-        : longest !== undefined ? { kind: 'noPatternRoom', need, longest } : { kind: 'noPatternRoom', need };
+        : longest === undefined ? { kind: 'noPatternRoom', need }
+        : placed.length > 0 ? { kind: 'noPatternRoom', need, longest, left: true } : { kind: 'noPatternRoom', need, longest };
       return { kind: 'refused', refusal };
     }
     let accepted: { to: number; after: Uint8Array } | undefined;
