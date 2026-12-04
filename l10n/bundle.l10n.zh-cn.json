@@ -254,11 +254,10 @@
   "Not checked: code that PICO-8-LS could not read": "未检查：语言服务器未能读取的代码",
   "kept SFX {0} (code not checked)": "保留音效 {0}（未检查代码）",
   "pattern {0} is not free": "模式 {0} 不是空模式",
-  "pattern {0} ({1} more)": "模式 {0}（增加 {1} 个）",
   "pattern {0} ({1} fewer)": "模式 {0}（减少 {1} 个）",
   "the song at pattern {0}": "起始于模式 {0} 的歌曲",
   "Can't replace: no room for an instrument, 0–7 are all taken": "无法替换：乐器无空位，音效 0–7 均已占用",
   "Can't replace: {0} SFX slot short": "无法替换：缺少 {0} 个空音效",
   "Can't replace: {0} SFX slots short": "无法替换：缺少 {0} 个空音效",
-  "Can't replace: no {0} free patterns in a row": "无法替换：缺少连续 {0} 个空模式"
+  "the longest run is pattern {0}": "最长的连续空模式为 {0}"
 }

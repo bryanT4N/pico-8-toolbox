@@ -399,6 +399,13 @@ describe('the words of results', () => {
     const gaps = memoryOf([['__music__', musicRows({ 0: '00 08424344', 1: '00 09424344', 2: '04 0a424344', 30: '00 4b424344', 32: '00 4c424344' })]]);
     says({ kind: 'refused', tab: 'music', action: 'move', refusal: refusalOf(moveSong(gaps, 0, 30, undefined)) },
       ['Can\'t move: pattern 30 is not free', '', ''], ['无法移动：模式 30 不是空模式', '', '']);
+
+    // The free patterns are 20 and 30, or 20–22, 30 and 31: the longest run is one pattern, or three.
+    const takenBut = (free: number[]) => memoryOf([['__music__', musicRows(rowsOf(span(0, 63).filter(p => !free.includes(p)), TAKEN))]]);
+    says({ kind: 'refused', tab: 'music', action: 'paste', refusal: refusalOf(paste(song0(), into(takenBut([20, 30])))) },
+      ['No room: no 4 free patterns in a row', 'the longest run is pattern 20', ''], ['无法粘贴：缺少连续 4 个空模式', '最长的连续空模式为 20', '']);
+    says({ kind: 'refused', tab: 'music', action: 'paste', refusal: refusalOf(paste(song0(), into(takenBut([20, 21, 22, 30, 31])))) },
+      ['No room: no 4 free patterns in a row', 'the longest run is patterns 20–22', ''], ['无法粘贴：缺少连续 4 个空模式', '最长的连续空模式为 20–22', '']);
   });
 
   it('names the replace in a refusal for want of room', () => {
@@ -419,11 +426,6 @@ describe('the words of results', () => {
     says({ kind: 'refused', tab: 'music', action: 'replace', refusal: refusalOf(replace(clipOf(songAt(0), twoSfx), into(crowded, { code, at: songAt(0) }))) },
       ['Can\'t replace: 1 SFX slot short', '2 SFX to place, free slots: 1 · SFX 40–41 are not used', ''],
       ['无法替换：缺少 1 个空音效', '需要 2 个空音效，可用 1 个 · 音效 40–41 未被使用', '']);
-
-    // A replace that does not fit after the old song is refused as replaceLonger, so no replace yields this refusal
-    // today; it still names the replace.
-    says({ kind: 'refused', tab: 'music', action: 'replace', refusal: { kind: 'noPatternRoom', need: 4 } },
-      ['Can\'t replace: no 4 free patterns in a row', 'no free pattern', ''], ['无法替换：缺少连续 4 个空模式', '无空模式', '']);
   });
 
   it('words every other refusal', () => {

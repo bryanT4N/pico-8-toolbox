@@ -202,9 +202,9 @@ function replacedResult(id: number, clip: SoundClip, pasted: Pasted, affected: {
   const adds = [...addedPart(pasted, strings), ...reusedParts(pasted.reused, strings)];
   if ('song' in replaced) {
     const length = clip.songs[0].last - clip.songs[0].first + 1, before = replaced.before[1] - replaced.before[0] + 1;
-    const one = length === 1;
-    const template = length > before ? format(one ? strings.patternMore : strings.patternsMore, '{0}', length - before)
-      : length < before ? format(one ? strings.patternFewer : strings.patternsFewer, '{0}', before - length) : patternsTemplate(length, strings);
+    // A longer song has two patterns at least, as the old one had one at least.
+    const template = length > before ? format(strings.patternsMore, '{0}', length - before)
+      : length < before ? format(length === 1 ? strings.patternFewer : strings.patternsFewer, '{0}', before - length) : patternsTemplate(length, strings);
     const song = (): InfoTarget => (pasted.select.tab === 'music' ? { tab: 'music', selection: pasted.select.selection } : patternLink(replaced.song));
     return {
       summary: strings.replacedSong,
@@ -281,8 +281,9 @@ function refusedWords(id: number, action: Action, refusal: Refusal, strings: Res
   const cant = (reason: string) => format({ move: strings.cantMove, paste: strings.cantPaste, replace: strings.cantReplace, change: strings.cantChange }[action], reason);
   const only = (summary: string): Words => ({ summary, changed: [], notes: [] });
   const sep = strings.listSeparator;
-  // A replace places instruments and sfx as a paste does, and a refusal for want of room names the replace; a selected
-  // start belongs to a paste alone.
+  // A replace places instruments and sfx as a paste does, and a refusal for want of sfx slots names the replace; a selected
+  // start belongs to a paste alone. Only a paste places patterns (Call 9), and a replace that does not fit is
+  // replaceLonger.
   const replacing = action === 'replace';
   switch (refusal.kind) {
     case 'instrumentLeaves':
@@ -316,10 +317,9 @@ function refusedWords(id: number, action: Action, refusal: Refusal, strings: Res
     }
     case 'noPatternRoom': {
       const { need, from, longest } = refusal;
-      const changed = longest !== undefined ? list(strings.longestRun, span(...longest), patternLink) : from === undefined ? [text(strings.noFreePattern)] : [];
-      const summary = replacing ? format(strings.noRoomPatternsReplace, need)
-        : from === undefined ? format(strings.noRoomPatterns, need) : format(strings.noRoomPatternsFrom, from, need);
-      return { summary, changed, notes: [] };
+      const changed = longest === undefined ? (from === undefined ? [text(strings.noFreePattern)] : [])
+        : list(longest[0] === longest[1] ? strings.longestRunOne : strings.longestRun, span(...longest), patternLink);
+      return { summary: from === undefined ? format(strings.noRoomPatterns, need) : format(strings.noRoomPatternsFrom, from, need), changed, notes: [] };
     }
     case 'replaceNeedsSong': return only(strings.replaceNeedsSong);
     case 'replaceNeedsSfx': return only(strings.replaceNeedsSfx);
