@@ -457,6 +457,11 @@ describe('the words of results', () => {
       ['无法替换：缺少 1 个空音效', '需要 2 个空音效，可用 1 个 · 音效 40–41 未被使用', '']);
   });
 
+  it('words an Undo, which has no Undo of its own and keeps the selection', () => {
+    const r = says({ kind: 'undone', tab: 'music' }, ['Undid the change', '', ''], ['已撤销修改', '', '']);
+    assert.deepStrictEqual([r.tab, r.outcome, r.undo, r.call, 'select' in r], ['music', 'done', false, undefined, false]);
+  });
+
   it('words every other refusal', () => {
     const empty = memoryOf([]);
     // The song at 0–1 stops only because pattern 2 is off, and the song at 20–22 ends with the stop flag.
@@ -562,6 +567,11 @@ describe('the words of results', () => {
       {
         refusal: { kind: 'staleCode', file: 'file:///carts/main%20loop.lua' }, action: 'move',
         en: alone('Can\'t move: PICO-8-LS has not read the latest text of main loop.lua'), zh: alone('无法移动：语言服务器尚未读取 main loop.lua 的最新内容'),
+      },
+      // Whatever was asked, what failed is the edit of the cart.
+      {
+        refusal: { kind: 'notApplied' }, action: 'paste',
+        en: alone('Can\'t change the cart: VS Code did not apply the edit'), zh: alone('无法修改卡带：VS Code 未应用此修改'),
       },
     ];
     for (const { refusal, action, en: english, zh: chinese } of rows) {

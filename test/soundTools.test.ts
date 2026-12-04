@@ -222,7 +222,36 @@ describe('the sound tools in the host', () => {
 
     await b.act({ type: 'undo', id: pasted.id });
     assert.equal(b.document.getText(), GUARDED);
-    assert.equal(undoables(b.posted).at(-1), null);
+    const [undone, after] = b.posted.slice(-2);
+    assert.deepStrictEqual(undone.type === 'result' && [lines(undone.result), undone.result.tab, undone.result.undo, 'select' in undone.result],
+      [['Undid the change', '', ''], 'music', false, false]);
+    assert.deepStrictEqual(after, { type: 'undoable', id: null });
+  });
+
+  it('says when VS Code does not apply an edit, and leaves Undo as it was', async () => {
+    const { deps } = world();
+    await copySong(deps);
+    const b = open(deps, B, GUARDED);
+    await flush();
+    const undoablesBefore = undoables(b.posted).length;
+    host.applyResult = false;
+    await b.act({ type: 'paste', tab: 'music', replace: false });
+    const refused = lastResult(b.posted)!;
+    assert.deepStrictEqual([lines(refused), refused.outcome, refused.tab], [['Can\'t change the cart: VS Code did not apply the edit', '', ''], 'refused', 'music']);
+    assert.deepStrictEqual([undoables(b.posted).length, host.notifications, b.document.getText()], [undoablesBefore, [], GUARDED]);
+
+    // An Undo that VS Code does not apply says so too, and can be asked for again.
+    host.applyResult = true;
+    await b.act({ type: 'paste', tab: 'music', replace: false });
+    const pasted = lastResult(b.posted)!;
+    const text = b.document.getText();
+    host.applyResult = false;
+    await b.act({ type: 'undo', id: pasted.id });
+    assert.equal(lines(lastResult(b.posted)!)[0], 'Can\'t change the cart: VS Code did not apply the edit');
+    assert.deepStrictEqual([b.document.getText(), deps.panels.soundTools(B.toString())!.undoable()], [text, pasted.id]);
+    host.applyResult = true;
+    await b.act({ type: 'undo', id: pasted.id });
+    assert.deepStrictEqual([lines(lastResult(b.posted)!)[0], b.document.getText(), undoables(b.posted).at(-1)], ['Undid the change', GUARDED, null]);
   });
 
   it('pastes nothing once the system clipboard holds other text', async () => {

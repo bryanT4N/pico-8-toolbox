@@ -26,7 +26,7 @@ export type CodeNote =
 // songs before it, the selected song first; affected songs of a replace are indexes into the analysis, which a replace
 // of sfx leaves as it was; song of a deleted song is its first pattern, and silenced the music calls into it. Each
 // operation done but a copy carries what it found in code, as a clear or a delete cannot tell, without PICO-8-LS,
-// whether code still plays what it removed, and its result has to say so.
+// whether code still plays what it removed, and its result has to say so. undone is the Undo of an operation of tab.
 export type Outcome =
   | { kind: 'copied'; clip: SoundClip }
   | { kind: 'pasted'; clip: SoundClip; pasted: Pasted; code: CodeNote }
@@ -35,6 +35,7 @@ export type Outcome =
   | { kind: 'movedSong' | 'swappedSongs'; songs: number[]; arranged: Arranged; code: CodeNote }
   | { kind: 'cleared'; sfx: number[]; code: CodeNote }
   | { kind: 'deletedSong'; song: number; cleared: number[]; silenced: Call[]; code: CodeNote }
+  | { kind: 'undone'; tab: 'sfx' | 'music' }
   | { kind: 'refused'; tab: 'sfx' | 'music'; action: Action; refusal: Refusal };
 
 type Words = Pick<OperationResult, 'summary' | 'call' | 'changed' | 'notes'>;
@@ -347,6 +348,8 @@ function refusedWords(id: number, action: Action, refusal: Refusal, strings: Res
     case 'soundUnreadable': return only(cant(strings.soundUnreadable));
     case 'slides': return only(cant(strings.slidesBack));
     case 'staleCode': return only(cant(format(strings.codeNotRead, fileName(refusal.file))));
+    // Whatever was asked, the edit of the cart is what failed.
+    case 'notApplied': return only(format(strings.cantChange, strings.notApplied));
   }
 }
 
@@ -356,7 +359,7 @@ function songTarget(memory: Uint8Array, first: number): SoundTarget {
 }
 
 // The three lines of the info bar after an operation (design 7.6, Call 25). Every operation that is done can be undone
-// but a copy, which changes nothing; the selection follows what an operation placed or moved (Call 27).
+// but a copy, which changes nothing, and an Undo; the selection follows what an operation placed or moved (Call 27).
 export function wordResult(id: number, outcome: Outcome, strings: ResultStrings): OperationResult {
   const done = (tab: 'sfx' | 'music', words: Words, select: SoundTarget | null | undefined, undo = true): OperationResult =>
     ({ id, tab, outcome: 'done', ...words, undo, ...(select === undefined ? {} : { select }) });
@@ -387,6 +390,9 @@ export function wordResult(id: number, outcome: Outcome, strings: ResultStrings)
       const notes = [...silenced.map(call => text(format(strings.noLongerPlays, ...callPlace(call, song)))), ...codeNotes(code, strings)];
       return done('music', { summary: format(strings.deletedSong, song), changed: sfxList(strings.clearedUnused, cleared), notes }, null);
     }
+    // The cart is as it was before the operation, which nothing undoes again, and the selection stays.
+    case 'undone':
+      return done(outcome.tab, { summary: strings.undone, changed: [], notes: [] }, undefined, false);
     case 'refused':
       return { id, tab: outcome.tab, outcome: 'refused', ...refusedWords(id, outcome.action, outcome.refusal, strings), undo: false };
   }

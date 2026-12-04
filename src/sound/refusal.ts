@@ -16,4 +16,5 @@ export type Refusal =
   | { kind: 'replaceLonger'; more: number; after: number }
   | { kind: 'soundUnreadable' }
   | { kind: 'slides' }                                                   // writer, Call 26
-  | { kind: 'staleCode'; file: string };                                 // Call 18
+  | { kind: 'staleCode'; file: string }                                  // Call 18
+  | { kind: 'notApplied' };                                              // VS Code refused the WorkspaceEdit

@@ -278,5 +278,7 @@
   "Browse…": "浏览…",
   "Copy to This Cart": "复制到此卡带",
   "Places in code that changed": "代码中修改的位置",
-  "Places in code that use these SFX": "代码中使用这些音效的位置"
+  "Places in code that use these SFX": "代码中使用这些音效的位置",
+  "VS Code did not apply the edit": "VS Code 未应用此修改",
+  "Undid the change": "已撤销修改"
 }

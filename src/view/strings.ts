@@ -202,6 +202,7 @@ export function resultStrings() {
     soundUnreadable: vscode.l10n.t('the sound data of this cart cannot be read'),
     slidesBack: vscode.l10n.t('PICO-8 would then take the slides off the silent notes of this old cart'),
     codeNotRead: vscode.l10n.t('PICO-8-LS has not read the latest text of {0}'),
+    notApplied: vscode.l10n.t('VS Code did not apply the edit'),
     // Why a paste or a replace found no room, and the button that makes room for a paste.
     noRoomInstrument: vscode.l10n.t('No room for an instrument: 0–7 are all taken'),
     noRoomInstrumentReplace: vscode.l10n.t('Can\'t replace: no room for an instrument, 0–7 are all taken'),
@@ -234,6 +235,8 @@ export function resultStrings() {
     installLs: vscode.l10n.t('Install PICO-8-LS'),
     codePartlyRead: vscode.l10n.t('Not checked: code that PICO-8-LS could not read'),
     keptSfx: vscode.l10n.t('kept SFX {0} (code not checked)'),
+    // Undo of the last operation, from its result.
+    undone: vscode.l10n.t('Undid the change'),
   };
 }
 

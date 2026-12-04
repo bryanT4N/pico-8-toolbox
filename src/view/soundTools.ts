@@ -113,7 +113,8 @@ interface CartItem extends vscode.QuickPickItem { uri?: vscode.Uri }
 export class SoundTools implements vscode.Disposable {
   private readonly key: string;
   private queue: Promise<unknown> = Promise.resolve();
-  private last: { id: number; edit: AppliedEdit } | undefined;
+  // The last edit, with the id and the tab of its result.
+  private last: { id: number; tab: 'sfx' | 'music'; edit: AppliedEdit } | undefined;
   // The last paste refused for want of room for an instrument, whose result offers the fix (design 2.7).
   private refused: { id: number; clip: SoundClip; tab: 'sfx' | 'music'; at?: SoundTarget } | undefined;
   private places: Places | undefined;
@@ -254,6 +255,7 @@ export class SoundTools implements vscode.Disposable {
       if (document.version !== version || (answer.kind === 'read' && staleFile(answer.code) !== undefined)) continue;
 
       const id = nextId();
+      const result = wordResult(id, planned.outcome, resultStrings());
       const replacements = [
         ...write.edits.map(edit => ({ uri: document.uri, range: new vscode.Range(document.positionAt(edit.start), document.positionAt(edit.end)), text: edit.text })),
         ...planned.edits.map(edit => ({ uri: vscode.Uri.parse(edit.file), range: lsRange(edit.range), text: edit.text })),
@@ -261,16 +263,17 @@ export class SoundTools implements vscode.Disposable {
       let changed: Places['places'] = [];
       if (replacements.length > 0) {
         const applied = await applyReplacements(replacements);
-        // VS Code reports an edit that it cannot apply, as to a file that cannot be written.
-        if (applied === undefined) return undefined;
-        this.last = { id, edit: applied };
+        // As for a file that cannot be written; the result says so, and Undo keeps the edit before.
+        if (applied === undefined) return this.refuse(tab, 'change', { kind: 'notApplied' });
+        // Undo's result shows where this one does, as a song pasted on the SFX tab shows on Music.
+        this.last = { id, tab: result.tab, edit: applied };
         changed = applied.inverse.slice(write.edits.length).map(({ uri, range }) => ({ uri, range }));
         this.deps.notice.afterWrite();
       }
       const uses = (planned.uses ?? []).map(call => ({ uri: vscode.Uri.parse(call.file), range: lsRange(call.args[0].range) }));
       this.places = changed.length > 0 ? { id, changed: true, places: changed } : uses.length > 0 ? { id, changed: false, places: uses } : undefined;
       this.post({ type: 'undoable', id: this.undoable() });
-      this.post({ type: 'result', result: wordResult(id, planned.outcome, resultStrings()) });
+      this.post({ type: 'result', result });
       return undefined;
     }
   }
@@ -424,14 +427,23 @@ export class SoundTools implements vscode.Disposable {
     });
   }
 
-  // Undo applies only while the documents are as the edit left them (Call 21).
+  // Undo applies only while the documents are as the edit left them (Call 21). Its result takes the place of the result
+  // of the operation, which the cart no longer holds; one that VS Code does not apply leaves Undo as it was.
   private async undo(id: number): Promise<void> {
     const last = this.last;
-    if (last?.id === id && stillApplied(last.edit)) {
-      this.last = undefined;
-      if (await applyReplacements(last.edit.inverse) === undefined) this.last = last;
-      else this.deps.notice.afterWrite();
+    if (last?.id !== id || !stillApplied(last.edit)) {
+      this.post({ type: 'undoable', id: this.undoable() });
+      return;
     }
+    this.last = undefined;
+    if (await applyReplacements(last.edit.inverse) === undefined) {
+      this.last = last;
+      this.refuse(last.tab, 'change', { kind: 'notApplied' });
+      return;
+    }
+    this.deps.notice.afterWrite();
+    this.places = undefined;
+    this.post({ type: 'result', result: wordResult(nextId(), { kind: 'undone', tab: last.tab }, resultStrings()) });
     this.post({ type: 'undoable', id: this.undoable() });
   }
 
