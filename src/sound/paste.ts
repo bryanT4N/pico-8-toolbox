@@ -29,8 +29,11 @@ export interface Pasted {
   memory: Uint8Array;
   // Source numbers to target numbers, for everything the copy carries.
   sfx: Map<number, number>; patterns: Map<number, number>;
-  // Target numbers: those written new, except the sfx and patterns that a replace overwrote, which replaced names; and
-  // those of the identical sfx and instruments that the target already had.
+  // Target numbers. added: for a paste, every sfx and pattern it wrote. For a replace, only the sfx it wrote besides
+  // those it overwrote: the instruments the copy needs and, for a song, its sfx, which may take the numbers the old
+  // song's sfx left. The sfx a replace overwrote and every pattern of a new song, even past the old song's range, are
+  // named through replaced, and added.patterns is empty. reused: the identical sfx and instruments that the target
+  // already had.
   added: { sfx: number[]; patterns: number[] };
   reused: { sfx: number[]; instruments: number[] };
   // The sfx that only a replaced song used and that no new sfx took: cleared when PICO-8-LS read all of the code, and
@@ -91,10 +94,10 @@ type Placing = { kind: 'placed'; placement: Placement } | { kind: 'refused'; ref
 
 // Finds a slot for each instrument and then for each sfx (design 2.4): an identical one to reuse, else its own number
 // where that is free, else the lowest free slot, which for an instrument lies in 0–7 and for an sfx from 8 up and then
-// in 0–7. A replaced song's freed sfx are tried before every other free slot, its own number among them first (design
-// 2.6). The copied sfx of an sfx copy pasted at a selected free sfx take the free slots from there up, in order (Call 8).
-// The stages run in turn over every source left without a slot, so that an sfx that cannot keep its number never takes
-// the number of a later one that can.
+// in 0–7, so that 0–7 stay for instruments. Within each range a replaced song's freed sfx come before the other free
+// slots (design 2.6); a freed sfx is itself free, as it was cleared and nothing plays it. The copied sfx of an sfx copy
+// pasted at a selected free sfx take the free slots from there up, in order (Call 8). The stages run in turn over every
+// source left without a slot, so that an sfx that cannot keep its number never takes the number of a later one that can.
 function placeSfx(source: Uint8Array, instruments: readonly number[], sfx: readonly number[], room: SfxRoom): Placing {
   const { base, code, closed } = room;
   const sound = analyzeSound(base);
@@ -133,19 +136,19 @@ function placeSfx(source: Uint8Array, instruments: readonly number[], sfx: reado
     return map;
   };
 
-  const instrumentMap = assign(instruments,
-    [reuse(LOW), own(isFreed), lowest(LOW.filter(isFreed)), own(isFree), lowest(LOW.filter(isFree))]);
+  const instrumentMap = assign(instruments, [reuse(LOW), own(isFree), lowest(LOW.filter(isFreed)), lowest(LOW.filter(isFree))]);
   const homeless = instruments.filter(s => !instrumentMap.has(s));
   if (homeless.length > 0) {
     // The taken sfx in 0–7 that no note plays as an instrument, which could leave to make room (design 2.7).
-    const notInstruments =LOW.filter(t => !free[t] && !taken.has(t) && !closed.has(t) && sound.sfx[t].usedAsInstrumentBy.length === 0);
+    const notInstruments = LOW.filter(t => !free[t] && !taken.has(t) && !closed.has(t) && sound.sfx[t].usedAsInstrumentBy.length === 0);
     return { kind: 'refused', refusal: { kind: 'noInstrumentRoom', instruments: homeless, notInstruments } };
   }
 
   const order = room.from === undefined ? [...HIGH, ...LOW] : upTo(room.from, 64);
   const stages = room.from !== undefined ? [lowest(order.filter(isFree))] : [
     ...(room.sameCart ? [] : [reuse(upTo(0, 64))]),
-    own(isFreed), lowest(order.filter(isFreed)), own(isFree), lowest(order.filter(isFree)),
+    own(isFree),
+    lowest(HIGH.filter(isFreed)), lowest(HIGH.filter(isFree)), lowest(LOW.filter(isFreed)), lowest(LOW.filter(isFree)),
   ];
   const left = order.filter(t => free[t] && !taken.has(t)).length;
   const sfxMap = assign(sfx, stages);
@@ -323,19 +326,21 @@ export function paste(clip: SoundClip, into: PasteInto): PasteResult {
 
 // The copied sfx overwrite the selected ones in order when the selection counts as many, and otherwise the numbers from
 // the lowest selected one on (Call 12). Whatever played those numbers plays the new sfx; the instruments they need are
-// placed as a paste places them (design 2.6).
+// placed as a paste places them (design 2.6), except a copied instrument that overwrites an sfx in 0–7, which the notes
+// can name where it lands (m3 §6).
 function replaceSfx(clip: SoundClip, into: PasteInto, selected: readonly number[]): PasteResult {
   const targets = selected.length === clip.sfx.length ? [...selected] : clip.sfx.map((_, i) => selected[0] + i);
   if (targets.some(t => t > 63)) return refused({ kind: 'pastEnd', action: 'replace', what: 'sfx' });
-  const placing = placeSfx(clip.memory, clip.contents.instruments, [], {
+  const overwritten = clip.sfx.map((s, i): [number, number] => [s, targets[i]]);
+  const inPlace = new Map(overwritten.filter(([s, t]) => t < 8 && clip.contents.instruments.includes(s)));
+  const placing = placeSfx(clip.memory, clip.contents.instruments.filter(s => !inPlace.has(s)), [], {
     base: into.memory, code: codeSlots(into.code), sameCart: clip.uri === into.uri, closed: new Set(targets), freed: [],
   });
   if (placing.kind === 'refused') return placing;
   const { placement } = placing;
-  const overwritten = clip.sfx.map((s, i): [number, number] => [s, targets[i]]);
   const pairs = written(placement);
   return { kind: 'done', pasted: {
-    memory: writeSfx(into.memory, clip.memory, [...pairs, ...overwritten], placement.instruments),
+    memory: writeSfx(into.memory, clip.memory, [...pairs, ...overwritten], new Map([...placement.instruments, ...inPlace])),
     sfx: new Map([...placement.instruments, ...overwritten]), patterns: new Map(),
     added: { sfx: ascending(pairs.map(([, t]) => t)), patterns: [] },
     reused: reusedOf(placement),
