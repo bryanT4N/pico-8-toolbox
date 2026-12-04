@@ -77,6 +77,15 @@ function source(rows: Record<number, string> = {}): Uint8Array {
   ]);
 }
 
+// A song at 8–12 that plays sfx 9–12 and loops back to 8.
+const fiveBars = () => memoryOf([
+  ['__sfx__', sfxRows({ 9: note('20'), 10: note('21'), 11: note('22'), 12: note('23') })],
+  ['__music__', musicRows({ 8: '01 090a0b0c', 9: '00 090a0b0c', 10: '00 090a0b0c', 11: '00 090a0b0c', 12: '02 090a0b0c' })],
+]);
+
+// A song of one pattern that plays sfx 8 and stops.
+const oneBar = () => memoryOf([['__sfx__', sfxRows({ 8: note('30') })], ['__music__', musicRows({ 0: '04 08424344' })]]);
+
 // The song at 0 of the design cart with a second instrument: sfx 9 plays sfx 6 and 7 (digits e and f).
 const twoInstruments = () => clipOf(songAt(0), source({ 7: sfxLine('00020000', ['20470', '20460']), 9: sfxLine('00100000', ['24e50', '27f50']) }));
 
@@ -219,18 +228,14 @@ describe('the words of results', () => {
   });
 
   it('words a replace of a song, removals first', () => {
-    // The copied song at 8–12 plays sfx 9–12 and loops back to 8. The target's song at 0 plays sfx 9 and stops, and its
-    // song at 8–11 plays sfx 10–14, which nothing else plays: they are cleared, and 10–12 keep their numbers while 9,
-    // whose number is taken, takes 13, which leaves 14.
-    const copied = memoryOf([
-      ['__sfx__', sfxRows({ 9: note('20'), 10: note('21'), 11: note('22'), 12: note('23') })],
-      ['__music__', musicRows({ 8: '01 090a0b0c', 9: '00 090a0b0c', 10: '00 090a0b0c', 11: '00 090a0b0c', 12: '02 090a0b0c' })],
-    ]);
+    // The target's song at 0 plays sfx 9 and stops, and its song at 8–11 plays sfx 10–14, which nothing else plays:
+    // they are cleared, and the copied song's 10–12 keep their numbers while 9, whose number is taken, takes 13, which
+    // leaves 14.
     const old = memoryOf([
       ['__sfx__', sfxRows({ 9: OTHER, 10: note('10'), 11: note('11'), 12: note('12'), 13: note('13'), 14: note('14') })],
       ['__music__', musicRows({ 0: '04 09424344', 8: '01 0a0b0c0d', 9: '00 0a0b0c0d', 10: '00 0e424344', 11: '02 0a0b0c0d' })],
     ]);
-    const clip = clipOf(songAt(0), copied);
+    const clip = clipOf(songAt(0), fiveBars());
     const done = pasted(replace(clip, into(old, { at: songAt(1) })));
     const r = says({ kind: 'replaced', clip, pasted: done, affected: { songs: [], calls: 0 }, code: CHECKED },
       ['Replaced the song music(8)', 'cleared SFX 14, no longer used · patterns 8–12 (1 more) · added SFX 10–13', 'renumbered: SFX 9 → 13'],
@@ -265,7 +270,7 @@ describe('the words of results', () => {
     const songs = sound.songs.map((_, i) => i).filter(i => [...sound.songSfx[i], ...sound.songInstruments[i]].includes(20));
     const affected = { songs, calls: callsTo(code, 'sfx', new Set([20])).length };
     const r = says({ kind: 'replaced', clip, pasted: done, affected, code: CHECKED },
-      ['Replaced SFX 20 sfx(20)', 'affected: Song at pattern 0 · 2 places in code', ''],
+      ['Replaced SFX 20 sfx(20)', 'affected: the song at pattern 0 · 2 places in code', ''],
       ['已替换音效 20 sfx(20)', '受影响：起始于模式 0 的歌曲 · 代码中 2 处', '']);
     assert.deepStrictEqual([r.tab, r.select], ['sfx', { tab: 'sfx', sfx: [20] }]);
     assert.deepStrictEqual(listPart(r.changed[0]).items.map(item => item.target), [songAt(0)]);
@@ -371,6 +376,54 @@ describe('the words of results', () => {
       ['Deleted the song at pattern 8', 'cleared SFX 14, no longer used', 'music(8) in main.lua, line 40, no longer plays anything'],
       ['已删除起始于模式 8 的歌曲', '清空不再使用的音效 14', 'main.lua 第 40 行的 music(8) 不再播放任何内容']);
     assert.deepStrictEqual([r.tab, r.undo, r.call, r.select], ['music', true, undefined, null]);
+  });
+
+  it('names one pattern as a pattern', () => {
+    // Pattern 0 is taken, so the song of one pattern goes to 1.
+    const pastedOne = pasted(paste(clipOf(songAt(0), oneBar()), into(memoryOf([['__music__', musicRows({ 0: TAKEN })]]))));
+    says({ kind: 'pasted', clip: clipOf(songAt(0), oneBar()), pasted: pastedOne, code: CHECKED },
+      ['Pasted the song music(1)', 'added pattern 1, SFX 8', 'renumbered: pattern 0 → 1'],
+      ['已粘贴歌曲 music(1)', '新增模式 1、音效 8', '编号变更：模式 0 → 1']);
+
+    const onePattern = memoryOf([['__sfx__', sfxRows({ 9: note('18') })], ['__music__', musicRows({ 0: '04 09424344' })]]);
+    says({ kind: 'movedSfx', selected: [9], arranged: arranged(moveSfx(onePattern, [9], 20, undefined)), code: CHECKED },
+      ['Moved SFX 9 to 20 sfx(20)', 'pattern 0', ''], ['已将音效 9 移至 20 sfx(20)', '模式 0', '']);
+
+    // The song of one pattern replaces the song at 8–9, which alone played sfx 14.
+    const shorter = pasted(replace(clipOf(songAt(0), oneBar()), into(twoSongs(), { at: songAt(1) })));
+    says({ kind: 'replaced', clip: clipOf(songAt(0), oneBar()), pasted: shorter, affected: { songs: [], calls: 0 }, code: CHECKED },
+      ['Replaced the song music(8)', 'cleared SFX 14, no longer used · pattern 8 (1 fewer) · added SFX 8', ''],
+      ['已替换歌曲 music(8)', '清空不再使用的音效 14 · 模式 8（减少 1 个） · 新增音效 8', '']);
+
+    // Patterns 30 and 32 hold muted references and 31 is free: the move names the taken pattern 30 alone.
+    const gaps = memoryOf([['__music__', musicRows({ 0: '00 08424344', 1: '00 09424344', 2: '04 0a424344', 30: '00 4b424344', 32: '00 4c424344' })]]);
+    says({ kind: 'refused', tab: 'music', action: 'move', refusal: refusalOf(moveSong(gaps, 0, 30, undefined)) },
+      ['Can\'t move: pattern 30 is not free', '', ''], ['无法移动：模式 30 不是空模式', '', '']);
+  });
+
+  it('names the replace in a refusal for want of room', () => {
+    // The copied sfx 9 needs its instrument 6 in 0–7, where no slot is free.
+    says({ kind: 'refused', tab: 'sfx', action: 'replace', refusal: refusalOf(replace(sfxCopy([9]), into(fullLow(), { at: { tab: 'sfx', sfx: [30] } }))) },
+      ['Can\'t replace: no room for an instrument, 0–7 are all taken', 'SFX 6 must go in 0–7 · SFX 3, 5 in 0–7 are not instruments', ''],
+      ['无法替换：乐器无空位，音效 0–7 均已占用', '音效 6 须置于 0–7 · 其中音效 3、5 未用作乐器', '']);
+
+    // Every sfx but 10 is taken, and code plays all of them but 40 and 41. The song at 0 alone plays sfx 10, which the
+    // replace clears, so the new song finds one free sfx.
+    const allTaken = span(0, 63).filter(s => s !== 10);
+    const crowded = memoryOf([['__sfx__', sfxRows({ ...rowsOf(allTaken, OTHER), 10: note('10') })], ['__music__', musicRows({ 0: '04 0a424344' })]]);
+    const code = codeOf([DST], allTaken.filter(s => s !== 40 && s !== 41).map(s => call('sfx', s, 0)));
+    says({ kind: 'refused', tab: 'music', action: 'replace', refusal: refusalOf(replace(clipOf(songAt(0), fiveBars()), into(crowded, { code, at: songAt(0) }))) },
+      ['Can\'t replace: 3 SFX slots short', '4 SFX to place, free slots: 1 · SFX 40–41 are not used', ''],
+      ['无法替换：缺少 3 个空音效', '需要 4 个空音效，可用 1 个 · 音效 40–41 未被使用', '']);
+    const twoSfx = memoryOf([['__sfx__', sfxRows({ 9: note('20'), 10: note('21') })], ['__music__', musicRows({ 0: '04 090a4344' })]]);
+    says({ kind: 'refused', tab: 'music', action: 'replace', refusal: refusalOf(replace(clipOf(songAt(0), twoSfx), into(crowded, { code, at: songAt(0) }))) },
+      ['Can\'t replace: 1 SFX slot short', '2 SFX to place, free slots: 1 · SFX 40–41 are not used', ''],
+      ['无法替换：缺少 1 个空音效', '需要 2 个空音效，可用 1 个 · 音效 40–41 未被使用', '']);
+
+    // A replace that does not fit after the old song is refused as replaceLonger, so no replace yields this refusal
+    // today; it still names the replace.
+    says({ kind: 'refused', tab: 'music', action: 'replace', refusal: { kind: 'noPatternRoom', need: 4 } },
+      ['Can\'t replace: no 4 free patterns in a row', 'no free pattern', ''], ['无法替换：缺少连续 4 个空模式', '无空模式', '']);
   });
 
   it('words every other refusal', () => {

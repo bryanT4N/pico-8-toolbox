@@ -24,7 +24,9 @@ export type CodeNote =
 
 // What an operation did or why it was not done, for wordResult. songs of a move or a swap are the first patterns of the
 // songs before it, the selected song first; affected songs of a replace are indexes into the analysis, which a replace
-// of sfx leaves as it was; song of a deleted song is its first pattern, and silenced the music calls into it.
+// of sfx leaves as it was; song of a deleted song is its first pattern, and silenced the music calls into it. Each
+// operation done but a copy carries what it found in code, as a clear or a delete cannot tell, without PICO-8-LS,
+// whether code still plays what it removed, and its result has to say so.
 export type Outcome =
   | { kind: 'copied'; clip: SoundClip }
   | { kind: 'pasted'; clip: SoundClip; pasted: Pasted; code: CodeNote }
@@ -80,6 +82,9 @@ function placesInCode(id: number, count: number, strings: ResultStrings): InfoPa
 
 const editCount = (code: CodeNote) => (code.kind === 'checked' ? code.edits.length : 0);
 
+// The words for count patterns, with their numbers at {0}, as any list of patterns in a result or in a dialog names them.
+export const patternsTemplate = (count: number, strings: ResultStrings) => (count === 1 ? strings.pattern : strings.patterns);
+
 // Line 3 says what was not checked in code, with the link that installs PICO-8-LS where it is missing (design 5).
 function codeNotes(code: CodeNote, strings: ResultStrings): InfoPart[] {
   switch (code.kind) {
@@ -93,18 +98,21 @@ function codeNotes(code: CodeNote, strings: ResultStrings): InfoPart[] {
   }
 }
 
-// The pairs of source and target numbers that differ, as runs: '0–3 → 16–19, 12 → 21'.
-function mapping(pairs: Iterable<readonly [number, number]>, strings: ResultStrings): string {
-  return mappingRuns([...pairs].filter(([from, to]) => from !== to))
-    .map(run => format(strings.mapping, runText(run.from), runText(run.to))).join(strings.listSeparator);
+// Pairs of source and target numbers as runs: '0–3 → 16–19, 12 → 21'.
+function mapping(pairs: readonly (readonly [number, number])[], strings: ResultStrings): string {
+  return mappingRuns(pairs).map(run => format(strings.mapping, runText(run.from), runText(run.to))).join(strings.listSeparator);
 }
 
 // The numbers that the placement changed, patterns before sfx (design 2.5). Only a paste chose every number, so only a
 // paste says that it kept them all.
 function renumbering(patterns: Iterable<readonly [number, number]>, sfx: Iterable<readonly [number, number]>, strings: ResultStrings,
   sayKept: boolean): InfoPart[] {
-  const parts = ([[strings.patterns, mapping(patterns, strings)], [strings.sfx, mapping(sfx, strings)]] as const)
-    .filter(([, runs]) => runs !== '').map(([template, runs]) => format(template, runs));
+  const changed = (pairs: Iterable<readonly [number, number]>) => [...pairs].filter(([from, to]) => from !== to);
+  const patternPairs = changed(patterns), sfxPairs = changed(sfx);
+  const parts = [
+    ...(patternPairs.length > 0 ? [format(patternsTemplate(patternPairs.length, strings), mapping(patternPairs, strings))] : []),
+    ...(sfxPairs.length > 0 ? [format(strings.sfx, mapping(sfxPairs, strings))] : []),
+  ];
   if (parts.length === 0) return sayKept ? [text(strings.sameNumbers)] : [];
   parts[0] = format(strings.renumbered, parts[0]);
   return parts.map(text);
@@ -115,7 +123,7 @@ function addedPart(pasted: Pasted, strings: ResultStrings): InfoPart[] {
   const { patterns, sfx } = pasted.added;
   const { select } = pasted;
   const songs = (first: number): InfoTarget => (select.tab === 'music' ? { tab: 'music', selection: select.selection } : patternLink(first));
-  const items = [...groupItems(strings.patterns, patterns, songs), ...groupItems(strings.sfx, sfx, sfxGroup(sfx))];
+  const items = [...groupItems(patternsTemplate(patterns.length, strings), patterns, songs), ...groupItems(strings.sfx, sfx, sfxGroup(sfx))];
   return items.length > 0 ? [{ kind: 'list', template: strings.added, items }] : [];
 }
 
@@ -186,7 +194,7 @@ function pastedResult(id: number, clip: SoundClip, pasted: Pasted, code: CodeNot
 // A replace removes before it adds, and line 2 says so in that order (design 7.6): a song's sfx that nothing uses any
 // more and the patterns it overwrote; for sfx, the songs and the places in code that now play the new ones (design
 // 2.6). The numbers the person chose to replace are not a renumbering: the song keeps the old one's place, and the
-// copied sfx take the selected numbers.
+// copied sfx take the selected numbers. Line 1 gives the call of one song or one sfx, as after a paste (design 2.5).
 function replacedResult(id: number, clip: SoundClip, pasted: Pasted, affected: { songs: number[]; calls: number }, code: CodeNote,
   strings: ResultStrings): Words {
   const { replaced } = pasted;
@@ -194,8 +202,9 @@ function replacedResult(id: number, clip: SoundClip, pasted: Pasted, affected: {
   const adds = [...addedPart(pasted, strings), ...reusedParts(pasted.reused, strings)];
   if ('song' in replaced) {
     const length = clip.songs[0].last - clip.songs[0].first + 1, before = replaced.before[1] - replaced.before[0] + 1;
-    const template = length > before ? format(strings.patternsMore, '{0}', length - before)
-      : length < before ? format(strings.patternsFewer, '{0}', before - length) : strings.patterns;
+    const one = length === 1;
+    const template = length > before ? format(one ? strings.patternMore : strings.patternsMore, '{0}', length - before)
+      : length < before ? format(one ? strings.patternFewer : strings.patternsFewer, '{0}', before - length) : patternsTemplate(length, strings);
     const song = (): InfoTarget => (pasted.select.tab === 'music' ? { tab: 'music', selection: pasted.select.selection } : patternLink(replaced.song));
     return {
       summary: strings.replacedSong,
@@ -208,7 +217,7 @@ function replacedResult(id: number, clip: SoundClip, pasted: Pasted, affected: {
   const affects: InfoPart[] = affected.songs.length === 0 ? [] : [{
     kind: 'list',
     template: strings.affected,
-    items: affected.songs.map(song => ({ text: format(strings.songAt, songs[song].first), target: { tab: 'music', selection: { kind: 'song', song } } })),
+    items: affected.songs.map(song => ({ text: format(strings.theSongAt, songs[song].first), target: { tab: 'music', selection: { kind: 'song', song } } })),
   }];
   return {
     summary: format(strings.replacedSfx, ranges(replaced.sfx, strings.listSeparator)),
@@ -226,7 +235,7 @@ function rewritten(arranged: Arranged, strings: ResultStrings): InfoPart[] {
   const { sfx } = analyzeSound(arranged.memory);
   const patterns = ascending(moved.flatMap(s => [...sfx[s].patterns, ...sfx[s].mutedPatterns]));
   const instruments = ascending(moved.filter(s => s < 8).flatMap(s => sfx[s].usedAsInstrumentBy));
-  return [...list(strings.patterns, patterns, patternLink), ...sfxList(strings.instrumentsIn, instruments)];
+  return [...list(patternsTemplate(patterns.length, strings), patterns, patternLink), ...sfxList(strings.instrumentsIn, instruments)];
 }
 
 // Selected sfx in a row that land apart from where they were, on slots that held sfx, swap with those (design 4.1); the
@@ -272,11 +281,17 @@ function refusedWords(id: number, action: Action, refusal: Refusal, strings: Res
   const cant = (reason: string) => format({ move: strings.cantMove, paste: strings.cantPaste, replace: strings.cantReplace, change: strings.cantChange }[action], reason);
   const only = (summary: string): Words => ({ summary, changed: [], notes: [] });
   const sep = strings.listSeparator;
+  // A replace places instruments and sfx as a paste does, and a refusal for want of room names the replace; a selected
+  // start belongs to a paste alone.
+  const replacing = action === 'replace';
   switch (refusal.kind) {
     case 'instrumentLeaves':
       return { summary: format(strings.cantMoveInstrument, refusal.sfx), changed: [text(strings.instrumentsStay), ...sfxList(strings.usedBySfx, refusal.usedBy)], notes: [] };
     case 'pastEnd': return only(cant(refusal.what === 'sfx' ? strings.pastSfx63 : strings.pastPattern63));
-    case 'patternsTaken': return only(cant(format(strings.patternsTaken, runText(refusal.patterns))));
+    case 'patternsTaken': {
+      const [first, last] = refusal.patterns;
+      return only(cant(format(first === last ? strings.patternTaken : strings.patternsTaken, runText(refusal.patterns))));
+    }
     case 'playsDifferently': return only(cant(playsDifferently(refusal, strings)));
     case 'noInstrumentRoom': {
       // The instruments are numbers of the copy, not of this cart, so they are no links.
@@ -286,7 +301,7 @@ function refusedWords(id: number, action: Action, refusal: Refusal, strings: Res
         kind: 'fix', id, text: format(strings.fixMove, sides.from.map(runText).join(sep), sides.to.map(runText).join(sep)),
       }];
       return {
-        summary: strings.noRoomInstrument,
+        summary: replacing ? strings.noRoomInstrumentReplace : strings.noRoomInstrument,
         changed: [text(format(strings.mustGoLow, ranges(instruments, sep))), ...sfxList(notInstruments.length === 1 ? strings.notInstrumentOne : strings.notInstrumentMany, notInstruments)],
         notes,
       };
@@ -294,14 +309,17 @@ function refusedWords(id: number, action: Action, refusal: Refusal, strings: Res
     case 'noSfxRoom': {
       const { need, free, from, unused } = refusal;
       const short = need - free;
-      const summary = from === undefined ? format(short === 1 ? strings.noRoomSfxOne : strings.noRoomSfxMany, short)
+      const summary = replacing ? format(short === 1 ? strings.noRoomSfxReplaceOne : strings.noRoomSfxReplaceMany, short)
+        : from === undefined ? format(short === 1 ? strings.noRoomSfxOne : strings.noRoomSfxMany, short)
         : format(short === 1 ? strings.noRoomSfxFromOne : strings.noRoomSfxFromMany, from, short);
       return { summary, changed: [text(format(strings.sfxToPlace, need, free)), ...sfxList(unused.length === 1 ? strings.unusedOne : strings.unusedMany, unused)], notes: [] };
     }
     case 'noPatternRoom': {
       const { need, from, longest } = refusal;
       const changed = longest !== undefined ? list(strings.longestRun, span(...longest), patternLink) : from === undefined ? [text(strings.noFreePattern)] : [];
-      return { summary: from === undefined ? format(strings.noRoomPatterns, need) : format(strings.noRoomPatternsFrom, from, need), changed, notes: [] };
+      const summary = replacing ? format(strings.noRoomPatternsReplace, need)
+        : from === undefined ? format(strings.noRoomPatterns, need) : format(strings.noRoomPatternsFrom, from, need);
+      return { summary, changed, notes: [] };
     }
     case 'replaceNeedsSong': return only(strings.replaceNeedsSong);
     case 'replaceNeedsSfx': return only(strings.replaceNeedsSfx);
