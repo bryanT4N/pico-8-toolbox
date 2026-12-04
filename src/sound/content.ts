@@ -1,5 +1,5 @@
 import { SFX, SFX_SIZE } from '../cart/memory';
-import { instrumentClosure } from '../analysis/sfx';
+import { instrumentClosure, sfxHeader } from '../analysis/sfx';
 import { sfxOfPattern } from '../analysis/usage';
 import type { SoundAnalysis } from '../analysis/usage';
 
@@ -7,9 +7,9 @@ import type { SoundAnalysis } from '../analysis/usage';
 // overflowing (Call 5). The null bytes make it unambiguous as a key fragment.
 const CYCLE_MARKER = '\x00cycle\x00';
 
-// True when byte 66 of the sfx has bit 7 set, which makes it a waveform instrument for any slot (design 3.3).
+// The waveform flag as the analysis reads it, in any slot (design 3.3).
 export function hasWaveformFlag(memory: Uint8Array, sfx: number): boolean {
-  return (memory[SFX + sfx * SFX_SIZE + 66] & 0x80) !== 0;
+  return sfxHeader(memory, sfx).waveform;
 }
 
 // The content key of an sfx: its 68 bytes with each instrument note's instrument number replaced by the

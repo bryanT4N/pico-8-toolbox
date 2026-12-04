@@ -120,8 +120,7 @@ export function moveSfx(memory: Uint8Array, selected: readonly number[], to: num
 }
 
 // Moves the song, an index into the analysis's songs, so that its first pattern lands on to. The patterns it lands on
-// must be free on the cart or its own (design 4.3), as a drag checks. A music literal that reaches one of them is left
-// to the playback check, whose refusal names the call (design 7.5).
+// must be free on the cart or its own (design 4.3), as a drag checks.
 export function moveSong(memory: Uint8Array, song: number, to: number, code: CartCode | undefined): ArrangeResult {
   if (to < 0) throw new RangeError(`no pattern ${to}`);
   const sound = analyzeSound(memory);
@@ -130,6 +129,9 @@ export function moveSong(memory: Uint8Array, song: number, to: number, code: Car
   const length = moving.last - moving.first + 1;
   if (to + length > 64) return { kind: 'refused', refusal: { kind: 'pastEnd', action: 'move', what: 'pattern' } };
   if (to === moving.first) return { kind: 'done', arranged: { memory: memory.slice(), sfx: new Map(), patterns: new Map() } };
+  // Free on the cart alone: a music literal that reaches a landing pattern is an entry, so the playback check refuses
+  // the move when the literal would play differently, and its refusal names the call, where "not free" would name a
+  // pattern that the view shows empty (design 3.4, 7.5).
   const free = freePatterns(memory, sound, codeSlots(undefined));
   const taken: number[] = [];
   for (let p = to; p < to + length; p++) if (!free[p] && !own(p)) taken.push(p);

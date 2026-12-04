@@ -70,6 +70,17 @@ describe('moving, clearing and deleting inside a cart', () => {
     assert.equal(noteAt(after, 9, 0).waveform, 5);
   });
 
+  it('moves an sfx out of 0–7 when only the samples of an sfx with the waveform flag name it', () => {
+    // Sfx 20 has the waveform flag, and its bytes read as a note of instrument 3; nothing plays sfx 3 as an instrument.
+    const m = memoryOf([['__sfx__', sfxRows({
+      3: sfxLine('00100000', ['18350']),
+      20: sfxLine('00108000', ['18b50']),
+    })]]);
+    const moved = done(moveSfx(m, [3], 30, undefined));
+    assert.deepEqual(pairs(moved.sfx), [[3, 30], [30, 3]]);
+    assert.equal(sfxBytes(moved.memory, 20), sfxBytes(m, 20));
+  });
+
   it('refuses to move an instrument out of 0–7, dragged or pushed aside, and past 63', () => {
     const m = memoryOf([['__sfx__', sfxRows({
       3: sfxLine('00100000', ['18350']),

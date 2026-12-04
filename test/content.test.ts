@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import { blankMemory, MUSIC, SFX, SFX_SIZE } from '../src/cart/memory';
-import { memoryOf, musicRows } from './helpers';
+import { memoryOf, musicRows, sfxLine, sfxRows } from './helpers';
 import { sfxKey, hasWaveformFlag, songContents, sfxContents } from '../src/sound/content';
 import { analyzeCart } from '../src/analysis/usage';
 
@@ -85,6 +85,16 @@ describe('sfx content keys and copy contents', () => {
     assert.deepEqual(result.patterns, [0, 1]);
     assert.deepEqual(result.sfx, [9, 12]);           // sfx 5 moves to instruments because sfx 6 uses it
     assert.deepEqual(result.instruments, [5, 6, 7]);
+  });
+
+  it('carries no instruments from the bytes of an sfx with the waveform flag that a song plays', () => {
+    // Pattern 0 plays sfx 20, whose waveform flag makes its bit-15 bytes samples, not notes of instrument 3 (m3 §6.1).
+    const m = memoryOf([
+      ['__sfx__', sfxRows({ 3: sfxLine('00100000', ['18350']), 20: sfxLine('00108000', ['18b50']) })],
+      ['__music__', musicRows({ 0: '00 14424344' })],
+    ]);
+    const sound = analyzeCart({ format: 'p8', memory: m, label: undefined, hasLabel: false, unreadable: [], layout: undefined }, 'undecided').sound!;
+    assert.deepEqual(songContents(m, sound, [0]), { patterns: [0], sfx: [20], instruments: [] });
   });
 
   it('carries the selected sfx and the instruments they need, an instrument among them counted once as an instrument', () => {

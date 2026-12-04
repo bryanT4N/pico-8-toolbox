@@ -51,10 +51,10 @@ describe('sfx', () => {
       }
     }
   });
-  it('reads the waveform flag only for sfx 0 to 7', () => {
-    const m = memoryOf([['__sfx__', sfxRows({ 3: sfxLine('00108800', []), 9: sfxLine('00108800', []) })]]);
+  it('reads the waveform flag from bit 7 of byte 66 and the loop start from its other bits, in every slot', () => {
+    const m = memoryOf([['__sfx__', sfxRows({ 3: sfxLine('00108800', []), 20: sfxLine('00108500', []) })]]);
     assert.deepEqual(sfxHeader(m, 3), { editor: 0, speed: 16, loopStart: 8, loopEnd: 0, waveform: true });
-    assert.deepEqual(sfxHeader(m, 9), { editor: 0, speed: 16, loopStart: 0x88, loopEnd: 0, waveform: false });
+    assert.deepEqual(sfxHeader(m, 20), { editor: 0, speed: 16, loopStart: 5, loopEnd: 0, waveform: true });
   });
   it('tells a loop from a length', () => {
     const h = (loopStart: number, loopEnd: number) => ({ editor: 0, speed: 16, loopStart, loopEnd, waveform: false });
@@ -80,6 +80,11 @@ describe('sfx', () => {
       8: sfxLine('00100000', ['18900', '18970', '18a70']) })]]);
     assert.deepEqual(instrumentsOf(m, 8), [1, 2]);
     assert.deepEqual(instrumentsOf(m, 0), []);
+  });
+  it('finds no instruments in the bytes of an sfx with the waveform flag outside 0–7', () => {
+    // Digit b is instrument 3 with bit 15; byte 66 = 0x80 makes the bytes samples (m3 §6.1).
+    const m = memoryOf([['__sfx__', sfxRows({ 20: sfxLine('00108000', ['18b50', '20d30']) })]]);
+    assert.deepEqual(instrumentsOf(m, 20), []);
   });
   it('follows instruments that use instruments, through cycles', () => {
     const m = memoryOf([['__sfx__', sfxRows({ 1: sfxLine('00100000', ['18a50']), 2: sfxLine('00100000', ['18950']),
