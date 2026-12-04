@@ -324,11 +324,14 @@ export class SoundTools implements vscode.Disposable {
       // The cart is expected at the version read at the start, so that a change while the operation waited shows here.
       const expected = new Map([[cart, version], ...[...opened.values()].map((open): [string, number] => [open.uri.toString(), open.version])]);
       const id = nextId();
-      const result = wordResult(id, planned.outcome, resultStrings());
       const replacements = [
         ...write.edits.map(edit => ({ uri: document.uri, range: new vscode.Range(document.positionAt(edit.start), document.positionAt(edit.end)), text: edit.text })),
         ...planned.edits.map(edit => ({ uri: uriOf(edit.file), range: lsRange(edit.range), text: edit.text })),
       ];
+      // An operation that writes nothing, as a paste of sfx that the cart already holds, leaves nothing to undo, and the
+      // view selects what it names at once, since no show of an edit will follow.
+      const words = wordResult(id, planned.outcome, resultStrings());
+      const result = replacements.length > 0 ? words : { ...words, undo: false };
       let changed: Places['places'] = [];
       // With nothing to write, the result still describes the text that the operation read.
       if (replacements.length === 0 && document.version !== version) {

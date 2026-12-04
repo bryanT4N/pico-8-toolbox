@@ -704,6 +704,24 @@ describe('the sound tools in the host', () => {
     assert.deepStrictEqual([host.workspaceEdits.length, results(b.posted).length], [2, 2]);
   });
 
+  it('posts a paste that writes nothing, as of an sfx that the cart already holds, with nothing to undo and its selection', async () => {
+    const { deps } = world();
+    const a = open(deps, A, SOURCE);
+    await flush();
+    await a.act({ type: 'copySound', target: { tab: 'sfx', sfx: [12] } });
+    // SFX 30 of the target holds the sound of the source's SFX 12, which the paste shares.
+    const text = target({ 30: sfxLine('00140000', ['20350']) }, {});
+    const b = open(deps, B, text);
+    await flush();
+    const undoablesBefore = undoables(b.posted);
+    await b.act({ type: 'paste', tab: 'sfx', replace: false });
+    const pasted = lastResult(b.posted)!;
+    assert.deepStrictEqual([host.workspaceEdits.length, b.document.getText()], [0, text]);
+    assert.deepStrictEqual([lines(pasted), pasted.outcome, pasted.undo, pasted.select],
+      [['Pasted the SFX sfx(30)', 'shared SFX 30', 'renumbered: SFX 12 → 30 · numbers in code not checked · Install PICO-8-LS'], 'done', false, { tab: 'sfx', sfx: [30] }]);
+    assert.deepStrictEqual(undoables(b.posted).slice(undoablesBefore.length), [null]);
+  });
+
   it('undoes a paste with an Undo sent right after it, before the view shows the edit, as Undo names no version and checks its own edit', async () => {
     const { deps } = world();
     await copySong(deps);
