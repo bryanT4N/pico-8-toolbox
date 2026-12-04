@@ -1,7 +1,7 @@
 import { Cart, SharedRegion, firstUnreadable, GRAPHICS_SECTIONS, SOUND_SECTIONS } from '../cart/cart';
 import { mapTile } from '../cart/memory';
 import { isEmptySfx, instrumentsOf, instrumentClosure } from './sfx';
-import { detectSongs, isDefaultPattern, channelOn, channelSfx, patternAt, Song } from './music';
+import { detectSongs, channelOn, channelSfx, patternAt, Song } from './music';
 
 export type SfxState = 'empty' | 'music' | 'instrument' | 'unused';
 
@@ -26,15 +26,23 @@ export function analyzeCart(cart: Cart, shared: SharedRegion): CartAnalysis {
   };
 }
 
-// The 41 42 43 44 of the default pattern are placeholders and refer to no sfx; every other pattern also refers to
-// the sfx of its channels that are off.
+// Channel i (0–3) off with its sfx number equal to i+1 is a placeholder and refers to no sfx; every
+// other off channel is a muted reference (design 3.1). The default row 41 42 43 44 falls out of this
+// rule naturally, since each of its channels holds exactly its placeholder number.
 function sfxOfPattern(memory: Uint8Array, pattern: number): { on: Set<number>; all: Set<number> } {
-  if (isDefaultPattern(memory, pattern)) return { on: new Set(), all: new Set() };
   const channels = patternAt(memory, pattern).channels;
-  return {
-    on: new Set(channels.filter(channelOn).map(channelSfx)),
-    all: new Set(channels.map(channelSfx)),
-  };
+  const on = new Set<number>();
+  const all = new Set<number>();
+  for (let i = 0; i < 4; i++) {
+    const ch = channels[i];
+    if (channelOn(ch)) {
+      on.add(channelSfx(ch));
+      all.add(channelSfx(ch));
+    } else if (channelSfx(ch) !== i + 1) {
+      all.add(channelSfx(ch));
+    }
+  }
+  return { on, all };
 }
 
 function analyzeSound(memory: Uint8Array): SoundAnalysis {

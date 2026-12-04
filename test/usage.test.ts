@@ -25,10 +25,24 @@ describe('cart analysis', () => {
     const sound = analyzeCart(basicCart(), 'undecided').sound!;
     assert.deepEqual([1, 2, 3].map(s => sound.sfx[s].mutedPatterns), [[], [], []]);
   });
+  it('treats channel i off with sfx i+1 as a placeholder in any pattern, and every other off channel as a muted reference', () => {
+    // pattern 0: ch0 on sfx 8; ch1 off sfx 2 (i+1=2) placeholder; ch2 off sfx 3 (i+1=3) placeholder; ch3 off sfx 4 (i+1=4) placeholder
+    // pattern 1: ch0 off sfx 10 (i+1=1, 10≠1) muted; ch1 on sfx 11; ch2 off sfx 3 placeholder; ch3 off sfx 4 placeholder
+    // pattern 2: ch0 off sfx 1 (i+1=1) placeholder; ch1–3 off sfx 1 (i+1=2,3,4, 1≠2,3,4) muted
+    const m = memoryOf([['__music__', musicRows({ 0: '00 08424344', 1: '00 4a0b4344', 2: '00 41414141' })]]);
+    const sound = analyzeCart({ format: 'p8', memory: m, label: undefined, hasLabel: false, unreadable: [], layout: undefined }, 'undecided').sound!;
+    assert.deepEqual([2, 3, 4].map(s => [sound.sfx[s].patterns, sound.sfx[s].mutedPatterns]), [[[], []], [[], []], [[], []]]);
+    assert.deepEqual(sound.sfx[8].patterns, [0]);
+    assert.deepEqual(sound.sfx[10].mutedPatterns, [1]);
+    assert.deepEqual(sound.sfx[11].patterns, [1]);
+    assert.deepEqual(sound.sfx[1].mutedPatterns, [2]);
+    assert.deepEqual(sound.songSfx, [[8, 10, 11]]);
+  });
   it('counts the muted sfx of a pattern whose channels are all off', () => {
     const m = memoryOf([['__music__', musicRows({ 7: '00 696a4344' })]]);
     const sound = analyzeCart({ format: 'p8', memory: m, label: undefined, hasLabel: false, unreadable: [], layout: undefined }, 'undecided').sound!;
-    assert.deepEqual([0x29, 0x2a, 3, 4].map(s => sound.sfx[s].mutedPatterns), [[7], [7], [7], [7]]);
+    // channels 2 and 3 (sfx 3 and 4) are placeholders in pattern 7 (i+1 rule, design 3.1)
+    assert.deepEqual([0x29, 0x2a, 3, 4].map(s => sound.sfx[s].mutedPatterns), [[7], [7], [], []]);
   });
   it('counts a pattern that plays an sfx and also holds it muted as playing it, and ranks music over instrument over empty', () => {
     const m = memoryOf([['__sfx__', sfxRows({ 8: sfxLine('00100000', ['18970']), 9: sfxLine('00100000', ['18b70']) })],
@@ -41,7 +55,8 @@ describe('cart analysis', () => {
     const m = memoryOf([['__music__', musicRows({ 0: '01 00424344', 1: '04 00424344', 3: '00 00424344', 4: '02 00424344' })]]);
     const sound = analyzeCart({ ...basicCart(), memory: m }, 'undecided').sound!;
     assert.deepEqual(sound.songs.map(s => [s.first, s.last]), [[0, 4]]);
-    assert.deepEqual(sound.songSfx, [[0, 2, 3, 4]]);
+    // channels 1–3 (sfx 2, 3, 4) are placeholders in every non-default pattern (i+1 rule, design 3.1)
+    assert.deepEqual(sound.songSfx, [[0]]);
   });
   it('counts map cells over 32 rows, or 64 when the shared region is the map', () => {
     const cart = basicCart();
