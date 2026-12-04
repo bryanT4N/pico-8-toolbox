@@ -136,6 +136,12 @@ function world() {
 
 type View = ReturnType<typeof open>;
 
+const WRITING: ReadonlySet<string> = new Set(['paste', 'moveSfx', 'moveSong', 'swapSong', 'clearSfx', 'deleteSong', 'undo', 'fix']);
+
+// A message as a test sends it: one that writes may leave out its version, and then has that of the document, as from a
+// view that has shown the latest text.
+type Sent = ViewMessage extends infer M ? M extends { version: number } ? Omit<M, 'version'> & { version?: number } : M : never;
+
 // Opens a cart view of the text on a fake panel that records what the host posts, with the text as an open document for
 // a .p8, and sends ready from the webview. A .p8.png has no document, and loads the cart of the text. visible: false
 // gives a panel in the background; load replaces the loading of the cart.
@@ -173,9 +179,9 @@ function open(deps: CartViewDeps, uri: StubUri, text: string, options: ViewOptio
   receive.fire({ type: 'ready' });
   const tools = () => deps.panels.soundTools(uri.toString()) ?? assert.fail('no sound tools for ' + uri.path);
   // Runs one message of the sound tools to its end.
-  const act = (message: ViewMessage) => tools().handle(message);
+  const act = (message: Sent) => tools().handle(('version' in message || !WRITING.has(message.type) ? message : { ...message, version: document.version }) as ViewMessage);
   const activate = () => { panel.active = true; viewState.fire(); };
-  return { uri, document, posted, receive, panel, act, activate, close: () => disposed.fire() };
+  return { uri, document, posted, receive, panel, tools, act, activate, close: () => disposed.fire() };
 }
 
 // Copies the song at pattern 0 of the source in a view of its own.
@@ -666,6 +672,36 @@ describe('the sound tools in the host', () => {
     await b.act({ type: 'moveSfx', sfx: [4], to: 9 });
     await b.act({ type: 'showPlaces', id: sfxResult.id });
     assert.equal(host.quickPicks.length, 3);
+  });
+
+  it('ignores a message that writes for a version of the cart that an edit since has replaced, so that a second move sent before the first one shows cannot move back', async () => {
+    const { deps } = world();
+    const b = open(deps, B, target(...SWAP_SOUND));
+    await flush();
+    const shows = () => b.posted.flatMap(m => (m.type === 'show' ? [m.version] : []));
+    const sfxRow = (n: number) => { const lines = b.document.getText().split('\r\n'); return lines[lines.indexOf('__sfx__') + 1 + n]; };
+    assert.deepStrictEqual(shows(), [b.document.version]);
+
+    // Alt+→ twice on SFX 9 before the view shows the first move: both name SFX 9 at the version the view showed.
+    const version = b.document.version;
+    await Promise.all([b.act({ type: 'moveSfx', sfx: [9], to: 10, version }), b.act({ type: 'moveSfx', sfx: [9], to: 10, version })]);
+    assert.deepStrictEqual([host.workspaceEdits.length, results(b.posted).map(lines)], [1, [['Moved SFX 9 to 10 sfx(10)', 'patterns 0–3', 'numbers in code not checked · Install PICO-8-LS']]]);
+    assert.deepStrictEqual([sfxRow(9), sfxRow(10)], [EMPTY, note('18')]);
+    const moved = await waitFor(() => (shows().length > 1 ? shows().at(-1) : undefined));
+    assert.deepStrictEqual([moved, moved === version], [b.document.version, false]);
+
+    // An operation that ends without an edit leaves the version, and the next message of that version acts: here a clear
+    // that the person cancels in its question.
+    await b.act({ type: 'clearSfx', sfx: [10], version: moved });
+    assert.deepStrictEqual([host.workspaceEdits.length, b.document.version], [1, moved]);
+    await b.act({ type: 'moveSfx', sfx: [10], to: 11, version: moved });
+    assert.deepStrictEqual([host.workspaceEdits.length, sfxRow(11)], [2, note('18')]);
+
+    // A message without a version, or with one that is no whole number, does nothing.
+    for (const bad of [undefined, '3', 1.5, -1, null]) {
+      await b.tools().handle({ type: 'moveSfx', sfx: [11], to: 12, version: bad } as unknown as ViewMessage);
+    }
+    assert.deepStrictEqual([host.workspaceEdits.length, results(b.posted).length], [2, 2]);
   });
 
   it('stops an operation that waits when its view closes, before it asks or writes', async () => {

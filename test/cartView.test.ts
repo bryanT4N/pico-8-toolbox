@@ -232,14 +232,16 @@ describe('the shared memory from the code', () => {
     await flush();
     assert.deepEqual([last(), asked], ['map', 3]);
   });
-  it('asks PICO-8-LS nothing for a .p8.png, and decides nothing without PICO-8-LS', async () => {
+  it('asks PICO-8-LS nothing for a .p8.png, and decides nothing without PICO-8-LS; a cart without a document shows version 0', async () => {
     const without = open(cartLoad, memento().state);
     await flush();
     let asked = 0;
     installLs(lsApi({ cartCode: async () => { asked++; return codeOf([imageUri.toString()], [mapCall]); } }));
-    open(cartLoad, memento().state, { format: 'p8png' });
+    const image = open(cartLoad, memento().state, { format: 'p8png' });
     await flush();
     assert.deepEqual([sharedOf(without.posted), asked], [[['undecided', 'undecided', undefined]], 0]);
+    const versions = (posted: HostMessage[]) => posted.flatMap(m => (m.type === 'show' ? [m.version] : []));
+    assert.deepEqual([versions(without.posted), versions(image.posted)], [[0], [0]]);
   });
   it('waits for an answer that comes within 300 ms, and posts the first view once', async () => {
     installLs(lsApi({ cartCode: () => delay(100).then(() => codeOf([uri.toString()], [mapCall])) }));

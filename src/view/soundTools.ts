@@ -23,7 +23,7 @@ import type { CartSource, CartViewDeps } from './cartView';
 import { format, ranges } from './describe';
 import { applyReplacements, stillApplied } from './edits';
 import type { AppliedEdit } from './edits';
-import { fields, isIndex, sfxNumbers, soundTarget } from './protocol';
+import { fields, isIndex, isVersion, sfxNumbers, soundTarget } from './protocol';
 import type { HostMessage, OperationResult, SoundTarget, ViewMessage } from './protocol';
 import { CART_VIEW } from './providers';
 import { ascending, fileName, patternsTemplate, span, tabOf, wordResult } from './results';
@@ -140,11 +140,13 @@ export class SoundTools implements vscode.Disposable {
     });
   }
 
-  // false: the message is not one of the sound tools. A .p8.png is read-only, so only its copies do anything. A failure
-  // is logged, as the view waits for no answer.
+  // false: the message is not one of the sound tools. A .p8.png is read-only, so only its copies do anything, and a
+  // message that writes needs the version of the show it was sent from. A failure is logged, as the view waits for no
+  // answer.
   async handle(message: ViewMessage): Promise<boolean> {
-    const writes = this.source.format === 'p8' && this.source.document !== undefined;
     const value = fields(message);
+    const version = isVersion(value.version) ? value.version : undefined;
+    const writes = this.source.format === 'p8' && this.source.document !== undefined && version !== undefined;
     const id = isIndex(value.id, Number.MAX_SAFE_INTEGER) ? value.id : undefined;
     switch (message.type) {
       case 'copySound':
@@ -157,35 +159,35 @@ export class SoundTools implements vscode.Disposable {
         const tab = message.tab === 'sfx' || message.tab === 'music' ? message.tab : undefined;
         const at = message.at === undefined ? undefined : soundTarget(message.at);
         const valid = tab !== undefined && (message.at === undefined || at !== undefined) && typeof message.replace === 'boolean';
-        if (writes && valid) await this.queued(() => this.pasteFromClipboard(tab, at, message.replace));
+        if (writes && valid) await this.written(version, () => this.pasteFromClipboard(tab, at, message.replace));
         return true;
       }
       case 'moveSfx': {
         const sfx = sfxNumbers(message.sfx);
-        if (writes && sfx !== undefined && isIndex(message.to, 64)) await this.queued(() => this.moveSfx(sfx, message.to));
+        if (writes && sfx !== undefined && isIndex(message.to, 64)) await this.written(version, () => this.moveSfx(sfx, message.to));
         return true;
       }
       case 'moveSong':
-        if (writes && Number.isInteger(message.song) && isIndex(message.to, 64)) await this.queued(() => this.moveSong(message.song, message.to));
+        if (writes && Number.isInteger(message.song) && isIndex(message.to, 64)) await this.written(version, () => this.moveSong(message.song, message.to));
         return true;
       case 'swapSong':
         if (writes && Number.isInteger(message.song) && (message.with === 'earlier' || message.with === 'later')) {
-          await this.queued(() => this.swapSong(message.song, message.with === 'earlier' ? message.song - 1 : message.song + 1));
+          await this.written(version, () => this.swapSong(message.song, message.with === 'earlier' ? message.song - 1 : message.song + 1));
         }
         return true;
       case 'clearSfx': {
         const sfx = sfxNumbers(message.sfx);
-        if (writes && sfx !== undefined) await this.queued(() => this.clear(sfx));
+        if (writes && sfx !== undefined) await this.written(version, () => this.clear(sfx));
         return true;
       }
       case 'deleteSong':
-        if (writes && Number.isInteger(message.song)) await this.queued(() => this.deleteSong(message.song));
+        if (writes && Number.isInteger(message.song)) await this.written(version, () => this.deleteSong(message.song));
         return true;
       case 'undo':
-        if (writes && id !== undefined) await this.queued(() => this.undo(id));
+        if (writes && id !== undefined) await this.written(version, () => this.undo(id));
         return true;
       case 'fix':
-        if (writes && id !== undefined) await this.queued(() => this.fix(id));
+        if (writes && id !== undefined) await this.written(version, () => this.fix(id));
         return true;
       case 'showPlaces':
         if (id !== undefined) await this.showPlaces(id).then(undefined, report);
@@ -216,6 +218,15 @@ export class SoundTools implements vscode.Disposable {
     const done = this.queue.then(run).then(undefined, report);
     this.queue = done;
     return done;
+  }
+
+  // A message that writes names its sfx or songs as the view showed them at version. When its turn comes, an edit since,
+  // such as that of an earlier move sent before the view showed it, has moved what they name, and the message does
+  // nothing, with no result; an operation that ended without an edit leaves the version, and the next message acts.
+  private written(version: number | undefined, run: () => Promise<void>): Promise<void> {
+    return this.queued(async () => {
+      if (version !== undefined && this.source.document?.version === version) await run();
+    });
   }
 
   // Posts a result, which takes the place of the one before on its tab, and keeps its places in code while the view can

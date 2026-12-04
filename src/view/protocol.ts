@@ -41,6 +41,12 @@ export function sfxNumbers(value: unknown): number[] | undefined {
   return [...new Set(value as number[])].sort((a, b) => a - b);
 }
 
+// The version of the cart's document that the view last showed, which every message that writes names: a whole number,
+// and 0 for a cart without a document.
+export function isVersion(value: unknown): value is number {
+  return Number.isInteger(value) && (value as number) >= 0;
+}
+
 // A message can hold any value, so a target from one is checked and copied.
 export function soundTarget(value: unknown): SoundTarget | undefined {
   const { tab, sfx, selection } = fields(value);
@@ -250,10 +256,11 @@ export interface OperationResult {
   select?: SoundTarget | null;
 }
 
-// clipboard says what a paste would place, or null for nothing, as the host reads the line that a copy wrote to the
-// system clipboard. undoable is the id of the operation that Undo would undo, or null while none can be (design 6.2).
+// version is that of the cart's document that the data of a show was read from, 0 for a .p8.png. clipboard says what a
+// paste would place, or null for nothing, as the host reads the line that a copy wrote to the system clipboard. undoable
+// is the id of the operation that Undo would undo, or null while none can be (design 6.2).
 export type HostMessage =
-  | { type: 'show'; data: ViewData; strings: WebviewStrings }
+  | { type: 'show'; data: ViewData; strings: WebviewStrings; version: number }
   | { type: 'notCart'; message: string; format: ViewData['format']; strings: WebviewStrings }
   | { type: 'readError'; message: string; strings: WebviewStrings }
   | { type: 'reveal'; target: RevealTarget }
@@ -262,9 +269,12 @@ export type HostMessage =
   | { type: 'undoable'; id: number | null };
 
 // run, goToLine and openAsText come from the buttons of the empty label and of the notices; line counts from 1. The rest
-// come from the sound tabs, and the host answers each operation with a result. A paste with nothing selected places
-// what the clipboard holds where design 2.4 puts it, and tab is the tab it was asked on. Songs are indexes into the
-// analysis (Call 17). undo, fix and showPlaces name the operation of a result; installLs comes from its link.
+// come from the sound tabs, and the host answers each operation that it runs to its end with a result, but not one that
+// the person cancels in its question or that finds nothing to do. A paste with nothing selected places what the
+// clipboard holds where design 2.4 puts it, and tab is the tab it was asked on. Songs are indexes into the analysis
+// (Call 17). undo, fix and showPlaces name the operation of a result; installLs comes from its link. A message that
+// writes names the version of the show that the view acted on, and the host ignores it once the cart has another, as
+// when an earlier message's edit has moved what this one names.
 export type ViewMessage =
   | { type: 'ready' }
   | { type: 'setShared'; shared: SharedRegion }
@@ -273,14 +283,14 @@ export type ViewMessage =
   | { type: 'goToLine'; line: number }
   | { type: 'openAsText' }
   | { type: 'copySound'; target: SoundTarget }
-  | { type: 'paste'; tab: 'sfx' | 'music'; at?: SoundTarget; replace: boolean }
+  | { type: 'paste'; tab: 'sfx' | 'music'; at?: SoundTarget; replace: boolean; version: number }
   | { type: 'copyToCart'; target: SoundTarget }
-  | { type: 'moveSfx'; sfx: number[]; to: number }
-  | { type: 'moveSong'; song: number; to: number }
-  | { type: 'swapSong'; song: number; with: 'earlier' | 'later' }
-  | { type: 'clearSfx'; sfx: number[] }
-  | { type: 'deleteSong'; song: number }
-  | { type: 'undo'; id: number }
-  | { type: 'fix'; id: number }
+  | { type: 'moveSfx'; sfx: number[]; to: number; version: number }
+  | { type: 'moveSong'; song: number; to: number; version: number }
+  | { type: 'swapSong'; song: number; with: 'earlier' | 'later'; version: number }
+  | { type: 'clearSfx'; sfx: number[]; version: number }
+  | { type: 'deleteSong'; song: number; version: number }
+  | { type: 'undo'; id: number; version: number }
+  | { type: 'fix'; id: number; version: number }
   | { type: 'showPlaces'; id: number }
   | { type: 'installLs' };

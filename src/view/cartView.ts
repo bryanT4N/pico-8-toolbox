@@ -98,7 +98,10 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
     if (ready) void deps.clipboard.summary().then(holds => { if (!disposed) post({ type: 'clipboard', holds }); });
   };
 
+  // The load of a .p8 reads the document's text when it is called, so the version read just before it is that of the
+  // text the data comes from.
   const hostMessage = async (strings: WebviewStrings): Promise<HostMessage> => {
+    const version = source.document?.version ?? 0;
     const loaded = await source.load();
     if (loaded.kind === 'notCart') return { type: 'notCart', message: loaded.message, format: source.format, strings };
     if (loaded.kind === 'readError') return { type: 'readError', message: loaded.message, strings };
@@ -110,7 +113,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
       png: loaded.png,
       notice: unreadableNotice,
     });
-    return { type: 'show', data, strings };
+    return { type: 'show', data, strings, version };
   };
 
   // A load that finishes after a later one has started would show older text, so only the latest posts.

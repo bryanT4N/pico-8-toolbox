@@ -32,7 +32,8 @@ interface Ui {
   label: LabelTab;
 }
 
-interface Shown { data: ViewData; memory: Uint8Array; strings: WebviewStrings; counts: TabCounts }
+// version is that of the cart's document that the data was read from, which every message that writes names.
+interface Shown { data: ViewData; memory: Uint8Array; strings: WebviewStrings; counts: TabCounts; version: number }
 
 const vscode = acquireVsCodeApi();
 // VS Code rebuilds the webview each time its tab is shown again, so the view state is saved with every change.
@@ -112,10 +113,11 @@ function clipWords(clip: Clip, strings: WebviewStrings): string {
   return last - first + 1 === clip.sfx.length ? format(strings.sfxRange, first, last) : format(strings.sfxCount, clip.sfx.length);
 }
 
-// The keys of the menu's items, as the menu writes them (design 7.4).
+// The keys of the menu's items, as the menu writes them (design 7.4). On macOS ⌘⌫ deletes, as in VS Code's lists, and so
+// does the Delete key, which a laptop gives as fn+Delete.
 type Shortcut = 'copy' | 'paste' | 'replace' | 'delete' | 'earlier' | 'later';
 const SHORTCUT_LABELS: Record<Shortcut, string> = MAC
-  ? { copy: '⌘C', paste: '⌘V', replace: '⇧⌘V', delete: 'Delete', earlier: '⌥←', later: '⌥→' }
+  ? { copy: '⌘C', paste: '⌘V', replace: '⇧⌘V', delete: '⌘⌫', earlier: '⌥←', later: '⌥→' }
   : { copy: 'Ctrl+C', paste: 'Ctrl+V', replace: 'Ctrl+Shift+V', delete: 'Delete', earlier: 'Alt+←', later: 'Alt+→' };
 
 // The shortcut of a key with exactly its modifiers.
@@ -125,6 +127,7 @@ function shortcutOf(event: KeyboardEvent): Shortcut | undefined {
     const key = event.key.toLowerCase();
     if (event.altKey) return undefined;
     if (key === 'c' && !event.shiftKey) return 'copy';
+    if (MAC && event.key === 'Backspace' && !event.shiftKey) return 'delete';
     return key === 'v' ? (event.shiftKey ? 'replace' : 'paste') : undefined;
   }
   if (event.shiftKey) return undefined;
@@ -140,7 +143,7 @@ interface SoundAction extends MenuAction { shortcut?: Shortcut; writes: boolean 
 // selection to replace, and several songs are not one song that a copy could replace; the host says why a selection of
 // another kind than the copy cannot be replaced.
 function soundActions(target: SoundTarget | undefined, strings: WebviewStrings, png: boolean): SoundAction[][] {
-  const tab = state.tab === 'music' ? 'music' : 'sfx';
+  const tab = state.tab === 'music' ? 'music' : 'sfx', version = shown?.version ?? 0;
   const post = (message: ViewMessage) => () => operate(message);
   const action = (label: string, enabled: boolean, run: () => void, shortcut?: Shortcut, writes = false): SoundAction =>
     ({ label, keys: shortcut && SHORTCUT_LABELS[shortcut], enabled, run, shortcut, writes });
@@ -149,23 +152,23 @@ function soundActions(target: SoundTarget | undefined, strings: WebviewStrings, 
   const copying = [
     action(strings.copy, copied !== undefined, () => { if (copied) operate({ type: 'copySound', target: copied }); }, 'copy'),
     action(clipboard ? format(strings.pasteWhat, clipWords(clipboard, strings), clipboard.file) : strings.paste, clipboard !== null,
-      post({ type: 'paste', tab, at: target, replace: false }), 'paste', true),
-    action(strings.pasteReplace, clipboard !== null && target !== undefined && !several, post({ type: 'paste', tab, at: target, replace: true }), 'replace', true),
+      post({ type: 'paste', tab, at: target, replace: false, version }), 'paste', true),
+    action(strings.pasteReplace, clipboard !== null && target !== undefined && !several, post({ type: 'paste', tab, at: target, replace: true, version }), 'replace', true),
     action(strings.copyToCart, copied !== undefined, () => { if (copied) operate({ type: 'copyToCart', target: copied }); }),
   ];
   let groups: SoundAction[][];
   if (tab === 'sfx') {
     const sfx = target?.tab === 'sfx' ? target.sfx : [];
-    groups = [copying, [action(strings.clear, sfx.length > 0, post({ type: 'clearSfx', sfx }), 'delete', true)]];
+    groups = [copying, [action(strings.clear, sfx.length > 0, post({ type: 'clearSfx', sfx, version }), 'delete', true)]];
   } else {
     const song = selectedSong(), songs = shown?.data.analysis.sound?.songs.length ?? 0;
     groups = [
       copying,
       [
-        action(strings.moveEarlier, song > 0, post({ type: 'swapSong', song, with: 'earlier' }), 'earlier', true),
-        action(strings.moveLater, song >= 0 && song < songs - 1, post({ type: 'swapSong', song, with: 'later' }), 'later', true),
+        action(strings.moveEarlier, song > 0, post({ type: 'swapSong', song, with: 'earlier', version }), 'earlier', true),
+        action(strings.moveLater, song >= 0 && song < songs - 1, post({ type: 'swapSong', song, with: 'later', version }), 'later', true),
       ],
-      [action(strings.deleteSong, song >= 0, post({ type: 'deleteSong', song }), 'delete', true)],
+      [action(strings.deleteSong, song >= 0, post({ type: 'deleteSong', song, version }), 'delete', true)],
     ];
   }
   return groups.map(group => group.filter(item => !png || !item.writes)).filter(group => group.length > 0);
@@ -173,13 +176,13 @@ function soundActions(target: SoundTarget | undefined, strings: WebviewStrings, 
 
 // Alt with an arrow moves one sfx or a run by a place, or by a row of the grid, as one run starting at to. Scattered sfx
 // have no step, and a step that would leave 0–63 does nothing (design 4.1, Call 16).
-function sfxMove(event: KeyboardEvent, columns: number): ViewMessage | undefined {
+function sfxMove(event: KeyboardEvent, columns: number, version: number): ViewMessage | undefined {
   const step = ARROW_STEPS[event.key];
   if (!step || !event.altKey || event.shiftKey || event.ctrlKey || event.metaKey || state.sfx.picked) return undefined;
   const sfx = selectedSfx(state.sfx);
   if (sfx.length === 0) return undefined;
   const to = sfx[0] + step.x + step.y * columns;
-  return to >= 0 && to + sfx.length <= 64 ? { type: 'moveSfx', sfx, to } : undefined;
+  return to >= 0 && to + sfx.length <= 64 ? { type: 'moveSfx', sfx, to, version } : undefined;
 }
 
 // The More button shows on a sound tab while something is selected or a result shows, or while the clipboard holds
@@ -400,8 +403,8 @@ const infoEvents: InfoEvents = {
   }),
   copy: text => vscode.postMessage({ type: 'copy', text }),
   places: id => vscode.postMessage({ type: 'showPlaces', id }),
-  undo: id => operate({ type: 'undo', id }),
-  fix: id => operate({ type: 'fix', id }),
+  undo: id => operate({ type: 'undo', id, version: shown?.version ?? 0 }),
+  fix: id => operate({ type: 'fix', id, version: shown?.version ?? 0 }),
   install: () => vscode.postMessage({ type: 'installLs' }),
 };
 
@@ -438,9 +441,10 @@ function showInstead(notice: NoticeView): void {
 // Escape closes a result, or else clears the selection. On a sound tab the keys of the menu's items act from wherever
 // the focus is in the view while no menu is open (design 7.4, Call 31), as their items would: a key whose item is grey
 // does nothing. Ctrl+V pastes with nothing selected too, where design 2.4 puts what the clipboard holds. Ctrl+C with
-// text selected in the page leaves the browser to copy the text. A key held down acts once: each operation names the
-// selection as the view has it, which follows a move only once the host's result comes, so a repeat would move the sfx
-// or song back.
+// text selected in the page leaves the browser to copy the text. A key held down acts once, as its item does for one
+// pick, rather than making edit after edit while it is held. A message names the selection as the view has it, which
+// follows a move only once the host's result comes, and the version of the cart it showed, so that the host ignores a
+// second move sent before the view shows the first.
 document.addEventListener('keydown', event => {
   if (event.defaultPrevented || !ui || !shown) return;
   if (event.key === 'Escape') {
@@ -450,7 +454,7 @@ document.addEventListener('keydown', event => {
   const tab = soundTab();
   if (tab === undefined || menuOpen()) return;
   const png = shown.data.format === 'p8png';
-  const moved = tab === 'sfx' && !png ? sfxMove(event, ui.sfx.columns) : undefined;
+  const moved = tab === 'sfx' && !png ? sfxMove(event, ui.sfx.columns, shown.version) : undefined;
   const shortcut = moved ? undefined : shortcutOf(event);
   if (shortcut === 'copy' && getSelection()?.isCollapsed === false) return;
   const action = shortcut && soundActions(soundTarget(), shown.strings, png).flat().find(item => item.shortcut === shortcut);
@@ -482,7 +486,7 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       ui ??= buildUi(message.strings);
       const { data, strings } = message;
       const memory = fromBase64(data.memory);
-      shown = { data, memory, strings, counts: tabCounts(memory, data.analysis, data.shared) };
+      shown = { data, memory, strings, counts: tabCounts(memory, data.analysis, data.shared), version: message.version };
       change(() => dropStaleSelections(state, data.analysis, data.shared));
       break;
     }
