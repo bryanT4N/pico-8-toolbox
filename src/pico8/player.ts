@@ -1,0 +1,349 @@
+import { ChildProcessWithoutNullStreams, spawn } from 'child_process';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { blankMemory } from '../cart/memory';
+import type { PlayItem } from '../sound/playable';
+import { pico8CanOpen } from './locate';
+import { PLAYER_CART } from './playerCart';
+import { LineSplitter, nextSeq, parseLine, REQUEST_FILE, requestCart } from './playerProtocol';
+
+export interface LaunchSpec { program: string; args: string[]; cwd: string }
+export interface LaunchEvents {
+  line(text: string): void;
+  exit(): void;                       // the program ended after it started
+  failed(error: string): void;        // the program could not be started
+  unavailable(reason: string): void;  // the hidden desktop could not be made; nothing was started
+}
+export type Launcher = (spec: LaunchSpec, events: LaunchEvents) => { kill(): void };
+
+const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
+
+// PICO-8 prints RUNNING: on stdout and the lines of printh on stderr (m3 §1), so both are read. An SDL program such
+// as PICO-8 takes SIGTERM as a quit request, which a hung one never reads.
+export const directLauncher: Launcher = (spec, events) => {
+  let child: ChildProcessWithoutNullStreams;
+  try {
+    child = spawn(spec.program, spec.args, { cwd: spec.cwd, windowsHide: true });
+  } catch (error) {
+    // On Windows, spawn throws instead of emitting error for a file that is not a program. The event still comes
+    // later, as for any other program, so the player always holds the launch when it hears of it.
+    process.nextTick(() => events.failed(messageOf(error)));
+    return { kill: () => undefined };
+  }
+  for (const stream of [child.stdout, child.stderr]) {
+    const splitter = new LineSplitter();
+    stream.setEncoding('utf8');
+    stream.on('data', (chunk: string) => { for (const line of splitter.push(chunk)) events.line(line); });
+  }
+  // A program that cannot start emits error and then close; one that started emits error only when a kill fails.
+  // close comes after both streams have ended, so every line is passed on before exit.
+  let over = false;
+  child.on('error', error => {
+    if (child.pid === undefined && !over) { over = true; events.failed(error.message); }
+  });
+  child.on('close', () => {
+    if (!over) { over = true; events.exit(); }
+  });
+  return { kill: () => { child.kill('SIGKILL'); } };
+};
+
+export type PlayerState = { state: 'stopped' } | { state: 'starting' }
+  | { state: 'playing'; channels: { sfx: number; note: number }[]; pattern: number | null };
+export type PlayerFailure =
+  | { kind: 'notStarted'; error: string } | { kind: 'startTimedOut' } | { kind: 'exitedEarly' }
+  | { kind: 'notSent'; error: string } | { kind: 'tempPath'; path: string };
+export interface PlayListener { state(state: PlayerState): void; failed(failure: PlayerFailure): void }   // failed, then stopped
+export interface PlayerOptions {
+  args?: readonly string[];           // before PICO-8's own: the fake's script in tests, -volume 0 in probes
+  helper?: string;                    // media/hidden-desktop.ps1; used on win32
+  allowVisible?: boolean;             // default true (Call 6)
+  launcher?: Launcher;                // instead of the platform's
+  tempRoot?: string; platform?: NodeJS.Platform;
+  idleMs?: number; startTimeoutMs?: number;                    // 600000 and 30000
+  rename?: (from: string, to: string) => Promise<void>;
+}
+
+const IDLE_MS = 10 * 60 * 1000;
+const START_TIMEOUT_MS = 30 * 1000;
+const RENAME_TRIES = 50;
+const RENAME_GAP_MS = 10;
+const STOPPED: PlayerState = { state: 'stopped' };
+const playingNothingYet = (): PlayerState => ({ state: 'playing', channels: [], pattern: null });
+// A request that plays nothing still holds sound rows, which the player loads and never plays.
+const SILENCE = blankMemory();
+
+const delay = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+const cartsOf = (folder: string) => path.join(folder, 'home', 'carts');
+
+// One press of Play. Its number is given when the write of its request begins (Call 2), and only the lines with
+// that number speak for it.
+interface Play { readonly view: object; seq: number | undefined }
+interface Request { readonly play: Play | undefined; readonly items: readonly PlayItem[]; readonly memory: Uint8Array }
+
+// One PICO-8 with its session folder. Its work, the making of the folder and then the writes, runs one step at a time
+// and stops once the session has ended.
+interface Session {
+  readonly program: string;
+  folder: string | undefined;
+  launch: { kill(): void } | undefined;
+  readonly exited: Promise<void>;
+  readonly markExited: () => void;
+  readonly startTimer: NodeJS.Timeout;
+  work: Promise<void>;
+  writing: boolean;
+  waiting: Request | undefined;   // the latest request made while a write ran
+  ended: boolean;
+}
+
+// The view that starts or plays belongs to a running session, so there is none without a PICO-8.
+type State =
+  | { phase: 'none' }
+  | { phase: 'starting' | 'ready'; session: Session; play: Play | undefined };
+
+// One PICO-8 for the window, which plays for one view at a time (Calls 15 and 16).
+export class Player {
+  private readonly views = new Map<object, PlayListener>();
+  private state: State = { phase: 'none' };
+  private seq = 0;
+  private idleTimer: NodeJS.Timeout | undefined;
+  private disposed = false;
+
+  constructor(private readonly options: PlayerOptions = {}) {}
+
+  open(view: object, listener: PlayListener): void {
+    if (!this.disposed) this.views.set(view, listener);
+  }
+
+  close(view: object): void {
+    if (!this.views.has(view)) return;
+    if (this.views.size === 1) this.end();
+    else this.stop(view);
+    this.views.delete(view);
+  }
+
+  play(view: object, pico8: string, memory: Uint8Array, items: readonly PlayItem[]): void {
+    if (!this.views.has(view)) return;
+    const play: Play = { view, seq: undefined };
+    const request: Request = { play, items, memory };
+    const s = this.state;
+    if (s.phase === 'none') {
+      const session = this.newSession(pico8);
+      this.state = { phase: 'starting', session, play };
+      this.syncIdle();
+      session.work = this.start(session, request);
+      this.say(view, { state: 'starting' });
+      return;
+    }
+    const before = s.play;
+    s.play = play;
+    this.syncIdle();
+    this.send(s.session, request);
+    if (before !== undefined && before.view !== view) this.say(before.view, STOPPED);
+    // A ready PICO-8 answers within a frame, so a spinner would only flicker (Call 10).
+    if (s.phase === 'ready') this.say(view, playingNothingYet());
+    else if (before?.view !== view) this.say(view, { state: 'starting' });
+  }
+
+  // PICO-8 stops what plays within a frame of a request that plays nothing (m3 §9.3), so the view is told at once.
+  stop(view: object): void {
+    const s = this.state;
+    if (s.phase === 'none' || s.play?.view !== view) return;
+    s.play = undefined;
+    this.syncIdle();
+    this.send(s.session, { play: undefined, items: [], memory: SILENCE });
+    this.say(view, STOPPED);
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.end();
+    this.views.clear();
+  }
+
+  private say(view: object, state: PlayerState): void {
+    this.views.get(view)?.state(state);
+  }
+
+  private newSession(program: string): Session {
+    let markExited = () => {};
+    const exited = new Promise<void>(resolve => { markExited = resolve; });
+    const session: Session = {
+      program, folder: undefined, launch: undefined, exited, markExited,
+      startTimer: setTimeout(() => { if (this.isCurrent(session)) this.end({ kind: 'startTimedOut' }); },
+        this.options.startTimeoutMs ?? START_TIMEOUT_MS).unref(),
+      work: Promise.resolve(), writing: true, waiting: undefined, ended: false,
+    };
+    return session;
+  }
+
+  private isCurrent(session: Session): boolean {
+    return this.state.phase !== 'none' && this.state.session === session;
+  }
+
+  // Ends PICO-8, then tells the view that starts or plays why, if it failed, and that it stopped.
+  private end(failure?: PlayerFailure): void {
+    const s = this.state;
+    if (s.phase === 'none') return;
+    this.state = { phase: 'none' };
+    this.syncIdle();
+    const { session, play } = s;
+    session.ended = true;
+    clearTimeout(session.startTimer);
+    session.launch?.kill();
+    void this.remove(session);
+    if (play === undefined) return;
+    if (failure !== undefined) this.views.get(play.view)?.failed(failure);
+    this.say(play.view, STOPPED);
+  }
+
+  // Windows keeps the working folder of a running program, so the folder goes once PICO-8 has exited, and a file
+  // that a scanner holds for a moment may refuse removal at first (as export.ts removes its folder).
+  private async remove(session: Session): Promise<void> {
+    await session.work;
+    if (session.launch !== undefined) await session.exited;
+    if (session.folder !== undefined) await fs.promises.rm(session.folder, { recursive: true, force: true, maxRetries: 5 }).catch(() => undefined);
+  }
+
+  // The idle time counts only while no view starts or plays, so a song left looping is never cut off (Call 16).
+  private syncIdle(): void {
+    const idle = this.state.phase !== 'none' && this.state.play === undefined;
+    if (!idle) {
+      clearTimeout(this.idleTimer);
+      this.idleTimer = undefined;
+    } else if (this.idleTimer === undefined) {
+      this.idleTimer = setTimeout(() => { this.idleTimer = undefined; this.end(); }, this.options.idleMs ?? IDLE_MS).unref();
+    }
+  }
+
+  private async start(session: Session, first: Request): Promise<void> {
+    if (await this.makeFolder(session)) await this.writeRequests(session, first);
+  }
+
+  // PICO-8 gets a home and a desktop folder of its own and never touches the user's (Call 6).
+  private async makeFolder(session: Session): Promise<boolean> {
+    try {
+      const folder = session.folder = await fs.promises.mkdtemp(path.join(this.options.tempRoot ?? os.tmpdir(), 'pico-8-toolbox-player-'));
+      if (session.ended) return false;
+      // PICO-8 0.2.7 on Windows reads each character outside ASCII in its arguments as ?, and a misread -home
+      // could send it to the user's own home (Call 6).
+      if (!pico8CanOpen(folder, this.options.platform ?? process.platform)) {
+        this.end({ kind: 'tempPath', path: folder });
+        return false;
+      }
+      await fs.promises.mkdir(cartsOf(folder), { recursive: true });
+      await fs.promises.mkdir(path.join(folder, 'desk'));
+      await fs.promises.writeFile(path.join(cartsOf(folder), 'player.p8'), PLAYER_CART);
+      return !session.ended;
+    } catch (error) {
+      if (!session.ended) this.end({ kind: 'notStarted', error: messageOf(error) });
+      return false;
+    }
+  }
+
+  private send(session: Session, request: Request): void {
+    if (session.writing) {
+      session.waiting = request;
+      return;
+    }
+    session.writing = true;
+    session.work = this.writeRequests(session, request);
+  }
+
+  // One write runs at a time, and of the requests made meanwhile only the latest is written next. The first request
+  // is in place before PICO-8 starts. A request that cannot be written ends PICO-8, so that no earlier sound plays on
+  // behind a view that says stopped. The play that runs then fails as not sent, whether the request was its own or
+  // one it waited behind; with no play, as after a stop, nothing fails, since ending PICO-8 does what a stop asks
+  // (Call 3).
+  private async writeRequests(session: Session, first: Request): Promise<void> {
+    for (let request: Request | undefined = first; request !== undefined && !session.ended;) {
+      this.seq = nextSeq(this.seq);
+      if (request.play !== undefined) request.play.seq = this.seq;
+      const error = await this.writeRequest(session, this.seq, request);
+      if (session.ended) return;
+      if (error !== undefined) {
+        this.end(this.state.phase !== 'none' && this.state.play !== undefined ? { kind: 'notSent', error } : undefined);
+        return;
+      }
+      if (session.launch === undefined) this.launch(session);
+      request = session.waiting;
+      session.waiting = undefined;
+    }
+    session.writing = false;
+  }
+
+  // PICO-8 can read a file written in place half-written (m3 §9.3), so the request is renamed over it from a file
+  // beside it, and a refused rename is tried again every 10 ms, 50 times in all (Call 3).
+  private async writeRequest(session: Session, seq: number, request: Request): Promise<string | undefined> {
+    const target = path.join(cartsOf(session.folder!), REQUEST_FILE);
+    const temp = target + '.tmp';
+    try {
+      await fs.promises.writeFile(temp, requestCart(seq, request.items, request.memory));
+    } catch (error) {
+      return messageOf(error);
+    }
+    const rename = this.options.rename ?? fs.promises.rename;
+    let refusal: unknown;
+    for (let tries = 0; tries < RENAME_TRIES; tries++) {
+      if (tries > 0) await delay(RENAME_GAP_MS);
+      if (session.ended) return undefined;
+      try {
+        await rename(temp, target);
+        return undefined;
+      } catch (error) {
+        refusal = error;
+      }
+    }
+    return messageOf(refusal);
+  }
+
+  // PICO-8 runs the player from its folder, as measured (m3 §9.3), at PICO-8's own volume (design 8).
+  private launch(session: Session): void {
+    const folder = session.folder!;
+    const args = [...this.options.args ?? [], '-home', path.join(folder, 'home'), '-desktop', path.join(folder, 'desk'),
+      '-windowed', '1', '-width', '256', '-height', '256', '-run', path.join(cartsOf(folder), 'player.p8')];
+    const notStarted = (error: string) => {
+      session.markExited();
+      if (this.isCurrent(session)) this.end({ kind: 'notStarted', error });
+    };
+    try {
+      session.launch = (this.options.launcher ?? directLauncher)({ program: session.program, args, cwd: cartsOf(folder) }, {
+        line: text => this.heard(session, text),
+        exit: () => {
+          session.markExited();
+          // PICO-8 does not exit by itself (m3 §8.1). Before ready it failed to start; after, its view stops, and the
+          // next play starts another (Call 16).
+          if (this.isCurrent(session)) this.end(this.state.phase === 'starting' ? { kind: 'exitedEarly' } : undefined);
+        },
+        failed: notStarted,
+        unavailable: notStarted,
+      });
+    } catch (error) {
+      notStarted(messageOf(error));
+    }
+  }
+
+  private heard(session: Session, text: string): void {
+    const s = this.state;
+    const line = parseLine(text);
+    if (s.phase === 'none' || s.session !== session || line === undefined) return;
+    if (line.kind === 'ready') {
+      if (s.phase !== 'starting') return;
+      clearTimeout(session.startTimer);
+      this.state = { phase: 'ready', session, play: s.play };
+      if (s.play !== undefined) this.say(s.play.view, playingNothingYet());
+      return;
+    }
+    // Only the lines of the request of the play that runs count (Call 2). A play has no number while its request
+    // waits, so the lines of a request it replaced tell nothing even before its own write begins.
+    if (s.play === undefined || s.play.seq !== line.seq) return;
+    const { view } = s.play;
+    if (line.kind === 'frame') {
+      this.say(view, { state: 'playing', channels: line.channels, pattern: line.pattern });
+      return;
+    }
+    s.play = undefined;
+    this.syncIdle();
+    this.say(view, STOPPED);
+  }
+}
