@@ -153,7 +153,7 @@ PICO-8 does not report a data line that lacks the form it writes. It reads an un
 
 The SFX and Music tabs copy songs and sound effects from one cart and paste them into another, or into the same cart, and replace a song or sound effects with a copy. In a `.p8` they also move, clear and delete sound effects and songs. A `.p8.png` cannot be written, so its cart view only copies and plays.
 
-The operations act on the selection (see [SFX](#sfx) and [Music](#music)), where a selected pattern stands for its song. More Actions… (⋯) at the right end of line 1 of the info bar, or a right-click on a tile, opens the menu of the tab; a right-click on a tile outside the selection selects that tile first. The menu shows the keys of each item and greys the items that cannot apply now.
+The operations act on the selection (see [SFX](#sfx) and [Music](#music)), where a selected pattern stands for its song. Play is the exception: it plays from the selected pattern itself (see [Listening](#listening)). More Actions… (⋯) at the right end of line 1 of the info bar, or a right-click on a tile, opens the menu of the tab; a right-click on a tile outside the selection selects that tile first. The menu shows the keys of each item and greys the items that cannot apply now.
 
 | Item | Tab | Keys | Keys on macOS |
 | --- | --- | --- | --- |
@@ -251,7 +251,7 @@ Play is grey where the selection has nothing to play, with the reason as its too
 
 While a sound plays, the SFX tab marks the tile of each sound effect that a channel plays, and the Music tab the tile of the pattern that plays: the tile has a frame in the accent colour inside its border, and its number stands on that colour. Where a tile of the SFX tab shows its graph, a line marks the note that plays. A sound effect that plays only as an instrument is not marked. The marks and the button change the size or the place of nothing in the view.
 
-The first play starts PICO-8, which takes about five seconds. Meanwhile Play shows a turning icon with the tooltip Starting PICO-8…, a click on it cancels the play, and a play asked for meanwhile takes its place. Later plays start at once. PICO-8 keeps running until the last cart view closes, until ten minutes have passed with nothing playing, or until the window of VS Code closes. The ten minutes count from the end of the last sound, so a song left looping is never cut off. When PICO-8 cannot be started, does not start within 30 seconds, closes before it plays or cannot be given the sound to play, an error message says why. When it ends for any other reason, the sound stops. In either case the next play starts PICO-8 again.
+The first play starts PICO-8, which takes about six seconds. Meanwhile Play shows a turning icon with the tooltip Starting PICO-8…, a click on it cancels the play, and a play asked for meanwhile takes its place. Later plays start at once. PICO-8 keeps running until the last cart view closes, until ten minutes have passed with nothing playing, or until the window of VS Code closes. The ten minutes count from the end of the last sound, so a song left looping is never cut off. When PICO-8 cannot be started, does not start within 30 seconds, closes before it plays or cannot be given the sound to play, an error message says why. When it ends for any other reason, the sound stops. In either case the next play starts PICO-8 again.
 
 PICO-8 runs with a home folder of its own in the temporary folder, which is removed when PICO-8 ends. It therefore plays with its default settings and volume, and leaves the PICO-8 folder of the user and its settings as they are.
 
@@ -297,7 +297,7 @@ Playing sounds from the cart view, running, exporting and converting use PICO-8.
 | macOS | `/Applications/PICO-8.app/Contents/MacOS/pico8` |
 | Linux | `~/pico-8/pico8` |
 
-When PICO-8 is not found, or the setting is not an absolute path to a file, the message offers Select PICO-8…. It opens a file dialog and writes the chosen file to the setting in the user settings. The run, export, conversion or play that asked then goes on with that file. A play is dropped instead when, before the answer, the view asks to play or stop again, the sound of the cart changes or the view closes, so that a message answered late starts no sound. The command PICO-8: Select PICO-8… does the same at any time.
+When PICO-8 is not found, or the setting is not an absolute path to a file, the message offers Select PICO-8…. It opens a file dialog and writes the chosen file to the setting in the user settings. The command PICO-8: Select PICO-8… does the same at any time. The run, export, conversion or play that led to the message then goes on with the chosen file. A play is dropped instead when, before the answer, the view asks to play or stop again, the sound of the cart changes or the view closes, so that a message answered late starts no sound.
 
 The setting is machine-scoped. VS Code ignores it in the settings of a workspace, so a workspace cannot choose the program that PICO-8 Toolbox starts.
 
