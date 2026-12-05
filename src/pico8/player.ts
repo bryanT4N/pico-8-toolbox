@@ -68,6 +68,8 @@ const IDLE_MS = 10 * 60 * 1000;
 const START_TIMEOUT_MS = 30 * 1000;
 const RENAME_TRIES = 50;
 const RENAME_GAP_MS = 10;
+// The errors with which Windows refuses a rename over a file that is open (Call 3).
+const REFUSALS = new Set(['EPERM', 'EBUSY', 'EACCES']);
 const STOPPED: PlayerState = { state: 'stopped' };
 const playingNothingYet = (): PlayerState => ({ state: 'playing', channels: [], pattern: null });
 // A request that plays nothing still holds sound rows, which the player loads and never plays.
@@ -75,6 +77,7 @@ const SILENCE = blankMemory();
 
 const delay = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 const cartsOf = (folder: string) => path.join(folder, 'home', 'carts');
+const isRefusal = (error: unknown) => REFUSALS.has((error as NodeJS.ErrnoException | null | undefined)?.code ?? '');
 
 // One press of Play. Its number is given when the write of its request begins (Call 2), and only the lines with
 // that number speak for it.
@@ -82,7 +85,7 @@ interface Play { readonly view: object; seq: number | undefined }
 interface Request { readonly play: Play | undefined; readonly items: readonly PlayItem[]; readonly memory: Uint8Array }
 
 // One PICO-8 with its session folder. Its work, the making of the folder and then the writes, runs one step at a time
-// and stops once the session has ended.
+// and stops once the player's state no longer holds the session, which is how a session ends.
 interface Session {
   readonly program: string;
   folder: string | undefined;
@@ -91,9 +94,8 @@ interface Session {
   readonly markExited: () => void;
   readonly startTimer: NodeJS.Timeout;
   work: Promise<void>;
-  writing: boolean;
-  waiting: Request | undefined;   // the latest request made while a write ran
-  ended: boolean;
+  working: boolean;               // the work runs, and takes a new request itself
+  waiting: Request | undefined;   // the latest request whose write has not begun
 }
 
 // The view that starts or plays belongs to a running session, so there is none without a PICO-8.
@@ -108,6 +110,7 @@ export class Player {
   private seq = 0;
   private idleTimer: NodeJS.Timeout | undefined;
   private disposed = false;
+  private readonly removals = new Set<Promise<void>>();   // one for each ended session, until it is done
 
   constructor(private readonly options: PlayerOptions = {}) {}
 
@@ -115,7 +118,7 @@ export class Player {
     if (!this.disposed) this.views.set(view, listener);
   }
 
-  close(view: object): void {
+  close(view: object): void {          // stops what the view plays; the last close ends PICO-8
     if (!this.views.has(view)) return;
     if (this.views.size === 1) this.end();
     else this.stop(view);
@@ -128,10 +131,10 @@ export class Player {
     const request: Request = { play, items, memory };
     const s = this.state;
     if (s.phase === 'none') {
-      const session = this.newSession(pico8);
+      const session = this.newSession(pico8, request);
       this.state = { phase: 'starting', session, play };
       this.syncIdle();
-      session.work = this.start(session, request);
+      session.work = this.start(session);
       this.say(view, { state: 'starting' });
       return;
     }
@@ -146,7 +149,7 @@ export class Player {
   }
 
   // PICO-8 stops what plays within a frame of a request that plays nothing (m3 §9.3), so the view is told at once.
-  stop(view: object): void {
+  stop(view: object): void {           // nothing unless the view starts or plays
     const s = this.state;
     if (s.phase === 'none' || s.play?.view !== view) return;
     s.play = undefined;
@@ -155,24 +158,27 @@ export class Player {
     this.say(view, STOPPED);
   }
 
-  dispose(): void {
+  // The extension's deactivate returns this promise: VS Code waits for it but not for disposables, and the folder can
+  // go only after PICO-8 has exited, so it would otherwise stay behind at every quit (Call 16).
+  dispose(): Promise<void> {   // settles when PICO-8 has exited and its folder is removed
     this.disposed = true;
     this.end();
     this.views.clear();
+    return Promise.all(this.removals).then(() => undefined);
   }
 
   private say(view: object, state: PlayerState): void {
     this.views.get(view)?.state(state);
   }
 
-  private newSession(program: string): Session {
+  private newSession(program: string, first: Request): Session {
     let markExited = () => {};
     const exited = new Promise<void>(resolve => { markExited = resolve; });
     const session: Session = {
       program, folder: undefined, launch: undefined, exited, markExited,
       startTimer: setTimeout(() => { if (this.isCurrent(session)) this.end({ kind: 'startTimedOut' }); },
         this.options.startTimeoutMs ?? START_TIMEOUT_MS).unref(),
-      work: Promise.resolve(), writing: true, waiting: undefined, ended: false,
+      work: Promise.resolve(), working: true, waiting: first,
     };
     return session;
   }
@@ -181,26 +187,30 @@ export class Player {
     return this.state.phase !== 'none' && this.state.session === session;
   }
 
-  // Ends PICO-8, then tells the view that starts or plays why, if it failed, and that it stopped.
+  // Every session ends here. The state is none, PICO-8 killed and the removal under way before any listener hears, so
+  // a listener that plays again starts a new PICO-8, and one that throws can keep neither the old one nor its folder.
   private end(failure?: PlayerFailure): void {
     const s = this.state;
     if (s.phase === 'none') return;
     this.state = { phase: 'none' };
     this.syncIdle();
     const { session, play } = s;
-    session.ended = true;
     clearTimeout(session.startTimer);
     session.launch?.kill();
-    void this.remove(session);
+    const removal = this.remove(session);
+    this.removals.add(removal);
+    void removal.then(() => this.removals.delete(removal));
     if (play === undefined) return;
     if (failure !== undefined) this.views.get(play.view)?.failed(failure);
     this.say(play.view, STOPPED);
   }
 
-  // Windows keeps the working folder of a running program, so the folder goes once PICO-8 has exited, and a file
-  // that a scanner holds for a moment may refuse removal at first (as export.ts removes its folder).
+  // The work may still be writing into the folder, and Windows keeps the working folder of a running program, so the
+  // folder goes once the work has stopped, even when a listener threw in it, and PICO-8 has exited. A file that a
+  // scanner holds for a moment may refuse removal at first (as export.ts removes its folder). This never rejects, so
+  // that dispose can wait for it.
   private async remove(session: Session): Promise<void> {
-    await session.work;
+    await session.work.catch(() => undefined);
     if (session.launch !== undefined) await session.exited;
     if (session.folder !== undefined) await fs.promises.rm(session.folder, { recursive: true, force: true, maxRetries: 5 }).catch(() => undefined);
   }
@@ -216,15 +226,15 @@ export class Player {
     }
   }
 
-  private async start(session: Session, first: Request): Promise<void> {
-    if (await this.makeFolder(session)) await this.writeRequests(session, first);
+  private async start(session: Session): Promise<void> {
+    if (await this.makeFolder(session)) await this.writeRequests(session);
   }
 
   // PICO-8 gets a home and a desktop folder of its own and never touches the user's (Call 6).
   private async makeFolder(session: Session): Promise<boolean> {
     try {
       const folder = session.folder = await fs.promises.mkdtemp(path.join(this.options.tempRoot ?? os.tmpdir(), 'pico-8-toolbox-player-'));
-      if (session.ended) return false;
+      if (!this.isCurrent(session)) return false;
       // PICO-8 0.2.7 on Windows reads each character outside ASCII in its arguments as ?, and a misread -home
       // could send it to the user's own home (Call 6).
       if (!pico8CanOpen(folder, this.options.platform ?? process.platform)) {
@@ -234,46 +244,44 @@ export class Player {
       await fs.promises.mkdir(cartsOf(folder), { recursive: true });
       await fs.promises.mkdir(path.join(folder, 'desk'));
       await fs.promises.writeFile(path.join(cartsOf(folder), 'player.p8'), PLAYER_CART);
-      return !session.ended;
+      return this.isCurrent(session);
     } catch (error) {
-      if (!session.ended) this.end({ kind: 'notStarted', error: messageOf(error) });
+      if (this.isCurrent(session)) this.end({ kind: 'notStarted', error: messageOf(error) });
       return false;
     }
   }
 
   private send(session: Session, request: Request): void {
-    if (session.writing) {
-      session.waiting = request;
-      return;
-    }
-    session.writing = true;
-    session.work = this.writeRequests(session, request);
+    session.waiting = request;
+    if (session.working) return;
+    session.working = true;
+    session.work = this.writeRequests(session);
   }
 
-  // One write runs at a time, and of the requests made meanwhile only the latest is written next. The first request
-  // is in place before PICO-8 starts. A request that cannot be written ends PICO-8, so that no earlier sound plays on
-  // behind a view that says stopped. The play that runs then fails as not sent, whether the request was its own or
-  // one it waited behind; with no play, as after a stop, nothing fails, since ending PICO-8 does what a stop asks
-  // (Call 3).
-  private async writeRequests(session: Session, first: Request): Promise<void> {
-    for (let request: Request | undefined = first; request !== undefined && !session.ended;) {
+  // One write runs at a time and takes the latest request when it begins, so a request replaced while the folder was
+  // made or another write ran is never written. The first request is in place before PICO-8 starts. A request that
+  // cannot be written ends PICO-8, so that no earlier sound plays on behind a view that says stopped. The play that
+  // runs then fails as not sent, whether the request was its own or one it waited behind; with no play, as after a
+  // stop, nothing fails, since ending PICO-8 does what a stop asks (Call 3).
+  private async writeRequests(session: Session): Promise<void> {
+    for (let request = session.waiting; request !== undefined && this.isCurrent(session); request = session.waiting) {
+      session.waiting = undefined;
       this.seq = nextSeq(this.seq);
       if (request.play !== undefined) request.play.seq = this.seq;
       const error = await this.writeRequest(session, this.seq, request);
-      if (session.ended) return;
+      if (!this.isCurrent(session)) return;
       if (error !== undefined) {
         this.end(this.state.phase !== 'none' && this.state.play !== undefined ? { kind: 'notSent', error } : undefined);
         return;
       }
       if (session.launch === undefined) this.launch(session);
-      request = session.waiting;
-      session.waiting = undefined;
     }
-    session.writing = false;
+    session.working = false;
   }
 
   // PICO-8 can read a file written in place half-written (m3 §9.3), so the request is renamed over it from a file
-  // beside it, and a refused rename is tried again every 10 ms, 50 times in all (Call 3).
+  // beside it. A refused rename is tried again every 10 ms, 50 times in all, and one that fails otherwise is not tried
+  // again (Call 3).
   private async writeRequest(session: Session, seq: number, request: Request): Promise<string | undefined> {
     const target = path.join(cartsOf(session.folder!), REQUEST_FILE);
     const temp = target + '.tmp';
@@ -283,18 +291,16 @@ export class Player {
       return messageOf(error);
     }
     const rename = this.options.rename ?? fs.promises.rename;
-    let refusal: unknown;
-    for (let tries = 0; tries < RENAME_TRIES; tries++) {
-      if (tries > 0) await delay(RENAME_GAP_MS);
-      if (session.ended) return undefined;
+    for (let tries = 1; ; tries++) {
+      if (!this.isCurrent(session)) return undefined;
       try {
         await rename(temp, target);
         return undefined;
       } catch (error) {
-        refusal = error;
+        if (!isRefusal(error) || tries === RENAME_TRIES) return messageOf(error);
       }
+      await delay(RENAME_GAP_MS);
     }
-    return messageOf(refusal);
   }
 
   // PICO-8 runs the player from its folder, as measured (m3 §9.3), at PICO-8's own volume (design 8).

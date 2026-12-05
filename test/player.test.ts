@@ -27,16 +27,24 @@ class Listener implements PlayListener {
   state(state: PlayerState): void { this.heard.push(state); this.times.push(performance.now()); }
   failed(failed: PlayerFailure): void { this.heard.push({ failed }); this.times.push(performance.now()); }
   // The time at which the view was told stopped, at or after the entry `from`.
-  async stopped(from = 0, ms = 3000): Promise<number> {
+  async stopped(from = 0): Promise<number> {
     const at = await until('the view to be told stopped', () => {
       const i = this.heard.findIndex((heard, k) => k >= from && isState(heard, 'stopped'));
       return i < 0 ? undefined : i;
-    }, ms);
+    });
     return this.times[at];
   }
   async told(state: PlayerState, from = 0): Promise<void> {
     await until(`the view to be told ${JSON.stringify(state)}`,
       () => this.heard.slice(from).some(heard => JSON.stringify(heard) === JSON.stringify(state)) || undefined);
+  }
+}
+
+// A view whose listener throws once it has been told stopped.
+class ThrowingListener extends Listener {
+  state(state: PlayerState): void {
+    super.state(state);
+    if (state.state === 'stopped') throw new Error('the view broke');
   }
 }
 
@@ -58,6 +66,15 @@ function readJson(file: string): any {
   }
 }
 
+// Every path under root, or undefined when the player removed a folder during the walk.
+function walk(root: string): string[] | undefined {
+  try {
+    return fs.readdirSync(root, { recursive: true }).map(String);
+  } catch {
+    return undefined;
+  }
+}
+
 function alive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -69,27 +86,44 @@ function alive(pid: number): boolean {
 
 const cartsOf = (folder: string) => path.join(folder, 'home', 'carts');
 const seenIn = (folder: string): { seq: number; kind: number; items: number[] }[] | undefined => readJson(path.join(cartsOf(folder), 'seen.json'));
-const refusal = (code: string) => Object.assign(new Error(`${code}: the rename was refused`), { code });
+const renameError = (code: string) => Object.assign(new Error(`${code}: rename failed`), { code });
+
+// The number, the kind and the items of the request in a file the player wrote (Call 1).
+function requestIn(file: string): { seq: number; kind: number; items: number[] } {
+  const read = readP8(fs.readFileSync(file, 'latin1'));
+  if (read.kind !== 'cart') throw new Error(`${file} does not hold a cart.`);
+  const head = read.cart.memory;
+  return { seq: head[0], kind: head[1], items: Array.from(head.subarray(3, 3 + head[2])) };
+}
 
 // The launcher of the player, which also keeps every line the fake prints.
 const recording = (lines: string[]): Launcher => (spec, events) =>
   directLauncher(spec, { ...events, line: text => { lines.push(text); events.line(text); } });
 
-// A rename that records its calls, refuses those the test picks, and can wait before or after it renames.
+// A launcher that counts its calls.
+function counting() {
+  const launches = { count: 0, launcher: ((spec, events) => { launches.count++; return directLauncher(spec, events); }) as Launcher };
+  return launches;
+}
+
+// A rename that records each call with the request it renames, fails the calls the test picks, and can wait for a
+// condition before or after it renames.
 function renamer() {
-  const calls: { from: string; to: string; at: number }[] = [];
+  type Request = ReturnType<typeof requestIn>;
+  const calls: { from: string; to: string; at: number; request: Request }[] = [];
   const rig = {
     calls,
-    refuse: undefined as ((call: number) => string | undefined) | undefined,
-    waitBeforeMs: 0,
-    waitAfterMs: 0,
+    fail: undefined as ((call: number) => string | undefined) | undefined,
+    before: undefined as (() => Promise<unknown>) | undefined,
+    after: undefined as ((request: Request) => Promise<unknown>) | undefined,
     rename: async (from: string, to: string) => {
-      calls.push({ from, to, at: performance.now() });
-      const code = rig.refuse?.(calls.length);
-      if (code !== undefined) throw refusal(code);
-      if (rig.waitBeforeMs > 0) await delay(rig.waitBeforeMs);
+      const call = { from, to, at: performance.now(), request: requestIn(from) };
+      calls.push(call);
+      const code = rig.fail?.(calls.length);
+      if (code !== undefined) throw renameError(code);
+      await rig.before?.();
       await fs.promises.rename(from, to);
-      if (rig.waitAfterMs > 0) await delay(rig.waitAfterMs);
+      await rig.after?.(call.request);
     },
   };
   return rig;
@@ -99,19 +133,22 @@ describe('the player', function () {
   this.timeout(10000);
 
   const everyPid = new Set<number>();
-  let pids: number[];
+  let pids: Set<number>;
   let players: Player[];
   let roots: string[];
   const env = new Map<string, string | undefined>();
 
-  beforeEach(() => { pids = []; players = []; roots = []; });
+  beforeEach(() => { pids = new Set(); players = []; roots = []; });
   afterEach(async () => {
-    for (const player of players) player.dispose();
-    const sessionsLeft = () => roots.flatMap(root => fs.readdirSync(root, { recursive: true }).map(String))
-      .filter(name => path.basename(name).startsWith('pico-8-toolbox-player-'));
+    let disposed = false;
+    void Promise.all(players.map(player => player.dispose())).then(() => { disposed = true; });
     try {
-      await until('every fake of the test to end', () => pids.every(pid => !alive(pid)) || undefined);
-      await until('the player to remove every session folder', () => sessionsLeft().length === 0 || undefined);
+      await until('every player to end its PICO-8 and remove its folder', () => disposed || undefined);
+      assert.deepEqual([...pids].filter(alive), [], 'fakes running after dispose settled');
+      for (const root of roots) {
+        const left = (await until(`a walk of ${root}`, () => walk(root))).filter(name => path.basename(name).startsWith('pico-8-toolbox-player-'));
+        assert.deepEqual(left, [], 'session folders left after dispose settled');
+      }
     } finally {
       for (const [name, value] of env) {
         if (value === undefined) delete process.env[name];
@@ -136,35 +173,37 @@ describe('the player', function () {
     return root;
   }
 
-  function rig(options: PlayerOptions = {}) {
+  function rig(options: PlayerOptions = {}, listener = new Listener()) {
     const root = options.tempRoot ?? newRoot();
     const player = new Player({ args: [FAKE], tempRoot: root, ...options });
     players.push(player);
     const view = {};
-    const listener = new Listener();
     player.open(view, listener);
     const play = (items: PlayItem[], m = memory) => player.play(view, PICO8, m, items);
     return { player, root, view, listener, play };
   }
 
-  // The session folder under root once the fake in it has written ran.json.
-  function started(root: string): Promise<{ folder: string; pid: number; ran: any }> {
-    return until(`PICO-8 to start under ${root}`, () => {
-      for (const name of fs.readdirSync(root)) {
-        const folder = path.join(root, name);
-        const ran = readJson(path.join(cartsOf(folder), 'ran.json'));
-        if (ran === undefined) continue;
-        pids.push(ran.pid);
-        everyPid.add(ran.pid);
-        return { folder, pid: ran.pid as number, ran };
-      }
-      return undefined;
-    });
+  // The session folder under root whose fake has written ran.json, if there is one. Its pid is kept for the checks
+  // after the test and after the suite.
+  function ranUnder(root: string): { folder: string; pid: number; ran: any } | undefined {
+    for (const name of fs.readdirSync(root)) {
+      const folder = path.join(root, name);
+      const ran = readJson(path.join(cartsOf(folder), 'ran.json'));
+      if (ran === undefined) continue;
+      pids.add(ran.pid);
+      everyPid.add(ran.pid);
+      return { folder, pid: ran.pid as number, ran };
+    }
+    return undefined;
   }
 
+  const started = (root: string) => until(`PICO-8 to start under ${root}`, () => ranUnder(root));
+
   // The time at which the process has ended and its folder is gone.
-  const ended = (pid: number, folder: string, ms = 3000) =>
-    until(`process ${pid} to end and ${folder} to go`, () => !alive(pid) && !fs.existsSync(folder) ? performance.now() : undefined, ms);
+  const ended = (pid: number, folder: string) =>
+    until(`process ${pid} to end and ${folder} to go`, () => !alive(pid) && !fs.existsSync(folder) ? performance.now() : undefined);
+
+  const emptied = (root: string) => until(`the session folder under ${root} to go`, () => fs.readdirSync(root).length === 0 || undefined);
 
   it('starts PICO-8 on the first play in a fresh folder that holds its home, its desktop folder, the player and the request', async () => {
     const { root, play } = rig();
@@ -203,13 +242,16 @@ describe('the player', function () {
 
   it('keeps the latest of the plays asked while PICO-8 starts', async () => {
     fake({ FAKE_READY_MS: '300' });
-    const { root, listener, play } = rig();
+    const renames = renamer();
+    const { root, listener, play } = rig({ rename: renames.rename });
     play([sfx(3)]);
     play([sfx(4)]);
     const { folder } = await started(root);
     play([sfx(5)]);
     await listener.stopped();
     assert.deepEqual(listener.heard, [STARTING, playing(), playing(note0(5)), STOPPED]);
+    // The play of sfx 4 replaced that of sfx 3 while the folder was made, so only its request went before the start.
+    assert.deepEqual(renames.calls.map(call => call.request.items), [[4], [5]]);
     // PICO-8 never took the earlier requests, so it never played them for a frame.
     assert.deepEqual(seenIn(folder)!.map(({ kind, items }) => ({ kind, items })), [{ kind: 1, items: [5] }]);
   });
@@ -240,7 +282,7 @@ describe('the player', function () {
   it('tries a refused rename again every 10 ms, and fails the play after 50 refusals', async () => {
     const renames = renamer();
     const { root, listener, play } = rig({ rename: renames.rename });
-    renames.refuse = call => call <= 2 ? 'EPERM' : undefined;
+    renames.fail = call => call <= 2 ? 'EPERM' : undefined;
     play([sfx(3)]);
     const first = await started(root);
     await listener.stopped();
@@ -248,25 +290,44 @@ describe('the player', function () {
     assert.deepEqual(listener.heard, [STARTING, playing(), playing(note0(3)), STOPPED]);
 
     renames.calls.length = 0;
-    renames.refuse = () => 'EBUSY';
-    const from = listener.heard.length;
+    renames.fail = () => 'EBUSY';
+    let from = listener.heard.length;
     play([sfx(4)]);
     await listener.stopped(from);
     assert.equal(renames.calls.length, 50);
     const span = renames.calls[49].at - renames.calls[0].at;
     assert.ok(span >= 49 * 9, `50 tries took ${Math.round(span)} ms`);
-    assert.deepEqual(listener.heard.slice(from),
-      [playing(), { failed: { kind: 'notSent', error: 'EBUSY: the rename was refused' } }, STOPPED]);
+    assert.deepEqual(listener.heard.slice(from), [playing(), { failed: { kind: 'notSent', error: 'EBUSY: rename failed' } }, STOPPED]);
     await ended(first.pid, first.folder);
 
-    renames.refuse = undefined;
-    const again = listener.heard.length;
+    renames.fail = undefined;
+    from = listener.heard.length;
     play([sfx(5)]);
-    assert.deepEqual(listener.heard.slice(again), [STARTING]);
+    assert.deepEqual(listener.heard.slice(from), [STARTING]);
     const second = await started(root);
     assert.notEqual(second.folder, first.folder);
-    await listener.stopped(again);
-    assert.deepEqual(listener.heard.slice(again), [STARTING, playing(), playing(note0(5)), STOPPED]);
+    await listener.stopped(from);
+    assert.deepEqual(listener.heard.slice(from), [STARTING, playing(), playing(note0(5)), STOPPED]);
+
+    renames.calls.length = 0;
+    renames.fail = () => 'ENOENT';
+    from = listener.heard.length;
+    play([sfx(6)]);
+    await listener.stopped(from);
+    assert.equal(renames.calls.length, 1);
+    assert.deepEqual(listener.heard.slice(from), [playing(), { failed: { kind: 'notSent', error: 'ENOENT: rename failed' } }, STOPPED]);
+    await ended(second.pid, second.folder);
+
+    const cold = renamer();
+    cold.fail = () => 'EACCES';
+    const launches = counting();
+    const unstarted = rig({ rename: cold.rename, launcher: launches.launcher });
+    unstarted.play([sfx(3)]);
+    await unstarted.listener.stopped();
+    assert.equal(cold.calls.length, 50);
+    assert.deepEqual(unstarted.listener.heard, [STARTING, { failed: { kind: 'notSent', error: 'EACCES: rename failed' } }, STOPPED]);
+    await emptied(unstarted.root);
+    assert.equal(launches.count, 0);
   });
 
   it('ends PICO-8 when a stop cannot be written, and reports no failure', async () => {
@@ -276,77 +337,87 @@ describe('the player', function () {
     play([sfx(3)]);
     const { folder, pid } = await started(root);
     await listener.told(playing(note0(3)));
-    renames.refuse = () => 'EBUSY';
+    renames.fail = () => 'EBUSY';
     const from = listener.heard.length;
     player.stop(view);
     assert.deepEqual(listener.heard.slice(from), [STOPPED]);
-    await ended(pid, folder, 2000);
+    await until('the 50 refusals of the stop', () => renames.calls.length === 1 + 50 || undefined);
+    await ended(pid, folder);
     assert.equal(renames.calls.length, 1 + 50);
     assert.deepEqual(listener.heard.slice(from), [STOPPED]);
   });
 
   it('writes only the latest request when others arrive while one is being written', async () => {
     const lines: string[] = [];
-    // A's request lands at once and its rename returns 50 ms later, so PICO-8 plays A while C waits.
     const renames = renamer();
-    renames.waitAfterMs = 50;
     const { root, listener, play } = rig({ launcher: recording(lines), rename: renames.rename });
     play([sfx(1)]);
     const { folder } = await started(root);
     await listener.stopped();
+    // From here a rename returns once PICO-8 has taken the request and printed its first frame, so the frame of A
+    // reaches the player while C waits and has no number yet.
+    renames.after = request => until(`PICO-8 to play request ${request.seq}`, () =>
+      seenIn(folder)?.some(r => r.seq === request.seq) && lines.some(line => line.startsWith(`INFO: frame ${request.seq} `)) || undefined);
     const from = listener.heard.length;
     play([sfx(2)]);
     play([sfx(3)]);
     play([sfx(4)]);
     await listener.stopped(from);
-    assert.equal(renames.calls.length, 3);
+    assert.deepEqual(renames.calls.map(call => [call.request.seq, call.request.items]), [[1, [1]], [2, [2]], [3, [4]]]);
     const seen = seenIn(folder)!;
     assert.deepEqual(seen.map(r => r.seq), [1, 2, 3]);
     assert.deepEqual([seen[1].items, seen[2].items], [[2], [4]]);
-    assert.ok(lines.includes('INFO: frame 2 2 -1 -1 -1 0 -1 -1 -1 -1'), `lines: ${lines}`);
     assert.deepEqual(listener.heard.slice(from), [playing(), playing(), playing(), playing(note0(4)), STOPPED]);
   });
 
   it('ignores the frames and the end of an earlier request', async () => {
     fake({ FAKE_PLAYER: 'stale' });
-    const { root, listener, play } = rig();
+    const lines: string[] = [];
+    const { root, listener, play } = rig({ launcher: recording(lines) });
     play([sfx(3)]);
-    const { folder } = await started(root);
+    await started(root);
     await listener.stopped();
     const from = listener.heard.length;
     play([sfx(4)]);
     await listener.told(playing(note0(4)), from);
-    await until('PICO-8 to take the second request', () => seenIn(folder)?.length === 2 || undefined);
-    await delay(60);
+    // The fake prints the late lines of the first request before the frame of the second on the same stream, so they
+    // reached the player before the frame the view was told of.
+    assert.equal(lines.filter(line => line === 'INFO: frame 1 3 -1 -1 -1 0 -1 -1 -1 -1').length, 2);
+    assert.equal(lines.filter(line => line === 'INFO: end 1').length, 2);
     assert.deepEqual(listener.heard.slice(from), [playing(), playing(note0(4))]);
   });
 
   it('stops with a request that plays nothing, and says stopped at once', async () => {
     fake({ FAKE_PLAYER: 'loop' });
     const lines: string[] = [];
-    // The stop lands 100 ms after it is asked, so the frames of the items after the first still arrive.
     const renames = renamer();
-    renames.waitBeforeMs = 100;
     const { player, root, view, listener, play } = rig({ launcher: recording(lines), rename: renames.rename });
     const other = {};
     player.open(other, new Listener());
-    play([sfx(3), sfx(4), sfx(5)]);
+    // Twelve items print their frames over 330 ms, and the stop lands only once the last has been printed, so frames
+    // of the play still arrive after the stop.
+    play(Array.from({ length: 12 }, (_, i) => sfx(3 + i)));
     const { folder } = await started(root);
     await listener.told(playing(note0(3)));
+    const lastFrame = (line: string) => / 14 -1 -1 -1 0 /.test(line);
+    renames.before = () => until('the frame of the last item', () => lines.some(lastFrame) || undefined);
     const linesBefore = lines.length;
     const from = listener.heard.length;
     player.stop(view);
     assert.deepEqual(listener.heard.slice(from), [STOPPED]);
     await until('PICO-8 to take the stop', () => seenIn(folder)?.at(-1)?.kind === 0 || undefined);
-    assert.ok(lines.slice(linesBefore).some(line => / 4 -1 -1 -1 0 /.test(line)), `lines after the stop: ${lines.slice(linesBefore)}`);
+    assert.ok(lines.slice(linesBefore).some(lastFrame), `lines after the stop: ${lines.slice(linesBefore)}`);
     assert.deepEqual(listener.heard.slice(from), [STOPPED]);
 
+    // Writes run in order, so had a stop below written a request, the next play would be the second write.
+    renames.before = undefined;
     const renamed = renames.calls.length;
     player.stop(other);
     player.stop(view);
-    await delay(60);
-    assert.equal(renames.calls.length, renamed);
-    assert.deepEqual(listener.heard.slice(from), [STOPPED]);
+    play([sfx(20)]);
+    await listener.told(playing(note0(20)), from);
+    assert.equal(renames.calls.length, renamed + 1);
+    assert.deepEqual(listener.heard.slice(from), [STOPPED, playing(), playing(note0(20))]);
   });
 
   it('says stopped to the view that played when another view plays, and ignores its stop afterwards', async () => {
@@ -364,12 +435,14 @@ describe('the player', function () {
     assert.deepEqual(listener.heard.slice(from), [STOPPED]);
     assert.deepEqual(otherListener.heard, [playing()]);
     await otherListener.told(playing(note0(4)));
+    // Writes run in order, so had the stop written a request, the next play would be the second write.
     const renamed = renames.calls.length;
     player.stop(view);
-    await delay(60);
-    assert.equal(renames.calls.length, renamed);
+    player.play(other, PICO8, memory, [sfx(5)]);
+    await otherListener.told(playing(note0(5)));
+    assert.equal(renames.calls.length, renamed + 1);
     assert.deepEqual(listener.heard.slice(from), [STOPPED]);
-    assert.deepEqual(otherListener.heard, [playing(), playing(note0(4))]);
+    assert.deepEqual(otherListener.heard, [playing(), playing(note0(4)), playing(), playing(note0(5))]);
   });
 
   it('ends PICO-8 and removes its folder after the idle time with nothing playing, and never while a sound plays', async () => {
@@ -381,30 +454,27 @@ describe('the player', function () {
     await delay(playedAt + 400 - performance.now());
     assert.ok(alive(first.pid));
     assert.ok(!looping.listener.heard.some(heard => isState(heard, 'stopped')));
-    const stoppedAt = performance.now();
     looping.player.stop(looping.view);
-    await ended(first.pid, first.folder, 400 - (performance.now() - stoppedAt));
+    await ended(first.pid, first.folder);
     assert.equal(looping.listener.heard.filter(heard => isState(heard, 'stopped')).length, 1);
 
     fake({ FAKE_PLAYER: '' });
-    const { root, listener, play } = rig({ idleMs: 150 });
+    const { root, listener, play } = rig({ idleMs: 500 });
     play([sfx(3)]);
     const second = await started(root);
-    const soundEnded = await listener.stopped();
-    const secondEnded = await ended(second.pid, second.folder, 400 - (performance.now() - soundEnded));
-    assert.ok(secondEnded - soundEnded >= 140, `PICO-8 ended ${Math.round(secondEnded - soundEnded)} ms after the sound`);
-
-    let from = listener.heard.length;
-    play([sfx(3)]);
-    const third = await started(root);
-    const firstSound = await listener.stopped(from);
+    const firstSound = await listener.stopped();
     await delay(firstSound + 100 - performance.now());
-    from = listener.heard.length;
-    play([sfx(4)]);
+    // The second sound lasts longer than the idle time, so an idle time still counted from the first would end PICO-8
+    // while it plays.
+    const from = listener.heard.length;
+    play(Array.from({ length: 20 }, (_, i) => sfx(i)));
     assert.deepEqual(listener.heard.slice(from), [playing()]);
-    const lastSound = await listener.stopped(from);
-    const thirdEnded = await ended(third.pid, third.folder, 400 - (performance.now() - lastSound));
-    assert.ok(thirdEnded - lastSound >= 140, `PICO-8 ended ${Math.round(thirdEnded - lastSound)} ms after its last sound`);
+    const secondSound = await listener.stopped(from);
+    assert.deepEqual(listener.heard.at(-2), playing(note0(19)));
+    await delay(secondSound + 250 - performance.now());
+    assert.ok(alive(second.pid));
+    assert.deepEqual(fs.readdirSync(root), [path.basename(second.folder)]);
+    await ended(second.pid, second.folder);
   });
 
   it('ends PICO-8 when the last view closes, and on dispose', async () => {
@@ -420,13 +490,40 @@ describe('the player', function () {
     await until('PICO-8 to take the stop', () => seenIn(folder)?.at(-1)?.kind === 0 || undefined);
     assert.ok(alive(pid));
     player.close(other);
-    await ended(pid, folder, 2000);
+    await ended(pid, folder);
 
     const second = rig();
     second.play([sfx(3)]);
     const disposed = await started(second.root);
-    second.player.dispose();
-    await ended(disposed.pid, disposed.folder, 2000);
+    await second.player.dispose();
+    assert.ok(!alive(disposed.pid), 'PICO-8 runs after dispose settled');
+    assert.ok(!fs.existsSync(disposed.folder), 'the session folder is there after dispose settled');
+    // With no PICO-8 left, a second dispose settles before any timer runs.
+    assert.equal(await Promise.race([second.player.dispose().then(() => 'settled'), delay(0).then(() => 'waiting')]), 'settled');
+  });
+
+  it('ends PICO-8 when the last view closes while it starts', async () => {
+    const launches = counting();
+    const renames = renamer();
+    let letRename = () => {};
+    renames.before = () => new Promise<void>(resolve => { letRename = resolve; });
+    const writing = rig({ launcher: launches.launcher, rename: renames.rename });
+    writing.play([sfx(3)]);
+    await until('the rename of the first request', () => renames.calls.length === 1 || undefined);
+    writing.player.close(writing.view);
+    assert.deepEqual(writing.listener.heard, [STARTING, STOPPED]);
+    letRename();
+    await emptied(writing.root);
+    assert.equal(launches.count, 0);
+
+    fake({ FAKE_READY_MS: '300' });
+    const launched = rig();
+    launched.play([sfx(3)]);
+    const { folder, pid } = await started(launched.root);
+    launched.player.close(launched.view);
+    assert.deepEqual(launched.listener.heard, [STARTING, STOPPED]);
+    await ended(pid, folder);
+    assert.deepEqual(launched.listener.heard, [STARTING, STOPPED]);
   });
 
   it('starts PICO-8 again at the next play after it exited, and says stopped to the view that played', async () => {
@@ -450,44 +547,69 @@ describe('the player', function () {
   });
 
   it('fails a start with no ready line in time, and one whose PICO-8 exits first', async () => {
+    const playsAgain = async ({ root, listener, play }: ReturnType<typeof rig>) => {
+      fake({ FAKE_PLAYER: '' });
+      const from = listener.heard.length;
+      play([sfx(4)]);
+      assert.deepEqual(listener.heard.slice(from), [STARTING]);
+      await started(root);
+      await listener.stopped(from);
+      assert.deepEqual(listener.heard.slice(from), [STARTING, playing(), playing(note0(4)), STOPPED]);
+    };
+
+    // The start timeout applies to the next play too, whose start it must leave room for on a busy machine.
     fake({ FAKE_PLAYER: 'never' });
-    const never = rig({ startTimeoutMs: 200 });
+    const never = rig({ startTimeoutMs: 1000 });
     never.play([sfx(3)]);
-    const { folder, pid } = await started(never.root);
-    await never.listener.stopped();
+    let pid: number | undefined;
+    await until('the start to time out', () => {
+      pid ??= ranUnder(never.root)?.pid;
+      return never.listener.heard.some(heard => isState(heard, 'stopped')) || undefined;
+    });
     assert.deepEqual(never.listener.heard, [STARTING, { failed: { kind: 'startTimedOut' } }, STOPPED]);
-    await ended(pid, folder);
+    // The player removes the folder only after PICO-8 has exited. A fake killed before it wrote ran.json has no pid.
+    await emptied(never.root);
+    if (pid !== undefined) assert.ok(!alive(pid), `PICO-8 (${pid}) runs after its folder went`);
+    await playsAgain(never);
 
     fake({ FAKE_PLAYER: 'diesEarly' });
     const early = rig();
     early.play([sfx(3)]);
     await early.listener.stopped();
     assert.deepEqual(early.listener.heard, [STARTING, { failed: { kind: 'exitedEarly' } }, STOPPED]);
-    await until('the session folder to go', () => fs.readdirSync(early.root).length === 0 || undefined);
+    await emptied(early.root);
+    await playsAgain(early);
 
-    fake({ FAKE_PLAYER: '' });
     const notProgram = rig();
     notProgram.player.play(notProgram.view, fixture('basic.p8'), memory, [sfx(3)]);
     await notProgram.listener.stopped();
     const [, failure] = notProgram.listener.heard as [PlayerState, { failed: PlayerFailure }];
-    assert.equal(failure.failed.kind, 'notStarted');
-    assert.ok(failure.failed.kind === 'notStarted' && failure.failed.error.length > 0);
+    assert.ok(failure.failed.kind === 'notStarted' && failure.failed.error.length > 0, JSON.stringify(failure));
     assert.deepEqual(notProgram.listener.heard, [STARTING, failure, STOPPED]);
-    await until('the session folder to go', () => fs.readdirSync(notProgram.root).length === 0 || undefined);
+    await emptied(notProgram.root);
+    await playsAgain(notProgram);
 
-    const throwing = rig({ launcher: () => { throw new Error('the launcher broke'); } });
-    throwing.play([sfx(3)]);
-    await throwing.listener.stopped();
-    assert.deepEqual(throwing.listener.heard, [STARTING, { failed: { kind: 'notStarted', error: 'the launcher broke' } }, STOPPED]);
-    await until('the session folder to go', () => fs.readdirSync(throwing.root).length === 0 || undefined);
+    // A listener that throws when told stopped leaves neither the folder nor an unhandled rejection behind.
+    const unhandled: unknown[] = [];
+    const keep = (reason: unknown) => { unhandled.push(reason); };
+    process.on('unhandledRejection', keep);
+    try {
+      const throwing = rig({ launcher: () => { throw new Error('the launcher broke'); } }, new ThrowingListener());
+      throwing.play([sfx(3)]);
+      await throwing.listener.stopped();
+      assert.deepEqual(throwing.listener.heard, [STARTING, { failed: { kind: 'notStarted', error: 'the launcher broke' } }, STOPPED]);
+      await emptied(throwing.root);
+      assert.deepEqual(unhandled, []);
+    } finally {
+      process.off('unhandledRejection', keep);
+    }
   });
 
   it('refuses on Windows a temporary folder whose path has characters outside ASCII, before PICO-8 starts', async () => {
     const root = path.join(newRoot(), '试听');
     fs.mkdirSync(root);
-    let launches = 0;
-    const launcher: Launcher = (spec, events) => { launches++; return directLauncher(spec, events); };
-    const windows = rig({ tempRoot: root, platform: 'win32', launcher });
+    const launches = counting();
+    const windows = rig({ tempRoot: root, platform: 'win32', launcher: launches.launcher });
     windows.play([sfx(3)]);
     await windows.listener.stopped();
     const [, failure] = windows.listener.heard as [PlayerState, { failed: PlayerFailure }];
@@ -495,9 +617,10 @@ describe('the player', function () {
     assert.equal(path.dirname(failure.failed.path), root);
     assert.match(path.basename(failure.failed.path), /^pico-8-toolbox-player-/);
     assert.deepEqual(windows.listener.heard, [STARTING, failure, STOPPED]);
-    assert.equal(launches, 0);
-    assert.deepEqual(fs.readdirSync(root, { recursive: true }).filter(name => String(name).endsWith('ran.json')), []);
-    await until('the session folder to go', () => fs.readdirSync(root).length === 0 || undefined);
+    assert.equal(launches.count, 0);
+    const under = await until('a walk of the root', () => walk(root));
+    assert.deepEqual(under.filter(name => name.endsWith('ran.json')), []);
+    await emptied(root);
 
     const linux = rig({ tempRoot: root, platform: 'linux' });
     linux.play([sfx(3)]);
