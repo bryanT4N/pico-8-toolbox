@@ -113,4 +113,29 @@ describe("the player's requests and lines", () => {
     assert.ok(PLAYER_CART.includes(`"${REQUEST_FILE}"`));
     assert.equal(readP8(PLAYER_CART).kind, 'cart');
   });
+
+  it('starts an item only once the channels are quiet, and ends the frame that starts it', () => {
+    // The channels show a call a frame or two late (m3 §9.3): a frame line printed meanwhile named the sound just
+    // stopped as the new request's, and the end test of an sfx counted that sound as seen.
+    const lines = PLAYER_CART.split('\n');
+    const update = lines.slice(lines.indexOf('function _update()'));
+    const at = (line: string) => {
+      const index = update.indexOf(line);
+      assert.ok(index >= 0, line);
+      return index;
+    };
+    // Nothing but start() plays, and the update calls it once, after the wait and before the end test can run again
+    // or a frame line is printed.
+    assert.deepEqual(update.join('\n').match(/\b(?:sfx|music)\([^)]*\)/g), ['sfx(-1)', 'music(-1)']);
+    assert.deepEqual(update.filter(line => line.includes('start()')), ['  due=false start() return']);
+    // A new request and each end test only mark the next item as due.
+    assert.match(update[at(' if peek(0x4300)~=seq then') + 4], /\bat=1 due=true held=0\b/);
+    assert.equal(update.filter(line => line.includes('at+=1 due=true held=0 end')).length, 2);
+    // The wait: until every channel reads -1 and no music plays, at most 4 frames.
+    const wait = at(' if due then');
+    assert.equal(update[wait + 1], '  local quiet=stat(46)<0 and stat(47)<0 and stat(48)<0 and stat(49)<0 and not stat(57)');
+    assert.equal(update[wait + 2], '  if not quiet and held<4 then held+=1 return end');
+    assert.equal(update[wait + 3], '  due=false start() return');
+    assert.ok(at(' if not due then') < wait && wait < at(' local s=seq'));
+  });
 });
