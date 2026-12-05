@@ -7,7 +7,7 @@ import { readP8 } from '../src/cart/p8';
 import { directLauncher, Launcher, Player, PlayerFailure, PlayerOptions, PlayerState, PlayListener } from '../src/pico8/player';
 import { PLAYER_CART } from '../src/pico8/playerCart';
 import type { PlayItem } from '../src/sound/playable';
-import { delay, designCart, fixture, repoFile } from './helpers';
+import { alive, delay, designCart, fixture, repoFile, until } from './helpers';
 
 const FAKE = repoFile('test', 'fake-player.js');
 const PICO8 = process.execPath;
@@ -47,16 +47,6 @@ class Listener implements PlayListener {
   }
 }
 
-async function until<T>(what: string, check: () => T | undefined, ms = 3000): Promise<T> {
-  const end = performance.now() + ms;
-  for (;;) {
-    const value = check();
-    if (value !== undefined) return value;
-    if (performance.now() > end) throw new Error(`Timed out after ${ms} ms waiting for ${what}.`);
-    await delay(5);
-  }
-}
-
 function readJson(file: string): any {
   try {
     return JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -71,15 +61,6 @@ function walk(root: string): string[] | undefined {
     return fs.readdirSync(root, { recursive: true }).map(String);
   } catch {
     return undefined;
-  }
-}
-
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
   }
 }
 
@@ -717,5 +698,18 @@ describe('the player', function () {
     await started(linux.root);
     await linux.listener.stopped();
     assert.deepEqual(linux.listener.heard, [STARTING, playing(), playing(note0(3)), STOPPED]);
+
+    // On Windows the same options take the hidden desktop's launcher, whose helper cannot run, so nothing starts.
+    const win32 = rig({ platform: 'win32', allowVisible: false, helper: repoFile('media', 'no-such-helper.ps1') });
+    let ranWhenFailedOnWin32: string[] | undefined;
+    win32.listener.react = heard => {
+      if ('failed' in heard) ranWhenFailedOnWin32 = walk(win32.root)?.filter(name => path.basename(name) === 'ran.json');
+    };
+    win32.play([sfx(3)]);
+    await win32.listener.stopped();
+    const failure = win32.listener.heard.find(heard => 'failed' in heard) as { failed: PlayerFailure } | undefined;
+    assert.equal(failure?.failed.kind, 'notStarted', JSON.stringify(win32.listener.heard));
+    assert.deepEqual(ranWhenFailedOnWin32, []);
+    await emptied(win32.root);
   });
 });

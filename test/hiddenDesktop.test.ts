@@ -4,36 +4,19 @@ import * as os from 'os';
 import * as path from 'path';
 import { HiddenLaunch, hiddenLauncher } from '../src/pico8/hiddenDesktop';
 import type { LaunchSpec } from '../src/pico8/player';
-import { delay, repoFile } from './helpers';
+import { alive, delay, repoFile, until } from './helpers';
 
 const launcher = hiddenLauncher(repoFile('media', 'hidden-desktop.ps1'));
 const FAKE_PLAYER = repoFile('test', 'fake-player.js');
 const FAKE_ARGS = repoFile('test', 'fake-args.js');
+const FAKE_WINDOW = repoFile('test', 'fake-window.ps1');
+const POWERSHELL = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 // A start of the helper costs a start of PowerShell and a compile of its C#.
 const HELPER_MS = 20000;
 const windows = process.platform === 'win32' ? it : it.skip;
 
 interface Heard { lines: string[]; exits: number; failed: string[]; unavailable: string[] }
 const over = (heard: Heard) => heard.exits + heard.failed.length + heard.unavailable.length > 0;
-
-async function until<T>(what: string, check: () => T | undefined, ms: number): Promise<T> {
-  const end = performance.now() + ms;
-  for (;;) {
-    const value = check();
-    if (value !== undefined) return value;
-    if (performance.now() > end) throw new Error(`Timed out after ${ms} ms waiting for ${what}.`);
-    await delay(5);
-  }
-}
-
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
-  }
-}
 
 describe('the hidden desktop', function () {
   this.timeout(30000);
@@ -125,9 +108,11 @@ describe('the hidden desktop', function () {
     const killedAt = performance.now();
     launch.kill();
     const goneAt = await until(`program ${pid} to end`, () => alive(pid) ? undefined : performance.now(), 3000);
-    // Before the kill of the helper 2 s later, only the close of its input can have ended the program.
+    const overAt = await until('the launch to end', () => over(heard) ? performance.now() : undefined, 3000);
+    // Before the kill of the helper 2 s later, only the close of its input can have ended the program, and the launch
+    // is over only once the helper has exited.
     assert.ok(goneAt - killedAt < 2000, `the program ended ${Math.round(goneAt - killedAt)} ms after kill()`);
-    await until('the launch to end', () => over(heard) || undefined, 3000);
+    assert.ok(overAt - killedAt < 2000, `the launch ended ${Math.round(overAt - killedAt)} ms after kill()`);
     await until(`helper ${launch.helperPid} to end`, () => !alive(launch.helperPid!) || undefined, 3000);
     // Nothing more is told once the helper has ended.
     await delay(100);
@@ -147,10 +132,38 @@ describe('the hidden desktop', function () {
   windows('passes the program, its arguments and its folder whole, spaces, quotes and Chinese characters included', async () => {
     const cwd = path.join(newFolder(), '玩 家');
     fs.mkdirSync(cwd);
-    const args = ['a b', 'c"d', '路径', 'e\\'];
+    const args = ['a b', 'c"d', '路径', 'e\\', 'f\\"g', ''];
     const { launch, heard } = start({ program: process.execPath, args: [FAKE_ARGS, ...args], cwd });
     await programOf(launch, heard);
     const printed = await until('fake-args.js to print', () => heard.lines[0], HELPER_MS);
     assert.deepEqual(JSON.parse(printed), { args, cwd });
+  });
+
+  windows('says the hidden desktop is unavailable, with the helper\'s reason, where the program cannot be started', async () => {
+    const folder = newFolder();
+    const { launch, heard } = start({ program: path.join(folder, 'no-such-program.exe'), args: [], cwd: folder });
+    await until('the launch to end', () => over(heard) || undefined, HELPER_MS);
+    await until(`helper ${launch.helperPid} to end`, () => !alive(launch.helperPid!) || undefined, 3000);
+    // Nothing more is told once the helper has ended.
+    await delay(100);
+    assert.deepEqual(heard, { lines: [], exits: 0, failed: [], unavailable: ['CreateProcess error 2'] });
+  });
+
+  windows('ends a program that has a window on the user\'s desktop', async () => {
+    const folder = newFolder();
+    const { launch, heard } = start({ program: POWERSHELL, args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', FAKE_WINDOW], cwd: folder });
+    const pid = await programOf(launch, heard);
+    await until('INFO: window', () => {
+      if (over(heard)) throw new Error(`The launch ended before the window was made: ${JSON.stringify(heard)}`);
+      return heard.lines.includes('INFO: window') || undefined;
+    }, HELPER_MS);
+    // The fake never ends by itself, so only the helper's window check can end it while its input stays open.
+    await until(`program ${pid} to end`, () => !alive(pid) || undefined, 3000).catch(error => {
+      throw new Error(`${error.message} It printed ${JSON.stringify(heard.lines)}.`);
+    });
+    await until('the launch to end', () => over(heard) || undefined, 3000);
+    await delay(100);
+    assert.deepEqual({ exits: heard.exits, failed: heard.failed, unavailable: heard.unavailable }, { exits: 1, failed: [], unavailable: [] });
+    assert.deepEqual(heard.lines.filter(line => line.startsWith('PLAYER')), []);
   });
 });

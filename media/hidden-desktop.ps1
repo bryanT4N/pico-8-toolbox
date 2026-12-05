@@ -94,7 +94,7 @@ namespace Pico8Toolbox {
     const uint EXTENDED_STARTUPINFO_PRESENT = 0x80000, CREATE_NO_WINDOW = 0x08000000;
     const int STARTF_USESTDHANDLES = 0x100;
     const uint INFINITE = 0xFFFFFFFF;
-    const int WINDOW_CHECK_MS = 250;
+    const int WINDOW_CHECK_MS = 250, RELAY_WAIT_MS = 5000;
 
     static readonly object sayLock = new object();
     static Stream output;
@@ -117,34 +117,44 @@ namespace Pico8Toolbox {
 
     public static int Run() {
       output = Console.OpenStandardOutput();
-      Stream input = Console.OpenStandardInput();
-      Spec spec = ReadSpec(input);
-      if (spec == null) return Fail("input");
-      // The program inherits the error mode, so that a crash opens no dialog on a desktop nobody sees (hidden.cs).
-      SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
-
-      // The system ends every process of the job when the job's last handle closes, which is the helper's own
-      // whenever the helper ends, however it ends (JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE).
-      IntPtr job = CreateJobObjectW(IntPtr.Zero, null);
-      if (job == IntPtr.Zero) return Fail(Error("CreateJobObject"));
-      var limits = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
-      limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-      if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, ref limits, Marshal.SizeOf(limits)))
-        return Fail(Error("SetInformationJobObject"));
-
-      var station = new StringBuilder(256);
-      int needed;
-      if (!GetUserObjectInformationW(GetProcessWindowStation(), UOI_NAME, station, station.Capacity * 2, out needed))
-        return Fail(Error("GetUserObjectInformation"));
-      string name = "pico-8-toolbox-" + GetCurrentProcessId();
-      IntPtr desk = CreateDesktopW(name, IntPtr.Zero, IntPtr.Zero, 0, GENERIC_ALL, IntPtr.Zero);
-      if (desk == IntPtr.Zero) return Fail(Error("CreateDesktop"));
-
-      var pipe = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
+      Stream input;
+      IntPtr job, desk;
+      string name;
+      AnonymousPipeServerStream pipe;
       PROCESS_INFORMATION pi;
-      string failure = Start(spec, station + "\\" + name, job, pipe.ClientSafePipeHandle.DangerousGetHandle(), out pi);
-      pipe.DisposeLocalCopyOfClientHandle();
-      if (failure != null) return Fail(failure);
+      // Every failure before the start, an exception included, is told as PLAYER failed with its reason on one line,
+      // since the launcher can name no reason for a helper that only exits.
+      try {
+        input = Console.OpenStandardInput();
+        Spec spec = ReadSpec(input);
+        if (spec == null) return Fail("input");
+        // The program inherits the error mode, so that a crash opens no dialog on a desktop nobody sees (hidden.cs).
+        SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
+
+        // The system ends every process of the job when the job's last handle closes, which is the helper's own
+        // whenever the helper ends, however it ends (JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE).
+        job = CreateJobObjectW(IntPtr.Zero, null);
+        if (job == IntPtr.Zero) return Fail(Error("CreateJobObject"));
+        var limits = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, ref limits, Marshal.SizeOf(limits)))
+          return Fail(Error("SetInformationJobObject"));
+
+        var station = new StringBuilder(256);
+        int needed;
+        if (!GetUserObjectInformationW(GetProcessWindowStation(), UOI_NAME, station, station.Capacity * 2, out needed))
+          return Fail(Error("GetUserObjectInformation"));
+        name = "pico-8-toolbox-" + GetCurrentProcessId();
+        desk = CreateDesktopW(name, IntPtr.Zero, IntPtr.Zero, 0, GENERIC_ALL, IntPtr.Zero);
+        if (desk == IntPtr.Zero) return Fail(Error("CreateDesktop"));
+
+        pipe = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
+        string failure = Start(spec, station + "\\" + name, job, pipe.ClientSafePipeHandle.DangerousGetHandle(), out pi);
+        pipe.DisposeLocalCopyOfClientHandle();
+        if (failure != null) return Fail(failure);
+      } catch (Exception e) {
+        return Fail(e.Message.Replace('\r', ' ').Replace('\n', ' '));
+      }
       CloseHandle(pi.hThread);
       uint pid = (uint)pi.dwProcessId;
       Say("PLAYER started " + pid + " " + name);
@@ -168,9 +178,11 @@ namespace Pico8Toolbox {
       WaitForSingleObject(pi.hProcess, INFINITE);
       uint code;
       GetExitCodeProcess(pi.hProcess, out code);
-      // Closing the job also ends whatever the program left running, which could hold its output pipe open.
+      // Closing the job also ends whatever the program left running, which could hold its output pipe open. A process
+      // outside the job could still hold a copy of the pipe's end, so the wait for the relay is bounded, as in
+      // hidden.cs, and the helper exits once its program has.
       CloseHandle(job);
-      reader.Join();
+      reader.Join(RELAY_WAIT_MS);
       CloseHandle(pi.hProcess);
       CloseDesktop(desk);
       if (window) {

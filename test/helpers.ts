@@ -56,6 +56,27 @@ export function lsApi(overrides: object = {}) {
 
 export const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
+// The value check gives once it gives one, looked at every 5 ms, or an error naming what was waited for after ms.
+export async function until<T>(what: string, check: () => T | undefined, ms = 3000): Promise<T> {
+  const end = performance.now() + ms;
+  for (;;) {
+    const value = check();
+    if (value !== undefined) return value;
+    if (performance.now() > end) throw new Error(`Timed out after ${ms} ms waiting for ${what}.`);
+    await delay(5);
+  }
+}
+
+// Whether the process runs; one that runs under another user still answers, with EPERM.
+export function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
 // The code of the cart uris[0], whose files are uris, each included by that cart alone.
 export function codeOf(uris: string[], calls: Call[] = [], incomplete: Incomplete[] = []): CartCode {
   return { complete: incomplete.length === 0, incomplete, files: uris.map(uri => ({ uri, version: null, carts: [uris[0]] })), calls };
