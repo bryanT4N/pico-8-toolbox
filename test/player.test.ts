@@ -659,6 +659,85 @@ describe('the player', function () {
     }
   });
 
+  // Node's timers do not fire early, but the clocks of the test and of the timer can differ by a millisecond.
+  const atLeast = (ms: number, wanted: number) => assert.ok(ms >= wanted - 5, `${Math.round(ms)} ms, not ${wanted}`);
+
+  it('ends PICO-8 where no line of a play comes within the time after its request is written on a ready PICO-8, and starts it again at the next play', async () => {
+    fake({ FAKE_PLAYER: 'silent' });
+    const renames = renamer();
+    let renamedAt = 0;
+    renames.after = async () => { renamedAt = performance.now(); };
+    const { player, root, view, listener, play } = rig({ answerTimeoutMs: 500, rename: renames.rename });
+    play([sfx(3)]);
+    const first = await started(root);
+    await listener.told(playing());
+    // A stop clears the wait of the play it stops, and PICO-8 runs on.
+    player.stop(view);
+    await delay(800);
+    assert.deepEqual(listener.heard, [STARTING, playing(), STOPPED]);
+    assert.ok(alive(first.pid));
+    const from = listener.heard.length;
+    play([sfx(4)]);
+    const stoppedAt = await listener.stopped(from);
+    assert.deepEqual(listener.heard.slice(from), [playing(), { failed: { kind: 'notAnswering' } }, STOPPED]);
+    assert.deepEqual(renames.calls.map(call => call.request.seq), [1, 2, 3]);
+    atLeast(stoppedAt - renamedAt, 500);
+    await ended(first.pid, first.folder);
+
+    fake({ FAKE_PLAYER: '' });
+    const again = listener.heard.length;
+    play([sfx(5)]);
+    const second = await started(root);
+    assert.notEqual(second.pid, first.pid);
+    await listener.stopped(again);
+    assert.deepEqual(listener.heard.slice(again), [STARTING, playing(), playing(note0(5)), STOPPED]);
+  });
+
+  it('waits from ready for the first play, whose request is written before PICO-8 starts, and takes a line that comes just in time', async () => {
+    fake({ FAKE_PLAYER: 'silent' });
+    const silent = rig({ answerTimeoutMs: 500 });
+    silent.play([sfx(3)]);
+    await started(silent.root);
+    await silent.listener.told(playing());
+    const stoppedAt = await silent.listener.stopped();
+    assert.deepEqual(silent.listener.heard, [STARTING, playing(), { failed: { kind: 'notAnswering' } }, STOPPED]);
+    atLeast(stoppedAt - silent.listener.times[1], 500);
+
+    // The fake prints the first line of each request 800 ms after it takes the request.
+    fake({ FAKE_PLAYER: '', FAKE_ANSWER_MS: '800' });
+    const late = rig({ answerTimeoutMs: 1000 });
+    late.play([sfx(3)]);
+    await started(late.root);
+    await late.listener.stopped();
+    assert.deepEqual(late.listener.heard, [STARTING, playing(), playing(note0(3)), STOPPED]);
+    const from = late.listener.heard.length;
+    late.play([sfx(4)]);
+    await late.listener.stopped(from);
+    assert.deepEqual(late.listener.heard.slice(from), [playing(), playing(note0(4)), STOPPED]);
+  });
+
+  it('clears the wait of a play that a newer play takes the place of', async () => {
+    fake({ FAKE_PLAYER: 'silent' });
+    const renames = renamer();
+    const { root, listener, play } = rig({ answerTimeoutMs: 500, rename: renames.rename });
+    play([sfx(3)]);
+    await started(root);
+    await listener.told(playing());
+    // The write of the newer play is held past the end of the first play's wait.
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    renames.before = () => held;
+    const from = listener.heard.length;
+    play([sfx(4)]);
+    await delay(800);
+    assert.deepEqual(listener.heard.slice(from), [playing()]);
+    const releasedAt = performance.now();
+    release();
+    const stoppedAt = await listener.stopped(from);
+    assert.deepEqual(listener.heard.slice(from), [playing(), { failed: { kind: 'notAnswering' } }, STOPPED]);
+    atLeast(stoppedAt - releasedAt, 500);
+  });
+
   // A folder whose path has characters outside ASCII, as a temporary folder under a user name in Chinese has.
   function chineseRoot(): string {
     const root = path.join(newRoot(), '试听');

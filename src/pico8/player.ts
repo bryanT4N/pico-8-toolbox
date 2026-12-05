@@ -56,7 +56,7 @@ export type PlayerState = { state: 'stopped' } | { state: 'starting' }
   | { state: 'playing'; channels: { sfx: number; note: number }[]; pattern: number | null };
 export type PlayerFailure =
   | { kind: 'notStarted'; error: string } | { kind: 'startTimedOut' } | { kind: 'exitedEarly' }
-  | { kind: 'notSent'; error: string } | { kind: 'tempPath'; path: string };
+  | { kind: 'notSent'; error: string } | { kind: 'tempPath'; path: string } | { kind: 'notAnswering' };
 export interface PlayListener { state(state: PlayerState): void; failed(failure: PlayerFailure): void }   // failed, then stopped, unless the listener plays again on hearing the failure
 export interface PlayerOptions {
   args?: readonly string[];           // before PICO-8's own: the fake's script in tests, -volume 0 in probes
@@ -66,12 +66,13 @@ export interface PlayerOptions {
   launcher?: Launcher;                // instead of the platform's
   tempRoot?: string; platform?: NodeJS.Platform;
   windowsTemp?: string;               // the temporary folder of Windows, %SystemRoot%\Temp, used on win32 where tempRoot's path is not ASCII
-  idleMs?: number; startTimeoutMs?: number;                    // 600000 and 30000
+  idleMs?: number; startTimeoutMs?: number; answerTimeoutMs?: number;   // 600000, 30000 and 5000
   rename?: (from: string, to: string) => Promise<void>;
 }
 
 const IDLE_MS = 10 * 60 * 1000;
 const START_TIMEOUT_MS = 30 * 1000;
+const ANSWER_TIMEOUT_MS = 5 * 1000;
 const RENAME_TRIES = 50;
 const RENAME_GAP_MS = 10;
 // The errors with which Windows refuses a rename over a file that is open (Call 3).
@@ -86,8 +87,8 @@ const cartsOf = (folder: string) => path.join(folder, 'home', 'carts');
 const isRefusal = (error: unknown) => REFUSALS.has((error as NodeJS.ErrnoException | null | undefined)?.code ?? '');
 
 // One press of Play. Its number is given when the write of its request begins (Call 2), and only the lines with
-// that number speak for it.
-interface Play { readonly view: object; seq: number | undefined }
+// that number speak for it. written: the write of its request has finished; answered: a line with its number has come.
+interface Play { readonly view: object; seq: number | undefined; written: boolean; answered: boolean }
 interface Request { readonly play: Play | undefined; readonly items: readonly PlayItem[]; readonly memory: Uint8Array }
 
 // One PICO-8 with its session folder. Its work, the making of the folder and then the writes, runs one step at a time
@@ -99,6 +100,7 @@ interface Session {
   readonly exited: Promise<void>;
   readonly markExited: () => void;
   readonly startTimer: NodeJS.Timeout;
+  answerTimer: NodeJS.Timeout | undefined;   // the wait for the first line of the play that runs
   work: Promise<void>;
   working: boolean;               // the work runs, and takes a new request itself
   waiting: Request | undefined;   // the latest request whose write has not begun
@@ -134,7 +136,7 @@ export class Player {
 
   play(view: object, pico8: string, memory: Uint8Array, items: readonly PlayItem[]): void {   // answered at once, every time: starting while PICO-8 starts, playing otherwise
     if (!this.views.has(view)) return;
-    const play: Play = { view, seq: undefined };
+    const play: Play = { view, seq: undefined, written: false, answered: false };
     const request: Request = { play, items, memory };
     const s = this.state;
     if (s.phase === 'none') {
@@ -147,6 +149,7 @@ export class Player {
     }
     const before = s.play;
     s.play = play;
+    clearTimeout(s.session.answerTimer);
     this.syncIdle();
     this.send(s.session, request);
     // Every play is answered, one that the same view makes again during the start included: a state carries no
@@ -162,6 +165,7 @@ export class Player {
     const s = this.state;
     if (s.phase === 'none' || s.play?.view !== view) return;
     s.play = undefined;
+    clearTimeout(s.session.answerTimer);
     this.syncIdle();
     this.send(s.session, { play: undefined, items: [], memory: SILENCE });
     this.say(view, STOPPED);
@@ -194,7 +198,7 @@ export class Player {
       program, folder: undefined, launch: undefined, exited, markExited,
       startTimer: setTimeout(() => { if (this.isCurrent(session)) this.end({ kind: 'startTimedOut' }); },
         this.options.startTimeoutMs ?? START_TIMEOUT_MS).unref(),
-      work: Promise.resolve(), working: true, waiting: first,
+      answerTimer: undefined, work: Promise.resolve(), working: true, waiting: first,
     };
     return session;
   }
@@ -214,6 +218,7 @@ export class Player {
     this.syncIdle();
     const { session, play } = s;
     clearTimeout(session.startTimer);
+    clearTimeout(session.answerTimer);
     session.launch?.kill();
     const removal = this.remove(session);
     this.removals.add(removal);
@@ -303,6 +308,10 @@ export class Player {
         this.end(this.state.phase !== 'none' && this.state.play !== undefined ? { kind: 'notSent', error } : undefined);
         return;
       }
+      if (request.play !== undefined) {
+        request.play.written = true;
+        this.awaitAnswer(session, request.play);
+      }
       if (session.launch === undefined) this.launch(session);
     }
     session.working = false;
@@ -378,6 +387,20 @@ export class Player {
     }
   }
 
+  // A ready PICO-8 prints the first line of a request within a few frames of its write: the player cart waits at most
+  // 4 frames for quiet channels and prints a frame line on the frame after the call. A play that has no line within
+  // 5 s of the later of its write and ready therefore has a PICO-8 that no longer answers, as a hung one would not,
+  // so PICO-8 is ended with the play's failure, and the next play starts another. A stop, a newer play and the end of
+  // the session clear the wait.
+  private awaitAnswer(session: Session, play: Play): void {
+    const s = this.state;
+    if (s.phase !== 'ready' || s.session !== session || s.play !== play || !play.written || play.answered) return;
+    clearTimeout(session.answerTimer);
+    session.answerTimer = setTimeout(() => {
+      if (this.isCurrent(session) && this.state.phase !== 'none' && this.state.play === play) this.end({ kind: 'notAnswering' });
+    }, this.options.answerTimeoutMs ?? ANSWER_TIMEOUT_MS).unref();
+  }
+
   private heard(session: Session, text: string): void {
     const s = this.state;
     const line = parseLine(text);
@@ -386,12 +409,17 @@ export class Player {
       if (s.phase !== 'starting') return;
       clearTimeout(session.startTimer);
       this.state = { phase: 'ready', session, play: s.play };
-      if (s.play !== undefined) this.say(s.play.view, playingNothingYet());
+      if (s.play !== undefined) {
+        this.awaitAnswer(session, s.play);
+        this.say(s.play.view, playingNothingYet());
+      }
       return;
     }
     // Only the lines of the request of the play that runs count (Call 2). A play has no number while its request
     // waits, so the lines of a request it replaced tell nothing even before its own write begins.
     if (s.play === undefined || s.play.seq !== line.seq) return;
+    s.play.answered = true;
+    clearTimeout(session.answerTimer);
     const { view } = s.play;
     if (line.kind === 'frame') {
       this.say(view, { state: 'playing', channels: line.channels, pattern: line.pattern });
