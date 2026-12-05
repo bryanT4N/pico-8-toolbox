@@ -1254,9 +1254,10 @@ canvas {
    selected tile, whose ring lies outside; a selected tile that plays shows both. Its number lies on a pill of the
    accent colour, which shows at every size, also where the tile has no room for a body: the number's background and two
    shadows that widen it by 2 px a side and 1 px above and below, which leaves 1 px between it and the frame. These
-   rules set colours and shadows only, so that the number stays where it is and nothing in the grid moves or changes
-   size (design 7.8, Call 13). They come before those of a drag, and :where keeps the selected tile that plays no more
-   specific than a landing, so that the frame of a landing takes the place of this one. */
+   rules set only colours, shadows, the style of the frame's border, whose width is that of every tile, and the radius
+   of the pill, so that the number stays where it is and nothing in the grid moves or changes size (design 7.8,
+   Call 13). They come before those of a drag, and :where keeps the selected tile that plays no more specific than a
+   landing, so that the frame of a landing takes the place of this one. */
 .tile[data-playing]::before {
   border-style: solid;
   border-color: var(--accent);

@@ -217,11 +217,12 @@ interface SoundAction extends MenuAction { shortcut?: Shortcut; writes: boolean 
 
 // The menu of a sound tab, in the groups of design 7.3, for the selection, or for none while the clipboard holds
 // something to paste or this view starts or plays. An item that cannot apply now is grey. The first, alone in its
-// group, plays or stops as Space does, and reads Stop where Space would stop (Call 10); its key reads Space on every
-// platform. A .p8.png, which cannot be written, has only Play, Copy and Copy to Another Cart…. Either tab pastes songs
-// or sfx, and Paste names what it would place. Paste and Replace needs a selection to replace, and several songs are
-// not one song that a copy could replace; the host says why a selection of another kind than the copy cannot be
-// replaced.
+// group, plays or stops as Space does, and reads Stop where Space would stop when the menu opens; it keeps what it reads
+// and does it while the menu stays open, so that a Stop picked after the sound ended posts a stop that does nothing
+// (Call 10). Its key reads Space on every platform. A .p8.png, which cannot be written, has only Play, Copy and Copy to
+// Another Cart…. Either tab pastes songs or sfx, and Paste names what it would place. Paste and Replace needs a
+// selection to replace, and several songs are not one song that a copy could replace; the host says why a selection of
+// another kind than the copy cannot be replaced.
 function soundActions(target: SoundTarget | undefined, strings: WebviewStrings, png: boolean): SoundAction[][] {
   const tab = state.tab === 'music' ? 'music' : 'sfx', version = shown?.version ?? 0;
   const post = (message: ViewMessage) => () => operate(message);
@@ -670,18 +671,18 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       break;
     // The player tells what plays about 30 times a second while it plays. A frame of the same play changes only the
     // channels or the pattern, and moves the marks alone, on both tabs, without a render (Call 13). Anything else
-    // renders, as the buttons show what this view starts or plays; an open menu, whose first item says whether it plays
-    // or stops, closes once that changes, as a show closes it. No state is assumed between two plays: the host can tell
-    // a new play while another starts or plays.
+    // renders, as the buttons show what this view starts or plays. An open menu stays as it opened, with its items, also
+    // where the buttons hide meanwhile: a sound ends within a second or two, and a menu that closed or changed then would
+    // do so under the click meant for one of its items (Call 10). No state is assumed between two plays: the host can
+    // tell a new play while another starts or plays.
     case 'playback': {
-      const before = playback, stopsBefore = stopsNow();
+      const before = playback;
       playback = message.playback;
       if (ui && before.state === 'playing' && playback.state === 'playing' && sameTarget(before.target, playback.target)) {
         ui.sfx.showPlaying(playback);
         ui.music.showPlaying(playback);
         break;
       }
-      if (stopsNow() !== stopsBefore) ui?.menu.close();
       render();
       break;
     }

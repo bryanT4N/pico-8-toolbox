@@ -44,9 +44,11 @@ function visibleScrollbars(css: string): string[] {
   ]);
 }
 
-// The marks of what plays and the states of the Play button, each with the properties its rules may declare: colours,
-// shadows and the line's own absolute box, which move and resize nothing (Calls 9, 10, 13). A kind with no rule is
-// listed too, since a selector that no longer matches the stylesheet would otherwise pass unseen.
+// The marks of what plays and the states of the Play button, each with the properties its rules may declare, which move
+// and resize nothing (Calls 9, 10, 13): a mark sets the style and colour of a border, a shadow, a background, a radius
+// and a colour; a state of Play sets an animation, a background, a colour and the cursor. The line over a graph must be
+// absolutely placed and let the pointer through to its tile; its other properties are not checked. A kind with no rule
+// is listed too, since a selector that no longer matches the stylesheet would otherwise pass unseen.
 function playRulesThatTakeRoom(css: string): string[] {
   const rules = styleRules(css);
   const kinds: { name: string; matches: (selector: string) => boolean; allowed: string[] }[] = [
