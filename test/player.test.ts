@@ -24,8 +24,15 @@ const isState = (heard: Heard, state: PlayerState['state']) => 'state' in heard 
 class Listener implements PlayListener {
   readonly heard: Heard[] = [];
   readonly times: number[] = [];
-  state(state: PlayerState): void { this.heard.push(state); this.times.push(performance.now()); }
-  failed(failed: PlayerFailure): void { this.heard.push({ failed }); this.times.push(performance.now()); }
+  // What the view's own code does on each tell, once the tell is recorded.
+  react: ((heard: Heard) => void) | undefined;
+  state(state: PlayerState): void { this.hear(state); }
+  failed(failed: PlayerFailure): void { this.hear({ failed }); }
+  private hear(heard: Heard): void {
+    this.heard.push(heard);
+    this.times.push(performance.now());
+    this.react?.(heard);
+  }
   // The time at which the view was told stopped, at or after the entry `from`.
   async stopped(from = 0): Promise<number> {
     const at = await until('the view to be told stopped', () => {
@@ -37,14 +44,6 @@ class Listener implements PlayListener {
   async told(state: PlayerState, from = 0): Promise<void> {
     await until(`the view to be told ${JSON.stringify(state)}`,
       () => this.heard.slice(from).some(heard => JSON.stringify(heard) === JSON.stringify(state)) || undefined);
-  }
-}
-
-// A view whose listener throws once it has been told stopped.
-class ThrowingListener extends Listener {
-  state(state: PlayerState): void {
-    super.state(state);
-    if (state.state === 'stopped') throw new Error('the view broke');
   }
 }
 
@@ -173,11 +172,12 @@ describe('the player', function () {
     return root;
   }
 
-  function rig(options: PlayerOptions = {}, listener = new Listener()) {
+  function rig(options: PlayerOptions = {}) {
     const root = options.tempRoot ?? newRoot();
     const player = new Player({ args: [FAKE], tempRoot: root, ...options });
     players.push(player);
     const view = {};
+    const listener = new Listener();
     player.open(view, listener);
     const play = (items: PlayItem[], m = memory) => player.play(view, PICO8, m, items);
     return { player, root, view, listener, play };
@@ -427,22 +427,48 @@ describe('the player', function () {
     const other = {};
     const otherListener = new Listener();
     player.open(other, otherListener);
+    const playOther = (n: number) => player.play(other, PICO8, memory, [sfx(n)]);
     play([sfx(3)]);
     await started(root);
     await listener.told(playing(note0(3)));
-    const from = listener.heard.length;
-    player.play(other, PICO8, memory, [sfx(4)]);
+    let from = listener.heard.length;
+    playOther(4);
     assert.deepEqual(listener.heard.slice(from), [STOPPED]);
     assert.deepEqual(otherListener.heard, [playing()]);
     await otherListener.told(playing(note0(4)));
     // Writes run in order, so had the stop written a request, the next play would be the second write.
     const renamed = renames.calls.length;
     player.stop(view);
-    player.play(other, PICO8, memory, [sfx(5)]);
+    playOther(5);
     await otherListener.told(playing(note0(5)));
     assert.equal(renames.calls.length, renamed + 1);
     assert.deepEqual(listener.heard.slice(from), [STOPPED]);
     assert.deepEqual(otherListener.heard, [playing(), playing(note0(4)), playing(), playing(note0(5))]);
+
+    // A view whose listener plays again when it is told stopped takes PICO-8 back, since it is told after the view
+    // that took PICO-8 has been told playing.
+    play([sfx(6)]);
+    await listener.told(playing(note0(6)), from);
+    listener.react = heard => {
+      if (isState(heard, 'stopped')) { listener.react = undefined; play([sfx(8)]); }
+    };
+    from = listener.heard.length;
+    let otherFrom = otherListener.heard.length;
+    playOther(7);
+    await listener.told(playing(note0(8)), from);
+    assert.deepEqual(listener.heard.slice(from), [STOPPED, playing(), playing(note0(8))]);
+    assert.deepEqual(otherListener.heard.slice(otherFrom), [playing(), STOPPED]);
+
+    // A view made to play again by the listener of the view that takes PICO-8 from it is not told stopped afterwards.
+    otherListener.react = heard => {
+      if (isState(heard, 'playing')) { otherListener.react = undefined; play([sfx(10)]); }
+    };
+    from = listener.heard.length;
+    otherFrom = otherListener.heard.length;
+    playOther(9);
+    await listener.told(playing(note0(10)), from);
+    assert.deepEqual(listener.heard.slice(from), [playing(), playing(note0(10))]);
+    assert.deepEqual(otherListener.heard.slice(otherFrom), [playing(), STOPPED]);
   });
 
   it('ends PICO-8 and removes its folder after the idle time with nothing playing, and never while a sound plays', async () => {
@@ -481,25 +507,51 @@ describe('the player', function () {
     fake({ FAKE_PLAYER: 'loop' });
     const { player, root, view, listener, play } = rig();
     const other = {};
-    player.open(other, new Listener());
+    const otherListener = new Listener();
+    player.open(other, otherListener);
+    // Each view plays again when told stopped, which a view that closes must never be.
+    listener.react = heard => { if (isState(heard, 'stopped')) play([sfx(5)]); };
+    otherListener.react = heard => { if (isState(heard, 'stopped')) player.play(other, PICO8, memory, [sfx(6)]); };
     play([sfx(3)]);
     const { folder, pid } = await started(root);
     await listener.told(playing(note0(3)));
+    const heard = listener.heard.length;
     player.close(view);
-    assert.deepEqual(listener.heard.at(-1), STOPPED);
+    assert.equal(listener.heard.length, heard);
     await until('PICO-8 to take the stop', () => seenIn(folder)?.at(-1)?.kind === 0 || undefined);
     assert.ok(alive(pid));
+    player.play(other, PICO8, memory, [sfx(4)]);
+    await otherListener.told(playing(note0(4)));
+    const otherHeard = otherListener.heard.length;
     player.close(other);
+    assert.equal(otherListener.heard.length, otherHeard);
     await ended(pid, folder);
+    assert.deepEqual(fs.readdirSync(root), [], 'a session folder is there after the last close');
+    assert.deepEqual([listener.heard.length, otherListener.heard.length], [heard, otherHeard]);
 
-    const second = rig();
-    second.play([sfx(3)]);
-    const disposed = await started(second.root);
-    await second.player.dispose();
-    assert.ok(!alive(disposed.pid), 'PICO-8 runs after dispose settled');
-    assert.ok(!fs.existsSync(disposed.folder), 'the session folder is there after dispose settled');
-    // With no PICO-8 left, a second dispose settles before any timer runs.
-    assert.equal(await Promise.race([second.player.dispose().then(() => 'settled'), delay(0).then(() => 'waiting')]), 'settled');
+    // At dispose, neither a listener that throws when told stopped nor one that plays again can keep the promise from
+    // being returned or start a PICO-8 that nothing would end.
+    const reactions: ((playAgain: () => void) => void)[] = [
+      () => { throw new Error('the view broke'); },
+      playAgain => playAgain(),
+    ];
+    for (const reaction of reactions) {
+      const disposed = rig();
+      disposed.listener.react = heard => { if (isState(heard, 'stopped')) reaction(() => disposed.play([sfx(4)])); };
+      disposed.play([sfx(3)]);
+      const { folder: S, pid: p } = await started(disposed.root);
+      await disposed.listener.told(playing(note0(3)));
+      const before = disposed.listener.heard.length;
+      let disposing: Promise<void> | undefined;
+      assert.doesNotThrow(() => { disposing = disposed.player.dispose(); });
+      await disposing;
+      assert.ok(!alive(p), 'PICO-8 runs after dispose settled');
+      assert.ok(!fs.existsSync(S), 'the session folder is there after dispose settled');
+      assert.deepEqual(fs.readdirSync(disposed.root), [], 'another session folder is there after dispose settled');
+      assert.equal(disposed.listener.heard.length, before);
+      // With no PICO-8 left, a second dispose settles before any timer runs.
+      assert.equal(await Promise.race([disposed.player.dispose().then(() => 'settled'), delay(0).then(() => 'waiting')]), 'settled');
+    }
   });
 
   it('ends PICO-8 when the last view closes while it starts', async () => {
@@ -511,19 +563,18 @@ describe('the player', function () {
     writing.play([sfx(3)]);
     await until('the rename of the first request', () => renames.calls.length === 1 || undefined);
     writing.player.close(writing.view);
-    assert.deepEqual(writing.listener.heard, [STARTING, STOPPED]);
     letRename();
     await emptied(writing.root);
     assert.equal(launches.count, 0);
+    assert.deepEqual(writing.listener.heard, [STARTING]);
 
     fake({ FAKE_READY_MS: '300' });
     const launched = rig();
     launched.play([sfx(3)]);
     const { folder, pid } = await started(launched.root);
     launched.player.close(launched.view);
-    assert.deepEqual(launched.listener.heard, [STARTING, STOPPED]);
     await ended(pid, folder);
-    assert.deepEqual(launched.listener.heard, [STARTING, STOPPED]);
+    assert.deepEqual(launched.listener.heard, [STARTING]);
   });
 
   it('starts PICO-8 again at the next play after it exited, and says stopped to the view that played', async () => {
@@ -580,21 +631,28 @@ describe('the player', function () {
     await emptied(early.root);
     await playsAgain(early);
 
+    // This view plays again as soon as it hears why the start failed, so it is told starting then, and not stopped.
+    fake({ FAKE_PLAYER: '' });
     const notProgram = rig();
+    notProgram.listener.react = heard => {
+      if ('failed' in heard) { notProgram.listener.react = undefined; notProgram.play([sfx(4)]); }
+    };
     notProgram.player.play(notProgram.view, fixture('basic.p8'), memory, [sfx(3)]);
+    const again = await started(notProgram.root);
     await notProgram.listener.stopped();
     const [, failure] = notProgram.listener.heard as [PlayerState, { failed: PlayerFailure }];
     assert.ok(failure.failed.kind === 'notStarted' && failure.failed.error.length > 0, JSON.stringify(failure));
-    assert.deepEqual(notProgram.listener.heard, [STARTING, failure, STOPPED]);
-    await emptied(notProgram.root);
-    await playsAgain(notProgram);
+    assert.deepEqual(notProgram.listener.heard, [STARTING, failure, STARTING, playing(), playing(note0(4)), STOPPED]);
+    await until('the folder of the failed start to go', () => fs.readdirSync(notProgram.root).length === 1 || undefined);
+    assert.deepEqual(fs.readdirSync(notProgram.root), [path.basename(again.folder)]);
 
     // A listener that throws when told stopped leaves neither the folder nor an unhandled rejection behind.
     const unhandled: unknown[] = [];
     const keep = (reason: unknown) => { unhandled.push(reason); };
     process.on('unhandledRejection', keep);
     try {
-      const throwing = rig({ launcher: () => { throw new Error('the launcher broke'); } }, new ThrowingListener());
+      const throwing = rig({ launcher: () => { throw new Error('the launcher broke'); } });
+      throwing.listener.react = heard => { if (isState(heard, 'stopped')) throw new Error('the view broke'); };
       throwing.play([sfx(3)]);
       await throwing.listener.stopped();
       assert.deepEqual(throwing.listener.heard, [STARTING, { failed: { kind: 'notStarted', error: 'the launcher broke' } }, STOPPED]);

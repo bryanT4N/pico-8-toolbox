@@ -118,11 +118,12 @@ export class Player {
     if (!this.disposed) this.views.set(view, listener);
   }
 
-  close(view: object): void {          // stops what the view plays; the last close ends PICO-8
-    if (!this.views.has(view)) return;
-    if (this.views.size === 1) this.end();
+  // The view goes before its play stops, so that its listener hears nothing more and cannot play again for a view that
+  // is gone, which after the last close would start a PICO-8 that nothing ends.
+  close(view: object): void {          // stops what the view plays, which hears nothing more; the last close ends PICO-8
+    if (!this.views.delete(view)) return;
+    if (this.views.size === 0) this.end();
     else this.stop(view);
-    this.views.delete(view);
   }
 
   play(view: object, pico8: string, memory: Uint8Array, items: readonly PlayItem[]): void {
@@ -142,10 +143,12 @@ export class Player {
     s.play = play;
     this.syncIdle();
     this.send(s.session, request);
-    if (before !== undefined && before.view !== view) this.say(before.view, STOPPED);
-    // A ready PICO-8 answers within a frame, so a spinner would only flicker (Call 10).
+    // The view that takes over is told first and the view that played last, so that a listener of the view that
+    // played can play again on hearing stopped and keep PICO-8. A ready PICO-8 answers within a frame, so a spinner
+    // would only flicker (Call 10).
     if (s.phase === 'ready') this.say(view, playingNothingYet());
     else if (before?.view !== view) this.say(view, { state: 'starting' });
+    if (before !== undefined && before.view !== view) this.sayStopped(before.view);
   }
 
   // PICO-8 stops what plays within a frame of a request that plays nothing (m3 §9.3), so the view is told at once.
@@ -159,16 +162,23 @@ export class Player {
   }
 
   // The extension's deactivate returns this promise: VS Code waits for it but not for disposables, and the folder can
-  // go only after PICO-8 has exited, so it would otherwise stay behind at every quit (Call 16).
-  dispose(): Promise<void> {   // settles when PICO-8 has exited and its folder is removed
+  // go only after PICO-8 has exited, so it would otherwise stay behind at every quit (Call 16). The views go first, so
+  // that no listener can throw out of dispose or play again and start a PICO-8 that nothing would end.
+  dispose(): Promise<void> {   // no view hears anything more; settles when PICO-8 has exited and its folder is removed
     this.disposed = true;
-    this.end();
     this.views.clear();
+    this.end();
     return Promise.all(this.removals).then(() => undefined);
   }
 
   private say(view: object, state: PlayerState): void {
     this.views.get(view)?.state(state);
+  }
+
+  // A listener told something earlier in the same change can have made this view start or play again, and then the
+  // view has been told so, and stopped would no longer be true.
+  private sayStopped(view: object): void {
+    if (this.state.phase === 'none' || this.state.play?.view !== view) this.say(view, STOPPED);
   }
 
   private newSession(program: string, first: Request): Session {
@@ -189,6 +199,8 @@ export class Player {
 
   // Every session ends here. The state is none, PICO-8 killed and the removal under way before any listener hears, so
   // a listener that plays again starts a new PICO-8, and one that throws can keep neither the old one nor its folder.
+  // The view that started or played, if it is still open, hears why if PICO-8 failed and then stopped, unless its
+  // listener played again on hearing why.
   private end(failure?: PlayerFailure): void {
     const s = this.state;
     if (s.phase === 'none') return;
@@ -202,7 +214,7 @@ export class Player {
     void removal.then(() => this.removals.delete(removal));
     if (play === undefined) return;
     if (failure !== undefined) this.views.get(play.view)?.failed(failure);
-    this.say(play.view, STOPPED);
+    this.sayStopped(play.view);
   }
 
   // The work may still be writing into the folder, and Windows keeps the working folder of a running program, so the
