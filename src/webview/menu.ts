@@ -3,17 +3,20 @@ import { clamp, element } from './dom';
 // A button that opens a menu of items: the shared-memory status item, and the songs that the Music tab's chips have no
 // room for. Opening the menu gives the focus to its checked item, or else its first, and the arrows move it from item to
 // item. Escape closes the menu and gives the focus back to the button without also clearing the tab's selection. The
-// menu closes when the focus leaves it and its button, which a click anywhere else does. A pick closes the menu and gives
-// the focus back to the button, then calls pick with the index of the item.
+// menu closes when the focus leaves it and its button, which a click anywhere else does. A pick closes the menu, then
+// calls pick with the index of the item. A pick with the mouse gives the focus to the content, as a click on a tab does
+// (Call 31), so that the keys act on what was picked; a pick from the keyboard gives it back to the button.
 export class PopupMenu {
   readonly element: HTMLElement;
   readonly menu = element('div', 'menu');
   private readonly button: HTMLButtonElement;
+  private readonly content: HTMLElement;
   private readonly pick: (index: number) => void;
   private items: HTMLButtonElement[] = [];
 
-  constructor(className: string, button: HTMLButtonElement, pick: (index: number) => void) {
+  constructor(className: string, button: HTMLButtonElement, content: HTMLElement, pick: (index: number) => void) {
     this.button = button;
+    this.content = content;
     this.pick = pick;
     button.setAttribute('aria-haspopup', 'menu');
     button.setAttribute('aria-expanded', 'false');
@@ -34,9 +37,10 @@ export class PopupMenu {
     this.items = [...items];
     this.items.forEach((item, index) => {
       item.tabIndex = -1;
-      item.addEventListener('click', () => {
+      item.addEventListener('click', event => {
         this.close();
-        this.button.focus();
+        if (event.detail > 0) this.content.focus({ preventScroll: true });
+        else this.button.focus();
         this.pick(index);
       });
     });

@@ -92,7 +92,7 @@ export function noticePanel(notice: NoticeView): HTMLElement {
 // or the word of a region taken from the code and a code icon, and its tooltip and accessible name give the whole
 // status. The description of Not set gives the region taken from the code, if any, whatever the setting, and while the
 // setting is Not set the setting gives it too.
-function sharedStatus(strings: WebviewStrings, pick: (shared: SharedRegion) => void) {
+function sharedStatus(strings: WebviewStrings, content: HTMLElement, pick: (shared: SharedRegion) => void) {
   const regionText: Record<SharedRegion, string> = { undecided: strings.sharedUndecided, sprites: strings.sharedSprites, map: strings.sharedMap };
   const choices: [SharedRegion, string, string][] = [
     ['undecided', strings.sharedUndecidedItem, strings.sharedUndecidedDesc],
@@ -138,7 +138,7 @@ function sharedStatus(strings: WebviewStrings, pick: (shared: SharedRegion) => v
     undecidedDescription.textContent = fromCode === undefined ? strings.sharedUndecidedDesc : format(strings.sharedUndecidedFromCode, regionText[fromCode]);
     choices.forEach(([region], index) => items[index].setAttribute('aria-checked', String(region === value.setting)));
   };
-  const status = new PopupMenu('status', button, index => {
+  const status = new PopupMenu('status', button, content, index => {
     const [region] = choices[index];
     show({ setting: region, fromCode });
     pick(region);
@@ -186,7 +186,7 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
   // Three lines of one height whatever they hold, so that the content keeps its size. Each line that can be cut keeps its
   // words in data-text, its tooltip once cut.
   const left = element('div', 'ileft');
-  const status = sharedStatus(strings, events.shared);
+  const status = sharedStatus(strings, content, events.shared);
   const line2 = element('div', 'iline l2');
   const line3 = element('div', 'iline l3');
   // Play and More have one size and one place in every state, so that Undo, which comes and goes left of them, moves

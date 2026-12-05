@@ -73,7 +73,7 @@ export class MusicTab {
     this.songs = element('div', 'songs', this.label);
     this.songs.setAttribute('role', 'group');
     this.songs.setAttribute('aria-labelledby', this.label.id);
-    this.more = new PopupMenu('more', this.moreChip, index => events.select({ kind: 'song', song: this.shown + index }));
+    this.more = new PopupMenu('more', this.moreChip, content, index => events.select({ kind: 'song', song: this.shown + index }));
     this.more.menu.setAttribute('aria-labelledby', this.label.id);
     // Ctrl+click on a pattern of a song adds the song or takes it out, and elsewhere selects the pattern. A right-click
     // on a pattern of a selected song keeps the selection, and elsewhere selects its pattern first (design 7.2, 7.3). A
