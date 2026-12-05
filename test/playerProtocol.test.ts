@@ -75,35 +75,39 @@ describe("the player's requests and lines", () => {
   });
 
   it('reads the lines that the player prints', () => {
-    assert.deepEqual(parseLine('INFO: ready'), { kind: 'ready' });
-    assert.deepEqual(parseLine('INFO: frame 7 9 -1 -1 3 12 -1 -1 0 4'),
+    assert.deepEqual(parseLine('ready'), { kind: 'ready' });
+    assert.deepEqual(parseLine('frame 7 9 -1 -1 3 12 -1 -1 0 4'),
       { kind: 'frame', seq: 7, channels: [{ sfx: 9, note: 12 }, { sfx: 3, note: 0 }], pattern: 4 });
-    assert.deepEqual(parseLine('INFO: frame 7 -1 -1 -1 -1 -1 -1 -1 -1 -1'), { kind: 'frame', seq: 7, channels: [], pattern: null });
-    assert.deepEqual(parseLine('INFO: end 7'), { kind: 'end', seq: 7 });
+    assert.deepEqual(parseLine('frame 7 -1 -1 -1 -1 -1 -1 -1 -1 -1'), { kind: 'frame', seq: 7, channels: [], pattern: null });
+    assert.deepEqual(parseLine('end 7'), { kind: 'end', seq: 7 });
   });
 
   it("takes no other line for one of the player's", () => {
     for (const line of [
       'RUNNING: player.p8',
-      'frame 7 9 -1 -1 3 12 -1 -1 0 4',
-      'INFO: frame 7 9',
-      'INFO: frame 7 9 -1 -1 3 12 -1 -1 0 x',
-      'INFO: frame 0 9 -1 -1 3 12 -1 -1 0 4',
-      'INFO: frame 7 64 -1 -1 3 12 -1 -1 0 4',
-      'INFO: frame 7 9 -1 -1 3 32 -1 -1 0 4',
-      'INFO: frame 7 9 -1 -1 3 12 -1 -1 0 64',
-      'INFO: end',
-      'INFO: end 256',
-      'INFO: ready 1',
-      ' INFO: ready',
+      'frame 7 9',
+      'frame 7 9 -1 -1 3 12 -1 -1 0 x',
+      'frame 0 9 -1 -1 3 12 -1 -1 0 4',
+      'frame 7 64 -1 -1 3 12 -1 -1 0 4',
+      'frame 7 9 -1 -1 3 32 -1 -1 0 4',
+      'frame 7 9 -1 -1 3 12 -1 -1 0 64',
+      'end',
+      'end 256',
+      'ready 1',
+      ' ready',
     ]) assert.equal(parseLine(line), undefined, line);
+  });
+
+  it('takes no line of printh, which comes with INFO: before it, for one of the player\'s', () => {
+    for (const line of ['INFO: ready', 'INFO: end 3', 'INFO: frame 1 3 -1 -1 -1 0 -1 -1 -1 -1'])
+      assert.equal(parseLine(line), undefined, line);
   });
 
   it('splits output into lines across chunks, with either line end', () => {
     const splitter = new LineSplitter();
-    assert.deepEqual(splitter.push('INFO: re'), []);
-    assert.deepEqual(splitter.push('ady\r\nINFO: end 3\nINF'), ['INFO: ready', 'INFO: end 3']);
-    assert.deepEqual(splitter.push('O: end 4\n'), ['INFO: end 4']);
+    assert.deepEqual(splitter.push('re'), []);
+    assert.deepEqual(splitter.push('ady\r\nend 3\nen'), ['ready', 'end 3']);
+    assert.deepEqual(splitter.push('d 4\n'), ['end 4']);
   });
 
   it('gives the player as a cart in lower-case ASCII that reads the request beside it', () => {

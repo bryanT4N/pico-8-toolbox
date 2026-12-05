@@ -13,6 +13,7 @@ interface Fengari {
     lua_pcall(L: LuaState, args: number, results: number, handler: number): number;
     lua_pushinteger(L: LuaState, n: number): void;
     lua_pushboolean(L: LuaState, b: boolean): void;
+    lua_pushstring(L: LuaState, s: Uint8Array): void;
     lua_tojsstring(L: LuaState, index: number): string | null;
     lua_gettop(L: LuaState): number;
     lua_settop(L: LuaState, index: number): void;
@@ -22,6 +23,8 @@ interface Fengari {
     luaL_newstate(): LuaState;
     luaL_loadstring(L: LuaState, source: Uint8Array): number;
     luaL_checkinteger(L: LuaState, arg: number): number;
+    luaL_checkstring(L: LuaState, arg: number): Uint8Array;
+    luaL_checkstack(L: LuaState, space: number, message: Uint8Array | null): void;
   };
   lualib: { luaL_openlibs(L: LuaState): void };
   to_luastring(text: string): Uint8Array;
@@ -46,11 +49,15 @@ function luaOf(cart: string): string {
 }
 
 // The player cart run frame by frame in fengari, with the functions of PICO-8 that it calls supplied here: reload reads
-// the request file as the host last wrote it, peek reads the memory, stat reads the channels the test gives for the frame, and sfx,
-// music and printh are recorded.
+// the request file as the host last wrote it, peek reads the memory and poke writes it, chr and ord turn codes into
+// text and back, stat reads the channels the test gives for the frame, sfx and music are recorded, and so is each line
+// that serial writes to stdout. A call that PICO-8 would not answer here is a problem, as is a write to stdout that is
+// not one line, and so is printh, whose lines on Windows reach the host only where the process that started PICO-8
+// has a console (m3 §10).
 export class PlayerCartRun {
   private readonly L = lauxlib.luaL_newstate();
-  private readonly memory = new Uint8Array(0x8000);
+  // PICO-8's memory as the cart has left it, which a test may read.
+  readonly memory = new Uint8Array(0x8000);
   // The request file as PICO-8 loads it, all zero before the host writes a request: no request, number 0.
   private file: Uint8Array = new Uint8Array(MEMORY_SIZE);
   private channels: Channels = {};
@@ -75,6 +82,43 @@ export class PlayerCartRun {
       lua.lua_pushinteger(L, this.memory[lauxlib.luaL_checkinteger(L, 1)]);
       return 1;
     });
+    define('poke', L => {
+      const address = lauxlib.luaL_checkinteger(L, 1);
+      for (let arg = 2; arg <= lua.lua_gettop(L); arg++) this.memory[address + arg - 2] = lauxlib.luaL_checkinteger(L, arg);
+      return 0;
+    });
+    define('chr', L => {
+      lua.lua_pushstring(L, Uint8Array.of(lauxlib.luaL_checkinteger(L, 1)));
+      return 1;
+    });
+    // ord(s, i, n) gives the codes of n characters from the 1-based i.
+    define('ord', L => {
+      const text = lauxlib.luaL_checkstring(L, 1);
+      const [from, count] = [2, 3].map(arg => lauxlib.luaL_checkinteger(L, arg));
+      if (from < 1 || count < 0 || from - 1 + count > text.length) {
+        this.problems.push(`ord(${JSON.stringify(String.fromCharCode(...text))}, ${from}, ${count}), which reaches outside the text`);
+        return 0;
+      }
+      lauxlib.luaL_checkstack(L, count, null);
+      for (const code of text.subarray(from - 1, from - 1 + count)) lua.lua_pushinteger(L, code);
+      return count;
+    });
+    // serial(0x805, address, length) writes the bytes at address to stdout. Each write is to be one line, which ends
+    // with its only line feed.
+    define('serial', L => {
+      const [channel, address, length] = [1, 2, 3].map(arg => lauxlib.luaL_checkinteger(L, arg));
+      if (channel !== 0x805) {
+        this.problems.push(`serial(0x${channel.toString(16)})`);
+        return 0;
+      }
+      const text = String.fromCharCode(...this.memory.subarray(address, address + length));
+      if (text.length !== length || !text.endsWith('\n') || text.indexOf('\n') !== length - 1) {
+        this.problems.push(`serial of ${JSON.stringify(text)}, which is not one line`);
+      } else {
+        this.done.push(text.slice(0, -1));
+      }
+      return 0;
+    });
     define('stat', L => {
       const n = lauxlib.luaL_checkinteger(L, 1), { sfx = [], notes = [], pattern = -1, music = false } = this.channels;
       if (n === 57) lua.lua_pushboolean(L, music);
@@ -92,7 +136,7 @@ export class PlayerCartRun {
       });
     }
     define('printh', L => {
-      this.done.push(lua.lua_tojsstring(L, 1) ?? 'nil');
+      this.problems.push(`printh(${JSON.stringify(lua.lua_tojsstring(L, 1))})`);
       return 0;
     });
     this.call(lauxlib.luaL_loadstring(L, to_luastring(luaOf(cart))), 'the cart does not load');
@@ -113,7 +157,7 @@ export class PlayerCartRun {
     this.done = [];
     lua.lua_getglobal(this.L, to_luastring('_update'));
     this.call(lua.lua_pcall(this.L, 0, 0, 0), '_update failed');
-    if (this.problems.length > 0) throw new Error(`The cart made calls that PICO-8 would not answer: ${this.problems.join(', ')}`);
+    if (this.problems.length > 0) throw new Error(`The cart made calls that the player must not make: ${this.problems.join(', ')}`);
     return this.done;
   }
 

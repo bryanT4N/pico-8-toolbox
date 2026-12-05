@@ -255,7 +255,7 @@ PICO-8 本身没有歌曲编号：`music(n)` 从模式 n 开始播放。音乐�
 
 PICO-8 运行时使用一个专用的主文件夹，因此以默认的设置和音量播放，用户的 PICO-8 文件夹及其中的设置保持不变。PICO-8 Toolbox 将该主文件夹创建在一个名称以 `pico-8-toolbox-player-` 开头的文件夹中。后者位于临时文件夹中；在 Windows 上，临时文件夹的路径含有非 ASCII 字符时，它位于 Windows 的临时文件夹 `%SystemRoot%\Temp` 中。PICO-8 结束后，PICO-8 Toolbox 将其删除；扩展宿主被强制结束，或其中有文件无法删除时，它留在原处。
 
-在 Windows 上，PICO-8 运行在一个专用的桌面上，Windows 从不显示该桌面，因此不会打开窗口，焦点保持在 VS Code 中。PICO-8 由 Windows PowerShell 在该桌面上启动。无法在该桌面上启动 PICO-8 时（例如策略不允许运行 PowerShell），PICO-8 Toolbox 改为直接启动 PICO-8，并传入使其在自身的小窗口中运行的参数，与在 macOS 和 Linux 上相同；原因写入“输出”面板的 PICO-8 Toolbox 通道。直接启动 PICO-8 的方式在所有平台上均未经测试。
+在 Windows 上，PICO-8 运行在一个专用的桌面上，Windows 从不显示该桌面，因此不会打开窗口，焦点保持在 VS Code 中。PICO-8 由 Windows PowerShell 在该桌面上启动。无法在该桌面上启动 PICO-8 时（例如策略不允许运行 PowerShell），PICO-8 Toolbox 改为直接启动 PICO-8，与在 macOS 和 Linux 上相同；原因写入“输出”面板的 PICO-8 Toolbox 通道。直接启动时，PICO-8 在桌面上显示其自身的小窗口。
 
 同一时间只有一个卡带视图播放。在另一个视图中播放时，前一个视图的声音停止，其按钮恢复显示“播放”。被隐藏的视图继续播放，被关闭的视图停止其播放的声音。
 

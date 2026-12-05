@@ -369,7 +369,7 @@ describe('the player', function () {
     // From here a rename returns once PICO-8 has taken the request and printed its first frame, so the frame of A
     // reaches the player while C waits and has no number yet.
     renames.after = request => until(`PICO-8 to play request ${request.seq}`, () =>
-      seenIn(folder)?.some(r => r.seq === request.seq) && lines.some(line => line.startsWith(`INFO: frame ${request.seq} `)) || undefined);
+      seenIn(folder)?.some(r => r.seq === request.seq) && lines.some(line => line.startsWith(`frame ${request.seq} `)) || undefined);
     const from = listener.heard.length;
     play([sfx(2)]);
     play([sfx(3)]);
@@ -394,8 +394,8 @@ describe('the player', function () {
     await listener.told(playing(note0(4)), from);
     // The fake prints the late lines of the first request before the frame of the second on the same stream, so they
     // reached the player before the frame the view was told of.
-    assert.equal(lines.filter(line => line === 'INFO: frame 1 3 -1 -1 -1 0 -1 -1 -1 -1').length, 2);
-    assert.equal(lines.filter(line => line === 'INFO: end 1').length, 2);
+    assert.equal(lines.filter(line => line === 'frame 1 3 -1 -1 -1 0 -1 -1 -1 -1').length, 2);
+    assert.equal(lines.filter(line => line === 'end 1').length, 2);
     assert.deepEqual(listener.heard.slice(from), [playing(), playing(note0(4))]);
   });
 
