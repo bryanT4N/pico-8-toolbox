@@ -57,9 +57,10 @@ function cartOf(text: string): LoadedCart {
 
 const cartMemory = (text: string) => (cartOf(text) as { cart: { memory: Uint8Array } }).cart.memory;
 
-// The views of one window, which share the player.
+// The views of one window, which share the player, and what they wrote to the log channel as errors.
 function world() {
   const player = new FakePlayer();
+  const logged: unknown[][] = [];
   const deps: CartViewDeps = {
     extensionUri: stubUri('/extension') as unknown as vscode.Uri,
     panels: new CartPanels(),
@@ -69,8 +70,9 @@ function world() {
     clipboard: new SoundClipboard(),
     notice: new ReloadNotice(memento().state),
     player,
+    log: { error: (...args: unknown[]) => { logged.push(args); } },
   };
-  return { deps, player };
+  return { deps, player, logged };
 }
 
 type World = ReturnType<typeof world>;

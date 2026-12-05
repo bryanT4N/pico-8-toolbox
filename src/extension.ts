@@ -25,13 +25,18 @@ export function activate(context: vscode.ExtensionContext): void {
   const clipboard = new SoundClipboard();
   // The notice's Don't Show Again holds for every workspace (design 6.2).
   const notice = new ReloadNotice(context.globalState);
+  // The lines that a person may look for go to a channel of the Output panel, which the README names. The name is that
+  // of the product and is not translated.
+  const log = vscode.window.createOutputChannel('PICO-8 Toolbox', { log: true });
   player = new Player({
     helper: vscode.Uri.joinPath(context.extensionUri, 'media', 'hidden-desktop.ps1').fsPath,
-    // A person whose PICO-8 shows a window can be told why from the extension host's log (Call 6).
-    onVisible: reason => console.warn('PICO-8 Toolbox: the hidden desktop could not be made, so PICO-8 is started in a window of its own:', reason),
+    // The reason can be that the desktop could not be made or that the program could not be started on it, so the line
+    // names neither (Call 6).
+    onVisible: reason => log.warn(`PICO-8 could not be started on a hidden desktop, so it is started directly: ${reason}`),
   });
-  const deps: CartViewDeps = { extensionUri: context.extensionUri, panels, shared, recent, actions, clipboard, notice, player };
+  const deps: CartViewDeps = { extensionUri: context.extensionUri, panels, shared, recent, actions, clipboard, notice, player, log };
   context.subscriptions.push(
+    log,
     panels,
     shared,
     clipboard,

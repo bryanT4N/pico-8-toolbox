@@ -26,6 +26,8 @@ const KEY = 'pico-8-toolbox.sharedRegion:' + uri.toString();
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const cartLoad = async () => ({ kind: 'cart' as const, cart: basicCart() });
 const noActions: CartViewDeps['actions'] = { run: async () => undefined, locate: async () => undefined };
+// No view of these tests is expected to log an error.
+const noLog: CartViewDeps['log'] = { error: (...args: unknown[]) => assert.fail(`logged: ${args.map(String).join(' ')}`) };
 
 // Opens a cart view on a panel that records what the host posts and how often it is revealed, and sends ready from the
 // webview unless told not to. The view is of basic.p8, or of basic.p8.png when the format says so.
@@ -61,6 +63,7 @@ function open(load: CartSource['load'], state: vscode.Memento, options: OpenOpti
     clipboard: new SoundClipboard(),
     notice: new ReloadNotice(memento().state),
     player: new FakePlayer(),
+    log: noLog,
   };
   const format = options.format ?? 'p8';
   const source: CartSource = { uri: format === 'p8' ? uri : imageUri, format, load, onDidChange: changed.event };

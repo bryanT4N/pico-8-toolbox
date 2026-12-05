@@ -119,6 +119,9 @@ async function waitFor<T>(find: () => T | undefined, ms = 3000): Promise<T> {
   }
 }
 
+// What the views wrote to the log channel as errors, each with its arguments.
+let logged: unknown[][] = [];
+
 // The views of one window, which share the panels, the clipboard and the reload notice.
 function world() {
   const { stored, state } = memento();
@@ -131,6 +134,7 @@ function world() {
     clipboard: new SoundClipboard(),
     notice: new ReloadNotice(state),
     player: new FakePlayer(),
+    log: { error: (...args: unknown[]) => { logged.push(args); } },
   };
   return { deps, stored, state };
 }
@@ -204,16 +208,8 @@ describe('the sound tools in the host', () => {
   afterEach(resetHost);
   // An operation that fails unexpectedly is logged and changes nothing, so every test that sees nothing happen must also
   // see nothing logged; the one test that makes an operation fail empties the log itself.
-  let logged: unknown[][] = [];
-  const consoleError = console.error;
-  beforeEach(() => {
-    logged = [];
-    console.error = (...args: unknown[]) => { logged.push(args); };
-  });
-  afterEach(() => {
-    console.error = consoleError;
-    assert.deepStrictEqual(logged.map(args => args.map(String).join(' ')), []);
-  });
+  beforeEach(() => { logged = []; });
+  afterEach(() => { assert.deepStrictEqual(logged.map(args => args.map(String).join(' ')), []); });
 
   it('copies a song in one view and pastes it in another, as one edit of the target\'s rows that Undo reverses', async () => {
     const { deps } = world();
@@ -930,7 +926,8 @@ describe('the sound tools in the host', () => {
     await b.act({ type: 'clearSfx', sfx: [9] });
     const refused = lastResult(b.posted)!;
     assert.deepStrictEqual([lines(refused), refused.outcome, refused.tab], [['Can\'t change the cart: an unexpected error occurred', '', ''], 'refused', 'sfx']);
-    assert.deepStrictEqual([logged.length, String(logged[0][1]), host.workspaceEdits.length, b.document.getText()], [1, 'Error: no dialog', 0, text]);
+    assert.deepStrictEqual([logged.map(args => args.map(String)), host.workspaceEdits.length, b.document.getText()],
+      [[['A sound operation failed:', 'Error: no dialog']], 0, text]);
     logged = [];
   });
 

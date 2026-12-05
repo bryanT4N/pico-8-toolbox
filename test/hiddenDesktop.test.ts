@@ -54,9 +54,9 @@ describe('the hidden desktop', function () {
     return folder;
   }
 
-  function start(spec: LaunchSpec) {
+  function start(spec: LaunchSpec, use = launcher) {
     const heard: Heard = { lines: [], exits: 0, failed: [], unavailable: [] };
-    const launch = launcher(spec, {
+    const launch = use(spec, {
       line: text => { heard.lines.push(text); },
       exit: () => { heard.exits++; },
       failed: error => { heard.failed.push(error); },
@@ -147,6 +147,18 @@ describe('the hidden desktop', function () {
     // Nothing more is told once the helper has ended.
     await delay(100);
     assert.deepEqual(heard, { lines: [], exits: 0, failed: [], unavailable: ['CreateProcess error 2'] });
+  });
+
+  windows('gives the last line of the helper\'s error output as the reason where it ends without a PLAYER line', async () => {
+    // PowerShell itself refuses a script file that does not exist, on its error output, as it refuses one that a policy
+    // does not let run.
+    const folder = newFolder();
+    const missing = path.join(folder, 'no-such-helper.ps1');
+    const { launch, heard } = start({ program: process.execPath, args: [FAKE_PLAYER], cwd: folder }, hiddenLauncher(missing));
+    await until('the launch to end', () => over(heard) || undefined, HELPER_MS);
+    await until(`helper ${launch.helperPid} to end`, () => !alive(launch.helperPid!) || undefined, 3000);
+    assert.deepEqual({ lines: heard.lines, exits: heard.exits, failed: heard.failed, reasons: heard.unavailable.length }, { lines: [], exits: 0, failed: [], reasons: 1 });
+    assert.ok(heard.unavailable[0].includes(path.basename(missing)), heard.unavailable[0]);
   });
 
   windows('ends a program that has a window on the user\'s desktop', async () => {

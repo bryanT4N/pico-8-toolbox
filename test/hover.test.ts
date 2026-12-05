@@ -9,6 +9,8 @@ import { showInCartView } from '../src/commands/showInCartView';
 import { activate, deactivate } from '../src/extension';
 import { CartHoverProvider, HOVER_SELECTOR } from '../src/hover/hoverProvider';
 import { sfxPng, spritePng } from '../src/hover/preview';
+import type { PlayerOptions } from '../src/pico8/player';
+import type { CartViewDeps } from '../src/view/cartView';
 import { CartPanels } from '../src/view/panels';
 import { HostMessage, RevealTarget } from '../src/view/protocol';
 import { RecentCarts } from '../src/view/recent';
@@ -426,6 +428,25 @@ describe('activation', () => {
     await host.commands.get(SHOW)!('file:///carts/basic.p8', { tab: 'music', selection: { kind: 'pattern', pattern: 4 } });
     assert.deepEqual(host.executed.map(([command, uri]) => [command, String(uri)]), [['vscode.openWith', 'file:///carts/basic.p8']]);
     // The player that activate made, which started nothing, ends at once.
+    await deactivate();
+  });
+
+  it('writes why PICO-8 is started directly, and why a sound operation failed, to the log channel PICO-8 Toolbox, disposed with the extension', async () => {
+    const context = { subscriptions: [] as { dispose(): void }[], workspaceState: memento(), extensionUri: stubUri('/extension') };
+    activate(context as unknown as vscode.ExtensionContext);
+    assert.deepEqual(host.outputChannels.map(channel => [channel.name, channel.options]), [['PICO-8 Toolbox', { log: true }]]);
+    const [channel] = host.outputChannels;
+    // What the cart views are given, and the options of the player that activate made.
+    const { deps } = host.customEditorProviders[0] as { deps: CartViewDeps };
+    const { options } = deps.player as unknown as { options: PlayerOptions };
+    options.onVisible?.('CreateProcess error 2');
+    const failure = new Error('disk gone');
+    deps.log.error('A sound operation failed:', failure);
+    assert.deepEqual(channel.lines, [
+      ['warn', 'PICO-8 could not be started on a hidden desktop, so it is started directly: CreateProcess error 2'],
+      ['error', 'A sound operation failed:', failure]]);
+    for (const subscription of context.subscriptions) subscription.dispose();
+    assert.equal(channel.disposed, true);
     await deactivate();
   });
 });

@@ -14,7 +14,7 @@ export interface LaunchEvents {
   line(text: string): void;
   exit(): void;                       // the program ended after it started
   failed(error: string): void;        // the program could not be started
-  unavailable(reason: string): void;  // the hidden desktop could not be made; nothing was started
+  unavailable(reason: string): void;  // the program could not be started on a hidden desktop; nothing was started
 }
 // A launcher tells its events only after it has returned, so that the player holds the launch when it hears of it.
 export type Launcher = (spec: LaunchSpec, events: LaunchEvents) => { kill(): void };
@@ -22,7 +22,9 @@ export type Launcher = (spec: LaunchSpec, events: LaunchEvents) => { kill(): voi
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 // PICO-8 prints RUNNING: on stdout and the lines of printh on stderr (m3 §1), so both are read. An SDL program such
-// as PICO-8 takes SIGTERM as a quit request, which a hung one never reads.
+// as PICO-8 takes SIGTERM as a quit request, which a hung one never reads. windowsHide hides the console window that
+// Windows would otherwise create for the program (Node's documentation of child_process.spawn); what it does to
+// PICO-8's own window has not been observed.
 export const directLauncher: Launcher = (spec, events) => {
   let child: ChildProcessWithoutNullStreams;
   try {
@@ -60,7 +62,7 @@ export interface PlayerOptions {
   args?: readonly string[];           // before PICO-8's own: the fake's script in tests, -volume 0 in probes
   helper?: string;                    // media/hidden-desktop.ps1; used on win32
   allowVisible?: boolean;             // default true (Call 6)
-  onVisible?: (reason: string) => void;   // why the hidden desktop could not be made, told just before PICO-8 is started in its own window instead
+  onVisible?: (reason: string) => void;   // why PICO-8 could not be started on a hidden desktop, told just before it is started directly instead
   launcher?: Launcher;                // instead of the platform's
   tempRoot?: string; platform?: NodeJS.Platform;
   idleMs?: number; startTimeoutMs?: number;                    // 600000 and 30000
@@ -345,10 +347,11 @@ export class Player {
           if (this.isCurrent(session)) this.end(this.state.phase === 'starting' ? { kind: 'exitedEarly' } : undefined);
         },
         failed: notStarted,
-        // A launcher that could not make the hidden desktop started nothing, so the direct start that may follow is
-        // the session's launch from then on, and the only one whose exit counts. Started that way, PICO-8 shows its small
-        // window, which a player made with allowVisible false never allows (Call 6, design 11.13). The reason goes to
-        // onVisible just before that start, so that a person who sees the window can be told why.
+        // A launcher that could not start the program on a hidden desktop started nothing, so the direct start that may
+        // follow is the session's launch from then on, and the only one whose exit counts. Started that way, PICO-8 is
+        // given the arguments of a small window of its own (Call 6, design 11.13); what PICO-8 shows when started
+        // directly has not been observed on any platform. A player made with allowVisible false never falls back to it.
+        // The reason goes to onVisible just before that start, so that a person who sees a window can be told why.
         unavailable: reason => {
           if (this.isCurrent(session) && this.options.allowVisible !== false) {
             this.options.onVisible?.(reason);

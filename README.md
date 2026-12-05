@@ -255,7 +255,7 @@ The first play starts PICO-8, which takes about six seconds. Meanwhile Play show
 
 PICO-8 runs with a home folder of its own in the temporary folder, which PICO-8 Toolbox removes once PICO-8 has ended; where the extension host is ended by force, or a file in the folder cannot be deleted, the folder stays there, with a name that begins with `pico-8-toolbox-player-`. PICO-8 therefore plays with its default settings and volume, and leaves the PICO-8 folder of the user and its settings as they are.
 
-On Windows, PICO-8 runs on a desktop of its own that Windows never shows, so no window opens and the focus stays in VS Code. Windows PowerShell starts it there. Where that desktop cannot be made, for example where a policy does not let PowerShell run, PICO-8 opens in a small window of its own, and the reason is written to the log of the extension host. On macOS and Linux, PICO-8 opens in a small window of its own, and playing there is untested.
+On Windows, PICO-8 runs on a desktop of its own that Windows never shows, so no window opens and the focus stays in VS Code. Windows PowerShell starts it there. Where PICO-8 cannot be started there, for example where a policy does not let PowerShell run, PICO-8 Toolbox starts PICO-8 directly, as it does on macOS and Linux, with the arguments for a small window of its own, and writes the reason to the PICO-8 Toolbox channel of the Output panel. Starting PICO-8 directly is untested on every platform.
 
 One cart view plays at a time. A play in another view stops the sound of the first, whose button shows Play again. A view that is hidden plays on, and a view that closes stops what it plays.
 

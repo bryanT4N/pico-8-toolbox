@@ -1,6 +1,5 @@
-import { ChildProcessByStdio, spawn } from 'child_process';
+import { ChildProcessWithoutNullStreams, spawn } from 'child_process';
 import * as path from 'path';
-import type { Readable, Writable } from 'stream';
 import type { LaunchEvents, LaunchSpec } from './player';
 import { LineSplitter } from './playerProtocol';
 
@@ -36,10 +35,9 @@ export function hiddenLauncher(helper: string): (spec: LaunchSpec, events: Launc
       events.unavailable(reason);
     };
 
-    let child: ChildProcessByStdio<Writable, Readable, null>;
+    let child: ChildProcessWithoutNullStreams;
     try {
-      child = spawn(POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', helper],
-        { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+      child = spawn(POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', helper], { windowsHide: true });
     } catch (error) {
       // The event comes after the launch is returned, as directLauncher's does.
       process.nextTick(() => unavailable(error instanceof Error ? error.message : String(error)));
@@ -65,13 +63,21 @@ export function hiddenLauncher(helper: string): (spec: LaunchSpec, events: Launc
     const splitter = new LineSplitter();
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => { for (const line of splitter.push(chunk)) heard(line); });
+    // PowerShell writes why it did not run the helper to its error output, as for a script that a policy does not let
+    // run, and the helper then prints no PLAYER line; the last line written there is kept as the reason.
+    let lastError: string | undefined;
+    const errors = new LineSplitter();
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (chunk: string) => {
+      for (const line of errors.push(chunk)) if (line.trim() !== '') lastError = line.trim();
+    });
     // A helper that could not be started has no pid; one that started emits error only when a kill fails.
     child.on('error', error => { if (child.pid === undefined) unavailable(error.message); });
     // close comes after the output has ended, so every line is passed on before exit. The helper prints PLAYER failed
     // just before it exits, and is waited for so that nothing of it is left when the player starts PICO-8 otherwise.
     child.on('close', code => {
       if (phase.kind === 'opening') {
-        unavailable(phase.failure ?? `the helper exited with code ${code}`);
+        unavailable(phase.failure ?? lastError ?? `the helper exited with code ${code}`);
       } else if (phase.kind === 'started') {
         phase = { kind: 'over' };
         events.exit();

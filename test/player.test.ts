@@ -682,7 +682,7 @@ describe('the player', function () {
     assert.deepEqual(linux.listener.heard, [STARTING, playing(), playing(note0(3)), STOPPED]);
   });
 
-  it('starts PICO-8 in a window of its own where the hidden desktop cannot be made, unless the player is told not to', async () => {
+  it('starts PICO-8 directly where it cannot be started on the hidden desktop, unless the player is told not to', async () => {
     // What the hidden desktop's launcher tells where Add-Type is refused: it starts nothing.
     const noDesktop: Launcher = (_spec, events) => {
       process.nextTick(() => events.unavailable('add-type'));
@@ -729,12 +729,12 @@ describe('the player', function () {
     assert.deepEqual(ranWhenFailedOnWin32, []);
     await emptied(win32.root);
 
-    // A player that may show PICO-8's window but never tries the hidden desktop has no fallback to tell.
+    // A player that may start PICO-8 directly but never tries the hidden desktop has no fallback to tell.
     const direct = rig({ platform: 'linux', helper: repoFile('media', 'no-such-helper.ps1'), onVisible: onVisible('direct') });
     direct.play([sfx(3)]);
     await started(direct.root);
     await direct.listener.stopped();
-    // Only the fallback to PICO-8's own window is told, once, with the reason the launcher gave.
+    // Only the fallback to the direct start is told, once, with the reason the launcher gave.
     assert.deepEqual(told, { visible: ['add-type'], hiddenOnly: [], linux: [], win32: [], direct: [] });
   });
 });

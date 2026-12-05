@@ -58,6 +58,8 @@ export interface CartViewDeps {
   clipboard: SoundClipboard;
   notice: ReloadNotice;
   player: AuditionPlayer;
+  // The PICO-8 Toolbox channel of the Output panel, where a failure that no operation expects is written.
+  log: Pick<vscode.LogOutputChannel, 'error'>;
 }
 
 // Shows the text of a .p8 in the group that has it open, else beside, with the selection in the middle of the view. A
