@@ -674,13 +674,16 @@ describe('the player', function () {
       process.nextTick(() => events.unavailable('add-type'));
       return { kill: () => undefined };
     };
-    const visible = rig({ launcher: noDesktop });
+    // What each player's onVisible was told, by the name of the case.
+    const told: Record<string, string[]> = { visible: [], hiddenOnly: [], linux: [], win32: [], direct: [] };
+    const onVisible = (name: string) => (reason: string) => { told[name].push(reason); };
+    const visible = rig({ launcher: noDesktop, onVisible: onVisible('visible') });
     visible.play([sfx(3)]);
     await started(visible.root);
     await visible.listener.stopped();
     assert.deepEqual(visible.listener.heard, [STARTING, playing(), playing(note0(3)), STOPPED]);
 
-    const hiddenOnly = rig({ launcher: noDesktop, allowVisible: false });
+    const hiddenOnly = rig({ launcher: noDesktop, allowVisible: false, onVisible: onVisible('hiddenOnly') });
     // The folder is still there when the view hears why, since it goes only after the work has stopped.
     let ranWhenFailed: string[] | undefined;
     hiddenOnly.listener.react = heard => {
@@ -693,14 +696,14 @@ describe('the player', function () {
     await emptied(hiddenOnly.root);
 
     // A helper that does not exist would fail, and with allowVisible false nothing would start in its place.
-    const linux = rig({ platform: 'linux', allowVisible: false, helper: repoFile('media', 'no-such-helper.ps1') });
+    const linux = rig({ platform: 'linux', allowVisible: false, helper: repoFile('media', 'no-such-helper.ps1'), onVisible: onVisible('linux') });
     linux.play([sfx(3)]);
     await started(linux.root);
     await linux.listener.stopped();
     assert.deepEqual(linux.listener.heard, [STARTING, playing(), playing(note0(3)), STOPPED]);
 
     // On Windows the same options take the hidden desktop's launcher, whose helper cannot run, so nothing starts.
-    const win32 = rig({ platform: 'win32', allowVisible: false, helper: repoFile('media', 'no-such-helper.ps1') });
+    const win32 = rig({ platform: 'win32', allowVisible: false, helper: repoFile('media', 'no-such-helper.ps1'), onVisible: onVisible('win32') });
     let ranWhenFailedOnWin32: string[] | undefined;
     win32.listener.react = heard => {
       if ('failed' in heard) ranWhenFailedOnWin32 = walk(win32.root)?.filter(name => path.basename(name) === 'ran.json');
@@ -711,5 +714,13 @@ describe('the player', function () {
     assert.equal(failure?.failed.kind, 'notStarted', JSON.stringify(win32.listener.heard));
     assert.deepEqual(ranWhenFailedOnWin32, []);
     await emptied(win32.root);
+
+    // A player that may show PICO-8's window but never tries the hidden desktop has no fallback to tell.
+    const direct = rig({ platform: 'linux', helper: repoFile('media', 'no-such-helper.ps1'), onVisible: onVisible('direct') });
+    direct.play([sfx(3)]);
+    await started(direct.root);
+    await direct.listener.stopped();
+    // Only the fallback to PICO-8's own window is told, once, with the reason the launcher gave.
+    assert.deepEqual(told, { visible: ['add-type'], hiddenOnly: [], linux: [], win32: [], direct: [] });
   });
 });

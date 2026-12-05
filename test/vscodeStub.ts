@@ -192,7 +192,8 @@ export const host = {
   activeTab: undefined as unknown,
   // The answer of a quick pick: an item, or the items picked of one with canPickMany.
   pick: (items: readonly unknown[], options?: unknown): unknown => undefined,
-  answer: (message: string, items: readonly string[]): string | undefined => undefined,
+  // An answer can wait, as a message that the person leaves open does.
+  answer: (message: string, items: readonly string[]): string | undefined | Promise<string | undefined> => undefined,
   openDialog: (options: unknown): unknown => undefined,
   saveDialog: (options: unknown): unknown => undefined,
   settings: new Map<string, unknown>(),

@@ -60,6 +60,7 @@ export interface PlayerOptions {
   args?: readonly string[];           // before PICO-8's own: the fake's script in tests, -volume 0 in probes
   helper?: string;                    // media/hidden-desktop.ps1; used on win32
   allowVisible?: boolean;             // default true (Call 6)
+  onVisible?: (reason: string) => void;   // why the hidden desktop could not be made, told when PICO-8 then starts in its own window
   launcher?: Launcher;                // instead of the platform's
   tempRoot?: string; platform?: NodeJS.Platform;
   idleMs?: number; startTimeoutMs?: number;                    // 600000 and 30000
@@ -346,10 +347,15 @@ export class Player {
         failed: notStarted,
         // A launcher that could not make the hidden desktop started nothing, so the direct start that may follow is
         // the session's launch from then on, and the only one whose exit counts. PICO-8 then shows its small window,
-        // which a player made with allowVisible false never allows (Call 6, design 11.13).
+        // which a player made with allowVisible false never allows (Call 6, design 11.13). The reason goes to
+        // onVisible, so that a person who sees the window can be told why.
         unavailable: reason => {
-          if (this.isCurrent(session) && this.options.allowVisible !== false) this.launchWith(session, spec, directLauncher);
-          else notStarted(reason);
+          if (this.isCurrent(session) && this.options.allowVisible !== false) {
+            this.options.onVisible?.(reason);
+            this.launchWith(session, spec, directLauncher);
+          } else {
+            notStarted(reason);
+          }
         },
       });
     } catch (error) {

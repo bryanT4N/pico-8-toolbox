@@ -18,14 +18,14 @@ import { RecentCarts } from '../src/view/recent';
 import { ReloadNotice } from '../src/view/reloadNotice';
 import { SharedRegionStore } from '../src/view/sharedRegion';
 import { SoundClipboard } from '../src/view/soundClipboard';
-import { basicCart, cartText, codeOf, delay, fixture, lsApi } from './helpers';
+import { basicCart, cartText, codeOf, delay, FakePlayer, fixture, lsApi } from './helpers';
 
 const uri = stubUri('/carts/basic.p8') as unknown as vscode.Uri;
 const imageUri = stubUri('/carts/basic.p8.png') as unknown as vscode.Uri;
 const KEY = 'pico-8-toolbox.sharedRegion:' + uri.toString();
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const cartLoad = async () => ({ kind: 'cart' as const, cart: basicCart() });
-const noActions: CartViewDeps['actions'] = { run: async () => undefined };
+const noActions: CartViewDeps['actions'] = { run: async () => undefined, locate: async () => undefined };
 
 // Opens a cart view on a panel that records what the host posts and how often it is revealed, and sends ready from the
 // webview unless told not to. The view is of basic.p8, or of basic.p8.png when the format says so.
@@ -60,6 +60,7 @@ function open(load: CartSource['load'], state: vscode.Memento, options: OpenOpti
     actions: options.actions ?? noActions,
     clipboard: new SoundClipboard(),
     notice: new ReloadNotice(memento().state),
+    player: new FakePlayer(),
   };
   const format = options.format ?? 'p8';
   const source: CartSource = { uri: format === 'p8' ? uri : imageUri, format, load, onDidChange: changed.event };
@@ -140,7 +141,7 @@ describe('cart view host', () => {
   it('ignores every message that neither the view nor its sound tools send', async () => {
     const { stored, state } = memento();
     const runs: unknown[] = [];
-    const { posted, receive } = open(cartLoad, state, { actions: { run: async cart => { runs.push(cart); } } });
+    const { posted, receive } = open(cartLoad, state, { actions: { ...noActions, run: async cart => { runs.push(cart); } } });
     await flush();
     posted.length = 0;
     for (const type of ['showCode', 'export', 'convert', 'bogus']) receive.fire({ type, format: 'html', text: 'spr(1, x, y)', line: 1 } as unknown as ViewMessage);
@@ -286,7 +287,7 @@ describe('the buttons of the notices and the empty label', () => {
 
   it('runs the cart for a run message', async () => {
     const runs: unknown[][] = [];
-    const actions: CartViewDeps['actions'] = { run: async cart => { runs.push([String(cart.uri), cart.format]); } };
+    const actions: CartViewDeps['actions'] = { ...noActions, run: async cart => { runs.push([String(cart.uri), cart.format]); } };
     const views = [open(cartLoad, memento().state, { actions }), open(cartLoad, memento().state, { actions, format: 'p8png' })];
     await flush();
     for (const view of views) view.receive.fire({ type: 'run' });

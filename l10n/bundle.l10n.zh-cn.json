@@ -133,7 +133,7 @@
   ".p8.png": ".p8.png",
   ".p8": ".p8",
   "Sprite sheet": "精灵表",
-  "PICO-8 was not found in its usual locations. Select the PICO-8 executable to run, export and convert carts.": "未在常见安装位置找到 PICO-8。请选择 PICO-8 可执行文件，以便运行、导出和转换卡带。",
+  "PICO-8 was not found in its usual locations. Select the PICO-8 executable.": "未在常见安装位置找到 PICO-8。请选择 PICO-8 可执行文件。",
   "The setting pico-8-toolbox.pico8Path must be an absolute path: {0}": "设置项 pico-8-toolbox.pico8Path 必须为绝对路径：{0}",
   "The setting pico-8-toolbox.pico8Path does not name a file: {0}": "设置项 pico-8-toolbox.pico8Path 指向的不是文件：{0}",
   "Select PICO-8…": "选择 PICO-8…",
@@ -306,5 +306,9 @@
   "Copy to Another Cart…": "复制到其他卡带…",
   "Move Earlier": "前移",
   "Move Later": "后移",
-  "Delete Song": "删除歌曲"
+  "Delete Song": "删除歌曲",
+  "PICO-8 did not start within 30 seconds.": "PICO-8 未在 30 秒内启动。",
+  "PICO-8 closed before it could play.": "PICO-8 在开始播放前已退出。",
+  "PICO-8 Toolbox could not write the sound for PICO-8 to play: {0}": "PICO-8 Toolbox 无法写入供 PICO-8 播放的声音数据：{0}",
+  "PICO-8 cannot play from the cart view: the path of the temporary folder {0} has characters outside ASCII, which PICO-8 cannot read.": "无法在卡带视图中播放：临时文件夹的路径 {0} 含有非 ASCII 字符，PICO-8 无法读取。"
 }

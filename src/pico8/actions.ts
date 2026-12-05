@@ -119,7 +119,7 @@ export class Pico8Actions {
   async run(cart: Pick<CartSource, 'uri' | 'format'>): Promise<void> {
     const cartPath = this.openablePath(cart.uri);
     if (cartPath === undefined) return;
-    const pico8 = await this.findPico8();
+    const pico8 = await this.locate();
     if (pico8 === undefined || !await this.saveChanges(cart, vscode.l10n.t('Save All and Run'))) return;
     const error = await start(pico8, [...this.args, '-run', cartPath], path.dirname(cartPath));
     if (error !== undefined) void vscode.window.showErrorMessage(notStartedMessage(error));
@@ -132,7 +132,7 @@ export class Pico8Actions {
       void vscode.window.showErrorMessage(labelMessage());
       return;
     }
-    const pico8 = await this.findPico8();
+    const pico8 = await this.locate();
     if (pico8 === undefined || !await this.saveChanges(cart, vscode.l10n.t('Save All and Export'))) return;
     const destination = format === 'bin' ? await this.binaryDestination(cartPath) : await this.fileDestination(cartPath, format);
     if (destination === undefined) return;
@@ -162,7 +162,7 @@ export class Pico8Actions {
   async convert(image: Pick<CartSource, 'uri'>): Promise<void> {
     const cartPath = this.openablePath(image.uri);
     if (cartPath === undefined) return;
-    const pico8 = await this.findPico8();
+    const pico8 = await this.locate();
     if (pico8 === undefined) return;
     const destination = await this.convertDestination(path.join(path.dirname(cartPath), cartBase(cartPath) + EXPORT_EXTENSIONS.p8));
     if (destination === undefined) return;
@@ -199,6 +199,29 @@ export class Pico8Actions {
     return file;
   }
 
+  // The PICO-8 to start: the one the setting names, else one at its usual locations, else the file that the person
+  // selects from the message that says why none was found; undefined where none is selected.
+  async locate(): Promise<string | undefined> {
+    const setting = vscode.workspace.getConfiguration('pico-8-toolbox').get<unknown>('pico8Path');
+    const found = locatePico8(typeof setting === 'string' ? setting : '', this.platform, os.homedir(), this.isFile);
+    let message: string;
+    switch (found.kind) {
+      case 'found':
+        return found.path;
+      case 'notFound':
+        message = vscode.l10n.t('PICO-8 was not found in its usual locations. Select the PICO-8 executable.');
+        break;
+      case 'settingRelative':
+        message = vscode.l10n.t('The setting pico-8-toolbox.pico8Path must be an absolute path: {0}', found.path);
+        break;
+      case 'settingNotFile':
+        message = vscode.l10n.t('The setting pico-8-toolbox.pico8Path does not name a file: {0}', found.path);
+        break;
+    }
+    const select = vscode.l10n.t('Select PICO-8…');
+    return await vscode.window.showErrorMessage(message, select) === select ? this.selectPico8() : undefined;
+  }
+
   private openablePath(uri: vscode.Uri): string | undefined {
     if (uri.scheme !== 'file') {
       void vscode.window.showErrorMessage(vscode.l10n.t('PICO-8 can only open carts saved on this computer.'));
@@ -210,27 +233,6 @@ export class Pico8Actions {
       return undefined;
     }
     return uri.fsPath;
-  }
-
-  private async findPico8(): Promise<string | undefined> {
-    const setting = vscode.workspace.getConfiguration('pico-8-toolbox').get<unknown>('pico8Path');
-    const found = locatePico8(typeof setting === 'string' ? setting : '', this.platform, os.homedir(), this.isFile);
-    let message: string;
-    switch (found.kind) {
-      case 'found':
-        return found.path;
-      case 'notFound':
-        message = vscode.l10n.t('PICO-8 was not found in its usual locations. Select the PICO-8 executable to run, export and convert carts.');
-        break;
-      case 'settingRelative':
-        message = vscode.l10n.t('The setting pico-8-toolbox.pico8Path must be an absolute path: {0}', found.path);
-        break;
-      case 'settingNotFile':
-        message = vscode.l10n.t('The setting pico-8-toolbox.pico8Path does not name a file: {0}', found.path);
-        break;
-    }
-    const select = vscode.l10n.t('Select PICO-8…');
-    return await vscode.window.showErrorMessage(message, select) === select ? this.selectPico8() : undefined;
   }
 
   // The files of the cart's code: those PICO-8-LS gives, or, when it gives no answer or cannot read the cart, those that

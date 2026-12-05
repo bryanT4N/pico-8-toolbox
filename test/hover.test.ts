@@ -6,7 +6,7 @@ import type * as vscode from 'vscode';
 import { openCartView } from '../src/commands/openCartView';
 import { runCommand } from '../src/commands/cartCommands';
 import { showInCartView } from '../src/commands/showInCartView';
-import { activate } from '../src/extension';
+import { activate, deactivate } from '../src/extension';
 import { CartHoverProvider, HOVER_SELECTOR } from '../src/hover/hoverProvider';
 import { sfxPng, spritePng } from '../src/hover/preview';
 import { CartPanels } from '../src/view/panels';
@@ -425,5 +425,7 @@ describe('activation', () => {
     assert.deepEqual(host.customEditors, ['pico-8-toolbox.cart', 'pico-8-toolbox.cartImage']);
     await host.commands.get(SHOW)!('file:///carts/basic.p8', { tab: 'music', selection: { kind: 'pattern', pattern: 4 } });
     assert.deepEqual(host.executed.map(([command, uri]) => [command, String(uri)]), [['vscode.openWith', 'file:///carts/basic.p8']]);
+    // The player that activate made, which started nothing, ends at once.
+    await deactivate();
   });
 });

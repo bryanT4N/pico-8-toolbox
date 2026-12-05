@@ -221,7 +221,7 @@ describe('PICO-8 actions', () => {
       host.openDialog = () => [fileUri(process.execPath)];
       const cart = copy('basic.p8');
       await actionsWith({ isFile: () => false, platform: 'win32' }).run({ uri: fileUri(cart), format: 'p8' });
-      assert.deepEqual(said(), [['error', 'PICO-8 was not found in its usual locations. Select the PICO-8 executable to run, export and convert carts.', 'Select PICO-8…']]);
+      assert.deepEqual(said(), [['error', 'PICO-8 was not found in its usual locations. Select the PICO-8 executable.', 'Select PICO-8…']]);
       assert.deepEqual(host.dialogs, [{ kind: 'open', options: { canSelectFiles: true, canSelectFolders: false, canSelectMany: false, filters: { 'PICO-8': ['exe'] } } }]);
       assert.deepEqual(host.settingWrites, [[SETTING, process.execPath, 1]]);
       assert.deepEqual(spawned.map(s => s.file), [process.execPath]);
@@ -356,7 +356,7 @@ describe('PICO-8 actions', () => {
       await noPico8.export(p8Source(unlabelled), 'html');
       await noPico8.export(p8Source(cart), 'html');
       await noPico8.export(p8Source(cart), 'bin');
-      const notFound = ['error', 'PICO-8 was not found in its usual locations. Select the PICO-8 executable to run, export and convert carts.', 'Select PICO-8…'];
+      const notFound = ['error', 'PICO-8 was not found in its usual locations. Select the PICO-8 executable.', 'Select PICO-8…'];
       assert.deepEqual(said(), [['error', LABEL], notFound, notFound]);
       assert.deepEqual([host.dialogs, saved, spawned], [[], [], []]);
     });

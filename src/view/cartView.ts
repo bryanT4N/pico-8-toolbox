@@ -1,10 +1,12 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { Cart, CodeRegion, isSharedRegion } from '../cart/cart';
+import { Cart, CodeRegion, firstUnreadable, isSharedRegion, SOUND_SECTIONS } from '../cart/cart';
 import { includedFile, pathKey } from '../code/includes';
 import { CartCode, lsCartCode } from '../code/ls';
 import { decideShared } from '../code/sharedFromCode';
 import type { Pico8Actions } from '../pico8/actions';
+import { Audition } from './audition';
+import type { AuditionPlayer } from './audition';
 import { cartViewHtml } from './html';
 import { CartPanels } from './panels';
 import { HostMessage, ViewMessage, WebviewStrings } from './protocol';
@@ -49,9 +51,10 @@ export interface CartViewDeps {
   panels: CartPanels;
   shared: SharedRegionStore;
   recent: RecentCarts;
-  actions: Pick<Pico8Actions, 'run'>;
+  actions: Pick<Pico8Actions, 'run' | 'locate'>;
   clipboard: SoundClipboard;
   notice: ReloadNotice;
+  player: AuditionPlayer;
 }
 
 // Shows the text of a .p8 in the group that has it open, else beside, with the selection in the middle of the view. A
@@ -91,8 +94,10 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
   let asked = 0;
   let decision: Promise<void> = Promise.resolve();
   const post = (message: HostMessage) => void webview.postMessage(message);
-  // The sound tools finish an operation after waits and questions, by when the view may have closed.
-  const tools = new SoundTools(source, deps, message => { if (!disposed) post(message); });
+  // The sound tools and the audition post after waits and questions, by when the view may have closed.
+  const postWhileOpen = (message: HostMessage) => { if (!disposed) post(message); };
+  const tools = new SoundTools(source, deps, postWhileOpen);
+  const audition = new Audition(source, deps, postWhileOpen);
   // What a paste would place, as the system clipboard holds it now (Call 23).
   const postClipboard = () => {
     if (ready) void deps.clipboard.summary().then(holds => { if (!disposed) post({ type: 'clipboard', holds }); });
@@ -103,6 +108,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
   const hostMessage = async (strings: WebviewStrings): Promise<HostMessage> => {
     const version = source.document?.version ?? 0;
     const loaded = await source.load();
+    audition.cartChanged(loaded.kind === 'cart' && firstUnreadable(loaded.cart, SOUND_SECTIONS) === undefined ? loaded.cart.memory : undefined);
     if (loaded.kind === 'notCart') return { type: 'notCart', message: loaded.message, format: source.format, strings };
     if (loaded.kind === 'readError') return { type: 'readError', message: loaded.message, strings };
     const data = buildViewData({
@@ -127,6 +133,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
     try {
       reply = await hostMessage(strings);
     } catch (error) {
+      audition.cartChanged(undefined);
       reply = { type: 'readError', message: readErrorMessage(error), strings };
     }
     if (disposed || request !== latest) return;
@@ -140,6 +147,9 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
     const clip = deps.panels.takePendingPaste(key);
     if (reply.type !== 'show') return;
     if (target) post({ type: 'reveal', target });
+    // A webview built again starts stopped, and a view that is hidden plays on (Call 15).
+    const playback = audition.playback();
+    if (playback.state !== 'stopped') post({ type: 'playback', playback });
     postClipboard();
     // The paste of Copy to Another Cart, whose result this view shows (design 2.8).
     if (clip) void tools.pasteClip(clip);
@@ -173,6 +183,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
     deps.panels.register(key, panel),
     deps.panels.registerSound(key, tools),
     tools,
+    audition,
     deps.clipboard.onDidChange(postClipboard),
     deps.panels.onDidRefresh(refreshed => { if (refreshed === key) void send(); }),
     source.onDidChange(() => {
@@ -211,7 +222,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
           if (source.format === 'p8') void vscode.commands.executeCommand('vscode.openWith', source.uri, 'default');
           break;
         default:
-          void tools.handle(message);
+          void audition.handle(message).then(handled => { if (!handled) void tools.handle(message); });
       }
     }),
     // Another program can have changed the system clipboard while the view was in the background.

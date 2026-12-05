@@ -4,6 +4,7 @@ import { convertCommand, exportCommand, runCommand, showCodeCommand } from './co
 import { SHOW_IN_CART_VIEW, showInCartView } from './commands/showInCartView';
 import { CartHoverProvider, HOVER_SELECTOR } from './hover/hoverProvider';
 import { Pico8Actions } from './pico8/actions';
+import { Player } from './pico8/player';
 import { CartViewDeps } from './view/cartView';
 import { CartPanels } from './view/panels';
 import { CART_IMAGE_VIEW, CART_VIEW, CartImageEditorProvider, CartTextEditorProvider } from './view/providers';
@@ -11,6 +12,10 @@ import { RecentCarts } from './view/recent';
 import { ReloadNotice } from './view/reloadNotice';
 import { SharedRegionStore } from './view/sharedRegion';
 import { SoundClipboard } from './view/soundClipboard';
+
+// The one player of the window (Call 15). It is not among the subscriptions: VS Code disposes those without waiting,
+// and PICO-8's folder can go only after PICO-8 has exited, so deactivate ends it (Call 16).
+let player: Player | undefined;
 
 export function activate(context: vscode.ExtensionContext): void {
   const panels = new CartPanels();
@@ -20,7 +25,12 @@ export function activate(context: vscode.ExtensionContext): void {
   const clipboard = new SoundClipboard();
   // The notice's Don't Show Again holds for every workspace (design 6.2).
   const notice = new ReloadNotice(context.globalState);
-  const deps: CartViewDeps = { extensionUri: context.extensionUri, panels, shared, recent, actions, clipboard, notice };
+  player = new Player({
+    helper: vscode.Uri.joinPath(context.extensionUri, 'media', 'hidden-desktop.ps1').fsPath,
+    // A person whose PICO-8 shows a window can be told why from the extension host's log (Call 6).
+    onVisible: reason => console.warn('PICO-8 Toolbox: the hidden desktop could not be made, so PICO-8 plays in a window of its own:', reason),
+  });
+  const deps: CartViewDeps = { extensionUri: context.extensionUri, panels, shared, recent, actions, clipboard, notice, player };
   context.subscriptions.push(
     panels,
     shared,
@@ -43,4 +53,9 @@ export function activate(context: vscode.ExtensionContext): void {
   // Open Cart View and Run on a .lua file wait for this key, so that Lua projects without carts, which do not activate
   // the extension, do not get the buttons.
   void vscode.commands.executeCommand('setContext', 'pico-8-toolbox.active', true);
+}
+
+// VS Code waits up to 5 s for this promise, which settles once PICO-8 has exited and its folder is removed (Call 16).
+export function deactivate(): Promise<void> {
+  return player?.dispose() ?? Promise.resolve();
 }

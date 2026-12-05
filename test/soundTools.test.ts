@@ -15,7 +15,7 @@ import { ReloadNotice } from '../src/view/reloadNotice';
 import { SharedRegionStore } from '../src/view/sharedRegion';
 import { SoundClipboard } from '../src/view/soundClipboard';
 import { resultStrings } from '../src/view/strings';
-import { cartText, delay, lsApi, musicRows, sfxLine, sfxRows } from './helpers';
+import { cartText, delay, FakePlayer, lsApi, musicRows, sfxLine, sfxRows } from './helpers';
 
 const A = stubUri('/carts/a.p8'), B = stubUri('/carts/b.p8'), C = stubUri('/carts/c.p8'), D = stubUri('/carts/d.p8');
 const LIB = stubUri('/carts/lib.lua'), MAIN = stubUri('/carts/main.lua');
@@ -127,9 +127,10 @@ function world() {
     panels: new CartPanels(),
     shared: new SharedRegionStore(memento().state),
     recent: new RecentCarts(),
-    actions: { run: async () => undefined },
+    actions: { run: async () => undefined, locate: async () => undefined },
     clipboard: new SoundClipboard(),
     notice: new ReloadNotice(state),
+    player: new FakePlayer(),
   };
   return { deps, stored, state };
 }
