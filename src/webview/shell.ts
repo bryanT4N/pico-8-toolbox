@@ -6,11 +6,14 @@ import { format, partText } from '../view/describe';
 import { element, icon, overflows } from './dom';
 import { PopupMenu } from './menu';
 
-// more opens the menu of the sound tabs from its button.
+// play is a press of the Play button of the sound tabs, which plays or stops; a press of a grey Play is not passed on.
+// more opens their menu from its button, with back, which takes the focus when the menu closes: the content after a
+// click with the mouse, and the button after a press from the keyboard (Call 12).
 export interface ShellEvents {
   tab(tab: TabId): void;
   shared(shared: SharedRegion): void;
-  more(button: HTMLButtonElement): void;
+  play(): void;
+  more(button: HTMLButtonElement, back: HTMLElement): void;
 }
 
 // places lists the places in code of a result's code part, undo undoes the operation of a result, fix makes room and
@@ -26,9 +29,12 @@ export interface InfoEvents {
 }
 
 // The buttons at the right of line 1 on the SFX and Music tabs, where Sprites and Map show the shared-memory status item:
-// More, and Undo left of it while a result that can be undone shows, grey once its operation can no longer be undone
-// (design 6.2, 7.1, Call 29). undo.id names that operation.
+// Play and More, and Undo left of them while a result that can be undone shows, grey once its operation can no longer be
+// undone (design 6.2, 7.1, Call 29). undo.id names that operation. Play shows the play icon, the stop icon, or the
+// spinner while PICO-8 starts, and title is its tooltip; a Play that cannot be pressed is grey, and its title says why
+// (Calls 9, 10).
 export interface SoundButtons {
+  play: { shows: 'play' | 'stop' | 'starting'; enabled: boolean; title: string };
   undo?: { id: number; enabled: boolean };
 }
 
@@ -86,7 +92,7 @@ export function noticePanel(notice: NoticeView): HTMLElement {
 // or the word of a region taken from the code and a code icon, and its tooltip and accessible name give the whole
 // status. The description of Not set gives the region taken from the code, if any, whatever the setting, and while the
 // setting is Not set the setting gives it too.
-function sharedStatus(strings: WebviewStrings, pick: (shared: SharedRegion) => void) {
+function sharedStatus(strings: WebviewStrings, content: HTMLElement, pick: (shared: SharedRegion) => void) {
   const regionText: Record<SharedRegion, string> = { undecided: strings.sharedUndecided, sprites: strings.sharedSprites, map: strings.sharedMap };
   const choices: [SharedRegion, string, string][] = [
     ['undecided', strings.sharedUndecidedItem, strings.sharedUndecidedDesc],
@@ -132,7 +138,7 @@ function sharedStatus(strings: WebviewStrings, pick: (shared: SharedRegion) => v
     undecidedDescription.textContent = fromCode === undefined ? strings.sharedUndecidedDesc : format(strings.sharedUndecidedFromCode, regionText[fromCode]);
     choices.forEach(([region], index) => items[index].setAttribute('aria-checked', String(region === value.setting)));
   };
-  const status = new PopupMenu('status', button, index => {
+  const status = new PopupMenu('status', button, content, index => {
     const [region] = choices[index];
     show({ setting: region, fromCode });
     pick(region);
@@ -180,27 +186,38 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
   // Three lines of one height whatever they hold, so that the content keeps its size. Each line that can be cut keeps its
   // words in data-text, its tooltip once cut.
   const left = element('div', 'ileft');
-  const status = sharedStatus(strings, events.shared);
+  const status = sharedStatus(strings, content, events.shared);
   const line2 = element('div', 'iline l2');
   const line3 = element('div', 'iline l3');
-  // More has one size and one place in every state, so that Undo, which comes and goes left of it, moves nothing else.
+  // Play and More have one size and one place in every state, so that Undo, which comes and goes left of them, moves
+  // nothing else, and a new state of Play moves nothing at all.
   const undo = element('button', 'undo', strings.undo);
+  const play = element('button', 'abtn play');
   const more = element('button', 'abtn more', icon('more'));
   more.title = strings.moreActions;
   more.setAttribute('aria-label', strings.moreActions);
   more.setAttribute('aria-haspopup', 'menu');
   more.setAttribute('aria-expanded', 'false');
-  const buttons = element('div', 'acts', undo, more);
+  const buttons = element('div', 'acts', undo, play, more);
   buttons.hidden = true;
   let undoId: number | undefined;
+  let playEnabled = false;
+  let playShows: SoundButtons['play']['shows'] | undefined;
   undo.addEventListener('click', () => {
     if (undoId !== undefined && !undo.disabled) infoEvents?.undo(undoId);
   });
-  more.addEventListener('click', () => events.more(more));
+  // A click with the mouse on Play leaves the keys with the content, as a click on a tab does, so that the next Space
+  // plays or stops rather than pressing Play again, and the menu of a click on More gives them to the content when it
+  // closes; a press from the keyboard leaves the focus on the button (Call 12).
+  play.addEventListener('click', event => {
+    if (playEnabled) events.play();
+    if (event.detail > 0) content.focus({ preventScroll: true });
+  });
+  more.addEventListener('click', event => events.more(more, event.detail > 0 ? content : more));
   const info = element('div', 'info', element('div', 'iline l1', left, status.element, buttons), line2, line3);
   // The three lines are a live region that a screen reader reads as they change. The status item and its menu change only
-  // as they are used, and the short form only with the width, so they are left out of it, as are Undo and More, which
-  // come with the lines they act on.
+  // as they are used, and the short form only with the width, so they are left out of it, as are Undo, Play and More,
+  // which come with the lines they act on.
   info.setAttribute('aria-live', 'polite');
   status.element.setAttribute('aria-live', 'off');
   buttons.setAttribute('aria-live', 'off');
@@ -219,12 +236,15 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
   let shownNotice = '';
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 
+  // A click with the mouse on a call's copy button, or on a link that lists places in code or opens the page of
+  // PICO-8-LS, leaves the keys with the content, as a click on Play does (Call 12).
   const codeButton = (code: string) => {
     const mark = element('span', 'cp', icon('copy'));
     const button = element('button', 'codebtn', code, mark);
     button.title = strings.copy;
-    button.addEventListener('click', () => {
+    button.addEventListener('click', event => {
       infoEvents?.copy(code);
+      if (event.detail > 0) content.focus({ preventScroll: true });
       mark.replaceChildren(icon('check'));
       button.title = strings.copied;
       clearTimeout(copiedTimer);
@@ -248,7 +268,10 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
 
   const actionLink = (text: string, act: () => void) => {
     const link = element('button', 'linkbtn', text);
-    link.addEventListener('click', act);
+    link.addEventListener('click', event => {
+      act();
+      if (event.detail > 0) content.focus({ preventScroll: true });
+    });
     return link;
   };
 
@@ -401,11 +424,26 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
       status.show(value);
       fitInfo();
     },
+    // Play is grey by aria-disabled, which keeps the tooltip that says why, where a disabled button would show none
+    // (Call 9). Its icon is put in only for a new state, so that a render does not start the spinner over.
     showButtons(value) {
       buttons.hidden = value === undefined;
       undoId = value?.undo?.id;
       undo.hidden = value?.undo === undefined;
       undo.disabled = value?.undo?.enabled !== true;
+      if (value) {
+        const { shows, enabled, title } = value.play;
+        playEnabled = enabled;
+        if (enabled) play.removeAttribute('aria-disabled');
+        else play.setAttribute('aria-disabled', 'true');
+        play.title = title;
+        if (shows !== playShows) {
+          playShows = shows;
+          play.replaceChildren(icon(shows === 'starting' ? 'spinner' : shows));
+          play.classList.toggle('starting', shows === 'starting');
+          play.setAttribute('aria-label', { play: strings.play, stop: strings.stop, starting: strings.starting }[shows]);
+        }
+      }
       fitInfo();
     },
     fit(tabStep) {

@@ -225,13 +225,26 @@ export type StringKey =
   | 'clear'
   | 'moveEarlier'
   | 'moveLater'
-  | 'deleteSong';
+  | 'deleteSong'
+  | 'play'
+  | 'starting'
+  | 'playEmptySfx'
+  | 'playEmptySfxMany'
+  | 'playAllOff';
 
 export type WebviewStrings = Record<StringKey, string>;
 
 // What the last copy holds, which the menu's Paste names: the first patterns of its songs, or its sfx, and the file it
 // came from. id is that of the copy's result, which a later copy closes.
 export type Clip = { id: number; kind: 'songs'; songs: number[]; file: string } | { id: number; kind: 'sfx'; sfx: number[]; file: string };
+
+// The playback state of a cart view, which comes only from the host. starting covers a play only until the
+// ready line of a player that was not yet ready; a ready player says playing at once (Call 10). pattern is
+// the pattern music is currently playing (stat(54), Call 4); null when no music plays.
+export type Playback =
+  | { state: 'stopped' }
+  | { state: 'starting'; target: SoundTarget }
+  | { state: 'playing'; target: SoundTarget; channels: { sfx: number; note: number }[]; pattern: number | null };
 
 // The result of an operation of the sound tabs, which the host words. It takes the place of the three lines of the info
 // bar of its tab until the next selection, a click on a tile, Escape or the next operation: line 1 the summary, after
@@ -266,16 +279,21 @@ export type HostMessage =
   | { type: 'reveal'; target: RevealTarget }
   | { type: 'result'; result: OperationResult }
   | { type: 'clipboard'; holds: Clip | null }
-  | { type: 'undoable'; id: number | null };
+  | { type: 'undoable'; id: number | null }
+  | { type: 'playback'; playback: Playback };
 
 // run, goToLine and openAsText come from the buttons of the empty label and of the notices; line counts from 1. The rest
 // come from the sound tabs, and the host answers each operation that it runs to its end with a result, but not one that
-// the person cancels in its question or that finds nothing to do. A paste with nothing selected places what the
-// clipboard holds where design 2.4 puts it, and tab is the tab it was asked on. Songs are indexes into the analysis
-// (Call 17). undo, fix and showPlaces name the operation of a result; installLs comes from its link. A message that
-// writes names the version of the show that the view acted on, and the host ignores it once the cart has another, as
-// when an earlier message's edit has moved what this one names. undo names none: it acts on no selection, and the host
-// checks the versions that its own edit left (Call 21), so an Undo sent before the view shows the edit still undoes it.
+// the person cancels in its question or that finds nothing to do, and not play or stop, which the host answers with
+// playback. A paste with nothing selected places what the clipboard holds where design 2.4 puts it, and tab is the tab
+// it was asked on. Songs are indexes into the analysis (Call 17). undo, fix and showPlaces name the operation of a
+// result; installLs comes from its link. A message that writes names the version of the show that the view acted on,
+// and the host ignores it once the cart has another, as when an earlier message's edit has moved what this one names.
+// undo names none: it acts on no selection, and the host checks the versions that its own edit left (Call 21), so an
+// Undo sent before the view shows the edit still undoes it. play names the version of the show it was sent from; the
+// host ignores a play whose version is not the document's, since the target counts songs and sfx as that show had them,
+// and a play on a newer text would play and mark something other than the selection (Call 11). stop names none: it acts
+// on no selection and stops whatever this view plays.
 export type ViewMessage =
   | { type: 'ready' }
   | { type: 'setShared'; shared: SharedRegion }
@@ -294,4 +312,6 @@ export type ViewMessage =
   | { type: 'undo'; id: number }
   | { type: 'fix'; id: number; version: number }
   | { type: 'showPlaces'; id: number }
-  | { type: 'installLs' };
+  | { type: 'installLs' }
+  | { type: 'play'; target: SoundTarget; version: number }
+  | { type: 'stop' };

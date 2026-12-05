@@ -146,6 +146,13 @@ export function webviewStrings(): WebviewStrings {
     moveEarlier: vscode.l10n.t('Move Earlier'),
     moveLater: vscode.l10n.t('Move Later'),
     deleteSong: vscode.l10n.t('Delete Song'),
+    // The Play button and the first item of the menu, which reads Stop while the selection plays, and why Play is grey
+    // where the selection has nothing to play (Call 9).
+    play: vscode.l10n.t('Play'),
+    starting: vscode.l10n.t('Starting PICO-8…'),
+    playEmptySfx: vscode.l10n.t('Nothing to play: SFX {0} is empty'),
+    playEmptySfxMany: vscode.l10n.t('Nothing to play: the selected SFX are empty'),
+    playAllOff: vscode.l10n.t('Nothing to play: all four channels of pattern {0} are off'),
   };
 }
 

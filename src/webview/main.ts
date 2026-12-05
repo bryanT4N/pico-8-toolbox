@@ -1,7 +1,9 @@
-import type { Clip, HostMessage, Notice, OperationResult, RevealTarget, SoundTarget, TabId, ViewData, ViewMessage, WebviewStrings } from '../view/protocol';
+import type { Clip, HostMessage, Notice, OperationResult, Playback, RevealTarget, SoundTarget, TabId, ViewData, ViewMessage, WebviewStrings } from '../view/protocol';
 import type { Info, InfoTarget } from '../view/describe';
+import type { Playable } from '../sound/playable';
 import { mapTile } from '../cart/memory';
 import { songIndexOf } from '../analysis/music';
+import { playable, sameTarget } from '../sound/playable';
 import { describeCells, describeLabel, describeMusic, describeSfxSet, describeSprites, format, sfxTitle } from '../view/describe';
 import {
   ARROW_STEPS, clickSfx, dropStaleSelections, openTarget, parseViewState, selectedSfx, selectSfx, TabCounts, tabCounts, toggleSong,
@@ -13,7 +15,7 @@ import { MapTab } from './map';
 import { ActionMenu, MenuAction } from './menu';
 import { MusicTab } from './music';
 import { SfxTab } from './sfx';
-import { createShell, InfoEvents, noticePanel, NoticeView, Shell } from './shell';
+import { createShell, InfoEvents, noticePanel, NoticeView, Shell, SoundButtons } from './shell';
 import { SpriteTab } from './sprites';
 
 interface VsCodeApi {
@@ -59,6 +61,9 @@ let undoable: number | null = null;
 // before the edit with its selection. A selection made in the view in the meantime takes its place; Escape, which
 // clears what the view shows now, does not.
 let pending: { tab: 'sfx' | 'music'; select: SoundTarget | null; version: number } | undefined;
+// What this view starts or plays, which only the host tells: a view never sets it when it asks to play or stop, so the
+// button shows what the host has made of the last request (Call 10).
+let playback: Playback = { state: 'stopped' };
 
 function change(update: () => void): void {
   update();
@@ -128,6 +133,57 @@ function copyTarget(target: SoundTarget | undefined): SoundTarget | undefined {
   return target.selection.kind === 'songs' || selectedSong() >= 0 ? target : undefined;
 }
 
+// What Play would play for the selection, or why it plays nothing; undefined with nothing selected (Calls 8, 9).
+function selectionPlayable(): Playable | undefined {
+  const target = soundTarget(), sound = shown?.data.analysis.sound;
+  return target && shown && sound ? playable(shown.memory, sound, target) : undefined;
+}
+
+// Asks the host to play the selection, where it has anything to play, with the version of the show that the selection
+// was counted on (Calls 8, 9, 11). The view changes nothing until the host answers with playback.
+function play(): void {
+  const target = soundTarget();
+  if (target && shown && selectionPlayable()?.kind === 'items') vscode.postMessage({ type: 'play', target, version: shown.version });
+}
+
+function stop(): void {
+  vscode.postMessage({ type: 'stop' });
+}
+
+// Space and the menu's first item stop when the selection is what this view starts or plays, or when nothing is
+// selected while it does; otherwise they play the selection (Call 10).
+function stopsNow(): boolean {
+  if (playback.state === 'stopped') return false;
+  const target = soundTarget();
+  return target === undefined || sameTarget(target, playback.target);
+}
+
+// While this view starts or plays, the Play button stops whatever the selection, so that it does what it shows (Call 10).
+function pressPlay(): void {
+  if (playback.state === 'stopped') play();
+  else stop();
+}
+
+// The Play button shows the spinner while this view starts, the stop icon while it plays, and the play icon otherwise.
+// It is grey where the selection has nothing to play, with the reason as its tooltip, and where nothing is selected, as
+// when the buttons show for a paste (Calls 9, 10).
+function playButton(strings: WebviewStrings): SoundButtons['play'] {
+  if (playback.state === 'starting') return { shows: 'starting', enabled: true, title: strings.starting };
+  if (playback.state === 'playing') return { shows: 'stop', enabled: true, title: strings.stop };
+  const what = selectionPlayable();
+  return { shows: 'play', enabled: what?.kind === 'items', title: what?.kind === 'nothing' ? nothingToPlay(what, strings) : strings.play };
+}
+
+// Why a selection plays nothing. A song that the cart does not have gives no reason: the view drops it from the
+// selection when a show leaves it out.
+function nothingToPlay(nothing: Extract<Playable, { kind: 'nothing' }>, strings: WebviewStrings): string {
+  switch (nothing.why) {
+    case 'emptySfx': return nothing.sfx.length === 1 ? format(strings.playEmptySfx, nothing.sfx[0]) : strings.playEmptySfxMany;
+    case 'allOff': return format(strings.playAllOff, nothing.pattern);
+    case 'none': return strings.play;
+  }
+}
+
 // What the clipboard holds, in the words of the menu's Paste: one song by its first pattern, one sfx or a run by number,
 // and several songs or scattered sfx by count.
 function clipWords(clip: Clip, strings: WebviewStrings): string {
@@ -160,8 +216,11 @@ function shortcutOf(event: KeyboardEvent): Shortcut | undefined {
 interface SoundAction extends MenuAction { shortcut?: Shortcut; writes: boolean }
 
 // The menu of a sound tab, in the groups of design 7.3, for the selection, or for none while the clipboard holds
-// something to paste. An item that cannot apply now is grey. A .p8.png, which cannot be written, has only Copy and Copy
-// to Another Cart…. Either tab pastes songs or sfx, and Paste names what it would place. Paste and Replace needs a
+// something to paste or this view starts or plays. An item that cannot apply now is grey. The first, alone in its
+// group, plays or stops as Space does, and reads Stop where Space would stop when the menu opens; it keeps what it reads
+// and does it while the menu stays open, so that a Stop picked after the sound ended posts a stop that does nothing
+// (Call 10). Its key reads Space on every platform. A .p8.png, which cannot be written, has only Play, Copy and Copy to
+// Another Cart…. Either tab pastes songs or sfx, and Paste names what it would place. Paste and Replace needs a
 // selection to replace, and several songs are not one song that a copy could replace; the host says why a selection of
 // another kind than the copy cannot be replaced.
 function soundActions(target: SoundTarget | undefined, strings: WebviewStrings, png: boolean): SoundAction[][] {
@@ -169,6 +228,10 @@ function soundActions(target: SoundTarget | undefined, strings: WebviewStrings, 
   const post = (message: ViewMessage) => () => operate(message);
   const action = (label: string, enabled: boolean, run: () => void, shortcut?: Shortcut, writes = false): SoundAction =>
     ({ label, keys: shortcut && SHORTCUT_LABELS[shortcut], enabled, run, shortcut, writes });
+  const stops = stopsNow();
+  const playOrStop: SoundAction[] = [
+    { label: stops ? strings.stop : strings.play, keys: 'Space', enabled: stops || selectionPlayable()?.kind === 'items', run: stops ? stop : play, writes: false },
+  ];
   const copied = copyTarget(target);
   const several = target?.tab === 'music' && target.selection.kind === 'songs';
   const copying = [
@@ -181,10 +244,11 @@ function soundActions(target: SoundTarget | undefined, strings: WebviewStrings, 
   let groups: SoundAction[][];
   if (tab === 'sfx') {
     const sfx = target?.tab === 'sfx' ? target.sfx : [];
-    groups = [copying, [action(strings.clear, sfx.length > 0, post({ type: 'clearSfx', sfx, version }), 'delete', true)]];
+    groups = [playOrStop, copying, [action(strings.clear, sfx.length > 0, post({ type: 'clearSfx', sfx, version }), 'delete', true)]];
   } else {
     const song = selectedSong(), songs = shown?.data.analysis.sound?.songs.length ?? 0;
     groups = [
+      playOrStop,
       copying,
       [
         action(strings.moveEarlier, song > 0, post({ type: 'swapSong', song, with: 'earlier', version }), 'earlier', true),
@@ -214,20 +278,25 @@ function sfxMove(event: KeyboardEvent, columns: number, version: number): ViewMe
   return to >= 0 && to + sfx.length <= 64 ? { type: 'moveSfx', sfx, to, version } : undefined;
 }
 
-// The More button shows on a sound tab while something is selected or a result shows, or while the clipboard holds
-// something to paste into a cart that can be written (design 7.1).
-function moreShown(): boolean {
+// Play and More show on a sound tab while something is selected, a result shows or this view starts or plays, or while
+// the clipboard holds something to paste into a cart that can be written (design 7.1, Call 10).
+function buttonsShown(): boolean {
   if (!shown || soundTab() === undefined) return false;
-  return soundTarget() !== undefined || result?.tab === state.tab || (clipboard !== null && shown.data.format === 'p8');
+  return soundTarget() !== undefined || result?.tab === state.tab || playback.state !== 'stopped' || (clipboard !== null && shown.data.format === 'p8');
 }
 
-function openMenu(at: HTMLButtonElement | { x: number; y: number }): void {
-  if (!ui || !shown || !moreShown()) return;
+// at is the More button or the point of a right-click, and back takes the focus when the menu closes: the content, or
+// More where it was pressed from the keyboard (Call 12). A click on More closes the menu that it opened; the press gave
+// More the focus, which goes where the menu would have given it.
+function openMenu(at: HTMLButtonElement | { x: number; y: number }, back?: HTMLElement): void {
+  if (!ui || !shown || !buttonsShown()) return;
+  const focus = back ?? ui.shell.content;
   if (ui.menu.open && at instanceof HTMLElement) {
     ui.menu.close();
+    focus.focus({ preventScroll: true });
     return;
   }
-  ui.menu.show(soundActions(soundTarget(), shown.strings, shown.data.format === 'p8png'), at, at instanceof HTMLElement ? at : ui.shell.content);
+  ui.menu.show(soundActions(soundTarget(), shown.strings, shown.data.format === 'p8png'), at, focus);
 }
 
 // A menu of the view that is open takes the keys: the menu of a sound tab, the status item's, or that of +N.
@@ -237,6 +306,7 @@ function buildUi(strings: WebviewStrings): Ui {
   const shell = createShell(strings, {
     tab: tab => change(() => { state.tab = tab; }),
     shared: shared => vscode.postMessage({ type: 'setShared', shared }),
+    play: pressPlay,
     more: openMenu,
   });
   const menu = new ActionMenu(strings.moreActions);
@@ -325,13 +395,13 @@ function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: 
       if (data.notices.sound || !sound) return unreadable(strings.soundUnreadable, data.notices.sound, shown);
       return () => {
         ui.sfx.element.hidden = false;
-        ui.sfx.render({ memory, sound, state: state.sfx, dpr: devicePixelRatio, version, writable });
+        ui.sfx.render({ memory, sound, state: state.sfx, dpr: devicePixelRatio, version, writable, playback });
       };
     case 'music':
       if (data.notices.sound || !sound) return unreadable(strings.soundUnreadable, data.notices.sound, shown);
       return () => {
         ui.music.element.hidden = false;
-        ui.music.render({ memory, sound, state: state.music, version, writable });
+        ui.music.render({ memory, sound, state: state.music, version, writable, playback });
       };
     case 'label': {
       const label = data.label;
@@ -381,7 +451,8 @@ function render(): void {
   shell.showShared(showsShared ? { setting: shown.data.sharedSetting, fromCode: shown.data.sharedFromCode } : undefined);
   // Undo shows with a result that can be undone, grey once the host no longer offers to undo its operation.
   const shownResult = result?.tab === state.tab ? result : undefined;
-  shell.showButtons(moreShown() ? { undo: shownResult?.undo ? { id: shownResult.id, enabled: shownResult.id === undoable } : undefined } : undefined);
+  shell.showButtons(buttonsShown()
+    ? { play: playButton(shown.strings), undo: shownResult?.undo ? { id: shownResult.id, enabled: shownResult.id === undoable } : undefined } : undefined);
   if (typeof view === 'function') view();
   fit();
 }
@@ -467,11 +538,13 @@ function showInstead(notice: NoticeView): void {
 
 // Escape closes a result, or else clears the selection. On a sound tab the keys of the menu's items act from wherever
 // the focus is in the view while no menu is open (design 7.4, Call 31), as their items would: a key whose item is grey
-// does nothing. Ctrl+V pastes with nothing selected too, where design 2.4 puts what the clipboard holds. Ctrl+C with
-// text selected in the page leaves the browser to copy the text. A key held down acts once, as its item does for one
-// pick, rather than making edit after edit while it is held. A message names the selection as the view has it, which
-// follows a move only once the host's result comes, and the version of the cart it showed, so that the host ignores a
-// second move sent before the view shows the first.
+// does nothing. Space, which plays or stops as the first item does, is the exception: on a button, a link or a field
+// it presses or types as everywhere else, so that keyboard users can still press the tabs and the chips (Call 12).
+// Ctrl+V pastes with nothing selected too, where design 2.4 puts what the clipboard holds. Ctrl+C with text selected in
+// the page leaves the browser to copy the text. A key held down acts once, as its item does for one pick, rather than
+// making edit after edit, or play and stop after each other, while it is held. A message names the selection as the
+// view has it, which follows a move only once the host's result comes, and the version of the cart it showed, so that
+// the host ignores a second move sent before the view shows the first.
 // The keys that the view acts on go no further: VS Code's webview page forwards every keydown that reaches the window to
 // the workbench, whatever the page did with it, where Alt+← would also go back to the last editor. Keys that the view
 // does not act on go on as they came, but Alt with an arrow, which the view takes on a sound tab while anything is
@@ -492,6 +565,14 @@ document.addEventListener('keydown', event => {
   }
   const tab = soundTab();
   if (tab === undefined || menuOpen()) return;
+  const onControl = event.target instanceof Element && event.target.closest('button, a, input') !== null;
+  if (event.key === ' ' && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !onControl) {
+    const stops = stopsNow();
+    if (!stops && selectionPlayable()?.kind !== 'items') return;
+    take();
+    if (!event.repeat) (stops ? stop : play)();
+    return;
+  }
   const png = shown.data.format === 'p8png';
   const moved = tab === 'sfx' && !png ? sfxMove(event, ui.sfx.columns, shown.version) : undefined;
   const shortcut = moved ? undefined : shortcutOf(event);
@@ -588,6 +669,23 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       undoable = message.id;
       render();
       break;
+    // The player tells what plays about 30 times a second while it plays. A frame of the same play changes only the
+    // channels or the pattern, and moves the marks alone, on both tabs, without a render (Call 13). Anything else
+    // renders, as the buttons show what this view starts or plays. An open menu stays as it opened, with its items, also
+    // where the buttons hide meanwhile: a sound ends within a second or two, and a menu that closed or changed then would
+    // do so under the click meant for one of its items (Call 10). No state is assumed between two plays: the host can
+    // tell a new play while another starts or plays.
+    case 'playback': {
+      const before = playback;
+      playback = message.playback;
+      if (ui && before.state === 'playing' && playback.state === 'playing' && sameTarget(before.target, playback.target)) {
+        ui.sfx.showPlaying(playback);
+        ui.music.showPlaying(playback);
+        break;
+      }
+      render();
+      break;
+    }
   }
 });
 

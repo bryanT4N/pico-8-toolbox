@@ -1,10 +1,12 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { Cart, CodeRegion, isSharedRegion } from '../cart/cart';
+import { Cart, CodeRegion, firstUnreadable, isSharedRegion, SOUND_SECTIONS } from '../cart/cart';
 import { includedFile, pathKey } from '../code/includes';
 import { CartCode, lsCartCode } from '../code/ls';
 import { decideShared } from '../code/sharedFromCode';
 import type { Pico8Actions } from '../pico8/actions';
+import { Audition } from './audition';
+import type { AuditionPlayer } from './audition';
 import { cartViewHtml } from './html';
 import { CartPanels } from './panels';
 import { HostMessage, ViewMessage, WebviewStrings } from './protocol';
@@ -36,6 +38,9 @@ function within(promise: Promise<void>, ms: number): Promise<void> {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
+// A reply to the view, and the memory of the cart it shows where the cart's sound can be read.
+interface Reply { message: HostMessage; memory?: Uint8Array }
+
 export interface CartSource {
   uri: vscode.Uri;
   format: 'p8' | 'p8png';
@@ -49,9 +54,12 @@ export interface CartViewDeps {
   panels: CartPanels;
   shared: SharedRegionStore;
   recent: RecentCarts;
-  actions: Pick<Pico8Actions, 'run'>;
+  actions: Pick<Pico8Actions, 'run' | 'locate'>;
   clipboard: SoundClipboard;
   notice: ReloadNotice;
+  player: AuditionPlayer;
+  // The PICO-8 Toolbox channel of the Output panel, where a failure that no operation expects is written.
+  log: Pick<vscode.LogOutputChannel, 'error'>;
 }
 
 // Shows the text of a .p8 in the group that has it open, else beside, with the selection in the middle of the view. A
@@ -91,20 +99,22 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
   let asked = 0;
   let decision: Promise<void> = Promise.resolve();
   const post = (message: HostMessage) => void webview.postMessage(message);
-  // The sound tools finish an operation after waits and questions, by when the view may have closed.
-  const tools = new SoundTools(source, deps, message => { if (!disposed) post(message); });
+  // The sound tools and the audition post after waits and questions, by when the view may have closed.
+  const postWhileOpen = (message: HostMessage) => { if (!disposed) post(message); };
+  const tools = new SoundTools(source, deps, postWhileOpen);
+  const audition = new Audition(source, deps, postWhileOpen);
   // What a paste would place, as the system clipboard holds it now (Call 23).
   const postClipboard = () => {
     if (ready) void deps.clipboard.summary().then(holds => { if (!disposed) post({ type: 'clipboard', holds }); });
   };
 
   // The load of a .p8 reads the document's text when it is called, so the version read just before it is that of the
-  // text the data comes from.
-  const hostMessage = async (strings: WebviewStrings): Promise<HostMessage> => {
+  // text the data comes from. memory is that of the cart the reply shows, where its sound can be read.
+  const hostMessage = async (strings: WebviewStrings): Promise<Reply> => {
     const version = source.document?.version ?? 0;
     const loaded = await source.load();
-    if (loaded.kind === 'notCart') return { type: 'notCart', message: loaded.message, format: source.format, strings };
-    if (loaded.kind === 'readError') return { type: 'readError', message: loaded.message, strings };
+    if (loaded.kind === 'notCart') return { message: { type: 'notCart', message: loaded.message, format: source.format, strings } };
+    if (loaded.kind === 'readError') return { message: { type: 'readError', message: loaded.message, strings } };
     const data = buildViewData({
       fileName: path.posix.basename(source.uri.path),
       cart: loaded.cart,
@@ -113,7 +123,8 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
       png: loaded.png,
       notice: unreadableNotice,
     });
-    return { type: 'show', data, strings, version };
+    const memory = firstUnreadable(loaded.cart, SOUND_SECTIONS) === undefined ? loaded.cart.memory : undefined;
+    return { message: { type: 'show', data, strings, version }, memory };
   };
 
   // A load that finishes after a later one has started would show older text, so only the latest posts.
@@ -123,13 +134,16 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
     const strings = webviewStrings();
     // A decision that changes sends again, and that send takes the place of this one.
     if (waitForDecision) await within(decision, DECISION_WAIT);
-    let reply: HostMessage;
+    let answer: Reply;
     try {
-      reply = await hostMessage(strings);
+      answer = await hostMessage(strings);
     } catch (error) {
-      reply = { type: 'readError', message: readErrorMessage(error), strings };
+      answer = { message: { type: 'readError', message: readErrorMessage(error), strings } };
     }
     if (disposed || request !== latest) return;
+    const reply = answer.message;
+    // A play plays the cart as the view shows it, and a load whose reply is not posted counts for nothing (Call 14).
+    audition.cartChanged(answer.memory);
     post(reply);
     // A change of the cart can leave Undo nothing to undo (Call 21).
     if (reply.type === 'show') post({ type: 'undoable', id: tools.undoable() });
@@ -140,6 +154,9 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
     const clip = deps.panels.takePendingPaste(key);
     if (reply.type !== 'show') return;
     if (target) post({ type: 'reveal', target });
+    // A webview built again starts stopped, and a view that is hidden plays on (Call 15).
+    const playback = audition.playback();
+    if (playback.state !== 'stopped') post({ type: 'playback', playback });
     postClipboard();
     // The paste of Copy to Another Cart, whose result this view shows (design 2.8).
     if (clip) void tools.pasteClip(clip);
@@ -173,6 +190,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
     deps.panels.register(key, panel),
     deps.panels.registerSound(key, tools),
     tools,
+    audition,
     deps.clipboard.onDidChange(postClipboard),
     deps.panels.onDidRefresh(refreshed => { if (refreshed === key) void send(); }),
     source.onDidChange(() => {
@@ -210,8 +228,12 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
         case 'openAsText':
           if (source.format === 'p8') void vscode.commands.executeCommand('vscode.openWith', source.uri, 'default');
           break;
+        // A play that fails where no play expects it, as where the message that offers Select PICO-8… or its dialog
+        // cannot be shown, is written to the log as the sound tools write theirs.
         default:
-          void tools.handle(message);
+          void audition.handle(message).then(
+            handled => { if (!handled) void tools.handle(message); },
+            error => { deps.log.error('A sound operation failed:', error); });
       }
     }),
     // Another program can have changed the system clipboard while the view was in the background.

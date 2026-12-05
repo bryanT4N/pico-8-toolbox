@@ -40,11 +40,6 @@ const lsRange = ({ start, end }: LsRange) => new vscode.Range(start.line, start.
 // PICO-8-LS writes a uri as vscode.Uri.toString() does; reading it back the same way makes it compare with a document's.
 const uriKey = (uri: string) => vscode.Uri.parse(uri).toString();
 
-// A failure that no operation expects, such as a file that cannot be read, is kept in the extension host's log.
-function report(error: unknown): void {
-  console.error('PICO-8 Toolbox: a sound operation failed', error);
-}
-
 // What a replace of sfx affects besides itself, in the cart as it was (design 2.6): the songs that play an overwritten
 // sfx, on a channel or as an instrument; the sfx whose notes play one as an instrument, directly or through another
 // instrument, which now sound different wherever they play; and the calls in code to any of these.
@@ -209,10 +204,10 @@ export class SoundTools implements vscode.Disposable {
         if (writes && id !== undefined) await this.written(version, this.refused?.id === id ? this.refused.tab : undefined, () => this.fix(id));
         return true;
       case 'showPlaces':
-        if (id !== undefined) await this.showPlaces(id).then(undefined, report);
+        if (id !== undefined) await this.showPlaces(id).then(undefined, error => this.report(error));
         return true;
       case 'installLs':
-        await Promise.resolve(vscode.commands.executeCommand('extension.open', PICO8_LS)).then(undefined, report);
+        await Promise.resolve(vscode.commands.executeCommand('extension.open', PICO8_LS)).then(undefined, error => this.report(error));
         return true;
       default:
         return false;
@@ -233,10 +228,16 @@ export class SoundTools implements vscode.Disposable {
     this.subscription.dispose();
   }
 
+  // A failure that no operation expects, such as a file that cannot be read, is written to the PICO-8 Toolbox channel of
+  // the Output panel.
+  private report(error: unknown): void {
+    this.deps.log.error('A sound operation failed:', error);
+  }
+
   // tab: where the failure of the operation shows, and action: what it was, a copy or a change of the cart.
   private queued(run: () => Promise<void>, tab?: 'sfx' | 'music', action: 'copy' | 'change' = 'change'): Promise<void> {
     const done = this.queue.then(run).then(undefined, error => {
-      report(error);
+      this.report(error);
       if (tab !== undefined && !this.disposed) this.refuse(tab, action, { kind: 'unexpected' });
     });
     this.queue = done;
@@ -590,7 +591,7 @@ export class SoundTools implements vscode.Disposable {
     } catch (error) {
       // No view was shown to take the paste, even where a hidden panel of the cart is left.
       this.deps.panels.takePendingPaste(key);
-      report(error);
+      this.report(error);
       return;
     }
     // VS Code shows the view's panel when it opens one, and a paste left with no view would go to one opened later.

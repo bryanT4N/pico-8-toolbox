@@ -192,7 +192,8 @@ export const host = {
   activeTab: undefined as unknown,
   // The answer of a quick pick: an item, or the items picked of one with canPickMany.
   pick: (items: readonly unknown[], options?: unknown): unknown => undefined,
-  answer: (message: string, items: readonly string[]): string | undefined => undefined,
+  // An answer can wait, as a message that the person leaves open does.
+  answer: (message: string, items: readonly string[]): string | undefined | Promise<string | undefined> => undefined,
   openDialog: (options: unknown): unknown => undefined,
   saveDialog: (options: unknown): unknown => undefined,
   settings: new Map<string, unknown>(),
@@ -216,6 +217,9 @@ export const host = {
   commands: new Map<string, (...args: unknown[]) => unknown>(),
   hoverProviders: [] as { selector: unknown; provider: unknown }[],
   customEditors: [] as string[],
+  customEditorProviders: [] as unknown[],
+  // Each output channel made, with what was written to it, as [level, ...arguments], and whether it was disposed.
+  outputChannels: [] as StubOutputChannel[],
   // The texts written to the system clipboard, and the text it holds, which a test can set as another program would.
   clipboard: [] as string[],
   clipboardText: '',
@@ -259,6 +263,8 @@ export function resetHost(): void {
   host.commands.clear();
   host.hoverProviders = [];
   host.customEditors = [];
+  host.customEditorProviders = [];
+  host.outputChannels = [];
   host.clipboard = [];
   host.clipboardText = '';
   host.files = [];
@@ -266,6 +272,21 @@ export function resetHost(): void {
   host.workspaceEdits = [];
   host.saved.dispose();
   host.changed.dispose();
+}
+
+export interface StubOutputChannel { name: string; options: unknown; lines: unknown[][]; disposed: boolean }
+
+// A log output channel, which writes each call of its levels to its lines.
+function createOutputChannel(name: string, options?: unknown) {
+  const made: StubOutputChannel = { name, options, lines: [], disposed: false };
+  host.outputChannels.push(made);
+  const level = (kind: string) => (...args: unknown[]) => { made.lines.push([kind, ...args]); };
+  return {
+    name,
+    trace: level('trace'), debug: level('debug'), info: level('info'), warn: level('warn'), error: level('error'),
+    appendLine: level('appendLine'),
+    dispose: () => { made.disposed = true; },
+  };
 }
 
 // A message can take an options object, such as { modal: true }, before its buttons.
@@ -429,7 +450,12 @@ const vscode = {
       host.quickPicks.push({ items, options });
       return host.pick(items, options);
     },
-    registerCustomEditorProvider: (viewType: string) => { host.customEditors.push(viewType); return registration(); },
+    registerCustomEditorProvider: (viewType: string, provider: unknown) => {
+      host.customEditors.push(viewType);
+      host.customEditorProviders.push(provider);
+      return registration();
+    },
+    createOutputChannel,
   },
   commands: {
     executeCommand: async (...args: unknown[]) => {
