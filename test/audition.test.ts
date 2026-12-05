@@ -310,7 +310,8 @@ describe('audition from the cart view', () => {
       [{ kind: 'exitedEarly' }, 'PICO-8 closed before it could play.'],
       [{ kind: 'notSent', error: 'locked' }, 'PICO-8 Toolbox could not write the sound for PICO-8 to play: locked'],
       [{ kind: 'tempPath', path: 'C:\\tmp\\试听' },
-        'PICO-8 cannot play from the cart view: the path of the temporary folder C:\\tmp\\试听 has characters outside ASCII, which PICO-8 cannot read.'],
+        'PICO-8 cannot play from the cart view: the path of the temporary folder C:\\tmp\\试听 has characters outside ASCII, which PICO-8 cannot read. '
+        + 'Set the environment variables TEMP and TMP to a folder whose path has only ASCII characters, then restart VS Code.'],
     ];
     const told: unknown[] = [];
     for (const [i, [failure]] of failures.entries()) {

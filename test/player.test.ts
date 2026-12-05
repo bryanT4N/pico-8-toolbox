@@ -155,7 +155,8 @@ describe('the player', function () {
 
   function rig(options: PlayerOptions = {}) {
     const root = options.tempRoot ?? newRoot();
-    const player = new Player({ args: [FAKE], tempRoot: root, ...options });
+    // No test makes a folder in the temporary folder of Windows itself.
+    const player = new Player({ args: [FAKE], tempRoot: root, windowsTemp: path.join(root, 'no-windows-temp'), ...options });
     players.push(player);
     const view = {};
     const listener = new Listener();
@@ -658,28 +659,58 @@ describe('the player', function () {
     }
   });
 
-  it('refuses on Windows a temporary folder whose path has characters outside ASCII, before PICO-8 starts', async () => {
+  // A folder whose path has characters outside ASCII, as a temporary folder under a user name in Chinese has.
+  function chineseRoot(): string {
     const root = path.join(newRoot(), '试听');
     fs.mkdirSync(root);
-    const launches = counting();
-    const windows = rig({ tempRoot: root, platform: 'win32', launcher: launches.launcher });
-    windows.play([sfx(3)]);
-    await windows.listener.stopped();
-    const [, failure] = windows.listener.heard as [PlayerState, { failed: PlayerFailure }];
-    assert.ok(failure.failed.kind === 'tempPath', JSON.stringify(failure));
-    assert.equal(path.dirname(failure.failed.path), root);
-    assert.match(path.basename(failure.failed.path), /^pico-8-toolbox-player-/);
-    assert.deepEqual(windows.listener.heard, [STARTING, failure, STOPPED]);
-    assert.equal(launches.count, 0);
-    const under = await until('a walk of the root', () => walk(root));
-    assert.deepEqual(under.filter(name => name.endsWith('ran.json')), []);
-    await emptied(root);
+    return root;
+  }
 
-    const linux = rig({ tempRoot: root, platform: 'linux' });
-    linux.play([sfx(3)]);
-    await started(root);
-    await linux.listener.stopped();
-    assert.deepEqual(linux.listener.heard, [STARTING, playing(), playing(note0(3)), STOPPED]);
+  it('makes its folder on Windows in the temporary folder of Windows where the path of the temporary folder has characters outside ASCII, and removes it at the end of the session', async () => {
+    const root = chineseRoot();
+    const windowsTemp = newRoot();
+    const { player, view, listener, play } = rig({ tempRoot: root, platform: 'win32', windowsTemp });
+    play([sfx(3)]);
+    const { folder, pid, ran } = await started(windowsTemp);
+    assert.equal(ran.args[ran.args.indexOf('-home') + 1], path.join(folder, 'home'));
+    await listener.stopped();
+    assert.deepEqual(listener.heard, [STARTING, playing(), playing(note0(3)), STOPPED]);
+    assert.deepEqual(fs.readdirSync(root), []);
+    player.close(view);
+    await ended(pid, folder);
+    assert.deepEqual([fs.readdirSync(windowsTemp), fs.readdirSync(root)], [[], []]);
+  });
+
+  it('fails with the temporary folder as its path, before PICO-8 starts, where the temporary folder of Windows cannot be used either', async () => {
+    const root = chineseRoot();
+    const unusable = { 'one whose path has characters outside ASCII': chineseRoot(), 'one that does not exist': path.join(newRoot(), 'missing') };
+    for (const [which, windowsTemp] of Object.entries(unusable)) {
+      const launches = counting();
+      const { listener, play } = rig({ tempRoot: root, platform: 'win32', windowsTemp, launcher: launches.launcher });
+      play([sfx(3)]);
+      await listener.stopped();
+      assert.deepEqual(listener.heard, [STARTING, { failed: { kind: 'tempPath', path: root } }, STOPPED], which);
+      assert.equal(launches.count, 0, which);
+      assert.deepEqual([fs.readdirSync(root), fs.existsSync(windowsTemp) ? fs.readdirSync(windowsTemp) : []], [[], []], which);
+    }
+  });
+
+  it('uses a temporary folder whose path is ASCII as before on Windows, and the temporary folder on other platforms whatever its path', async () => {
+    const windowsTemp = newRoot();
+    const windows = rig({ platform: 'win32', windowsTemp });
+    windows.play([sfx(3)]);
+    await started(windows.root);
+    await windows.listener.stopped();
+    assert.deepEqual(windows.listener.heard, [STARTING, playing(), playing(note0(3)), STOPPED]);
+
+    for (const platform of ['linux', 'darwin'] as const) {
+      const other = rig({ tempRoot: chineseRoot(), platform, windowsTemp });
+      other.play([sfx(3)]);
+      await started(other.root);
+      await other.listener.stopped();
+      assert.deepEqual(other.listener.heard, [STARTING, playing(), playing(note0(3)), STOPPED], platform);
+    }
+    assert.deepEqual(fs.readdirSync(windowsTemp), []);
   });
 
   it('starts PICO-8 directly where it cannot be started on the hidden desktop, unless the player is told not to', async () => {

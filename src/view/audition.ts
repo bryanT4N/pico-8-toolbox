@@ -28,7 +28,7 @@ function failureMessage(failure: PlayerFailure): string {
     case 'notSent':
       return vscode.l10n.t('PICO-8 Toolbox could not write the sound for PICO-8 to play: {0}', failure.error);
     case 'tempPath':
-      return vscode.l10n.t('PICO-8 cannot play from the cart view: the path of the temporary folder {0} has characters outside ASCII, which PICO-8 cannot read.', failure.path);
+      return vscode.l10n.t('PICO-8 cannot play from the cart view: the path of the temporary folder {0} has characters outside ASCII, which PICO-8 cannot read. Set the environment variables TEMP and TMP to a folder whose path has only ASCII characters, then restart VS Code.', failure.path);
   }
 }
 

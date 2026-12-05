@@ -315,5 +315,5 @@
   "PICO-8 did not start within 30 seconds.": "PICO-8 未在 30 秒内启动。",
   "PICO-8 closed before it could play.": "PICO-8 在开始播放前已退出。",
   "PICO-8 Toolbox could not write the sound for PICO-8 to play: {0}": "PICO-8 Toolbox 无法写入供 PICO-8 播放的声音数据：{0}",
-  "PICO-8 cannot play from the cart view: the path of the temporary folder {0} has characters outside ASCII, which PICO-8 cannot read.": "无法在卡带视图中播放：临时文件夹的路径 {0} 含有非 ASCII 字符，PICO-8 无法读取。"
+  "PICO-8 cannot play from the cart view: the path of the temporary folder {0} has characters outside ASCII, which PICO-8 cannot read. Set the environment variables TEMP and TMP to a folder whose path has only ASCII characters, then restart VS Code.": "无法在卡带视图中播放：临时文件夹的路径 {0} 含有非 ASCII 字符，PICO-8 无法读取。请将环境变量 TEMP 和 TMP 设为路径仅含 ASCII 字符的文件夹，然后重新启动 VS Code。"
 }

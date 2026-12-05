@@ -65,6 +65,7 @@ export interface PlayerOptions {
   onVisible?: (reason: string) => void;   // why PICO-8 could not be started on a hidden desktop, told just before it is started directly instead
   launcher?: Launcher;                // instead of the platform's
   tempRoot?: string; platform?: NodeJS.Platform;
+  windowsTemp?: string;               // the temporary folder of Windows, %SystemRoot%\Temp, used on win32 where tempRoot's path is not ASCII
   idleMs?: number; startTimeoutMs?: number;                    // 600000 and 30000
   rename?: (from: string, to: string) => Promise<void>;
 }
@@ -249,13 +250,12 @@ export class Player {
 
   // PICO-8 gets a home and a desktop folder of its own and never touches the user's (Call 6).
   private async makeFolder(session: Session): Promise<boolean> {
+    const tempRoot = this.options.tempRoot ?? os.tmpdir();
     try {
-      const folder = session.folder = await fs.promises.mkdtemp(path.join(this.options.tempRoot ?? os.tmpdir(), 'pico-8-toolbox-player-'));
+      const folder = session.folder = await this.newFolder(tempRoot);
       if (!this.isCurrent(session)) return false;
-      // PICO-8 0.2.7 on Windows reads each character outside ASCII in its arguments as ?, and a misread -home
-      // could send it to the user's own home (Call 6).
-      if (!pico8CanOpen(folder, this.options.platform ?? process.platform)) {
-        this.end({ kind: 'tempPath', path: folder });
+      if (folder === undefined) {
+        this.end({ kind: 'tempPath', path: tempRoot });
         return false;
       }
       await fs.promises.mkdir(cartsOf(folder), { recursive: true });
@@ -266,6 +266,18 @@ export class Player {
       if (this.isCurrent(session)) this.end({ kind: 'notStarted', error: messageOf(error) });
       return false;
     }
+  }
+
+  // PICO-8 0.2.7 on Windows reads each character outside ASCII in its arguments as ?, and a misread -home could send it
+  // to the user's own home (Call 6). Where the path of the temporary folder has such characters, as under a user name
+  // written in them, the folder is made in the temporary folder of Windows instead. Where that cannot be done either,
+  // this gives undefined, and the play fails with the user's temporary folder, which the user can change.
+  private async newFolder(tempRoot: string): Promise<string | undefined> {
+    const platform = this.options.platform ?? process.platform;
+    const make = (root: string) => fs.promises.mkdtemp(path.join(root, 'pico-8-toolbox-player-'));
+    if (pico8CanOpen(tempRoot, platform)) return make(tempRoot);
+    const windowsTemp = this.options.windowsTemp ?? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'Temp');
+    return pico8CanOpen(windowsTemp, platform) ? make(windowsTemp).catch(() => undefined) : undefined;
   }
 
   private send(session: Session, request: Request): void {
