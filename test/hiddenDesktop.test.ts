@@ -95,8 +95,8 @@ describe('the hidden desktop', function () {
     assert.ok(alive(pid));
     assert.equal(JSON.parse(fs.readFileSync(path.join(folder, 'ran.json'), 'utf8')).pid, pid);
     assert.equal(launch.desktop, `pico-8-toolbox-${launch.helperPid}`);
-    // PICO-8 prints RUNNING: on stdout (m3 §1), where the player cart writes its lines too (m3 §10), and the helper
-    // relays stdout and the error output alike.
+    // The fake prints RUNNING: on stdout, where the player cart writes its lines (m3 §10), and the helper relays stdout
+    // and the error output alike.
     assert.ok(heard.lines.includes(`RUNNING: ${cart}`), JSON.stringify(heard.lines));
     launch.kill();
     await until('the launch to end', () => over(heard) || undefined, 5000);

@@ -1,5 +1,6 @@
-// Stands in for PICO-8 running the player cart in the tests, run as <fake-player.js> <PICO-8's arguments>. Like
-// PICO-8 0.2.7 it prints RUNNING: <cart> on stdout (m3 §1), where the player cart writes its lines too (m3 §10). Like
+// Stands in for PICO-8 running the player cart in the tests, run as <fake-player.js> <PICO-8's arguments>. It
+// prints RUNNING: <cart> on stdout, which PICO-8 0.2.7 prints under -x (m3 §1) and not with -run (m3 §10), as a line
+// on the stream of the player's lines that is none of them; the player cart writes its lines on stdout (m3 §10). Like
 // the cart it prints ready once and takes no request before it; it then looks at req.p8 every 5 ms, and for a new
 // number prints one frame line per item, 30 ms apart, and the end line. FAKE_READY_MS delays ready (20 ms by
 // default), and FAKE_ANSWER_MS the first frame line of each request, and the lines after it with it (0 ms by default).
