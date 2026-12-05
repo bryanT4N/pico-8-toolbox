@@ -1,6 +1,8 @@
 // Frame 1 makes both reads and plays nothing, so that the one-time stall of about 1 s comes before ready (m3 §9.3).
 // The number is taken from the same read as the items, so that the frame and end lines name the request whose
-// items play. sfx(-1) music(-1) stops what plays (m3 §9.3), and the end tests are those of Call 5.
+// items play. sfx(-1) music(-1) stops what plays (m3 §9.3), and the end tests are those of Call 5. The end tests and the
+// wait below read the channels, which can lag what plays, so start() stops what plays before it prints end: a view that
+// the host then tells stopped hears nothing.
 // An item starts once every channel reads -1 and no music plays, or after 4 frames of waiting: the channels,
 // stat(46..53), show a call a frame or two late (m3 §9.3) and can trail the end of a song by a frame (m3 §8.2), so a
 // frame line printed before would name the sound just stopped as the new request's, and the end test of an sfx would
@@ -15,7 +17,7 @@ export const PLAYER_CART = [
   '-- pico-8 toolbox player',
   'f=0 seq=0 kind=0 n=0 at=0 seen=false age=0 due=false held=0 last=""',
   'function start()',
-  ' if at>n then printh("end "..seq) kind=0 return end',
+  ' if at>n then sfx(-1) music(-1) printh("end "..seq) kind=0 return end',
   ' local v=peek(0x4302+at)',
   ' if kind==1 then sfx(v) else music(v) end',
   ' seen=false age=0',
