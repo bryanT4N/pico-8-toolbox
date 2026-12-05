@@ -228,8 +228,12 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
         case 'openAsText':
           if (source.format === 'p8') void vscode.commands.executeCommand('vscode.openWith', source.uri, 'default');
           break;
+        // A play that fails where no play expects it, as where the message that offers Select PICO-8… or its dialog
+        // cannot be shown, is written to the log as the sound tools write theirs.
         default:
-          void audition.handle(message).then(handled => { if (!handled) void tools.handle(message); });
+          void audition.handle(message).then(
+            handled => { if (!handled) void tools.handle(message); },
+            error => { deps.log.error('A sound operation failed:', error); });
       }
     }),
     // Another program can have changed the system clipboard while the view was in the background.

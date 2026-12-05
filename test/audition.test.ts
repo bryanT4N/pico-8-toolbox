@@ -329,6 +329,25 @@ describe('audition from the cart view', () => {
     }
     assert.deepEqual(told, failures.map(([, message]) => [[['error', message]], [{ state: 'starting', target: SFX_9_TARGET }, { state: 'stopped' }]]));
   });
+  it('writes a play that fails where no play expects it to the log channel, and leaves no rejection unhandled', async () => {
+    const w = world();
+    w.deps.actions = { run: async () => undefined, locate: () => Promise.reject(new Error('no dialog')) };
+    const unhandled: unknown[] = [];
+    const keep = (reason: unknown) => { unhandled.push(reason); };
+    process.on('unhandledRejection', keep);
+    try {
+      const a = open(w);
+      await a.shown(1);
+      a.send(play(SFX_9_TARGET, 1));
+      await until('the failure in the log', () => w.logged.length > 0 || unhandled.length > 0 || undefined);
+      await flush();
+      assert.deepEqual({ logged: w.logged.map(([text, error]) => [text, String(error)]), unhandled: unhandled.map(String) },
+        { logged: [['A sound operation failed:', 'Error: no dialog']], unhandled: [] });
+      assert.deepEqual(plays(w.player), []);
+    } finally {
+      process.off('unhandledRejection', keep);
+    }
+  });
   it('opens each view at the player once', async () => {
     const w = world();
     const a = open(w, { name: 'a' });
