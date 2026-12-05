@@ -22,10 +22,11 @@ export type Launcher = (spec: LaunchSpec, events: LaunchEvents) => { kill(): voi
 
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 
-// PICO-8 prints RUNNING: on stdout and the lines of printh on stderr (m3 §1), so both are read. An SDL program such
-// as PICO-8 takes SIGTERM as a quit request, which a hung one never reads. windowsHide hides the console window that
-// Windows would otherwise create for the program (Node's documentation of child_process.spawn); what it does to
-// PICO-8's own window has not been observed.
+// The player cart writes its lines to stdout (m3 §10). The error output is read too, so that its pipe never fills;
+// what comes there is no line of the player. An SDL program such as PICO-8 takes SIGTERM as a quit request, which a
+// hung one never reads. windowsHide hides the console window that Windows would otherwise create for the program
+// (Node's documentation of child_process.spawn), but not PICO-8's own window, which stays visible on its desktop
+// (m3 §10).
 export const directLauncher: Launcher = (spec, events) => {
   let child: ChildProcessWithoutNullStreams;
   try {
@@ -378,8 +379,9 @@ export class Player {
         failed: notStarted,
         // A launcher that could not start the program on a hidden desktop started nothing, so the direct start that may
         // follow is the session's launch from then on, and the only one whose exit counts. Started that way, PICO-8 is
-        // given the arguments of a small window of its own (Call 6, design 11.13); what PICO-8 shows when started
-        // directly has not been observed on any platform. A player made with allowVisible false never falls back to it.
+        // given the arguments of a small window of its own (Call 6, design 11.13). Started directly on Windows, its
+        // window is visible (m3 §10); what it shows on macOS and Linux has not been observed. A player made with
+        // allowVisible false never falls back to it.
         // The reason goes to onVisible just before that start, so that a person who sees a window can be told why.
         unavailable: reason => {
           if (this.isCurrent(session) && this.options.allowVisible !== false) {

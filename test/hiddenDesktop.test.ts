@@ -86,7 +86,7 @@ describe('the hidden desktop', function () {
 
   // The fake player prints nothing after ready while no request comes, so from then on a pipe broken by the end of
   // the helper cannot end it, as it would end a Node program that prints into it.
-  const ready = (heard: Heard) => until('INFO: ready', () => heard.lines.includes('INFO: ready') || undefined, HELPER_MS);
+  const ready = (heard: Heard) => until('ready', () => heard.lines.includes('ready') || undefined, HELPER_MS);
 
   windows('runs a program on a desktop of its own and relays what it prints', async () => {
     const { folder, cart, launch, heard } = startPlayer();
@@ -95,7 +95,8 @@ describe('the hidden desktop', function () {
     assert.ok(alive(pid));
     assert.equal(JSON.parse(fs.readFileSync(path.join(folder, 'ran.json'), 'utf8')).pid, pid);
     assert.equal(launch.desktop, `pico-8-toolbox-${launch.helperPid}`);
-    // PICO-8 prints RUNNING: on stdout and the lines of printh on stderr (m3 §1), and the helper relays both.
+    // PICO-8 prints RUNNING: on stdout (m3 §1), where the player cart writes its lines too (m3 §10), and the helper
+    // relays stdout and the error output alike.
     assert.ok(heard.lines.includes(`RUNNING: ${cart}`), JSON.stringify(heard.lines));
     launch.kill();
     await until('the launch to end', () => over(heard) || undefined, 5000);

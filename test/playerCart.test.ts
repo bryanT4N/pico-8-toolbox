@@ -40,6 +40,15 @@ describe('the player cart, run in Lua', () => {
     assert.deepEqual(later.flat().filter(done => !done.startsWith('frame 1 20 ')), []);
   });
 
+  it('writes its lines past the 67 bytes of the request at 0x4300, which stay as reloaded', () => {
+    // 64 items fill the 67 bytes: the number, the kind, the count and the items.
+    const items = Array.from({ length: 64 }, (_, i) => 63 - i);
+    const run = new PlayerCartRun(PLAYER_CART);
+    run.request(1, sfx(...items));
+    assert.deepEqual(run.frames(QUIET, QUIET, on(63)), [[], ['ready', ...SILENCE, 'sfx(63)'], [frame(1, on(63))]]);
+    assert.deepEqual(Array.from(run.memory.subarray(0x4300, 0x4300 + 67)), [1, 1, 64, ...items]);
+  });
+
   it('plays a request that comes after ready, and once the sfx has been seen and is gone, silences PICO-8 and says end', () => {
     const run = ready();
     assert.deepEqual(run.frame(QUIET), []);
