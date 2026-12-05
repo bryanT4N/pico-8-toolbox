@@ -96,7 +96,7 @@ describe('manifest', () => {
     assert.deepEqual(Object.keys(nls).sort(), [...new Set(used)]);
     assert.deepEqual(Object.keys(nlsZh).sort(), Object.keys(nls).sort());
   });
-  it('packages the manifest and its texts, the documents, the license and the notices of the bundled code, the bundles, the style sheet and the icon, and nothing else', async function () {
+  it('packages the manifest and its texts, the documents, the license and the notices of the bundled code, the bundles, the style sheet, the helper of the hidden desktop and the icon, and nothing else', async function () {
     this.timeout(10000);
     // The bundles exist once the extension is built, as it is before the package step lists the files.
     const bundles = ['dist/extension.js', 'dist/webview.js'].filter(file => fs.existsSync(repoFile(file)));
@@ -104,7 +104,7 @@ describe('manifest', () => {
     assert.deepEqual(files.sort(), [
       'package.json', 'package.nls.json', 'package.nls.zh-cn.json', 'l10n/bundle.l10n.zh-cn.json',
       'README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md',
-      'media/cart.css', 'img/icon.png', ...bundles].sort());
+      'media/cart.css', 'media/hidden-desktop.ps1', 'img/icon.png', ...bundles].sort());
   });
   it('carries the license notice of each runtime dependency, which esbuild bundles into the extension', () => {
     const lf = (file: string) => fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');

@@ -4,6 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { blankMemory } from '../cart/memory';
 import type { PlayItem } from '../sound/playable';
+import { hiddenLauncher } from './hiddenDesktop';
 import { pico8CanOpen } from './locate';
 import { PLAYER_CART } from './playerCart';
 import { LineSplitter, nextSeq, parseLine, REQUEST_FILE, requestCart } from './playerProtocol';
@@ -15,6 +16,7 @@ export interface LaunchEvents {
   failed(error: string): void;        // the program could not be started
   unavailable(reason: string): void;  // the hidden desktop could not be made; nothing was started
 }
+// A launcher tells its events only after it has returned, so that the player holds the launch when it hears of it.
 export type Launcher = (spec: LaunchSpec, events: LaunchEvents) => { kill(): void };
 
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
@@ -53,7 +55,7 @@ export type PlayerState = { state: 'stopped' } | { state: 'starting' }
 export type PlayerFailure =
   | { kind: 'notStarted'; error: string } | { kind: 'startTimedOut' } | { kind: 'exitedEarly' }
   | { kind: 'notSent'; error: string } | { kind: 'tempPath'; path: string };
-export interface PlayListener { state(state: PlayerState): void; failed(failure: PlayerFailure): void }   // failed, then stopped
+export interface PlayListener { state(state: PlayerState): void; failed(failure: PlayerFailure): void }   // failed, then stopped, unless the listener plays again on hearing the failure
 export interface PlayerOptions {
   args?: readonly string[];           // before PICO-8's own: the fake's script in tests, -volume 0 in probes
   helper?: string;                    // media/hidden-desktop.ps1; used on win32
@@ -315,17 +317,25 @@ export class Player {
     }
   }
 
-  // PICO-8 runs the player from its folder, as measured (m3 §9.3), at PICO-8's own volume (design 8).
+  // PICO-8 runs the player from its folder, as measured (m3 §9.3), at PICO-8's own volume (design 8). On Windows it
+  // starts on a hidden desktop when the player has the helper (Call 6).
   private launch(session: Session): void {
     const folder = session.folder!;
     const args = [...this.options.args ?? [], '-home', path.join(folder, 'home'), '-desktop', path.join(folder, 'desk'),
       '-windowed', '1', '-width', '256', '-height', '256', '-run', path.join(cartsOf(folder), 'player.p8')];
+    const { launcher, helper } = this.options;
+    const hidden = (this.options.platform ?? process.platform) === 'win32' && helper !== undefined;
+    this.launchWith(session, { program: session.program, args, cwd: cartsOf(folder) },
+      launcher ?? (hidden ? hiddenLauncher(helper) : directLauncher));
+  }
+
+  private launchWith(session: Session, spec: LaunchSpec, launcher: Launcher): void {
     const notStarted = (error: string) => {
       session.markExited();
       if (this.isCurrent(session)) this.end({ kind: 'notStarted', error });
     };
     try {
-      session.launch = (this.options.launcher ?? directLauncher)({ program: session.program, args, cwd: cartsOf(folder) }, {
+      session.launch = launcher(spec, {
         line: text => this.heard(session, text),
         exit: () => {
           session.markExited();
@@ -334,7 +344,13 @@ export class Player {
           if (this.isCurrent(session)) this.end(this.state.phase === 'starting' ? { kind: 'exitedEarly' } : undefined);
         },
         failed: notStarted,
-        unavailable: notStarted,
+        // A launcher that could not make the hidden desktop started nothing, so the direct start that may follow is
+        // the session's launch from then on, and the only one whose exit counts. PICO-8 then shows its small window,
+        // which a player made with allowVisible false never allows (Call 6, design 11.13).
+        unavailable: reason => {
+          if (this.isCurrent(session) && this.options.allowVisible !== false) this.launchWith(session, spec, directLauncher);
+          else notStarted(reason);
+        },
       });
     } catch (error) {
       notStarted(messageOf(error));

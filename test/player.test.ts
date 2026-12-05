@@ -686,4 +686,36 @@ describe('the player', function () {
     await linux.listener.stopped();
     assert.deepEqual(linux.listener.heard, [STARTING, playing(), playing(note0(3)), STOPPED]);
   });
+
+  it('starts PICO-8 in a window of its own where the hidden desktop cannot be made, unless the player is told not to', async () => {
+    // What the hidden desktop's launcher tells where Add-Type is refused: it starts nothing.
+    const noDesktop: Launcher = (_spec, events) => {
+      process.nextTick(() => events.unavailable('add-type'));
+      return { kill: () => undefined };
+    };
+    const visible = rig({ launcher: noDesktop });
+    visible.play([sfx(3)]);
+    await started(visible.root);
+    await visible.listener.stopped();
+    assert.deepEqual(visible.listener.heard, [STARTING, playing(), playing(note0(3)), STOPPED]);
+
+    const hiddenOnly = rig({ launcher: noDesktop, allowVisible: false });
+    // The folder is still there when the view hears why, since it goes only after the work has stopped.
+    let ranWhenFailed: string[] | undefined;
+    hiddenOnly.listener.react = heard => {
+      if ('failed' in heard) ranWhenFailed = walk(hiddenOnly.root)?.filter(name => path.basename(name) === 'ran.json');
+    };
+    hiddenOnly.play([sfx(3)]);
+    await hiddenOnly.listener.stopped();
+    assert.deepEqual(hiddenOnly.listener.heard, [STARTING, { failed: { kind: 'notStarted', error: 'add-type' } }, STOPPED]);
+    assert.deepEqual(ranWhenFailed, []);
+    await emptied(hiddenOnly.root);
+
+    // A helper that does not exist would fail, and with allowVisible false nothing would start in its place.
+    const linux = rig({ platform: 'linux', allowVisible: false, helper: repoFile('media', 'no-such-helper.ps1') });
+    linux.play([sfx(3)]);
+    await started(linux.root);
+    await linux.listener.stopped();
+    assert.deepEqual(linux.listener.heard, [STARTING, playing(), playing(note0(3)), STOPPED]);
+  });
 });
