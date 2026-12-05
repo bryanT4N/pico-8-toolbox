@@ -153,12 +153,21 @@ describe('the hidden desktop', function () {
     const folder = newFolder();
     const { launch, heard } = start({ program: POWERSHELL, args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', FAKE_WINDOW], cwd: folder });
     const pid = await programOf(launch, heard);
+    // The fake says INFO: no desktop or INFO: no window, with the error, where it cannot make its window.
+    const fakeFailed = () => {
+      const failure = heard.lines.find(line => line.startsWith('INFO: no '));
+      if (failure !== undefined) throw new Error(`fake-window.ps1 could not make its window: ${failure}`);
+    };
+    // The line is looked for first, since it and the helper's end can both have come since the last look.
     await until('INFO: window', () => {
+      if (heard.lines.includes('INFO: window')) return true;
+      fakeFailed();
       if (over(heard)) throw new Error(`The launch ended before the window was made: ${JSON.stringify(heard)}`);
-      return heard.lines.includes('INFO: window') || undefined;
+      return undefined;
     }, HELPER_MS);
-    // The fake never ends by itself, so only the helper's window check can end it while its input stays open.
-    await until(`program ${pid} to end`, () => !alive(pid) || undefined, 3000).catch(error => {
+    // The fake ends by itself only 15 s after it starts, so within 3 s only the helper's window check can end it while
+    // its input stays open.
+    await until(`program ${pid} to end`, () => { fakeFailed(); return !alive(pid) || undefined; }, 3000).catch(error => {
       throw new Error(`${error.message} It printed ${JSON.stringify(heard.lines)}.`);
     });
     await until('the launch to end', () => over(heard) || undefined, 3000);

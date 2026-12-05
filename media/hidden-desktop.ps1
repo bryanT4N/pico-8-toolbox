@@ -4,7 +4,8 @@
 # and writes one line of JSON in UTF-8 to its input: {"program":...,"args":[...],"cwd":...}. It prints, in UTF-8:
 #   PLAYER started <pid> <desktop>, then every line of the program, then PLAYER exited <code>;
 #   PLAYER failed <reason>, and exits 2, where it cannot start the program on the desktop;
-#   PLAYER window, and exits 4, where a window of the program shows on the helper's own desktop, after ending it.
+#   PLAYER window, and exits 4, where the program has a top-level window on the helper's own desktop, the user's,
+#   shown or not, after ending it.
 # The program ends when the helper's input closes, and with the helper, whichever comes first.
 $ErrorActionPreference = 'Stop'
 try {
@@ -275,7 +276,9 @@ namespace Pico8Toolbox {
       return line;
     }
 
-    // A window of the program among the top-level windows of the helper's own desktop, the user's (hidden.cs, Count).
+    // A window of the program among the top-level windows of the helper's own desktop, the user's (hidden.cs, Count),
+    // shown or not: EnumWindows passes hidden windows too, which its documentation does not say but
+    // test/hiddenDesktop.test.ts shows with a window that is never shown.
     static bool HasWindow(uint pid) {
       bool found = false;
       EnumProc f = (h, p) => {
