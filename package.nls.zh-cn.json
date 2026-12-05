@@ -1,5 +1,5 @@
 {
-  "description": "PICO-8 卡带的卡带视图与代码预览，可在卡带之间复制和粘贴歌曲与音效，并可通过 PICO-8 运行、导出和转换卡带。",
+  "description": "PICO-8 卡带的卡带视图与代码预览，可在卡带之间复制和粘贴歌曲与音效，并可通过 PICO-8 播放声音以及运行、导出和转换卡带。",
   "customEditor.cart": "PICO-8 卡带视图",
   "command.openCartView": "打开卡带视图",
   "command.showInCartView": "在卡带视图中显示",
