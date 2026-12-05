@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-PICO-8 Toolbox is a Visual Studio Code extension for PICO-8 carts and the companion of [PICO-8 Lua Language Server](https://marketplace.visualstudio.com/items?itemName=bryanT4N.pico-8-ls) (PICO-8-LS). It shows the sprites, map, sound effects, music and label of a cart, and gives a call for the selected item to copy into code, such as `spr(3, x, y)` or `music(8)`. Where the first argument of a call to `spr`, `sfx` or `music` is a literal number, it previews the sprite, sound effect, song or pattern that the number names. It reads `.p8` and `.p8.png` files itself, so viewing a cart does not need PICO-8. It calls PICO-8 to run, export and convert carts.
+PICO-8 Toolbox is a Visual Studio Code extension for PICO-8 carts and the companion of [PICO-8 Lua Language Server](https://marketplace.visualstudio.com/items?itemName=bryanT4N.pico-8-ls) (PICO-8-LS). It shows the sprites, map, sound effects, music and label of a cart, and gives a call for the selected item to copy into code, such as `spr(3, x, y)` or `music(8)`. Where the first argument of a call to `spr`, `sfx` or `music` is a literal number, it previews the sprite, sound effect, song or pattern that the number names. It reads `.p8` and `.p8.png` files itself, so viewing a cart does not need PICO-8. It calls PICO-8 to play sounds and to run, export and convert carts.
 
 Version 0.1.0 edits only the sound effects and the music of a `.p8` cart. Its sound tools copy songs and sound effects between carts, replace them and arrange them inside a cart (see [Sound tools](#sound-tools)). With PICO-8-LS 0.8.2 or later, an edit that moves sound effects or songs also changes the literal numbers in code that play them. The files of an export or a conversion are made by PICO-8, and open documents are saved before a run or an export only when the user agrees.
 
@@ -45,7 +45,7 @@ The header and the info bar keep one height on every tab, for every selection an
 
 The info bar has three lines of fixed height:
 
-1. The title of the selection and its call to copy. On the Sprites and Map tabs, the status item Shared memory stands at the right end of this line. On the SFX and Music tabs, the right end holds the button More Actions… (⋯), which opens the menu of the sound tools, while something is selected, while a result shows, or while there is sound to paste into a `.p8`. While a result can be undone, Undo stands left of it.
+1. The title of the selection and its call to copy. On the Sprites and Map tabs, the status item Shared memory stands at the right end of this line. On the SFX and Music tabs, the right end holds the button Play, which plays the selection (see [Listening](#listening)), and the button More Actions… (⋯), which opens the menu of the sound tools, while something is selected, while a result shows, while the view plays, or while there is sound to paste into a `.p8`. While a result can be undone, Undo stands left of Play.
 2. The properties of the item itself.
 3. Its relations to other items, and the actions that apply to it.
 
@@ -151,12 +151,13 @@ PICO-8 does not report a data line that lacks the form it writes. It reads an un
 
 ## Sound tools
 
-The SFX and Music tabs copy songs and sound effects from one cart and paste them into another, or into the same cart, and replace a song or sound effects with a copy. In a `.p8` they also move, clear and delete sound effects and songs. A `.p8.png` cannot be written, so its cart view only copies.
+The SFX and Music tabs copy songs and sound effects from one cart and paste them into another, or into the same cart, and replace a song or sound effects with a copy. In a `.p8` they also move, clear and delete sound effects and songs. A `.p8.png` cannot be written, so its cart view only copies and plays.
 
 The operations act on the selection (see [SFX](#sfx) and [Music](#music)), where a selected pattern stands for its song. More Actions… (⋯) at the right end of line 1 of the info bar, or a right-click on a tile, opens the menu of the tab; a right-click on a tile outside the selection selects that tile first. The menu shows the keys of each item and greys the items that cannot apply now.
 
 | Item | Tab | Keys | Keys on macOS |
 | --- | --- | --- | --- |
+| Play / Stop | SFX, Music | Space | Space |
 | Copy | SFX, Music | Ctrl+C | ⌘C |
 | Paste | SFX, Music | Ctrl+V | ⌘V |
 | Paste and Replace | SFX, Music | Ctrl+Shift+V | ⇧⌘V |
@@ -165,7 +166,7 @@ The operations act on the selection (see [SFX](#sfx) and [Music](#music)), where
 | Move Earlier, Move Later | Music | Alt+←, Alt+→ | ⌥←, ⌥→ |
 | Delete Song | Music | Delete | ⌘⌫ |
 
-Paste names what it would place and the cart it came from, as in Paste: Song at pattern 0 (coin-cave.p8). The keys act from anywhere in the view, a tab or the info bar included, except while a menu is open. The view keeps the keys of the items that apply, so VS Code does not also act on them. While something is selected, it also keeps Alt with an arrow key on the SFX tab, and Alt+← and Alt+→ on the Music tab, doing nothing where no move applies, so that these keys never run VS Code's Go Back or Go Forward from a selection there. Other keys, and those of other grey items, reach VS Code as usual. Escape closes a result, and pressed again clears the selection.
+Paste names what it would place and the cart it came from, as in Paste: Song at pattern 0 (coin-cave.p8). The keys act from anywhere in the view, a tab or the info bar included, except while a menu is open. Space is the exception on a focused button or link, which it presses as it does everywhere else, so that the tabs and the chips can still be pressed from the keyboard. The view keeps the keys of the items that apply, so VS Code does not also act on them. While something is selected, it also keeps Alt with an arrow key on the SFX tab, and Alt+← and Alt+→ on the Music tab, doing nothing where no move applies, so that these keys never run VS Code's Go Back or Go Forward from a selection there. Other keys, and those of other grey items, reach VS Code as usual. Escape closes a result, and pressed again clears the selection.
 
 ### Copy and paste
 
@@ -234,9 +235,31 @@ Without PICO-8-LS 0.8.2 or later, or when it gives no answer, every operation wo
 
 Every operation, a copy and a refusal included, shows its result in place of the three lines of the info bar until the next selection, a click on a tile, Escape or the next operation. The result of a copy also closes once something else is copied. A refusal shows on the tab where it was asked, and any other result on the tab of what was placed or moved, so that a song pasted on the SFX tab shows on Music.
 
-1. ✓ and what was done, with a call to copy where one song or one sound effect was placed or moved, or ⚠ and why nothing was done. Undo stands at the right end, left of More Actions….
+1. ✓ and what was done, with a call to copy where one song or one sound effect was placed or moved, or ⚠ and why nothing was done. Undo stands at the right end, left of Play and More Actions….
 2. What else changed, removals first, so that a narrow view still shows them; for a refusal, the numbers involved. Each group of numbers is a link that selects the group.
 3. The numbers that changed and what was not checked in code, or the button that makes room.
+
+### Listening
+
+The SFX and Music tabs play the selection through PICO-8. The button Play, at the right end of line 1 of the info bar beside More Actions…, plays it, and so do Space and the first item of the menu. While the view plays, the button shows Stop, and a click on it stops the sound, whatever is selected. Space and the first item of the menu stop the sound when the selection is what plays, or when nothing is selected, and otherwise play the selection, so that Space with another selection plays that one. The first item reads Stop where it would stop when the menu opens, and Play otherwise. An open menu keeps the items it opened with, so its first item still reads Stop after the sound has ended, and then does nothing. A held Space acts once. A click on Play with the mouse leaves the keys with the content, so that the next Space follows the selection.
+
+A sound effect plays as `sfx(n)` plays it. Several sound effects play one after another in ascending order, and the empty ones among them are left out. A song plays from its first pattern, as its call `music(n)` does, and several songs play one after another in ascending order, each once the one before has ended. A pattern plays as `music(n)` with its number does, so that playback goes on from it to the patterns after it as PICO-8 plays them. A sound effect or a song that loops plays until it is stopped, and what follows it in the selection is then not reached.
+
+Play plays the cart as the view shows it, with the unsaved changes of a `.p8`, and plays a `.p8.png` as well. When the sound effects or the music of the cart change, as after a paste, an Undo or an edit of the text, or when the cart can no longer be read, the sound stops. A change of the code alone leaves it playing.
+
+Play is grey where the selection has nothing to play, with the reason as its tooltip: Nothing to play: SFX n is empty, Nothing to play: the selected SFX are empty, or Nothing to play: all four channels of pattern n are off. The first item of the menu is then grey too, and Space plays nothing. With nothing selected, Play is grey as well.
+
+While a sound plays, the SFX tab marks the tile of each sound effect that a channel plays, and the Music tab the tile of the pattern that plays: the tile has a frame in the accent colour inside its border, and its number stands on that colour. Where a tile of the SFX tab shows its graph, a line marks the note that plays. A sound effect that plays only as an instrument is not marked. The marks and the button change the size or the place of nothing in the view.
+
+The first play starts PICO-8, which takes about five seconds. Meanwhile Play shows a turning icon with the tooltip Starting PICO-8…, a click on it cancels the play, and a play asked for meanwhile takes its place. Later plays start at once. PICO-8 keeps running until the last cart view closes, until ten minutes have passed with nothing playing, or until the window of VS Code closes. The ten minutes count from the end of the last sound, so a song left looping is never cut off. When PICO-8 cannot be started, does not start within 30 seconds, closes before it plays or cannot be given the sound to play, an error message says why. When it ends for any other reason, the sound stops. In either case the next play starts PICO-8 again.
+
+PICO-8 runs with a home folder of its own in the temporary folder, which is removed when PICO-8 ends. It therefore plays with its default settings and volume, and leaves the PICO-8 folder of the user and its settings as they are.
+
+On Windows, PICO-8 runs on a desktop of its own that Windows never shows, so no window opens and the focus stays in VS Code. Windows PowerShell starts it there. Where that desktop cannot be made, for example where a policy does not let PowerShell run, PICO-8 opens in a small window of its own, and the reason is written to the log of the extension host. On macOS and Linux, PICO-8 opens in a small window of its own, and playing there is untested.
+
+One cart view plays at a time. A play in another view stops the sound of the first, whose button shows Play again. A view that is hidden plays on, and a view that closes stops what it plays.
+
+On Windows, PICO-8 reads each character outside ASCII in its arguments as `?`, so it cannot be given a temporary folder whose path has such characters. Play then shows a message and does not start PICO-8.
 
 ### Writing and Undo
 
@@ -251,7 +274,6 @@ In a cart of version 10 or older, or without a version, PICO-8 takes the slide o
 ### Not in this version
 
 - Dragging between two cart views. Copy and paste take its place.
-- Playing sound effects and songs from the view. Audition comes in a later version.
 
 ## Previews in code
 
@@ -267,7 +289,7 @@ Previews do not need PICO-8-LS. PICO-8 Toolbox starts in a workspace that holds 
 
 ### Finding PICO-8
 
-Running, exporting and converting use PICO-8. PICO-8 Toolbox starts the program named by the setting `pico-8-toolbox.pico8Path`, which must be an absolute path. When the setting names no file, PICO-8 Toolbox reports this and does not look elsewhere. On macOS, the setting may name `PICO-8.app`, and PICO-8 Toolbox then starts the program inside it. When the setting is empty, PICO-8 Toolbox looks in the usual places:
+Playing sounds from the cart view, running, exporting and converting use PICO-8. PICO-8 Toolbox starts the program named by the setting `pico-8-toolbox.pico8Path`, which must be an absolute path. When the setting names no file, PICO-8 Toolbox reports this and does not look elsewhere. On macOS, the setting may name `PICO-8.app`, and PICO-8 Toolbox then starts the program inside it. When the setting is empty, PICO-8 Toolbox looks in the usual places:
 
 | Platform | Usual places |
 | --- | --- |
@@ -275,7 +297,7 @@ Running, exporting and converting use PICO-8. PICO-8 Toolbox starts the program 
 | macOS | `/Applications/PICO-8.app/Contents/MacOS/pico8` |
 | Linux | `~/pico-8/pico8` |
 
-When PICO-8 is not found, or the setting is not an absolute path to a file, the message offers Select PICO-8…. It opens a file dialog and writes the chosen file to the setting in the user settings. The command PICO-8: Select PICO-8… does the same at any time.
+When PICO-8 is not found, or the setting is not an absolute path to a file, the message offers Select PICO-8…. It opens a file dialog and writes the chosen file to the setting in the user settings. The run, export, conversion or play that asked then goes on with that file. A play is dropped instead when, before the answer, the view asks to play or stop again, the sound of the cart changes or the view closes, so that a message answered late starts no sound. The command PICO-8: Select PICO-8… does the same at any time.
 
 The setting is machine-scoped. VS Code ignores it in the settings of a workspace, so a workspace cannot choose the program that PICO-8 Toolbox starts.
 
