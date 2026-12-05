@@ -92,7 +92,7 @@ namespace Pico8Toolbox {
     const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000;
     const int PROC_THREAD_ATTRIBUTE_HANDLE_LIST = 0x20002, PROC_THREAD_ATTRIBUTE_JOB_LIST = 0x2000D;
     const uint EXTENDED_STARTUPINFO_PRESENT = 0x80000, CREATE_NO_WINDOW = 0x08000000;
-    const int STARTF_USESTDHANDLES = 0x100;
+    const int STARTF_USESTDHANDLES = 0x100, STARTF_FORCEOFFFEEDBACK = 0x80;
     const uint INFINITE = 0xFFFFFFFF;
     const int WINDOW_CHECK_MS = 250, RELAY_WAIT_MS = 5000;
 
@@ -237,7 +237,10 @@ namespace Pico8Toolbox {
         var si = new STARTUPINFOEX();
         si.StartupInfo.cb = Marshal.SizeOf(si);
         si.StartupInfo.lpDesktop = desktop;
-        si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+        // A GUI program such as PICO-8 gets the feedback cursor while it starts unless a feedback flag is given, and
+        // STARTF_FORCEOFFFEEDBACK forces it off (STARTUPINFO, dwFlags and Remarks), so the start never changes the
+        // cursor on the user's desktop, whichever desktop the program is on.
+        si.StartupInfo.dwFlags = STARTF_USESTDHANDLES | STARTF_FORCEOFFFEEDBACK;
         si.StartupInfo.hStdOutput = si.StartupInfo.hStdError = pipeEnd;
         si.lpAttributeList = list;
         if (!CreateProcessW(spec.program, CommandLine(spec), IntPtr.Zero, IntPtr.Zero, true,
