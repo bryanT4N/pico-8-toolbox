@@ -44,7 +44,8 @@ const FRAME = new RegExp(`^frame${' (-1|[0-9]+)'.repeat(10)}$`);
 const END = /^end ([0-9]+)$/;
 
 // The player cart writes its lines to PICO-8's stdout with serial(0x805), as they are (m3 §10). PICO-8 prints a line
-// of printh with INFO: before it (m3 §1), and the cart prints none, so such a line is never one of the player's.
+// of printh with INFO: before it (m3 §1), and the cart never calls printh, so such a line is never one of the
+// player's.
 // A frame line holds the sequence number, then stat(46)–stat(49), the sfx on each channel, stat(50)–stat(53), the
 // note each plays, and stat(54), the pattern (Call 4); each is -1 where there is none (m3 §3).
 export function parseLine(line: string): PlayerLine | undefined {

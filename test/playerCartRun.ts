@@ -52,8 +52,8 @@ function luaOf(cart: string): string {
 // the request file as the host last wrote it, peek reads the memory and poke writes it, chr and ord turn codes into
 // text and back, stat reads the channels the test gives for the frame, sfx and music are recorded, and so is each line
 // that serial writes to stdout. A call that PICO-8 would not answer here is a problem, as is a write to stdout that is
-// not one line, and so is printh, whose lines reach the host only where the process that started PICO-8 has a console
-// (m3 §10).
+// not one line, and so is printh, whose lines on Windows reach the host only where the process that started PICO-8
+// has a console (m3 §10).
 export class PlayerCartRun {
   private readonly L = lauxlib.luaL_newstate();
   // PICO-8's memory as the cart has left it, which a test may read.
