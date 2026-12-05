@@ -1,6 +1,6 @@
 import type { Pattern, Song } from '../analysis/music';
 import type { SoundAnalysis } from '../analysis/usage';
-import type { MusicSelection, StringKey, WebviewStrings } from '../view/protocol';
+import type { MusicSelection, Playback, StringKey, WebviewStrings } from '../view/protocol';
 import type { ViewState } from '../view/viewState';
 import { channelOn, channelSfx, isDefaultPattern, patternAt, songIndexOf } from '../analysis/music';
 import { songColours, songMoveAllowed } from '../sound/moves';
@@ -10,14 +10,15 @@ import { element, icon, overflows, primaryKey } from './dom';
 import { PopupMenu } from './menu';
 import { SlotGrid } from './slots';
 
-// version is that of the show that the memory came from, and writable whether the cart can be written, as a .p8.png
-// cannot.
+// version is that of the show that the memory came from, writable whether the cart can be written, as a .p8.png
+// cannot, and playback what the view plays, as the host last told it.
 export interface MusicTabInput {
   memory: Uint8Array;
   sound: SoundAnalysis;
   state: ViewState['music'];
   version: number;
   writable: boolean;
+  playback: Playback;
 }
 
 // toggle adds a song to the selection or takes it out (Ctrl+click, ⌘+click on macOS), menu opens the menu of the
@@ -125,6 +126,14 @@ export class MusicTab {
       this.fittedFor = '';
     }
     this.showSelection(sound);
+    this.showPlaying(input.playback);
+  }
+
+  // The tile of the pattern that music plays has data-playing, which the stylesheet turns into a frame and a backdrop
+  // under its number (design 7.8, Call 13).
+  showPlaying(playback: Playback): void {
+    const pattern = playback.state === 'playing' ? playback.pattern : null;
+    this.slots.tiles.forEach((tile, p) => tile.toggleAttribute('data-playing', p === pattern));
   }
 
   // Ends a drag as Escape does, for a show of another version of the cart than the one that the drag started on.

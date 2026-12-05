@@ -47,6 +47,7 @@ const ICONS = {
   fileX: { size: 28, box: 28, stroke: 1.8, shapes: [path('M7 3h10l5 5v17H7z'), path('M17 3v5h5M11 15l6 6M17 15l-6 6')] },
   camera: { size: 40, box: 40, stroke: 1.8, shapes: [rect(5, 11, 30, 21, 3), circle(20, 21.5, 6), path('M14 11l2.5-4h7l2.5 4')] },
   more: { size: 16, box: 16, stroke: 1, shapes: [solid(circle(3.5, 8, 1.25)), solid(circle(8, 8, 1.25)), solid(circle(12.5, 8, 1.25))] },
+  spinner: { size: 14, box: 16, stroke: 1.6, shapes: [path('M8 2a6 6 0 1 1-6 6')] },
   alert: { size: 14, box: 16, stroke: 1.3, shapes: [path('M8 2.2l6.3 11.3H1.7z'), path('M8 6.6v3.3M8 11.5v.4')] },
 };
 

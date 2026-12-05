@@ -44,9 +44,37 @@ function visibleScrollbars(css: string): string[] {
   ]);
 }
 
+// The marks of what plays and the states of the Play button, each with the properties its rules may declare: colours,
+// shadows and the line's own absolute box, which move and resize nothing (Calls 9, 10, 13). A kind with no rule is
+// listed too, since a selector that no longer matches the stylesheet would otherwise pass unseen.
+function playRulesThatTakeRoom(css: string): string[] {
+  const rules = styleRules(css);
+  const kinds: { name: string; matches: (selector: string) => boolean; allowed: string[] }[] = [
+    { name: '[data-playing]', matches: s => s.includes('[data-playing]'), allowed: ['border-style', 'border-color', 'box-shadow', 'background', 'border-radius', 'color'] },
+    { name: '.abtn.starting svg', matches: s => s.includes('.abtn.starting svg'), allowed: ['animation', 'background', 'color', 'cursor'] },
+    { name: '.abtn[aria-disabled="true"]', matches: s => s.includes('.abtn[aria-disabled="true"]'), allowed: ['animation', 'background', 'color', 'cursor'] },
+  ];
+  const fails = kinds.flatMap(({ name, matches, allowed }) => {
+    const found = rules.filter(rule => rule.selectors.some(matches));
+    if (found.length === 0) return [`no rule of ${name}`];
+    return found.flatMap(rule => [...rule.declarations.keys()].filter(p => !allowed.includes(p)).map(p => `${rule.selectors.join(', ')} declares ${p}`));
+  });
+  const line = rules.filter(rule => rule.selectors.includes('.gr .ph'));
+  if (line.length === 0) fails.push('no rule of .gr .ph');
+  for (const rule of line) {
+    if (rule.declarations.get('position') !== 'absolute') fails.push('.gr .ph is not position: absolute');
+    if (rule.declarations.get('pointer-events') !== 'none') fails.push('.gr .ph is not pointer-events: none');
+  }
+  return fails;
+}
+
 describe('the stylesheet', () => {
   it('hides the scrollbars of every element that can scroll, by scrollbar-width and by ::-webkit-scrollbar', () => {
     assert.deepStrictEqual(visibleScrollbars(fs.readFileSync(repoFile('media', 'cart.css'), 'utf8')), []);
+  });
+
+  it('marks what plays and turns the play button without a property that takes room', () => {
+    assert.deepStrictEqual(playRulesThatTakeRoom(fs.readFileSync(repoFile('media', 'cart.css'), 'utf8')), []);
   });
 
   it('finds a scrolling rule without either way of hiding, also inside an at-rule and a selector list', () => {

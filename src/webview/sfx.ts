@@ -1,5 +1,5 @@
 import type { SfxState, SoundAnalysis } from '../analysis/usage';
-import type { WebviewStrings } from '../view/protocol';
+import type { Playback, WebviewStrings } from '../view/protocol';
 import type { SfxClick, SfxFilter, ViewState } from '../view/viewState';
 import { SFX_GRAPH_COLOURS, sfxGraphMarks, sfxHeader } from '../analysis/sfx';
 import { sfxMoveAllowed } from '../sound/moves';
@@ -10,8 +10,8 @@ import { element, icon, primaryKey } from './dom';
 import { paletteColour } from './draw';
 import { SlotGrid } from './slots';
 
-// version is that of the show that the memory came from, and writable whether the cart can be written, as a .p8.png
-// cannot.
+// version is that of the show that the memory came from, writable whether the cart can be written, as a .p8.png
+// cannot, and playback what the view plays, as the host last told it.
 export interface SfxTabInput {
   memory: Uint8Array;
   sound: SoundAnalysis;
@@ -19,6 +19,7 @@ export interface SfxTabInput {
   dpr: number;
   version: number;
   writable: boolean;
+  playback: Playback;
 }
 
 // select makes the selection with a click or an arrow, menu opens the menu of the selection at a point, and move asks
@@ -155,6 +156,26 @@ export class SfxTab {
     this.slots.tiles.forEach((tile, n) => {
       tile.setAttribute('aria-selected', String(selected.has(n)));
       tile.classList.toggle('dim', state.filter !== 'all' && state.filter !== sound.sfx[n].state);
+    });
+    this.showPlaying(input.playback);
+  }
+
+  // The tile of every sfx on a channel has data-playing, which the stylesheet turns into a frame and a backdrop under its
+  // number, and where the tile has a graph, a line over it at the note that plays (design 7.8, Call 13). A tile filled
+  // anew keeps the attribute but loses its line, so render ends with this. A channel can name an sfx before its first
+  // note, as the note -1, which marks the tile and draws no line.
+  showPlaying(playback: Playback): void {
+    const notes = new Map(playback.state === 'playing' ? playback.channels.map(({ sfx, note }) => [sfx, note]) : []);
+    this.slots.tiles.forEach((tile, n) => {
+      const note = notes.get(n), graph = tile.querySelector('.gr');
+      tile.toggleAttribute('data-playing', note !== undefined);
+      let line = graph?.querySelector<HTMLElement>('.ph');
+      if (!graph || note === undefined || note < 0) {
+        line?.remove();
+        return;
+      }
+      line ??= graph.appendChild(element('span', 'ph'));
+      line.style.left = `${(note + 0.5) / 32 * 100}%`;
     });
   }
 

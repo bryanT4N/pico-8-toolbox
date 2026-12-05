@@ -225,7 +225,12 @@ export type StringKey =
   | 'clear'
   | 'moveEarlier'
   | 'moveLater'
-  | 'deleteSong';
+  | 'deleteSong'
+  | 'play'
+  | 'starting'
+  | 'playEmptySfx'
+  | 'playEmptySfxMany'
+  | 'playAllOff';
 
 export type WebviewStrings = Record<StringKey, string>;
 
