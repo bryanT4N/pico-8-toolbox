@@ -1,6 +1,5 @@
 import * as vscode from 'vscode';
 import { analyzeSound } from '../analysis/usage';
-import { firstUnreadable, SOUND_SECTIONS } from '../cart/cart';
 import { MEMORY_SIZE, MUSIC } from '../cart/memory';
 import type { Player, PlayerFailure, PlayerState } from '../pico8/player';
 import { playable } from '../sound/playable';
@@ -33,15 +32,23 @@ function failureMessage(failure: PlayerFailure): string {
   }
 }
 
+// A play: its target, and the sound of the memory it was made from, bytes 0x3100–0x42ff.
+interface Play { readonly target: SoundTarget; readonly sound: Uint8Array }
+
 // What one cart view plays, between its messages and the one player of the window, at which this object is the view
 // (Call 15). The view's playback state comes only from here (Call 10).
 export class Audition implements vscode.Disposable {
-  // What the view plays, or is about to play once PICO-8 is found: the target and the sound sent with it.
-  private held: { target: SoundTarget; sound: Uint8Array } | undefined;
-  // A play takes a turn when the view asks for it, as do a stop, a change of the sound and the close of the view, so a
-  // play that waited for the cart or for PICO-8 goes on only if nothing took a turn meanwhile. A message about PICO-8
-  // can stay open for minutes, and one answered late must not start a sound nobody asked for just then (Call 17).
-  private turn = 0;
+  // The memory of the reply the view was last sent, undefined before the first and where the sound of its cart cannot
+  // be read. A play plays it, so that the target, which the view counted on that show, and the sound belong together
+  // (Call 14).
+  private shown: Uint8Array | undefined;
+  // The play that was asked for and waits for PICO-8. The message can stay open for minutes, and one answered late
+  // must not start a sound nobody asked for just then, so another play, a stop, other sound and the close of the view
+  // drop it meanwhile (Call 17).
+  private waiting: Play | undefined;
+  // The play that the player was given and that still starts or plays: its target goes out with every state the
+  // player tells, and its sound is what each reply is compared with.
+  private playing: Play | undefined;
   private last: Playback = STOPPED;
 
   constructor(private readonly source: CartSource, private readonly deps: Pick<CartViewDeps, 'player' | 'actions'>,
@@ -52,7 +59,7 @@ export class Audition implements vscode.Disposable {
   // false: neither play nor stop.
   async handle(message: ViewMessage): Promise<boolean> {
     if (message.type === 'play') await this.play(message.target, message.version);
-    else if (message.type === 'stop') this.halt();
+    else if (message.type === 'stop') this.stop();
     else return false;
     return true;
   }
@@ -62,18 +69,20 @@ export class Audition implements vscode.Disposable {
     return this.last;
   }
 
-  // The memory of each load of the cart, undefined where its sound cannot be read. The marks name tiles of the cart
-  // shown, and the numbers of an edited cart can mean other sounds, so what plays stops once the sound is not what was
-  // sent; other changes, such as code, leave it (Call 14).
+  // The memory of each reply sent to the view, undefined where its sound cannot be read. The marks name tiles of the
+  // cart shown, and the numbers of an edited cart can mean other sounds, so other sound stops what plays and drops a
+  // play that waits; other changes, such as code, leave both (Calls 14 and 17).
   cartChanged(memory: Uint8Array | undefined): void {
-    const held = this.held;
-    if (held !== undefined && (memory === undefined || !sameBytes(soundOf(memory), held.sound))) this.halt();
+    this.shown = memory;
+    const changed = (play: Play | undefined) => play !== undefined && (memory === undefined || !sameBytes(soundOf(memory), play.sound));
+    if (changed(this.waiting)) this.waiting = undefined;
+    if (changed(this.playing)) this.stop();
   }
 
   // A view that closes hears nothing more from the player, not even stopped: its webview is gone.
   dispose(): void {
-    this.held = undefined;
-    this.turn++;
+    this.waiting = undefined;
+    this.playing = undefined;
     this.deps.player.close(this);
   }
 
@@ -83,32 +92,40 @@ export class Audition implements vscode.Disposable {
   private async play(value: unknown, version: unknown): Promise<void> {
     const target = soundTarget(value);
     if (target === undefined || !isVersion(version) || version !== (this.source.document?.version ?? 0)) return;
-    const turn = ++this.turn;
-    const loaded = await this.source.load().catch(() => undefined);
-    if (turn !== this.turn || loaded?.kind !== 'cart' || firstUnreadable(loaded.cart, SOUND_SECTIONS) !== undefined) return;
-    const { memory } = loaded.cart;
+    // The view asked again, so a play that waits is dropped, even where this one turns out to have nothing to play.
+    this.waiting = undefined;
+    const memory = this.shown;
+    if (memory === undefined) return;
     const what = playable(memory, analyzeSound(memory), target);
     if (what.kind !== 'items') return;
-    this.held = { target, sound: soundOf(memory).slice() };
+    const play: Play = { target, sound: soundOf(memory).slice() };
+    this.waiting = play;
     const pico8 = await this.deps.actions.locate();
-    if (turn !== this.turn) return;
-    // Where no PICO-8 is selected, what the view played before stops too, as it would have for this play, rather
-    // than go on under this play's target.
-    if (pico8 === undefined) this.halt();
-    else this.deps.player.play(this, pico8, memory, what.items);
+    if (this.waiting !== play) return;
+    this.waiting = undefined;
+    // Where the message is dismissed, what plays plays on.
+    if (pico8 === undefined) return;
+    // The player answers at once, and the answer goes out with this play's target.
+    this.playing = play;
+    this.deps.player.play(this, pico8, memory, what.items);
   }
 
   // Stops what the view plays, and drops a play that waits.
-  private halt(): void {
-    this.held = undefined;
-    this.turn++;
+  private stop(): void {
+    this.waiting = undefined;
+    this.playing = undefined;
     this.deps.player.stop(this);
   }
 
+  // What plays is forgotten once the player says stopped: it ended, failed, or another view took PICO-8 over.
   private heard(state: PlayerState): void {
-    const target = this.held?.target;
-    if (state.state === 'stopped') this.tell(STOPPED);
-    else if (target !== undefined) this.tell(state.state === 'starting' ? { state: 'starting', target } : { ...state, target });
+    if (state.state === 'stopped') {
+      this.playing = undefined;
+      this.tell(STOPPED);
+      return;
+    }
+    const target = this.playing?.target;
+    if (target !== undefined) this.tell(state.state === 'starting' ? { state: 'starting', target } : { ...state, target });
   }
 
   // The player tells the view stopped after a failure.

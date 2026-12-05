@@ -129,7 +129,7 @@ export class Player {
     else this.stop(view);
   }
 
-  play(view: object, pico8: string, memory: Uint8Array, items: readonly PlayItem[]): void {
+  play(view: object, pico8: string, memory: Uint8Array, items: readonly PlayItem[]): void {   // answered at once, every time: starting while PICO-8 starts, playing otherwise
     if (!this.views.has(view)) return;
     const play: Play = { view, seq: undefined };
     const request: Request = { play, items, memory };
@@ -146,11 +146,11 @@ export class Player {
     s.play = play;
     this.syncIdle();
     this.send(s.session, request);
-    // The view that takes over is told first and the view that played last, so that a listener of the view that
-    // played can play again on hearing stopped and keep PICO-8. A ready PICO-8 answers within a frame, so a spinner
-    // would only flicker (Call 10).
-    if (s.phase === 'ready') this.say(view, playingNothingYet());
-    else if (before?.view !== view) this.say(view, { state: 'starting' });
+    // Every play is answered, one that the same view makes again during the start included: a state carries no
+    // target, so only the answer lets the view's owner tell it the target that now starts (Call 10). A ready PICO-8
+    // answers within a frame, so a spinner would only flicker. The view that takes over is told first and the view
+    // that played last, so that a listener of the view that played can play again on hearing stopped and keep PICO-8.
+    this.say(view, s.phase === 'ready' ? playingNothingYet() : { state: 'starting' });
     if (before !== undefined && before.view !== view) this.sayStopped(before.view);
   }
 

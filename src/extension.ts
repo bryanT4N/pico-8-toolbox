@@ -28,7 +28,7 @@ export function activate(context: vscode.ExtensionContext): void {
   player = new Player({
     helper: vscode.Uri.joinPath(context.extensionUri, 'media', 'hidden-desktop.ps1').fsPath,
     // A person whose PICO-8 shows a window can be told why from the extension host's log (Call 6).
-    onVisible: reason => console.warn('PICO-8 Toolbox: the hidden desktop could not be made, so PICO-8 plays in a window of its own:', reason),
+    onVisible: reason => console.warn('PICO-8 Toolbox: the hidden desktop could not be made, so PICO-8 is started in a window of its own:', reason),
   });
   const deps: CartViewDeps = { extensionUri: context.extensionUri, panels, shared, recent, actions, clipboard, notice, player };
   context.subscriptions.push(

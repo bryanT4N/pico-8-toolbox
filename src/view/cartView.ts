@@ -38,6 +38,9 @@ function within(promise: Promise<void>, ms: number): Promise<void> {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
+// A reply to the view, and the memory of the cart it shows where the cart's sound can be read.
+interface Reply { message: HostMessage; memory?: Uint8Array }
+
 export interface CartSource {
   uri: vscode.Uri;
   format: 'p8' | 'p8png';
@@ -104,13 +107,12 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
   };
 
   // The load of a .p8 reads the document's text when it is called, so the version read just before it is that of the
-  // text the data comes from.
-  const hostMessage = async (strings: WebviewStrings): Promise<HostMessage> => {
+  // text the data comes from. memory is that of the cart the reply shows, where its sound can be read.
+  const hostMessage = async (strings: WebviewStrings): Promise<Reply> => {
     const version = source.document?.version ?? 0;
     const loaded = await source.load();
-    audition.cartChanged(loaded.kind === 'cart' && firstUnreadable(loaded.cart, SOUND_SECTIONS) === undefined ? loaded.cart.memory : undefined);
-    if (loaded.kind === 'notCart') return { type: 'notCart', message: loaded.message, format: source.format, strings };
-    if (loaded.kind === 'readError') return { type: 'readError', message: loaded.message, strings };
+    if (loaded.kind === 'notCart') return { message: { type: 'notCart', message: loaded.message, format: source.format, strings } };
+    if (loaded.kind === 'readError') return { message: { type: 'readError', message: loaded.message, strings } };
     const data = buildViewData({
       fileName: path.posix.basename(source.uri.path),
       cart: loaded.cart,
@@ -119,7 +121,8 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
       png: loaded.png,
       notice: unreadableNotice,
     });
-    return { type: 'show', data, strings, version };
+    const memory = firstUnreadable(loaded.cart, SOUND_SECTIONS) === undefined ? loaded.cart.memory : undefined;
+    return { message: { type: 'show', data, strings, version }, memory };
   };
 
   // A load that finishes after a later one has started would show older text, so only the latest posts.
@@ -129,14 +132,16 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
     const strings = webviewStrings();
     // A decision that changes sends again, and that send takes the place of this one.
     if (waitForDecision) await within(decision, DECISION_WAIT);
-    let reply: HostMessage;
+    let answer: Reply;
     try {
-      reply = await hostMessage(strings);
+      answer = await hostMessage(strings);
     } catch (error) {
-      audition.cartChanged(undefined);
-      reply = { type: 'readError', message: readErrorMessage(error), strings };
+      answer = { message: { type: 'readError', message: readErrorMessage(error), strings } };
     }
     if (disposed || request !== latest) return;
+    const reply = answer.message;
+    // A play plays the cart as the view shows it, and a load whose reply is not posted counts for nothing (Call 14).
+    audition.cartChanged(answer.memory);
     post(reply);
     // A change of the cart can leave Undo nothing to undo (Call 21).
     if (reply.type === 'show') post({ type: 'undoable', id: tools.undoable() });

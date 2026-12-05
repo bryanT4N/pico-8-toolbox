@@ -221,6 +221,20 @@ describe('the player', function () {
     assert.deepEqual(listener.heard.slice(from), [playing(), playing(note0(4)), STOPPED]);
   });
 
+  it('answers every play at once, one that the same view makes again during the start included', async () => {
+    const { root, listener, play } = rig();
+    play([sfx(3)]);
+    play([sfx(4)]);
+    assert.deepEqual(listener.heard, [STARTING, STARTING]);
+    await started(root);
+    await listener.stopped();
+    assert.deepEqual(listener.heard, [STARTING, STARTING, playing(), playing(note0(4)), STOPPED]);
+    const from = listener.heard.length;
+    play([sfx(5)]);
+    assert.deepEqual(listener.heard.slice(from), [playing()]);
+    await listener.stopped(from);
+  });
+
   it('keeps the latest of the plays asked while PICO-8 starts', async () => {
     fake({ FAKE_READY_MS: '300' });
     const renames = renamer();
@@ -230,7 +244,7 @@ describe('the player', function () {
     const { folder } = await started(root);
     play([sfx(5)]);
     await listener.stopped();
-    assert.deepEqual(listener.heard, [STARTING, playing(), playing(note0(5)), STOPPED]);
+    assert.deepEqual(listener.heard, [STARTING, STARTING, STARTING, playing(), playing(note0(5)), STOPPED]);
     // The play of sfx 4 replaced that of sfx 3 while the folder was made, so only its request went before the start.
     assert.deepEqual(renames.calls.map(call => call.request.items), [[4], [5]]);
     // PICO-8 never took the earlier requests, so it never played them for a frame.

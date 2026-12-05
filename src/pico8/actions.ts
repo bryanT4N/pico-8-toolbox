@@ -199,8 +199,8 @@ export class Pico8Actions {
     return file;
   }
 
-  // The PICO-8 to start: the one the setting names, else one at its usual locations, else the file that the person
-  // selects from the message that says why none was found; undefined where none is selected.
+  // The PICO-8 to start: the one the setting names; where the setting is empty, one at its usual locations; else the
+  // file that the person selects from the message that says why none was found, undefined where none is selected.
   async locate(): Promise<string | undefined> {
     const setting = vscode.workspace.getConfiguration('pico-8-toolbox').get<unknown>('pico8Path');
     const found = locatePico8(typeof setting === 'string' ? setting : '', this.platform, os.homedir(), this.isFile);

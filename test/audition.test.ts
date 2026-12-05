@@ -7,7 +7,7 @@ import { sfxBase } from '../src/cart/memory';
 import { readP8 } from '../src/cart/p8';
 import { Pico8Actions } from '../src/pico8/actions';
 import type { PlayerFailure } from '../src/pico8/player';
-import { CartSource, CartViewDeps, showCartView } from '../src/view/cartView';
+import { CartSource, CartViewDeps, LoadedCart, showCartView } from '../src/view/cartView';
 import { CartPanels } from '../src/view/panels';
 import type { HostMessage, Playback, SoundTarget, ViewMessage } from '../src/view/protocol';
 import { loadP8 } from '../src/view/providers';
@@ -21,6 +21,8 @@ const SETTING = 'pico-8-toolbox.pico8Path';
 // The PICO-8 of the setting, the only file that isFile accepts, and the one that the person selects where none is found.
 const PICO8 = path.resolve('/pico-8/pico8.exe');
 const SELECTED = path.resolve('/selected/pico8.exe');
+// A setting that names no file.
+const GONE = path.resolve('/gone/pico8.exe');
 const NOT_FOUND = 'PICO-8 was not found in its usual locations. Select the PICO-8 executable.';
 const SELECT = 'Select PICO-8…';
 
@@ -38,18 +40,22 @@ const TEXT = cartText([
 ]);
 const SFX_9_TARGET: SoundTarget = { tab: 'sfx', sfx: [9] };
 const SFX_9_ITEMS = [{ kind: 'sfx', sfx: 9 }];
+const SFX_10_TARGET: SoundTarget = { tab: 'sfx', sfx: [10] };
 
 const play = (target: SoundTarget, version: number): ViewMessage => ({ type: 'play', target, version });
 const playbacks = (posted: HostMessage[]) => posted.flatMap(m => (m.type === 'playback' ? [m.playback] : []));
 const plays = (player: FakePlayer) => player.calls.flatMap(c => (c.call === 'play' ? [c] : []));
 const said = () => host.notifications.map(n => [n.kind, n.message, ...n.items]);
 const sfx9 = (memory: Uint8Array) => hex(memory.subarray(sfxBase(9), sfxBase(10)));
+const shows = (posted: HostMessage[]) => posted.filter(m => m.type === 'show').length;
 
-function cartMemory(text: string): Uint8Array {
+function cartOf(text: string): LoadedCart {
   const read = readP8(text);
   if (read.kind !== 'cart') assert.fail('not a cart');
-  return read.cart.memory;
+  return { kind: 'cart', cart: read.cart };
 }
+
+const cartMemory = (text: string) => (cartOf(text) as { cart: { memory: Uint8Array } }).cart.memory;
 
 // The views of one window, which share the player.
 function world() {
@@ -71,9 +77,9 @@ type World = ReturnType<typeof world>;
 type View = ReturnType<typeof open>;
 
 // Opens a cart view of the text on a fake panel that records what the host posts, as soundTools.test.ts does, and sends
-// ready from the webview. A .p8.png has no document, and loads the cart of the text. view is what the cart view named at
-// the player when it opened there.
-interface ViewOptions { text?: string; format?: CartSource['format']; name?: string }
+// ready from the webview. A .p8.png has no document, and loads the cart of the text. load replaces the loading of the
+// cart. view is what the cart view named at the player when it opened there.
+interface ViewOptions { text?: string; format?: CartSource['format']; name?: string; load?: CartSource['load'] }
 function open({ deps, player }: World, options: ViewOptions = {}) {
   const format = options.format ?? 'p8';
   const uri = stubUri(`/carts/${options.name ?? 'a'}.${format === 'p8' ? 'p8' : 'p8.png'}`);
@@ -99,7 +105,7 @@ function open({ deps, player }: World, options: ViewOptions = {}) {
     onDidDispose: disposed.event,
     onDidChangeViewState: new EventEmitter<void>().event,
   };
-  const load = async () => loadP8(document);
+  const load = options.load ?? (async () => loadP8(document));
   const source: CartSource = format === 'p8'
     ? { uri: uri as unknown as vscode.Uri, format, document: document as unknown as vscode.TextDocument, load, onDidChange: changed.event }
     : { uri: uri as unknown as vscode.Uri, format, load, onDidChange: changed.event };
@@ -120,6 +126,8 @@ function open({ deps, player }: World, options: ViewOptions = {}) {
       document.setText(text.replace(from, to));
       host.changed.fire({ document, contentChanges: [] });
     },
+    // A change of the cart that its source tells, as a .p8.png tells a change of its file.
+    change: () => changed.fire(),
     // The show of the text at the version, once the host has loaded it.
     shown: (version: number) => until(`the show of version ${version}`, () => posted.find(m => m.type === 'show' && m.version === version)),
     close: () => disposed.fire(),
@@ -174,9 +182,13 @@ describe('audition from the cart view', () => {
       { tab: 'sfx', sfx: [3, 4] },
       { tab: 'music', selection: { kind: 'song', song: 5 } },
     ];
-    for (const target of targets) a.send(play(target, 1));
-    await flush();
-    assert.deepEqual([callsOf(w.player, { a }), playbacks(a.posted), said()], [[['open', 'a']], [], []]);
+    const outcomes: unknown[] = [];
+    for (const target of targets) {
+      a.send(play(target, 1));
+      await flush();
+      outcomes.push([callsOf(w.player, { a }), playbacks(a.posted), said()]);
+    }
+    assert.deepEqual(outcomes, targets.map(() => [[['open', 'a']], [], []]));
   });
   it('plays from a .p8.png, whose version is 0', async () => {
     const w = world();
@@ -251,6 +263,13 @@ describe('audition from the cart view', () => {
     a.edit(PATTERN_0, '00 0a094344');
     await a.shown(3);
     assert.deepEqual(callsOf(w.player, { a }), [['open', 'a'], ['play', 'a'], ['stop', 'a']]);
+    // A sound that has ended is forgotten, so a later change has nothing to stop.
+    a.send(play(SFX_9_TARGET, 3));
+    await until('the second play', () => plays(w.player).at(1));
+    a.listener().state({ state: 'stopped' });
+    a.edit('00 0a094344', '01 0a094344');
+    await a.shown(4);
+    assert.deepEqual(callsOf(w.player, { a }), [['open', 'a'], ['play', 'a'], ['stop', 'a'], ['play', 'a']]);
   });
   it('stops when the cart can no longer be read', async () => {
     const w = world();
@@ -320,6 +339,75 @@ describe('audition from the cart view', () => {
     assert.notEqual(a.view, b.view);
     assert.deepEqual(callsOf(w.player, { a, b }), [['open', 'a'], ['open', 'b'], ['close', 'a'], ['close', 'b']]);
   });
+  it('tells the view the target of each play, one that takes over while PICO-8 starts included', async () => {
+    const w = world();
+    const a = open(w);
+    await a.shown(1);
+    a.send(play(SFX_9_TARGET, 1));
+    await until('the play of sfx 9', () => plays(w.player).at(0));
+    a.listener().state({ state: 'starting' });
+    a.send(play(SFX_10_TARGET, 1));
+    await until('the play of sfx 10', () => plays(w.player).at(1));
+    // As the player answers a play that the same view makes again while PICO-8 starts, and then says ready.
+    a.listener().state({ state: 'starting' });
+    a.listener().state({ state: 'playing', channels: [], pattern: null });
+    assert.deepEqual(plays(w.player).map(p => p.items), [SFX_9_ITEMS, [{ kind: 'sfx', sfx: 10 }]]);
+    assert.deepEqual(playbacks(a.posted), [
+      { state: 'starting', target: SFX_9_TARGET },
+      { state: 'starting', target: SFX_10_TARGET },
+      { state: 'playing', target: SFX_10_TARGET, channels: [], pattern: null }]);
+  });
+  it('leaves what plays under its own target while another play waits for PICO-8, and playing where no PICO-8 is selected', async () => {
+    const answers: ((answer: string | undefined) => void)[] = [];
+    host.answer = () => new Promise(resolve => answers.push(resolve));
+    const w = world();
+    const a = open(w);
+    await a.shown(1);
+    a.send(play(SFX_9_TARGET, 1));
+    await until('the play of sfx 9', () => plays(w.player).at(0));
+    a.listener().state({ state: 'playing', channels: [], pattern: null });
+    host.settings.set(SETTING, GONE);
+    a.send(play(SFX_10_TARGET, 1));
+    const answer = await until('the message about the setting', () => answers.at(0));
+    a.listener().state({ state: 'playing', channels: [{ sfx: 9, note: 2 }], pattern: null });
+    const frame: Playback = { state: 'playing', target: SFX_9_TARGET, channels: [{ sfx: 9, note: 2 }], pattern: null };
+    assert.deepEqual(playbacks(a.posted).at(-1), frame);
+    answer(undefined);
+    await flush();
+    assert.deepEqual([said(), callsOf(w.player, { a }), playbacks(a.posted).at(-1)],
+      [[['error', `The setting pico-8-toolbox.pico8Path does not name a file: ${GONE}`, SELECT]], [['open', 'a'], ['play', 'a']], frame]);
+    // A webview built again is told the same.
+    const from = a.posted.length;
+    a.send({ type: 'ready' });
+    await until('the show after the second ready', () => a.posted.slice(from).find(m => m.type === 'show'));
+    await flush();
+    assert.deepEqual(playbacks(a.posted.slice(from)), [frame]);
+  });
+  it('counts only a load whose reply the view is sent', async () => {
+    // Each load waits until the test gives it the cart that it read.
+    const loads: ((cart: LoadedCart) => void)[] = [];
+    const load = () => new Promise<LoadedCart>(resolve => loads.push(resolve));
+    const newer = TEXT.replace(SFX_9, sfxLine('00100000', ['30050']));
+    const w = world();
+    const a = open(w, { format: 'p8png', load });
+    (await until('the load of the ready', () => loads.at(0)))(cartOf(TEXT));
+    await until('the first show', () => shows(a.posted) === 1 || undefined);
+    // Two changes of the file: the first load reads the older sound and the second the newer, which finishes first.
+    a.change();
+    a.change();
+    assert.equal(loads.length, 3);
+    loads[2](cartOf(newer));
+    await until('the show of the newer sound', () => shows(a.posted) === 2 || undefined);
+    a.send(play(SFX_9_TARGET, 0));
+    await until('the play', () => plays(w.player).at(0));
+    loads[1](cartOf(TEXT));
+    await flush();
+    a.send(play(SFX_9_TARGET, 0));
+    await until('the second play', () => plays(w.player).at(1));
+    assert.deepEqual([callsOf(w.player, { a }), plays(w.player).map(p => sfx9(p.memory)), shows(a.posted), loads.length],
+      [[['open', 'a'], ['play', 'a'], ['play', 'a']], Array(2).fill(sfx9(cartMemory(newer))), 2, 3]);
+    assert.notEqual(sfx9(cartMemory(newer)), sfx9(cartMemory(TEXT)));
+  });
   it('drops a play that waited for PICO-8 when the cart\'s sound changed, the view asked again or stopped, or its panel closed meanwhile', async () => {
     // Each message stays open until the test answers it.
     const answers: ((answer: string | undefined) => void)[] = [];
@@ -336,6 +424,7 @@ describe('audition from the cart view', () => {
         own(undefined);
         await flush();
       }],
+      ['a second play, which has nothing to play', async view => view.send(play({ tab: 'sfx', sfx: [3] }, 1))],
       ['a stop', async view => view.send({ type: 'stop' })],
       ['the close of the panel', async view => view.close()],
       ['an edit of a __lua__ line alone', async view => {
@@ -365,6 +454,7 @@ describe('audition from the cart view', () => {
     assert.deepEqual(outcomes, [
       ['an edit of a music row', asked(1), []],
       ['a second play, whose own message is dismissed', asked(2), []],
+      ['a second play, which has nothing to play', asked(1), []],
       ['a stop', asked(1), []],
       ['the close of the panel', asked(1), []],
       ['an edit of a __lua__ line alone', asked(1), [SELECTED]]]);
