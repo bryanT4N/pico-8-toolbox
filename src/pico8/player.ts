@@ -397,9 +397,9 @@ export class Player {
 
   // A ready PICO-8 prints the first line of a request within a few frames of its write: the player cart waits at most
   // 4 frames for quiet channels and prints a frame line on the frame after the call. A play that has no line within
-  // 5 s of the later of its write and ready therefore has a PICO-8 that no longer answers, as a hung one would not,
-  // so PICO-8 is ended with the play's failure, and the next play starts another. A stop, a newer play and the end of
-  // the session clear the wait.
+  // 5 s of the later of its write and ready therefore has a PICO-8 that has stopped answering, as a hung one does, so
+  // PICO-8 is ended with the play's failure, and the next play starts another. A stop, a newer play and the end of the
+  // session clear the wait.
   private awaitAnswer(session: Session, play: Play): void {
     const s = this.state;
     if (s.phase !== 'ready' || s.session !== session || s.play !== play || !play.written || play.answered) return;
