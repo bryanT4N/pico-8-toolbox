@@ -2,7 +2,7 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { HiddenLaunch, hiddenLauncher } from '../src/pico8/hiddenDesktop';
+import { errorText, HiddenLaunch, hiddenLauncher } from '../src/pico8/hiddenDesktop';
 import type { LaunchSpec } from '../src/pico8/player';
 import { alive, delay, repoFile, until } from './helpers';
 
@@ -150,16 +150,32 @@ describe('the hidden desktop', function () {
     assert.deepEqual(heard, { lines: [], exits: 0, windows: 0, failed: [], unavailable: ['CreateProcess error 2'] });
   });
 
-  windows('gives the last line of the helper\'s error output as the reason where it ends without a PLAYER line', async () => {
-    // PowerShell itself refuses a script file that does not exist, on its error output, as it refuses one that a policy
-    // does not let run.
+  // The launch of a helper that ends without a PLAYER line, and the one reason it gives.
+  async function reasonOf(helper: string): Promise<string> {
     const folder = newFolder();
-    const missing = path.join(folder, 'no-such-helper.ps1');
-    const { launch, heard } = start({ program: process.execPath, args: [FAKE_PLAYER], cwd: folder }, hiddenLauncher(missing));
+    const { launch, heard } = start({ program: process.execPath, args: [FAKE_PLAYER], cwd: folder }, hiddenLauncher(helper));
     await until('the launch to end', () => over(heard) || undefined, HELPER_MS);
     await until(`helper ${launch.helperPid} to end`, () => !alive(launch.helperPid!) || undefined, 3000);
     assert.deepEqual({ lines: heard.lines, exits: heard.exits, windows: heard.windows, failed: heard.failed, reasons: heard.unavailable.length }, { lines: [], exits: 0, windows: 0, failed: [], reasons: 1 });
-    assert.ok(heard.unavailable[0].includes(path.basename(missing)), heard.unavailable[0]);
+    return heard.unavailable[0];
+  }
+
+  windows('gives PowerShell\'s refusal of a helper that does not exist as the reason', async () => {
+    // PowerShell refuses a -File that does not exist in one line of its error output, before it runs anything.
+    const missing = path.join(newFolder(), 'no-such-helper.ps1');
+    const reason = await reasonOf(missing);
+    assert.ok(reason.includes(path.basename(missing)), reason);
+    assert.ok(!/[\r\n]/.test(reason), JSON.stringify(reason));
+  });
+
+  windows('gives the whole error record of a helper that fails before it prints a PLAYER line as the reason, on one line', async () => {
+    // PowerShell writes the error record of a script that throws over several lines, its message first.
+    const helper = path.join(newFolder(), 'failing-helper.ps1');
+    fs.writeFileSync(helper, '# A helper that fails before it prints a PLAYER line.\r\n$ErrorActionPreference = \'Stop\'\r\nthrow "boom"\r\n');
+    const reason = await reasonOf(helper);
+    assert.ok(reason.startsWith('boom '), reason);
+    assert.ok(reason.includes('FullyQualifiedErrorId : boom'), reason);
+    assert.ok(!/[\r\n]/.test(reason), JSON.stringify(reason));
   });
 
   windows('ends a program that has a window on the user\'s desktop, and tells that in place of its exit', async () => {
@@ -187,5 +203,38 @@ describe('the hidden desktop', function () {
     await delay(100);
     assert.deepEqual({ exits: heard.exits, windows: heard.windows, failed: heard.failed, unavailable: heard.unavailable }, { exits: 0, windows: 1, failed: [], unavailable: [] });
     assert.deepEqual(heard.lines.filter(line => line.startsWith('PLAYER')), []);
+  });
+});
+
+describe('the reason in the helper\'s error output', () => {
+  const bytes = (...parts: (string | number[])[]) =>
+    Buffer.concat(parts.map(part => typeof part === 'string' ? Buffer.from(part, 'utf8') : Buffer.from(part)));
+
+  it('reads UTF-8 whole, without its byte order mark, on one line', () => {
+    assert.equal(errorText(bytes([0xef, 0xbb, 0xbf], '试听\r\nok\r\n')), '试听 ok');
+  });
+
+  it('reads bytes that are not UTF-8 as ASCII, with ? for each byte above 0x7F', () => {
+    assert.equal(errorText(bytes([0xce, 0xde, 0x20, 0x6f, 0x6b, 0x0d, 0x0a])), '?? ok');
+  });
+
+  it('makes an error record of several lines one line with single spaces, its message first', () => {
+    const record = [
+      'boom',
+      'At C:\\helpers\\failing-helper.ps1:3 char:1',
+      '+ throw "boom"',
+      '+ ~~~~~~~~~~~~',
+      '    + CategoryInfo          : OperationStopped: (boom:String) [], RuntimeException',
+      '    + FullyQualifiedErrorId : boom',
+      ' ',
+      '',
+    ].join('\r\n');
+    assert.equal(errorText(bytes(record)),
+      'boom At C:\\helpers\\failing-helper.ps1:3 char:1 + throw "boom" + ~~~~~~~~~~~~ + CategoryInfo : OperationStopped: (boom:String) [], RuntimeException + FullyQualifiedErrorId : boom');
+  });
+
+  it('gives the empty string for only whitespace, or nothing', () => {
+    assert.equal(errorText(bytes(' \r\n\t \r\n')), '');
+    assert.equal(errorText(bytes()), '');
   });
 });
