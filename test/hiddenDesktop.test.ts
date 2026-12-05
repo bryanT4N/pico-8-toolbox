@@ -15,8 +15,8 @@ const POWERSHELL = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32'
 const HELPER_MS = 20000;
 const windows = process.platform === 'win32' ? it : it.skip;
 
-interface Heard { lines: string[]; exits: number; failed: string[]; unavailable: string[] }
-const over = (heard: Heard) => heard.exits + heard.failed.length + heard.unavailable.length > 0;
+interface Heard { lines: string[]; exits: number; windows: number; failed: string[]; unavailable: string[] }
+const over = (heard: Heard) => heard.exits + heard.windows + heard.failed.length + heard.unavailable.length > 0;
 
 describe('the hidden desktop', function () {
   this.timeout(30000);
@@ -55,10 +55,11 @@ describe('the hidden desktop', function () {
   }
 
   function start(spec: LaunchSpec, use = launcher) {
-    const heard: Heard = { lines: [], exits: 0, failed: [], unavailable: [] };
+    const heard: Heard = { lines: [], exits: 0, windows: 0, failed: [], unavailable: [] };
     const launch = use(spec, {
       line: text => { heard.lines.push(text); },
       exit: () => { heard.exits++; },
+      windowShown: () => { heard.windows++; },
       failed: error => { heard.failed.push(error); },
       unavailable: reason => { heard.unavailable.push(reason); },
     });
@@ -116,7 +117,7 @@ describe('the hidden desktop', function () {
     await until(`helper ${launch.helperPid} to end`, () => !alive(launch.helperPid!) || undefined, 3000);
     // Nothing more is told once the helper has ended.
     await delay(100);
-    assert.deepEqual({ exits: heard.exits, failed: heard.failed, unavailable: heard.unavailable }, { exits: 1, failed: [], unavailable: [] });
+    assert.deepEqual({ exits: heard.exits, windows: heard.windows, failed: heard.failed, unavailable: heard.unavailable }, { exits: 1, windows: 0, failed: [], unavailable: [] });
   });
 
   windows('ends the program when the helper itself is killed', async () => {
@@ -126,7 +127,7 @@ describe('the hidden desktop', function () {
     process.kill(launch.helperPid!);
     await until(`program ${pid} to end`, () => !alive(pid) || undefined, 3000);
     await until('the launch to end', () => over(heard) || undefined, 3000);
-    assert.deepEqual({ exits: heard.exits, failed: heard.failed, unavailable: heard.unavailable }, { exits: 1, failed: [], unavailable: [] });
+    assert.deepEqual({ exits: heard.exits, windows: heard.windows, failed: heard.failed, unavailable: heard.unavailable }, { exits: 1, windows: 0, failed: [], unavailable: [] });
   });
 
   windows('passes the program, its arguments and its folder whole, spaces, quotes and Chinese characters included', async () => {
@@ -146,7 +147,7 @@ describe('the hidden desktop', function () {
     await until(`helper ${launch.helperPid} to end`, () => !alive(launch.helperPid!) || undefined, 3000);
     // Nothing more is told once the helper has ended.
     await delay(100);
-    assert.deepEqual(heard, { lines: [], exits: 0, failed: [], unavailable: ['CreateProcess error 2'] });
+    assert.deepEqual(heard, { lines: [], exits: 0, windows: 0, failed: [], unavailable: ['CreateProcess error 2'] });
   });
 
   windows('gives the last line of the helper\'s error output as the reason where it ends without a PLAYER line', async () => {
@@ -157,11 +158,11 @@ describe('the hidden desktop', function () {
     const { launch, heard } = start({ program: process.execPath, args: [FAKE_PLAYER], cwd: folder }, hiddenLauncher(missing));
     await until('the launch to end', () => over(heard) || undefined, HELPER_MS);
     await until(`helper ${launch.helperPid} to end`, () => !alive(launch.helperPid!) || undefined, 3000);
-    assert.deepEqual({ lines: heard.lines, exits: heard.exits, failed: heard.failed, reasons: heard.unavailable.length }, { lines: [], exits: 0, failed: [], reasons: 1 });
+    assert.deepEqual({ lines: heard.lines, exits: heard.exits, windows: heard.windows, failed: heard.failed, reasons: heard.unavailable.length }, { lines: [], exits: 0, windows: 0, failed: [], reasons: 1 });
     assert.ok(heard.unavailable[0].includes(path.basename(missing)), heard.unavailable[0]);
   });
 
-  windows('ends a program that has a window on the user\'s desktop', async () => {
+  windows('ends a program that has a window on the user\'s desktop, and tells that in place of its exit', async () => {
     const folder = newFolder();
     const { launch, heard } = start({ program: POWERSHELL, args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', FAKE_WINDOW], cwd: folder });
     const pid = await programOf(launch, heard);
@@ -184,7 +185,7 @@ describe('the hidden desktop', function () {
     });
     await until('the launch to end', () => over(heard) || undefined, 3000);
     await delay(100);
-    assert.deepEqual({ exits: heard.exits, failed: heard.failed, unavailable: heard.unavailable }, { exits: 1, failed: [], unavailable: [] });
+    assert.deepEqual({ exits: heard.exits, windows: heard.windows, failed: heard.failed, unavailable: heard.unavailable }, { exits: 0, windows: 1, failed: [], unavailable: [] });
     assert.deepEqual(heard.lines.filter(line => line.startsWith('PLAYER')), []);
   });
 });

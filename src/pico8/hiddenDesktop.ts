@@ -19,11 +19,12 @@ const KILL_AFTER_MS = 2000;
 
 // What the launch knows of the helper. Before PLAYER started the helper has started nothing, so its end then means
 // the program could not be started on a desktop of its own; after it, the end of the helper means the end of the
-// program. Once over, the launch tells nothing more.
-type Phase = { kind: 'opening'; failure: string | undefined } | { kind: 'started' } | { kind: 'over' };
+// program, which the helper ended itself where it printed PLAYER window. Once over, the launch tells nothing more.
+type Phase = { kind: 'opening'; failure: string | undefined } | { kind: 'started'; window: boolean } | { kind: 'over' };
 
 // Runs the program through media/hidden-desktop.ps1 (Call 7) and turns what the helper prints into the events of a
-// launch: the program's lines, its exit, or unavailable where the helper could not start it.
+// launch: the program's lines, its exit, windowShown in place of the exit where the helper ended it for a window on the
+// user's desktop, or unavailable where the helper could not start it.
 export function hiddenLauncher(helper: string): (spec: LaunchSpec, events: LaunchEvents) => HiddenLaunch {
   return (spec, events) => {
     let phase: Phase = { kind: 'opening', failure: undefined };
@@ -52,12 +53,13 @@ export function hiddenLauncher(helper: string): (spec: LaunchSpec, events: Launc
         if (started !== null) {
           launch.programPid = Number(started[1]);
           launch.desktop = started[2];
-          phase = { kind: 'started' };
+          phase = { kind: 'started', window: false };
         } else if (failed !== null) {
           phase.failure = failed[1];
         }
-      } else if (phase.kind === 'started' && !/^PLAYER (exited \d+|window)$/.test(line)) {
-        events.line(line);
+      } else if (phase.kind === 'started') {
+        if (line === 'PLAYER window') phase.window = true;
+        else if (!/^PLAYER exited \d+$/.test(line)) events.line(line);
       }
     };
     const splitter = new LineSplitter();
@@ -79,8 +81,10 @@ export function hiddenLauncher(helper: string): (spec: LaunchSpec, events: Launc
       if (phase.kind === 'opening') {
         unavailable(phase.failure ?? lastError ?? `the helper exited with code ${code}`);
       } else if (phase.kind === 'started') {
+        const shown = phase.window;
         phase = { kind: 'over' };
-        events.exit();
+        if (shown) events.windowShown();
+        else events.exit();
       }
     });
     // A helper that has ended breaks the pipe of its input, and the error of a write would otherwise be thrown.

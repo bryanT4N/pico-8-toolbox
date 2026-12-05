@@ -80,6 +80,22 @@ function requestIn(file: string): { seq: number; kind: number; items: number[] }
 const recording = (lines: string[]): Launcher => (spec, events) =>
   directLauncher(spec, { ...events, line: text => { lines.push(text); events.line(text); } });
 
+// A launcher that starts the fake as the player's own does, and that show() makes end it and tell windowShown in
+// place of its exit, as the hidden desktop's launcher does where the helper ended a program with a window on the
+// user's desktop.
+function windowing() {
+  const rig = {
+    show: () => {},
+    launcher: ((spec, events) => {
+      let shown = false;
+      const launch = directLauncher(spec, { ...events, exit: () => { if (shown) events.windowShown(); else events.exit(); } });
+      rig.show = () => { shown = true; launch.kill(); };
+      return launch;
+    }) as Launcher,
+  };
+  return rig;
+}
+
 // A launcher that counts its calls.
 function counting() {
   const launches = { count: 0, launcher: ((spec, events) => { launches.count++; return directLauncher(spec, events); }) as Launcher };
@@ -657,6 +673,29 @@ describe('the player', function () {
     } finally {
       process.off('unhandledRejection', keep);
     }
+  });
+
+  it('fails the play with windowShown where the window of PICO-8 opened on the desktop, while it starts and once it is ready', async () => {
+    fake({ FAKE_PLAYER: 'never' });
+    const atStart = windowing();
+    const starting = rig({ launcher: atStart.launcher });
+    starting.play([sfx(3)]);
+    const first = await started(starting.root);
+    atStart.show();
+    await starting.listener.stopped();
+    assert.deepEqual(starting.listener.heard, [STARTING, { failed: { kind: 'windowShown' } }, STOPPED]);
+    await ended(first.pid, first.folder);
+
+    fake({ FAKE_PLAYER: 'loop' });
+    const once = windowing();
+    const ready = rig({ launcher: once.launcher });
+    ready.play([sfx(3)]);
+    const second = await started(ready.root);
+    await ready.listener.told(playing(note0(3)));
+    once.show();
+    await ready.listener.stopped();
+    assert.deepEqual(ready.listener.heard, [STARTING, playing(), playing(note0(3)), { failed: { kind: 'windowShown' } }, STOPPED]);
+    await ended(second.pid, second.folder);
   });
 
   // Node's timers do not fire early, but the clocks of the test and of the timer can differ by a millisecond.

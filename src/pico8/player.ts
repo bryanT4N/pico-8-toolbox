@@ -13,6 +13,7 @@ export interface LaunchSpec { program: string; args: string[]; cwd: string }
 export interface LaunchEvents {
   line(text: string): void;
   exit(): void;                       // the program ended after it started
+  windowShown(): void;                // the program was ended because it had a window on the user's desktop; told in place of exit
   failed(error: string): void;        // the program could not be started
   unavailable(reason: string): void;  // the program could not be started on a hidden desktop; nothing was started
 }
@@ -56,7 +57,8 @@ export type PlayerState = { state: 'stopped' } | { state: 'starting' }
   | { state: 'playing'; channels: { sfx: number; note: number }[]; pattern: number | null };
 export type PlayerFailure =
   | { kind: 'notStarted'; error: string } | { kind: 'startTimedOut' } | { kind: 'exitedEarly' }
-  | { kind: 'notSent'; error: string } | { kind: 'tempPath'; path: string } | { kind: 'notAnswering' };
+  | { kind: 'notSent'; error: string } | { kind: 'tempPath'; path: string } | { kind: 'notAnswering' }
+  | { kind: 'windowShown' };
 export interface PlayListener { state(state: PlayerState): void; failed(failure: PlayerFailure): void }   // failed, then stopped, unless the listener plays again on hearing the failure
 export interface PlayerOptions {
   args?: readonly string[];           // before PICO-8's own: the fake's script in tests, -volume 0 in probes
@@ -366,6 +368,12 @@ export class Player {
           // PICO-8 does not exit by itself (m3 §8.1). Before ready it failed to start; after, its view stops, and the
           // next play starts another (Call 16).
           if (this.isCurrent(session)) this.end(this.state.phase === 'starting' ? { kind: 'exitedEarly' } : undefined);
+        },
+        // The helper ended PICO-8 because its window was on the user's desktop (Call 7). That is a failure of its own
+        // at whatever phase it comes, so that the person who saw the window is told why it went.
+        windowShown: () => {
+          session.markExited();
+          if (this.isCurrent(session)) this.end({ kind: 'windowShown' });
         },
         failed: notStarted,
         // A launcher that could not start the program on a hidden desktop started nothing, so the direct start that may
