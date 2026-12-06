@@ -6,7 +6,7 @@ import { readP8, sectionLines } from '../src/cart/p8';
 import {
   applyReplaces, gffRow, gfxRow, mapRow, musicRow, sfxRow, SoundWrite, TextReplace, writeGraphics, writeSound,
 } from '../src/cart/write';
-import { firstDiff, fixture, mulberry32, sfxLine } from './helpers';
+import { firstDiff, fixture, randomOf, sfxLine } from './helpers';
 
 const cart = (lines: string[], eol = '\n') => lines.join(eol) + eol;
 const apply = applyReplaces;
@@ -298,22 +298,21 @@ describe('writing sound rows', () => {
       ['basic.p8 with version 8', basic.replace('version 42', 'version 8'), 8],
       ['an old cart whose text holds slides of silent notes', slides, 10],
     ];
-    const random = mulberry32(3);
-    const int = (n: number) => Math.floor(random() * n);
+    const { below } = randomOf(3);
     let rewrites = 0;
     for (const [name, text, version] of carts) {
       const original = { text, cart: cartOf(text) };
       const before = original.cart.memory;
       for (let i = 0; i < 400; i++) {
         const next = before.slice();
-        for (let n = 1 + int(4); n > 0; n--) {
-          const sfx = int(64), base = SFX + sfx * SFX_SIZE;
-          for (let c = 64; c < 68; c++) next[base + c] = int(256);
-          for (let k = 1 + int(32); k > 0; k--) setNote(next, sfx, int(32), int(0x10000));
+        for (let n = 1 + below(4); n > 0; n--) {
+          const sfx = below(64), base = SFX + sfx * SFX_SIZE;
+          for (let c = 64; c < 68; c++) next[base + c] = below(256);
+          for (let k = 1 + below(32); k > 0; k--) setNote(next, sfx, below(32), below(0x10000));
         }
-        for (let n = 1 + int(3); n > 0; n--) {
-          const base = MUSIC + int(64) * 4;
-          for (let c = 0; c < 4; c++) next[base + c] = int(256);
+        for (let n = 1 + below(3); n > 0; n--) {
+          const base = MUSIC + below(64) * 4;
+          for (let c = 0; c < 4; c++) next[base + c] = below(256);
         }
         const where = `${name}, change ${i}`;
         const result = writeSound(text, next);
@@ -546,15 +545,14 @@ describe('writing sprite, flag and map rows', () => {
     const carts: [string, string][] = [
       ['basic.p8', basic], ['sparse.p8', load('sparse.p8')], ['basic.p8 in CRLF', basic.replace(/\n/g, '\r\n')],
     ];
-    const random = mulberry32(4);
-    const int = (n: number) => Math.floor(random() * n);
+    const { below } = randomOf(4);
     for (const [name, text] of carts) {
       const original = readOf(text);
       const outside = outsideGraphics(original);
       for (let i = 0; i < 400; i++) {
         const next = original.cart.memory.slice();
         // Bytes 0x0000–0x30ff: the sheet, the map and the flags.
-        for (let n = 1 + int(6); n > 0; n--) next[int(MUSIC)] = int(256);
+        for (let n = 1 + below(6); n > 0; n--) next[below(MUSIC)] = below(256);
         const where = `${name}, change ${i}`;
         const written = readOf(apply(text, writeGraphics(text, next)));
         const diff = firstDiff(written.cart.memory, next);

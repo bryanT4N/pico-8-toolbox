@@ -70,7 +70,7 @@ export const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, 
 export const span = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, i) => first + i);
 
 // mulberry32: a small generator whose seed makes every case of a failure come again.
-export function mulberry32(seed: number): () => number {
+function mulberry32(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
     state = (state + 0x6d2b79f5) >>> 0;

@@ -6,7 +6,7 @@ import { musicRow, sfxRow } from '../src/cart/write';
 import { PLAYER_CART } from '../src/pico8/playerCart';
 import { LineSplitter, nextSeq, parseLine, REQUEST_FILE, requestCart } from '../src/pico8/playerProtocol';
 import type { PlayItem } from '../src/sound/playable';
-import { designCart, mulberry32 } from './helpers';
+import { designCart, randomOf } from './helpers';
 
 const memory = designCart().memory;
 const sfx = (n: number): PlayItem => ({ kind: 'sfx', sfx: n });
@@ -28,10 +28,10 @@ describe("the player's requests and lines", () => {
   });
 
   it('reads back through readP8 to the sound it was given, whatever its bytes', () => {
-    const random = mulberry32(5);
+    const { below } = randomOf(5);
     const fillings = Array.from({ length: 20 }, () => {
       const m = new Uint8Array(MEMORY_SIZE);
-      for (let a = MUSIC; a < MEMORY_SIZE; a++) m[a] = Math.floor(random() * 256);
+      for (let a = MUSIC; a < MEMORY_SIZE; a++) m[a] = below(256);
       return m;
     });
     // Sfx 0 as PICO-8 reads a blank row of it, and every other byte 0 (m3 §7).
