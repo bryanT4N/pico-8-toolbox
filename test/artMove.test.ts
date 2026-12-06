@@ -1,13 +1,12 @@
 import * as assert from 'assert';
 import { moveSprites } from '../src/art/move';
 import { movedPieces, movesSpriteZero, spriteMoveAllowed, spriteMoves } from '../src/art/moves';
-import type { MovedPiece } from '../src/art/moves';
 import { spriteKey } from '../src/art/sheet';
 import type { Use } from '../src/art/sheet';
 import type { ArtDone, Step } from '../src/art/stops';
 import type { Rect } from '../src/art/target';
 import { blankMemory, mapTile, MUSIC } from '../src/cart/memory';
-import { doneOf, keeping, paint, sheet, stopped, W, withCells } from './artHelpers';
+import { doneOf, keeping, paint, piecesOf, sheet, stopped, W, withCells } from './artHelpers';
 import { firstDiff, randomOf, span } from './helpers';
 import type { Random } from './helpers';
 
@@ -25,8 +24,6 @@ const ZERO_PAIR: Rect = { x: 0, y: 0, w: 2, h: 1 };
 const LANDS_ON_ZERO: Rect = { x: 1, y: 0, w: 1, h: 1 };
 const PUSHES_ZERO: Rect = { x: 1, y: 0, w: 2, h: 1 };
 const ZERO_MOVES: [Rect, number][] = [[ZERO_PAIR, 5], [LANDS_ON_ZERO, 0], [PUSHES_ZERO, 0]];
-
-const piecesOf = (rect: Rect, to: number): MovedPiece[] => movedPieces(rect, to) ?? assert.fail(`no pieces for ${JSON.stringify(rect)} to ${to}`);
 
 // Every sprite that the move of the block to to carries, old number and new.
 const movesOf = (rect: Rect, to: number) => [...spriteMoves(piecesOf(rect, to))];

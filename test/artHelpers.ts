@@ -1,7 +1,10 @@
 import * as assert from 'assert';
+import { movedPieces } from '../src/art/moves';
+import type { MovedPiece } from '../src/art/moves';
 import { setCell, worldOf } from '../src/art/sheet';
 import type { Use, World } from '../src/art/sheet';
 import type { ArtDone, ArtStop, Step } from '../src/art/stops';
+import type { Rect } from '../src/art/target';
 import { blankMemory, FLAGS, spriteRowAddress } from '../src/cart/memory';
 import type { Call, CallName } from '../src/code/ls';
 
@@ -67,6 +70,9 @@ export function doneOf(step: Step | undefined): ArtDone {
   if (step === undefined) return assert.fail('nothing done');
   return step.kind === 'done' ? step.done : assert.fail('stopped: ' + JSON.stringify(step.stop));
 }
+
+// The pieces of the move of the block to to, which fails the test where movedPieces gives none.
+export const piecesOf = (rect: Rect, to: number): MovedPiece[] => movedPieces(rect, to) ?? assert.fail(`no pieces for ${JSON.stringify(rect)} to ${to}`);
 
 const RANGE = { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
 
