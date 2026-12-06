@@ -127,9 +127,13 @@ describe('pasting, replacing and clearing sprites under one use', () => {
       { at: 100, w: 2, h: 2, mapping: [[32, 100], [33, 101], [48, 116], [49, 117]], added: [100, 101, 116, 117], reused: [] });
     assert.deepEqual(paste(tree, W(others(101)), { anchor: 100 }), stopped({ kind: 'anchorTaken', at: 100, w: 2, h: 2, taken: [101] }));
     assert.deepEqual(paste(tree, W(blank), { anchor: 47 }), stopped({ kind: 'pastSheet', at: 47, w: 2, h: 2 }));
+    const kept = { at: 32, w: 2, h: 2, mapping: [[32, 32], [33, 33], [48, 48], [49, 49]] as [number, number][], added: [32, 33, 48, 49], reused: [] };
     const painted = others(100);
-    assertPasted(paste(tree, W(painted), { anchor: 100 }), tree, painted,
-      { at: 32, w: 2, h: 2, mapping: [[32, 32], [33, 33], [48, 48], [49, 49]], added: [32, 33, 48, 49], reused: [] });
+    assertPasted(paste(tree, W(painted), { anchor: 100 }), tree, painted, kept);
+    const named = blankMemory();
+    setCell(named, 3, 3, 100);
+    assertPasted(paste(tree, W(named), { anchor: 100 }), tree, named, kept);
+    assertPasted(paste(tree, W(blank, 'sprites', [100]), { anchor: 100 }), tree, blank, kept);
   });
 
   it('under the map use keeps out of sprites 128–255', () => {
@@ -138,6 +142,9 @@ describe('pasting, replacing and clearing sprites under one use', () => {
     assertPasted(paste(tall, W(blank, 'map')), tall, blank, { at: 1, w: 1, h: 2, mapping: [[120, 1], [136, 17]], added: [1, 17], reused: [] });
     assert.deepEqual(paste(tree, W(blank, 'map'), { anchor: 115 }), stopped({ kind: 'sharedIsMap' }));
     assert.deepEqual(paste(tree, W(blank, 'map'), { anchor: 130 }), stopped({ kind: 'sharedIsMap' }));
+    for (const use of ['map', 'sprites'] as const) {
+      assert.deepEqual(paste(tree, W(blank, use), { anchor: 143 }), stopped({ kind: 'pastSheet', at: 143, w: 2, h: 2 }));
+    }
     // Cell 8, 32 is the first pixels of sprite 130: with content there, 130 is no selected place (Call 10).
     const content = blankMemory();
     setCell(content, 8, 32, 7);
@@ -149,7 +156,7 @@ describe('pasting, replacing and clearing sprites under one use', () => {
     const target = crowded(15, 16, 31, 32);
     const done = assertPasted(paste(tree, W(target), { scatter: true }), tree, target,
       { w: 2, h: 2, mapping: [[32, 15], [33, 16], [48, 31], [49, 32]], added: [15, 16, 31, 32], reused: [] });
-    assert.equal(done.at, undefined);
+    assert.deepEqual([done.at, done.w, done.h], [undefined, 2, 2]);
   });
 
   it('offers no one by one where free sprites are short', () => {
