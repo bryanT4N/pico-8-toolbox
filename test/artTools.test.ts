@@ -1,15 +1,17 @@
 // The stub goes first, so that the glue below finds it in place of the vscode module.
-import { host, installLs, stubUri } from './vscodeStub';
+import { disk, host, installLs, Range, stubUri } from './vscodeStub';
 import * as assert from 'assert';
 import * as vscode from 'vscode';
 import type { SharedRegion } from '../src/cart/cart';
 import { blankMemory, SHARED } from '../src/cart/memory';
+import { readP8 } from '../src/cart/p8';
+import type { Incomplete } from '../src/code/ls';
 import type { CartViewDeps } from '../src/view/cartView';
 import type { ArtTarget, Rect, ViewMessage } from '../src/view/protocol';
 import { others, sheet, withCells } from './artHelpers';
-import { cartText, gffRows, gfxRows, lsApi, mapRows, sfxLine, sfxRows, span } from './helpers';
+import { cartText, firstDiff, gffRows, gfxRows, lsApi, mapRows, range, sfxLine, sfxRows, span } from './helpers';
 import {
-  A, answer, B, C, callsIn, clipboards, D, flush, hostHooks, lastResult, lines, logged, NOTICE, open, results, rowLines, textOf,
+  A, answer, B, C, callsIn, clipboards, D, flush, hostHooks, lastResult, LIB, lines, logged, NOTICE, open, results, rowLines, textOf,
   undoables, View, waitFor, world,
 } from './hostHarness';
 
@@ -436,5 +438,262 @@ describe('the art tools in the host', () => {
     await flush();
     await b.act({ type: 'copyArt', target: shared });
     assert.deepStrictEqual([lines(lastResult(b.posted)!)[0], host.clipboardText], ['Copied sprite 128', 'PICO-8 Toolbox: sprite 128 from b.p8']);
+  });
+});
+
+describe('the move of sprites in the host', () => {
+  hostHooks();
+
+  // c.p8 holds the tree painted, cell 2, 1 naming 32 and cell 3, 1 naming 49. Moved to sprite 36, the tree takes the
+  // place of the empty block there, which goes to 32; the cells name the tree where it is after the move, or where it was.
+  const treeCart = () => withCells(sheet({ 32: 2, 33: 3, 48: 4, 49: 5 }), { x: 2, y: 1 }, [[32, 49]]);
+  const movedTree = (cells: number[]) => withCells(sheet({ 36: 2, 37: 3, 52: 4, 53: 5 }), { x: 2, y: 1 }, [cells]);
+  const CODE = ['spr(32, x, y, 2, 2)', 'mset(1, 1, 33)'];
+  // A call that draws the tree and the two sprites to its right, which stay.
+  const PARTLY = 'spr(32, x, y, 3, 2)';
+  const moveTree = (to: number) => ({ type: 'moveSprites' as const, rect: TREE.rect, to });
+
+  // PICO-8-LS gives the spr and mset calls of each cart, with the ranges of their arguments in its text as it is now.
+  const answerCalls = () => installLs(lsApi({
+    cartCode: async (cart: string) => {
+      const uri = stubUri(cart.slice('file://'.length));
+      return answer([uri], callsIn(uri, textOf(uri), ['spr', 'mset']));
+    },
+  }));
+  const memoryIn = (view: View) => {
+    const read = readP8(view.document.getText());
+    return read.kind === 'cart' ? read.cart.memory : assert.fail('not a cart');
+  };
+  const luaOf = (view: View) => {
+    const all = view.document.getText().split('\r\n');
+    return all.slice(all.indexOf('__lua__') + 1, all.indexOf('__gfx__'));
+  };
+  const picked = () => host.quickPicks.map(({ items, options }) => [(items as vscode.QuickPickItem[]).map(item => [item.label, item.kind]), options]);
+  const SEPARATOR = vscode.QuickPickItemKind.Separator;
+  const modals = () => host.notifications.filter(n => n.modal);
+
+  it('moves sprites as one edit of the cart\'s rows and of the literals in code, which Undo reverses', async () => {
+    answerCalls();
+    const { deps } = world();
+    const text = target(treeCart(), CODE);
+    const c = open(deps, C, text);
+    await flush();
+    await c.act(moveTree(36));
+    assert.equal(host.workspaceEdits.length, 1);
+    assert.deepStrictEqual([luaOf(c), firstDiff(memoryIn(c), movedTree([36, 53]))], [['spr(36, x, y, 2, 2)', 'mset(1, 1, 37)'], undefined]);
+    const moved = lastResult(c.posted)!;
+    assert.deepStrictEqual([lines(moved), moved.select, moved.version],
+      [['Moved 4 sprites to sprite 36', '2 map cells · 2 places in code', ''], { tab: 'sprites', rect: { x: 4, y: 2, w: 2, h: 2 } }, c.document.version]);
+    await c.act({ type: 'showPlaces', id: moved.id });
+    assert.deepStrictEqual(picked(), [[[['c.p8, line 4', undefined], ['c.p8, line 5', undefined]], { title: 'Places in code that changed' }]]);
+    await c.act({ type: 'undo', id: moved.id });
+    assert.equal(c.document.getText(), text);
+  });
+
+  it('rewrites a literal in an included file in the same edit', async () => {
+    const lib = 'spr(32, x, y, 2, 2)\n';
+    disk.set(LIB.toString(), Buffer.from(lib));
+    installLs(lsApi({ cartCode: async () => answer([C, LIB], [...callsIn(C, textOf(C), ['mset']), ...callsIn(LIB, lib, ['spr'])]) }));
+    const { deps } = world();
+    const text = target(treeCart(), ['#include lib.lua', 'mset(1, 1, 33)']);
+    const c = open(deps, C, text);
+    await flush();
+    await c.act(moveTree(36));
+    assert.deepStrictEqual(host.workspaceEdits.map(edit => edit.entries().map(([uri]) => uri.toString())), [[C.toString(), LIB.toString()]]);
+    assert.deepStrictEqual([luaOf(c), textOf(LIB)], [['#include lib.lua', 'mset(1, 1, 37)'], 'spr(36, x, y, 2, 2)\n']);
+    await c.act({ type: 'undo', id: lastResult(c.posted)!.id });
+    assert.deepStrictEqual([c.document.getText(), textOf(LIB)], [text, lib]);
+  });
+
+  it('asks before a move that a call draws only part of, and lists those calls', async () => {
+    answerCalls();
+    const { deps } = world();
+    const text = target(treeCart(), [...CODE, PARTLY]);
+    const c = open(deps, C, text);
+    await flush();
+    const asked = {
+      kind: 'warning', message: '1 call in code draws only part of what moves. Its picture will change. Move anyway?', modal: true, items: ['Move'],
+      detail: 'c.p8, line 6',
+    };
+    await c.act(moveTree(36));
+    assert.deepStrictEqual([modals(), host.workspaceEdits.length, results(c.posted), c.document.getText()], [[asked], 0, [], text]);
+    host.answer = (message, items) => items[0];
+    await c.act(moveTree(36));
+    const moved = lastResult(c.posted)!;
+    assert.deepStrictEqual([modals(), host.workspaceEdits.length, luaOf(c)], [[asked, asked], 1, ['spr(36, x, y, 2, 2)', 'mset(1, 1, 37)', PARTLY]]);
+    assert.deepStrictEqual([lines(moved)[2], moved.notes[0]], ['1 call draws only part of what moved', { kind: 'code', text: '1 call draws only part of what moved', id: moved.id }]);
+    await c.act({ type: 'showPlaces', id: moved.id });
+    assert.deepStrictEqual(picked(), [[[
+      ['Calls that draw only part of what moved', SEPARATOR], ['c.p8, line 6', undefined],
+      ['Places in code that changed', SEPARATOR], ['c.p8, line 4', undefined], ['c.p8, line 5', undefined]], { title: 'Places in code' }]]);
+  });
+
+  it('lists the calls that draw only part alone when no literal changed', async () => {
+    answerCalls();
+    host.answer = (message, items) => items[0];
+    const { deps } = world();
+    const c = open(deps, C, target(treeCart(), [PARTLY]));
+    await flush();
+    await c.act(moveTree(36));
+    await c.act({ type: 'showPlaces', id: lastResult(c.posted)!.id });
+    assert.deepStrictEqual(picked(), [[[['c.p8, line 4', undefined]], { title: 'Calls that draw only part of what moved' }]]);
+  });
+
+  it('lists a call that draws only part where it stands after the edit', async () => {
+    answerCalls();
+    host.answer = (message, items) => items[0];
+    // The second item, the call that draws sprites 9, 10 and 11, which PICO-8-LS gives at characters 13 to 31 of line 4.
+    host.pick = items => items[1];
+    const { deps } = world();
+    const c = open(deps, C, target(treeCart(), ['spr(9, x, y) spr(9, x, y, 3, 1)']));
+    await flush();
+    await c.act({ type: 'moveSprites', rect: { x: 9, y: 0, w: 1, h: 1 }, to: 10 });
+    assert.deepStrictEqual(luaOf(c), ['spr(10, x, y) spr(9, x, y, 3, 1)']);
+    await c.act({ type: 'showPlaces', id: lastResult(c.posted)!.id });
+    assert.deepStrictEqual(host.shownDocuments.map(({ options }) => options), [{ viewColumn: -2, selection: new Range(3, 14, 3, 32) }]);
+  });
+
+  it('asks its own question before the questions about code', async () => {
+    const lib = 'spr(32, x, y, 2, 2)\n';
+    disk.set(LIB.toString(), Buffer.from(lib));
+    // Line 6 of c.p8 holds a syntax error, and lib.lua, where the literal changes, is included by another cart too.
+    const error: Incomplete = { kind: 'syntax-error', file: C.toString(), range: range(5, 4, 5), message: 'unexpected symbol' };
+    const carts = { [LIB.path]: [C, stubUri('/carts/other.p8')] };
+    installLs(lsApi({ cartCode: async () => answer([C, LIB], [...callsIn(C, textOf(C), ['spr']), ...callsIn(LIB, lib, ['spr'])], { incomplete: [error], carts }) }));
+    const { deps } = world();
+    const text = target(treeCart(), ['#include lib.lua', PARTLY, 'x = = 1']);
+    const c = open(deps, C, text);
+    await flush();
+    const questions = [
+      '1 call in code draws only part of what moves. Its picture will change. Move anyway?',
+      'PICO-8-LS could not read all of the code (c.p8, line 6). Calls it could not read will not change. Continue?',
+      'These files are also included by other carts: lib.lua. Change their calls too?',
+    ];
+    // The person goes on past the questions before the one they cancel.
+    for (let goOn = 0; goOn < questions.length; goOn++) {
+      host.notifications = [];
+      let asked = 0;
+      host.answer = (message, items) => (asked++ < goOn ? items[0] : undefined);
+      await c.act(moveTree(36));
+      assert.deepStrictEqual([modals().map(n => n.message), host.workspaceEdits.length, results(c.posted), c.document.getText()],
+        [questions.slice(0, goOn + 1), 0, [], text]);
+    }
+    host.notifications = [];
+    host.answer = (message, items) => items[0];
+    await c.act(moveTree(36));
+    assert.deepStrictEqual([modals().map(n => n.message), host.workspaceEdits.length, textOf(LIB)], [questions, 1, 'spr(36, x, y, 2, 2)\n']);
+  });
+
+  it('leaves the map and mset alone while the switch is off', async () => {
+    answerCalls();
+    const { deps } = world();
+    await deps.mapFollows.set(uriOf(C), false);
+    const c = open(deps, C, target(treeCart(), CODE));
+    await flush();
+    await c.act(moveTree(36));
+    assert.deepStrictEqual([luaOf(c), firstDiff(memoryIn(c), movedTree([32, 49]))], [['spr(36, x, y, 2, 2)', 'mset(1, 1, 33)'], undefined]);
+    assert.equal(lines(lastResult(c.posted)!)[1], '2 map cells not updated · 1 mset call not updated · 1 place in code');
+  });
+
+  // Byte 0x1000 is cell 0, 32, which names sprite 32 under the map use only.
+  const sharedNamesTree = () => {
+    const memory = treeCart();
+    memory[SHARED] = 32;
+    return memory;
+  };
+
+  it('asks for the use when the two uses move differently, and the button saves it', async () => {
+    answerCalls();
+    const { deps } = world();
+    const c = open(deps, C, target(sharedNamesTree(), CODE));
+    await flush();
+    await c.act(moveTree(36));
+    const stopped = lastResult(c.posted)!;
+    assert.deepStrictEqual([lines(stopped), stopped.notes.map(part => part.kind), host.workspaceEdits.length], [[
+      'Can\'t move: the use of the shared memory is not set', 'the two uses give different results', 'Use as Sprites and Move · Use as Map and Move'], ['fix', 'fix'], 0]);
+    await c.act({ type: 'fix', id: stopped.id, option: 1 });
+    assert.deepStrictEqual([deps.shared.get(uriOf(C)), lines(lastResult(c.posted)!)[1], memoryIn(c)[SHARED], host.workspaceEdits.length],
+      ['map', 'shared memory set to Map · 3 map cells · 2 places in code', 36, 1]);
+  });
+
+  it('reads the switch again when a button runs the move', async () => {
+    answerCalls();
+    const { deps } = world();
+    const c = open(deps, C, target(sharedNamesTree(), CODE));
+    await flush();
+    await c.act(moveTree(36));
+    const stopped = lastResult(c.posted)!;
+    await deps.mapFollows.set(uriOf(C), false);
+    await c.act({ type: 'fix', id: stopped.id, option: 1 });
+    const left = movedTree([32, 49]);
+    left[SHARED] = 32;
+    assert.deepStrictEqual([firstDiff(memoryIn(c), left), luaOf(c), lines(lastResult(c.posted)!)[1]], [undefined, ['spr(36, x, y, 2, 2)', 'mset(1, 1, 33)'],
+      'shared memory set to Map · 3 map cells not updated · 1 mset call not updated · 1 place in code']);
+  });
+
+  it('answers a move of sprite 0 with its reason', async () => {
+    const { deps } = world();
+    const c = open(deps, C, target(treeCart(), CODE));
+    await flush();
+    await c.act({ type: 'moveSprites', rect: { x: 1, y: 0, w: 1, h: 1 }, to: 0 });
+    const refused = lastResult(c.posted)!;
+    assert.deepStrictEqual([lines(refused), refused.outcome, refused.tab, host.workspaceEdits.length],
+      [['Can\'t move: sprite 0 stands for an empty map cell', '', ''], 'refused', 'sprites', 0]);
+  });
+
+  it('ignores a move that the view cannot ask for', async () => {
+    const { deps } = world();
+    const c = open(deps, C, target(treeCart(), CODE));
+    const image = open(deps, stubUri('/carts/c.p8.png'), target(treeCart(), CODE), { format: 'p8png' });
+    await flush();
+    const version = c.document.version;
+    // Diagonally onto its own place, past the right edge, onto its own place, a rectangle past the sheet, no sprite, and
+    // a version that the view did not show.
+    const cannot: ViewMessage[] = [
+      { ...moveTree(49), version }, { ...moveTree(47), version }, { ...moveTree(32), version },
+      { type: 'moveSprites', rect: { x: 15, y: 2, w: 2, h: 2 }, to: 36, version }, { ...moveTree(256), version }, { ...moveTree(1.5), version },
+      { ...moveTree(36), version: version + 1 },
+    ];
+    for (const message of cannot) await c.act(message);
+    await image.act(moveTree(36));
+    assert.deepStrictEqual([host.workspaceEdits.length, results(c.posted), results(image.posted)], [0, [], []]);
+    // Two moves sent from one show: the second has its turn after the edit of the first, and does nothing.
+    await Promise.all([c.act({ ...moveTree(36), version }), c.act({ ...moveTree(36), version })]);
+    assert.deepStrictEqual([host.workspaceEdits.length, results(c.posted).length], [1, 1]);
+  });
+
+  it('notes what it could not check in code', async () => {
+    const { deps } = world();
+    const c = open(deps, C, target(treeCart(), CODE));
+    await flush();
+    await c.act(moveTree(36));
+    const unchecked = lastResult(c.posted)!;
+    assert.deepStrictEqual([host.workspaceEdits.length, luaOf(c), lines(unchecked)[2], unchecked.notes.at(-1)],
+      [1, CODE, 'numbers in code not checked · Install PICO-8-LS', { kind: 'install', text: 'Install PICO-8-LS' }]);
+
+    // A spr whose sprite has no value, and an mset whose sprite has none, while the switch is on and while it is off.
+    answerCalls();
+    const views = [open(deps, A, target(treeCart(), ['spr(n, x, y)'])), open(deps, B, target(treeCart(), ['mset(1, 1, v)'])),
+      open(deps, D, target(treeCart(), ['mset(1, 1, v)']))];
+    await deps.mapFollows.set(uriOf(D), false);
+    await flush();
+    for (const view of views) await view.act(moveTree(36));
+    const notChecked = 'Not checked: 1 call with an argument that is not a number';
+    assert.deepStrictEqual(views.map(view => lines(lastResult(view.posted)!)[2]), [notChecked, notChecked, '']);
+  });
+
+  it('says that a move failed unexpectedly, on the Sprites tab', async () => {
+    answerCalls();
+    const { deps } = world();
+    const text = target(treeCart(), [PARTLY]);
+    const c = open(deps, C, text);
+    await flush();
+    host.answer = () => { throw new Error('no dialog'); };
+    await c.act(moveTree(36));
+    const refused = lastResult(c.posted)!;
+    assert.deepStrictEqual([lines(refused), refused.outcome, refused.tab], [['Can\'t change the cart: an unexpected error occurred', '', ''], 'refused', 'sprites']);
+    assert.deepStrictEqual([logged.map(args => args.map(String)), host.workspaceEdits.length, c.document.getText()],
+      [[['An operation failed:', 'Error: no dialog']], 0, text]);
+    logged.length = 0;
   });
 });

@@ -72,6 +72,9 @@ export const TextEditorRevealType = { Default: 0, InCenter: 1, InCenterIfOutside
 
 export const ProgressLocation = { SourceControl: 1, Window: 10, Notification: 15 };
 
+// As in VS Code, an item of kind Separator titles the items after it in a quick pick.
+export const QuickPickItemKind = { Separator: -1, Default: 0 };
+
 export class TabInputText {
   constructor(readonly uri: StubUri) {}
 }
@@ -371,6 +374,7 @@ const vscode = {
   TextEditorRevealType,
   ConfigurationTarget: { Global: 1, Workspace: 2, WorkspaceFolder: 3 },
   ProgressLocation,
+  QuickPickItemKind,
   Uri: {
     joinPath: (base: StubUri, ...parts: string[]) => stubUri([base.path, ...parts].join('/')),
     // As on Windows, a path with backslashes becomes a uri path with slashes.

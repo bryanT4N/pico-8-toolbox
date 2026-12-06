@@ -1,9 +1,10 @@
 // The stub goes first, so that the glue below finds it in place of the vscode module.
 import { host } from './vscodeStub';
 import * as assert from 'assert';
+import * as vscode from 'vscode';
 import { GRAPHICS_SECTIONS } from '../src/cart/cart';
-import { Operations } from '../src/view/operations';
-import type { HostMessage } from '../src/view/protocol';
+import { nextId, Operations } from '../src/view/operations';
+import type { EditTab, HostMessage, OperationResult } from '../src/view/protocol';
 import { cartText } from './helpers';
 import { B, cartSource, hostHooks, lastResult, lines, world } from './hostHarness';
 
@@ -29,5 +30,28 @@ describe('the operations of a cart view', () => {
     assert.deepStrictEqual([lines(result), result.outcome, result.tab, result.undo],
       [['Can\'t paste: the sprite and map data of this cart cannot be read', '', ''], 'refused', 'sprites', false]);
     assert.deepStrictEqual([refused, planned, host.workspaceEdits.length], [{ id: result.id, refusal: { kind: 'graphicsUnreadable' } }, 0, 0]);
+  });
+
+  it('shows one list of places as it is and two under their titles', async () => {
+    const { deps } = world();
+    const { source } = cartSource(B, cartText([['__lua__', ['spr(1, 0, 0)', 'spr(2, 0, 0)']]]));
+    const operations = new Operations(source, deps, () => undefined);
+    const at = (line: number) => ({ uri: B as unknown as vscode.Uri, range: new vscode.Range(line, 4, line, 5) });
+    const partly = { title: 'Calls that draw only part of what moved', places: [at(3)] };
+    const changed = { title: 'Places in code that changed', places: [at(3), at(4)] };
+    const result = (tab: EditTab): OperationResult => ({ id: nextId(), tab, outcome: 'done', summary: 'Done', changed: [], notes: [], undo: true });
+    const one = result('sprites'), two = result('map');
+    // A list without places is left out.
+    operations.show(one, [{ title: 'Calls that draw only part of what moved', places: [] }, changed]);
+    operations.show(two, [partly, changed]);
+    await operations.showPlaces(one.id);
+    await operations.showPlaces(two.id);
+    operations.dispose();
+    const separator = vscode.QuickPickItemKind.Separator;
+    assert.deepStrictEqual(host.quickPicks.map(({ items, options }) => [(items as vscode.QuickPickItem[]).map(item => [item.label, item.kind]), options]), [
+      [[['b.p8, line 4', undefined], ['b.p8, line 5', undefined]], { title: 'Places in code that changed' }],
+      [[['Calls that draw only part of what moved', separator], ['b.p8, line 4', undefined],
+        ['Places in code that changed', separator], ['b.p8, line 4', undefined], ['b.p8, line 5', undefined]], { title: 'Places in code' }],
+    ]);
   });
 });

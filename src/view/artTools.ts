@@ -2,6 +2,8 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { makeArtClip } from '../art/clip';
 import type { ArtClip } from '../art/clip';
+import { renumberSpriteCalls } from '../art/codeEdits';
+import { movedPieces } from '../art/moves';
 import { actionOf, runArt } from '../art/operate';
 import type { Answers, ArtOp, ArtOutcome } from '../art/operate';
 import { cellsUsing, worldOf } from '../art/sheet';
@@ -10,14 +12,14 @@ import type { ArtDone } from '../art/stops';
 import { firstUnreadable, GRAPHICS_SECTIONS, mapRowsUnder } from '../cart/cart';
 import type { CodeRegion, SharedRegion } from '../cart/cart';
 import { writeGraphics } from '../cart/write';
-import type { CartCode } from '../code/ls';
+import type { Call, CartCode } from '../code/ls';
 import { decideShared } from '../code/sharedFromCode';
 import { callsUsing, codeSprites, unreadSpriteCalls } from '../code/spriteCalls';
 import { mapCellsCount, wordArtResult } from './artResults';
 import type { ArtWords } from './artResults';
 import type { CartSource, CartViewDeps } from './cartView';
 import { ranges } from './describe';
-import { askClear, codeNote, codeOf, nextId, writable } from './operations';
+import { askClear, codeNote, codeOf, nextId, placeList, writable } from './operations';
 import type { FreshAnswer, Operations, Plan } from './operations';
 import { artTarget, isVersion } from './protocol';
 import type { ArtTarget, EditTab, SoundTarget, ViewMessage } from './protocol';
@@ -28,6 +30,12 @@ import { spriteBound } from './viewState';
 // A stop of an operation, with the use it ran under, which its words name sprites under.
 type Stopped = Extract<ArtOutcome, { kind: 'stopped' }> & { shared: SharedRegion };
 type Cleared = Extract<ArtDone, { kind: 'spritesCleared' }>;
+type Moved = Extract<ArtDone, { kind: 'spritesMoved' }>;
+type MoveOp = Extract<ArtOp, { kind: 'move' }>;
+
+// An operation as it was asked, which a stop keeps for its buttons: a move by its block and its target, without the
+// switch, which the store gives each time the move runs (move Call 6).
+type Asked = Exclude<ArtOp, MoveOp> | Omit<MoveOp, 'mapFollows'>;
 
 // A target lies in the rows that the view shows under a use: a map target in the rows of the map, and a sprites target in
 // the rows of the sheet that the view selects in, those of sprites 0–127 under the map use. The view selects only what it
@@ -47,6 +55,16 @@ function changedSprites(done: ArtDone): number[] {
   }
 }
 
+// The question before a move that calls draw only part of, with their count in its message and their places as its
+// detail (move Call 8); true: the person chose Move.
+async function confirmPartial(partial: readonly Call[]): Promise<boolean> {
+  const move = vscode.l10n.t('Move');
+  const message = partial.length === 1
+    ? vscode.l10n.t('{0} call in code draws only part of what moves. Its picture will change. Move anyway?', partial.length)
+    : vscode.l10n.t('{0} calls in code draw only part of what moves. Their picture will change. Move anyway?', partial.length);
+  return await vscode.window.showWarningMessage(message, { modal: true, detail: placeList(partial) }, move) === move;
+}
+
 // The operations of the Sprites and Map tabs of one cart view: each one that writes runs an operation of src/art on the
 // cart's memory, and the operations that every tab of the view shares make its edit of __gfx__, __gff__ and __map__ in
 // their order (m4 Call 21).
@@ -54,7 +72,7 @@ export class ArtTools {
   private readonly key: string;
   // The last stop whose result has buttons, with the operation, the tab it was asked on and the answers of each button
   // (Call 15).
-  private stop: { id: number; op: ArtOp; tab: EditTab; options: Answers[] } | undefined;
+  private stop: { id: number; asked: Asked; tab: EditTab; options: Answers[] } | undefined;
 
   constructor(private readonly source: CartSource, private readonly deps: CartViewDeps, private readonly operations: Operations,
     private readonly fromCode: () => CodeRegion | undefined) {
@@ -75,6 +93,19 @@ export class ArtTools {
         const version = isVersion(message.version) ? message.version : undefined;
         if (writable(this.source) && target !== undefined) {
           await this.operations.written(version, target.tab, () => this.run({ kind: 'clear', target }, target.tab, {}));
+        }
+        return true;
+      }
+      // A move that the view cannot ask for is ignored without a word (move Call 3): a block that is not inside the sheet,
+      // a target that is not a whole number of 0–255, and one where the block would pass the sheet, overlap its own place
+      // in both directions or stay where it is. Its result and its failure show on the Sprites tab.
+      case 'moveSprites': {
+        const block = artTarget({ tab: 'sprites', rect: message.rect });
+        const { to } = message;
+        const version = isVersion(message.version) ? message.version : undefined;
+        const pieces = block !== undefined && Number.isInteger(to) && to >= 0 && to <= 255 ? movedPieces(block.rect, to) : undefined;
+        if (writable(this.source) && block !== undefined && pieces !== undefined && pieces.length > 0) {
+          await this.operations.written(version, 'sprites', () => this.run({ kind: 'move', rect: block.rect, to }, 'sprites', {}));
         }
         return true;
       }
@@ -143,23 +174,27 @@ export class ArtTools {
     const answers = stop.options[option ?? 0];
     if (answers === undefined) return true;
     this.stop = undefined;
-    await this.run(stop.op, stop.tab, answers);
+    await this.run(stop.asked, stop.tab, answers);
     return true;
   }
 
   // One operation as one edit. A use that a button names is saved first, so that Undo and a failure after it leave it
-  // set (Call 16). A stop with buttons is kept for them.
-  private async run(op: ArtOp, tab: EditTab, answers: Answers): Promise<void> {
+  // set (Call 16). A stop with buttons is kept for them. A move takes the switch as the store has it when its plan runs,
+  // also when a button runs it again (move Call 6).
+  private async run(asked: Asked, tab: EditTab, answers: Answers): Promise<void> {
     if (answers.use !== undefined) await this.deps.shared.set(this.source.uri, answers.use);
     const ended = await this.operations.edit<Stopped>({
       tab,
-      action: actionOf(op, answers),
+      action: asked.kind === 'move' ? 'move' : actionOf(asked, answers),
       sections: GRAPHICS_SECTIONS,
       write: writeGraphics,
-      plan: ({ memory }, answer) => this.plan(op, answers, memory, answer),
+      plan: ({ memory }, answer) => {
+        const op = asked.kind === 'move' ? { ...asked, mapFollows: this.deps.mapFollows.get(this.source.uri) } : asked;
+        return this.plan(op, answers, memory, answer);
+      },
       refused: (id, { action, stop, options, shared }) => wordArtResult(id, { kind: 'stopped', tab, action, stop, options }, shared, resultStrings()),
     });
-    if (ended?.refusal.kind === 'stopped' && ended.refusal.options.length > 0) this.stop = { id: ended.id, op, tab, options: ended.refusal.options };
+    if (ended?.refusal.kind === 'stopped' && ended.refusal.options.length > 0) this.stop = { id: ended.id, asked, tab, options: ended.refusal.options };
   }
 
   // The operation under the use it runs under (Call 14), which its words name sprites under; a map target past the rows
@@ -167,7 +202,7 @@ export class ArtTools {
   // it: a replace or a clear that would change those sprites stops, and a paste stops or places its sprites in 1–127. A
   // clear of sprites in use asks first. The result names the calls that use a sprite the operation changed, and counts
   // the sprite calls whose needed arguments have no value as not checked (Calls 19, 20); that of a clear of a region says
-  // nothing about code.
+  // nothing about code. A move rewrites its literals in code (planMove).
   private async plan(op: ArtOp, answers: Answers, memory: Uint8Array, answer: FreshAnswer): Promise<Plan | { refusal: Stopped } | undefined> {
     const code = codeOf(answer);
     const shared = answers.use ?? this.useFor(code);
@@ -178,6 +213,7 @@ export class ArtTools {
     if (outcome.kind === 'nothing') return undefined;
     if (outcome.kind === 'stopped') return { refusal: { ...outcome, shared } };
     const { action, done } = outcome;
+    if (done.kind === 'spritesMoved') return this.planMove(done, answers, shared, answer);
     const calls = callsUsing(code, new Set(changedSprites(done)));
     if (done.kind === 'spritesCleared' && !await this.confirmClear(done, memory, shared, sprites, code, calls.length)) return undefined;
     const note = done.kind === 'regionCleared' ? { kind: 'none' as const } : codeNote(answer, [], read => unreadSpriteCalls(read).length);
@@ -188,6 +224,28 @@ export class ArtTools {
       renumbers: false,
       result: id => wordArtResult(id, words, shared, resultStrings()),
       uses: { title: vscode.l10n.t('Places in code that use these sprites'), places: calls.map(call => ({ file: call.file, range: call.range })) },
+    };
+  }
+
+  // A move rewrites the literals of the calls that follow it, the mset calls only while the map follows (move Calls 6,
+  // 7). The calls that draw only part of what moves are asked about first, and a cancel ends the move with no result;
+  // the questions about code come after (move Calls 8, 9). The result counts the mset calls left, lists the calls that
+  // draw only part, and counts the sprite calls whose needed arguments have no value as not checked, but an mset only
+  // while the map follows, since no mset is read for the move while it does not.
+  private async planMove(done: Moved, answers: Answers, shared: SharedRegion, answer: FreshAnswer): Promise<Plan | undefined> {
+    const code = codeOf(answer);
+    // A move is done only where it has pieces.
+    const pieces = movedPieces(done.rect, done.to)!;
+    const { edits, partial, left } = code === undefined ? { edits: [], partial: [], left: [] } : renumberSpriteCalls(code, pieces, done.followed);
+    if (partial.length > 0 && !await confirmPartial(partial)) return undefined;
+    const note = codeNote(answer, edits, read => unreadSpriteCalls(read).filter(call => done.followed || call.name !== 'mset').length);
+    const words: ArtWords = { kind: 'done', action: 'move', done, setUse: answers.use, uses: partial.length, msetLeft: left.length, code: note };
+    return {
+      next: done.memory,
+      edits,
+      renumbers: true,
+      result: id => wordArtResult(id, words, shared, resultStrings()),
+      uses: { title: vscode.l10n.t('Calls that draw only part of what moved'), places: partial.map(call => ({ file: call.file, range: call.range })) },
     };
   }
 

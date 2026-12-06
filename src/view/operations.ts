@@ -47,6 +47,11 @@ export function codeNote(answer: FreshAnswer, edits: CodeEdit[], unnumbered: (co
   return { kind: 'checked', edits, unnumbered: unnumbered(answer.code), partial: !answer.code.complete };
 }
 
+// Places in code as a question names them: the file and the line where each starts, counted from 1, in one list.
+export function placeList(places: readonly { file: string; range: LsRange }[]): string {
+  return places.map(place => vscode.l10n.t('{0}, line {1}', fileName(place.file), place.range.start.line + 1)).join(resultStrings().listSeparator);
+}
+
 // The question before a clear of what is still in use, with the uses in its detail; true: the person chose Clear.
 export async function askClear(message: string, detail: readonly string[]): Promise<boolean> {
   const clear = vscode.l10n.t('Clear');
@@ -86,8 +91,9 @@ async function askCode(cart: vscode.Uri): Promise<CodeAnswer> {
 
 // What an operation that writes found to do. next: the new memory. edits: the literals it rewrites. renumbers: it moves
 // what literals name, so that calls that PICO-8-LS could not read would name something else. result: its words, under
-// the id of its result. uses: the places in code that a result which changed no code lists, as those that play what a
-// replace of sfx overwrote, with the title of their list.
+// the id of its result. uses: the plan's own list of places in code, with its title, as the calls that play what a
+// replace of sfx overwrote or those that draw only part of what a move moved, which Show Places lists before the
+// literals that changed (move Call 8).
 export interface Plan {
   next: Uint8Array; edits: CodeEdit[]; renumbers: boolean;
   result(id: number): OperationResult;
@@ -103,8 +109,20 @@ export interface EditSpec<R> {
   refused(id: number, refusal: R): OperationResult;
 }
 
-// The places in code of a result, for Show Places, in the text after the operation, with the title of their list.
-interface Places { title: string; places: { uri: vscode.Uri; range: vscode.Range }[] }
+// A list of places in code of a result, for Show Places, in the text after the operation, with its title.
+interface PlaceList { title: string; places: { uri: vscode.Uri; range: vscode.Range }[] }
+
+// An item of Show Places: a place, or the separator that titles a list.
+interface PlaceItem extends vscode.QuickPickItem { place?: PlaceList['places'][number] }
+
+// Where a place of the plan stands after the edit: each literal that the edit rewrote before it on its line, with text
+// of another length, moves it along the line (move Call 8). A literal never spans lines.
+function afterEdits(file: string, range: LsRange, edits: readonly CodeEdit[]): vscode.Range {
+  const moved = ({ line, character }: LsRange['start']) => character + edits
+    .filter(edit => uriKey(edit.file) === uriKey(file) && edit.range.end.line === line && edit.range.end.character <= character)
+    .reduce((sum, edit) => sum + edit.text.length - (edit.range.end.character - edit.range.start.character), 0);
+  return new vscode.Range(range.start.line, moved(range.start), range.end.line, moved(range.end));
+}
 
 interface CartItem extends vscode.QuickPickItem { uri?: vscode.Uri }
 
@@ -117,8 +135,8 @@ export class Operations implements vscode.Disposable {
   private queue: Promise<unknown> = Promise.resolve();
   // The last edit, with the id and the tab of its result.
   private last: { id: number; tab: EditTab; edit: AppliedEdit } | undefined;
-  // The places of each result that the view can still show, the last of each tab, by id.
-  private readonly places = new Map<number, Places>();
+  // The lists of places of each result that the view can still show, the last of each tab, by id.
+  private readonly places = new Map<number, PlaceList[]>();
   private readonly latest = new Map<EditTab, number>();
   private disposed = false;
   private readonly subscription: vscode.Disposable;
@@ -171,13 +189,14 @@ export class Operations implements vscode.Disposable {
     }, tab);
   }
 
-  // Posts a result, which takes the place of the one before on its tab, and keeps its places in code while the view can
-  // show it.
-  show(result: OperationResult, places?: Places): void {
+  // Posts a result, which takes the place of the one before on its tab, and keeps its lists of places in code that hold a
+  // place while the view can show it.
+  show(result: OperationResult, places: readonly PlaceList[] = []): void {
     const before = this.latest.get(result.tab);
     if (before !== undefined) this.places.delete(before);
     this.latest.set(result.tab, result.id);
-    if (places !== undefined && places.places.length > 0) this.places.set(result.id, places);
+    const lists = places.filter(list => list.places.length > 0);
+    if (lists.length > 0) this.places.set(result.id, lists);
     this.post({ type: 'result', result });
   }
 
@@ -270,7 +289,7 @@ export class Operations implements vscode.Disposable {
       // view selects what it names at once, since no show of an edit will follow.
       const words = planned.result(id);
       const result = replacements.length > 0 ? words : { ...words, undo: false };
-      let changed: Places['places'] = [];
+      let changed: PlaceList['places'] = [];
       // With nothing to write, the result still describes the text that the operation read.
       if (replacements.length === 0 && document.version !== version) {
         const gaveUp = changedMeanwhile(cart);
@@ -291,13 +310,14 @@ export class Operations implements vscode.Disposable {
         changed = applied.inverse.slice(write.length).map(({ uri, range }) => ({ uri, range }));
         this.deps.notice.afterWrite();
       }
-      // Show Places lists the literals that the edit changed, or else the places in code that the plan names.
+      // Show Places lists the places in code that the plan names, each where it stands after the edit, then the literals
+      // that the edit changed (move Call 8).
       const { uses } = planned;
-      const places = changed.length > 0 ? { title: vscode.l10n.t('Places in code that changed'), places: changed }
-        : uses && { title: uses.title, places: uses.places.map(({ file, range }) => ({ uri: vscode.Uri.parse(file), range: lsRange(range) })) };
+      const own = uses === undefined ? []
+        : [{ title: uses.title, places: uses.places.map(({ file, range }) => ({ uri: vscode.Uri.parse(file), range: afterEdits(file, range, planned.edits) })) }];
       this.post({ type: 'undoable', id: this.undoable() });
       // The selection names what the cart holds at the version the edit gave it, or kept where it changed no row.
-      this.show({ ...result, version: document.version }, places);
+      this.show({ ...result, version: document.version }, [...own, { title: vscode.l10n.t('Places in code that changed'), places: changed }]);
       return undefined;
     }
   }
@@ -308,9 +328,8 @@ export class Operations implements vscode.Disposable {
     const separator = resultStrings().listSeparator;
     const unread = code.incomplete.filter((entry): entry is Exclude<Incomplete, { kind: 'not-read' }> => entry.kind !== 'not-read');
     if (unread.length > 0) {
-      const places = unread.map(entry => vscode.l10n.t('{0}, line {1}', fileName(entry.file), entry.range.start.line + 1)).join(separator);
       const go = vscode.l10n.t('Continue');
-      const message = vscode.l10n.t('PICO-8-LS could not read all of the code ({0}). Calls it could not read will not change. Continue?', places);
+      const message = vscode.l10n.t('PICO-8-LS could not read all of the code ({0}). Calls it could not read will not change. Continue?', placeList(unread));
       if (await vscode.window.showWarningMessage(message, { modal: true }, go) !== go) return false;
     }
     const own = pathKey(this.source.uri.fsPath, process.platform);
@@ -354,12 +373,18 @@ export class Operations implements vscode.Disposable {
     this.post({ type: 'undoable', id: this.undoable() });
   }
 
+  // One list shows as it is; two show in one quick pick, each under a separator with its title (move Call 8).
   async showPlaces(id: number): Promise<void> {
-    const places = this.places.get(id);
-    if (places === undefined) return;
-    const items = places.places.map(place => ({ label: vscode.l10n.t('{0}, line {1}', fileName(place.uri.toString()), place.range.start.line + 1), place }));
-    const picked = await vscode.window.showQuickPick(items, { title: places.title });
-    if (picked === undefined) return;
+    const lists = this.places.get(id);
+    if (lists === undefined) return;
+    const item = (place: PlaceList['places'][number]): PlaceItem =>
+      ({ label: vscode.l10n.t('{0}, line {1}', fileName(place.uri.toString()), place.range.start.line + 1), place });
+    const [only] = lists;
+    const picked = lists.length === 1
+      ? await vscode.window.showQuickPick(only.places.map(item), { title: only.title })
+      : await vscode.window.showQuickPick(lists.flatMap((list): PlaceItem[] => [{ label: list.title, kind: vscode.QuickPickItemKind.Separator }, ...list.places.map(item)]),
+        { title: vscode.l10n.t('Places in code') });
+    if (picked?.place === undefined) return;
     const document = await vscode.workspace.openTextDocument(picked.place.uri);
     // A place that the text no longer has, after another edit, is ignored.
     if (picked.place.range.start.line < document.lineCount) await showCode(document, picked.place.range);
