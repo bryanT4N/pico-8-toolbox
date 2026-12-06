@@ -6,7 +6,7 @@ import { readP8, sectionLines } from '../src/cart/p8';
 import {
   applyReplaces, gffRow, gfxRow, mapRow, musicRow, sfxRow, SoundWrite, TextReplace, writeGraphics, writeSound,
 } from '../src/cart/write';
-import { fixture, mulberry32, sfxLine } from './helpers';
+import { firstDiff, fixture, mulberry32, sfxLine } from './helpers';
 
 const cart = (lines: string[], eol = '\n') => lines.join(eol) + eol;
 const apply = applyReplaces;
@@ -26,12 +26,6 @@ const ROW = sfxLine('00100000', ['24730']);
 function setNote(m: Uint8Array, sfx: number, k: number, note: number): void {
   m[SFX + sfx * SFX_SIZE + 2 * k] = note & 0xff;
   m[SFX + sfx * SFX_SIZE + 2 * k + 1] = note >> 8;
-}
-
-// The address and both values of the first byte where two memories differ.
-function firstDiff(actual: Uint8Array, expected: Uint8Array): string | undefined {
-  const i = expected.findIndex((b, k) => actual[k] !== b);
-  return i < 0 ? undefined : `byte 0x${i.toString(16)} reads 0x${actual[i].toString(16)}, expected 0x${expected[i].toString(16)}`;
 }
 
 const ROW_OF = { sfx: sfxRow, music: musicRow };

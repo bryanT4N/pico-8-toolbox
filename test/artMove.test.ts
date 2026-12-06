@@ -8,7 +8,7 @@ import type { ArtDone, Step } from '../src/art/stops';
 import type { Rect } from '../src/art/target';
 import { blankMemory, mapTile, MUSIC } from '../src/cart/memory';
 import { doneOf, keeping, paint, sheet, stopped, W, withCells } from './artHelpers';
-import { mulberry32, span } from './helpers';
+import { firstDiff, mulberry32, span } from './helpers';
 
 type Moved = Extract<ArtDone, { kind: 'spritesMoved' }>;
 
@@ -61,12 +61,6 @@ function expectedMoves(rect: Rect, to: number): Map<number, number> {
 
 // The values of the cells of the first rows of the map, row by row.
 const cellsOf = (memory: Uint8Array, rows: number) => span(0, rows - 1).flatMap(y => span(0, 127).map(x => mapTile(memory, x, y)));
-
-// The address and both values of the first byte where two memories differ.
-function firstDiff(actual: Uint8Array, expected: Uint8Array): string | undefined {
-  const i = expected.findIndex((byte, k) => actual[k] !== byte);
-  return i < 0 ? undefined : `byte 0x${i.toString(16)} reads 0x${actual[i].toString(16)}, expected 0x${expected[i].toString(16)}`;
-}
 
 // A blank cart's memory with every byte of the sprites, the map and the flags random.
 function randomMemory(next: () => number): Uint8Array {

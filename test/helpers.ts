@@ -23,6 +23,12 @@ export function hex(bytes: Uint8Array): string {
   return Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
+// The address and both values of the first byte where two memories differ.
+export function firstDiff(actual: Uint8Array, expected: Uint8Array): string | undefined {
+  const i = expected.findIndex((b, k) => actual[k] !== b);
+  return i < 0 ? undefined : `byte 0x${i.toString(16)} reads 0x${actual[i].toString(16)}, expected 0x${expected[i].toString(16)}`;
+}
+
 export function cartText(sections: [string, string[]][]): string {
   const lines = ['pico-8 cartridge // http://www.pico-8.com', 'version 42'];
   for (const [header, rows] of sections) lines.push(header, ...rows);
