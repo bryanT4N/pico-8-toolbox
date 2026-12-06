@@ -1,19 +1,22 @@
 import { clamp, element } from './dom';
 
-// A button that opens a menu of items: the shared-memory status item, and the songs that the Music tab's chips have no
+// A button that opens a menu of items: the options of the shared memory, and the songs that the Music tab's chips have no
 // room for. Opening the menu gives the focus to its checked item, or else its first, and the arrows move it from item to
 // item. Escape closes the menu and gives the focus back to the button without also clearing the tab's selection. The
 // menu closes when the focus leaves it and its button, which a click anywhere else does. A pick closes the menu, gives
 // the focus to the content where the item was clicked with the mouse, as a click on a tab does (Call 31), so that the
 // keys act on what was picked, and back to the button where it was picked from the keyboard, then calls pick with the
-// index of the item.
+// index of the item. A menu whose button is hidden, as that of the shared memory, which the menu of the Sprites and
+// Map tabs opens, gives the focus back to the element it was opened with instead, and calls closed when it closes.
 export class PopupMenu {
   readonly element: HTMLElement;
   readonly menu = element('div', 'menu');
+  closed: (() => void) | undefined;
   private readonly button: HTMLButtonElement;
   private readonly content: HTMLElement;
   private readonly pick: (index: number) => void;
   private items: HTMLButtonElement[] = [];
+  private back: HTMLElement | undefined;
 
   constructor(className: string, button: HTMLButtonElement, content: HTMLElement, pick: (index: number) => void) {
     this.button = button;
@@ -26,7 +29,7 @@ export class PopupMenu {
     this.menu.tabIndex = -1;
     this.menu.hidden = true;
     this.element = element('div', className, button, this.menu);
-    button.addEventListener('click', () => (this.menu.hidden ? this.open() : this.close()));
+    button.addEventListener('click', () => (this.menu.hidden ? this.show() : this.close()));
     this.element.addEventListener('focusout', event => {
       if (!this.element.contains(event.relatedTarget as Node | null)) this.close();
     });
@@ -41,7 +44,7 @@ export class PopupMenu {
       item.addEventListener('click', event => {
         this.close();
         if (event.detail > 0) this.content.focus({ preventScroll: true });
-        else this.button.focus();
+        else (this.back ?? this.button).focus();
         this.pick(index);
       });
     });
@@ -49,11 +52,15 @@ export class PopupMenu {
   }
 
   close(): void {
+    if (this.menu.hidden) return;
     this.menu.hidden = true;
     this.button.setAttribute('aria-expanded', 'false');
+    this.closed?.();
   }
 
-  private open(): void {
+  // back, if given, takes the focus when the menu closes, in place of the button.
+  show(back?: HTMLElement): void {
+    this.back = back;
     this.menu.hidden = false;
     this.button.setAttribute('aria-expanded', 'true');
     (this.items.find(item => item.getAttribute('aria-checked') === 'true') ?? this.items[0])?.focus();
@@ -69,7 +76,7 @@ export class PopupMenu {
       items[next].focus();
     } else if (event.key === 'Escape') {
       this.close();
-      this.button.focus();
+      (this.back ?? this.button).focus();
       event.stopPropagation();
     } else {
       return;
@@ -78,14 +85,14 @@ export class PopupMenu {
   }
 }
 
-// An item of the menu of a sound tab: its words, the keys that do the same, which it shows at its right as VS Code's
-// menus do, and whether it can be picked now. An item that cannot is grey and keeps its place, so that the menu keeps
-// its height and its position (design 7.3).
+// An item of the menu of a tab: its words, the keys that do the same, which it shows at its right as VS Code's menus do,
+// and whether it can be picked now. An item that cannot is grey and keeps its place, so that the menu keeps its height
+// and its position (design 7.3).
 export interface MenuAction { label: string; keys?: string; enabled: boolean; run(): void }
 
 const MARGIN = 4;
 
-// The menu of the operations of a sound tab, which the More button of the info bar and a right-click on a tile open,
+// The menu of the operations of a tab, which the More button of the info bar and a right-click on a tile open,
 // drawn in the page in the look of the menus above. From the button it opens upward, its right edge at the button's;
 // from a point it opens down and to the right, and upward or to the left where the window has no room that way; either
 // way it stays MARGIN px inside the window. Opening gives the focus to its first item that can be picked, and the arrows

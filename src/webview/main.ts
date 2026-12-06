@@ -1,4 +1,6 @@
-import type { Clip, HostMessage, Notice, OperationResult, Playback, RevealTarget, SoundTarget, TabId, ViewData, ViewMessage, WebviewStrings } from '../view/protocol';
+import type {
+  ArtTarget, Clip, EditTab, HostMessage, Notice, OperationResult, Playback, Rect, RevealTarget, SoundTarget, TabId, ViewData, ViewMessage, WebviewStrings,
+} from '../view/protocol';
 import type { Info, InfoTarget } from '../view/describe';
 import type { Playable } from '../sound/playable';
 import { mapTile } from '../cart/memory';
@@ -6,7 +8,8 @@ import { songIndexOf } from '../analysis/music';
 import { playable, sameTarget } from '../sound/playable';
 import { describeCells, describeLabel, describeMusic, describeSfxSet, describeSprites, format, sfxTitle } from '../view/describe';
 import {
-  ARROW_STEPS, clickSfx, dropStaleSelections, openTarget, parseViewState, selectedSfx, selectSfx, TabCounts, tabCounts, toggleSong,
+  ARROW_STEPS, clickSfx, dropStaleSelections, highlightsOnly, openTarget, parseViewState, selectedSfx, selectSfx, spriteBound, spriteRect, TabCounts,
+  tabCounts, toggleSong,
 } from '../view/viewState';
 import { MAC, primaryKey } from './dom';
 import { fromBase64 } from './draw';
@@ -50,6 +53,9 @@ let toolsOf: TabId | undefined;
 // to the cells it highlights. A view built again keeps the scroll it saved.
 let scrollToSelection = false;
 let scrollToHighlight = false;
+// A region of the map that the next render brings into view, as after a paste of map cells (m4 design 7.7) or a link to
+// a region.
+let regionToShow: Rect | undefined;
 // The result of the last operation, shown on its tab until it is dismissed, and whether it is that of a copy, which the
 // id of the clipboard names; what a paste would place; and the operation that Undo would undo (design 6.2, 7.6).
 let result: OperationResult | undefined;
@@ -60,7 +66,9 @@ let undoable: number | null = null;
 // result names, which comes with the show of that version or a later one; until then the view keeps showing the cart
 // before the edit with its selection. A selection made in the view in the meantime takes its place; Escape, which
 // clears what the view shows now, does not.
-let pending: { tab: 'sfx' | 'music'; select: SoundTarget | null; version: number } | undefined;
+let pending: { tab: EditTab; select: SoundTarget | ArtTarget | null; version: number } | undefined;
+// What takes the focus when the options of the shared memory, which the menu opens, close.
+let menuBack: HTMLElement | undefined;
 // What this view starts or plays, which only the host tells: a view never sets it when it asks to play or stop, so the
 // button shows what the host has made of the last request (Call 10).
 let playback: Playback = { state: 'stopped' };
@@ -96,10 +104,32 @@ function select(update: () => void): void {
   });
 }
 
-function applySelect(tab: 'sfx' | 'music', target: SoundTarget | null): void {
+// A selection of sprites scrolls into view, and one of map cells comes to the middle of the map, or its top left where it
+// is larger than the view.
+function applySelect(tab: EditTab, target: SoundTarget | ArtTarget | null): void {
   if (target === null) clearSelection(tab);
   else if (target.tab === 'sfx') selectSfx(state.sfx, target.sfx);
-  else state.music.selection = target.selection;
+  else if (target.tab === 'music') state.music.selection = target.selection;
+  else if (target.tab === 'sprites') {
+    state.sprites.selection = target.rect;
+    scrollToSelection = true;
+  } else {
+    state.map.selection = target.rect;
+    regionToShow = target.rect;
+  }
+}
+
+// The Sprites or Map tab shown, where the sprites and the map can be read.
+function artTab(): 'sprites' | 'map' | undefined {
+  if (!shown || (state.tab !== 'sprites' && state.tab !== 'map')) return undefined;
+  return shown.data.notices.graphics || !shown.data.analysis.graphics ? undefined : state.tab;
+}
+
+// What the operations of the shown Sprites or Map tab act on: the selected block of sprites or region of the map.
+function artTarget(): ArtTarget | undefined {
+  if (state.tab === 'sprites' && state.sprites.selection) return { tab: 'sprites', rect: state.sprites.selection };
+  if (state.tab === 'map' && state.map.selection) return { tab: 'map', rect: state.map.selection };
+  return undefined;
 }
 
 // The sound tab shown, where its section can be read; the other tabs, and one that shows a notice, take no sound keys.
@@ -185,18 +215,22 @@ function nothingToPlay(nothing: Extract<Playable, { kind: 'nothing' }>, strings:
 }
 
 // What the clipboard holds, in the words of the menu's Paste: one song by its first pattern, one sfx or a run by number,
-// and several songs or scattered sfx by count.
+// several songs or scattered sfx by count, one sprite by number, several by count, and map cells by their size.
 function clipWords(clip: Clip, strings: WebviewStrings): string {
-  if (clip.kind === 'songs') return clip.songs.length === 1 ? format(strings.songAt, clip.songs[0]) : format(strings.songCount, clip.songs.length);
-  return sfxTitle(clip.sfx, strings);
+  switch (clip.kind) {
+    case 'songs': return clip.songs.length === 1 ? format(strings.songAt, clip.songs[0]) : format(strings.songCount, clip.songs.length);
+    case 'sfx': return sfxTitle(clip.sfx, strings);
+    case 'sprites': return clip.sprites.length === 1 ? format(strings.cellSprite, clip.sprites[0]) : format(strings.spritesCount, clip.sprites.length);
+    case 'map': return format(strings.mapCellsClip, clip.w, clip.h);
+  }
 }
 
 // The keys of the menu's items, as the menu writes them (design 7.4). On macOS ⌘⌫ deletes, as in VS Code's lists, and so
 // does the Delete key, which a laptop gives as fn+Delete.
-type Shortcut = 'copy' | 'paste' | 'replace' | 'delete' | 'earlier' | 'later';
+type Shortcut = 'copy' | 'paste' | 'replace' | 'selectAll' | 'delete' | 'earlier' | 'later';
 const SHORTCUT_LABELS: Record<Shortcut, string> = MAC
-  ? { copy: '⌘C', paste: '⌘V', replace: '⇧⌘V', delete: '⌘⌫', earlier: '⌥←', later: '⌥→' }
-  : { copy: 'Ctrl+C', paste: 'Ctrl+V', replace: 'Ctrl+Shift+V', delete: 'Delete', earlier: 'Alt+←', later: 'Alt+→' };
+  ? { copy: '⌘C', paste: '⌘V', replace: '⇧⌘V', selectAll: '⌘A', delete: '⌘⌫', earlier: '⌥←', later: '⌥→' }
+  : { copy: 'Ctrl+C', paste: 'Ctrl+V', replace: 'Ctrl+Shift+V', selectAll: 'Ctrl+A', delete: 'Delete', earlier: 'Alt+←', later: 'Alt+→' };
 
 // The shortcut of a key with exactly its modifiers.
 function shortcutOf(event: KeyboardEvent): Shortcut | undefined {
@@ -205,6 +239,7 @@ function shortcutOf(event: KeyboardEvent): Shortcut | undefined {
     const key = event.key.toLowerCase();
     if (event.altKey) return undefined;
     if (key === 'c' && !event.shiftKey) return 'copy';
+    if (key === 'a' && !event.shiftKey) return 'selectAll';
     if (MAC && event.key === 'Backspace' && !event.shiftKey) return 'delete';
     return key === 'v' ? (event.shiftKey ? 'replace' : 'paste') : undefined;
   }
@@ -260,6 +295,48 @@ function soundActions(target: SoundTarget | undefined, strings: WebviewStrings, 
   return groups.map(group => group.filter(item => !png || !item.writes)).filter(group => group.length > 0);
 }
 
+// The words of the shared-memory setting in the menu of Sprites and Map: the name of its option, or while it is Not set
+// the region that the code shows, if any.
+function sharedWords(strings: WebviewStrings): string {
+  if (!shown) return '';
+  const { sharedSetting: setting, sharedFromCode: fromCode } = shown.data;
+  const names = { undecided: strings.sharedUndecidedItem, sprites: strings.sharedSpritesItem, map: strings.sharedMapItem };
+  return setting === 'undecided' && fromCode ? format(strings.sharedFromCode, names[fromCode]) : names[setting];
+}
+
+// Select All takes every sprite that can be selected, or the whole map as shown.
+function selectAll(): void {
+  const graphics = shown?.data.analysis.graphics;
+  if (!shown || !graphics) return;
+  const rows = spriteBound(shown.data.shared).rows;
+  if (state.tab === 'sprites') select(() => { state.sprites.selection = { x: 0, y: 0, w: 16, h: rows }; });
+  else if (state.tab === 'map') select(() => { state.map.selection = { x: 0, y: 0, w: 128, h: graphics.mapRows }; });
+}
+
+// The menu of the Sprites and Map tabs (m4 design 7.3): the operations on the selection, then below the separator the
+// setting of the shared memory, which opens its options above More. Paste names what it would place, from whichever tab
+// it was copied; Paste and Replace needs a selection to replace. A .p8.png, which cannot be written, has Copy, Copy to
+// Another Cart…, Select All and the shared memory.
+function artActions(tab: 'sprites' | 'map', strings: WebviewStrings, png: boolean): SoundAction[][] {
+  const target = artTarget(), version = shown?.version ?? 0;
+  const post = (message: ViewMessage) => () => operate(message);
+  const action = (label: string, enabled: boolean, run: () => void, shortcut?: Shortcut, writes = false): SoundAction =>
+    ({ label, keys: shortcut && SHORTCUT_LABELS[shortcut], enabled, run, shortcut, writes });
+  const groups: SoundAction[][] = [
+    [
+      action(strings.copy, target !== undefined, () => { if (target) operate({ type: 'copyArt', target }); }, 'copy'),
+      action(clipboard ? format(strings.pasteWhat, clipWords(clipboard, strings), clipboard.file) : strings.paste, clipboard !== null,
+        post({ type: 'paste', tab, at: target, replace: false, version }), 'paste', true),
+      action(strings.pasteReplace, clipboard !== null && target !== undefined, post({ type: 'paste', tab, at: target, replace: true, version }), 'replace', true),
+      action(strings.copyToCart, target !== undefined, () => { if (target) operate({ type: 'copyToCart', target }); }),
+      action(strings.selectAll, true, selectAll, 'selectAll'),
+      action(strings.clear, target !== undefined, () => { if (target) operate({ type: 'clearArt', target, version }); }, 'delete', true),
+    ],
+    [action(format(strings.sharedMemoryItem, sharedWords(strings)), true, () => ui?.shell.openShared(menuBack ?? ui.shell.content))],
+  ];
+  return groups.map(group => group.filter(item => !png || !item.writes)).filter(group => group.length > 0);
+}
+
 // Alt with an arrow and no other modifier: on SFX a move by a place or a row of the grid, on Music a swap with the song
 // before or after (design 4.1, 4.3).
 function altArrow(event: KeyboardEvent, tab: 'sfx' | 'music'): boolean {
@@ -279,8 +356,10 @@ function sfxMove(event: KeyboardEvent, columns: number, version: number): ViewMe
 }
 
 // Play and More show on a sound tab while something is selected, a result shows or this view starts or plays, or while
-// the clipboard holds something to paste into a cart that can be written (design 7.1, Call 10).
+// the clipboard holds something to paste into a cart that can be written (design 7.1, Call 10). More shows on Sprites and
+// Map whenever they can be read (m4 design 7.1).
 function buttonsShown(): boolean {
+  if (artTab() !== undefined) return true;
   if (!shown || soundTab() === undefined) return false;
   return soundTarget() !== undefined || result?.tab === state.tab || playback.state !== 'stopped' || (clipboard !== null && shown.data.format === 'p8');
 }
@@ -296,10 +375,12 @@ function openMenu(at: HTMLButtonElement | { x: number; y: number }, back?: HTMLE
     focus.focus({ preventScroll: true });
     return;
   }
-  ui.menu.show(soundActions(soundTarget(), shown.strings, shown.data.format === 'p8png'), at, focus);
+  menuBack = focus;
+  const art = artTab(), png = shown.data.format === 'p8png';
+  ui.menu.show(art ? artActions(art, shown.strings, png) : soundActions(soundTarget(), shown.strings, png), at, focus);
 }
 
-// A menu of the view that is open takes the keys: the menu of a sound tab, the status item's, or that of +N.
+// A menu of the view that is open takes the keys: the menu of a tab, the options of the shared memory, or that of +N.
 const menuOpen = () => document.querySelector('.menu:not([hidden])') !== null;
 
 function buildUi(strings: WebviewStrings): Ui {
@@ -315,22 +396,25 @@ function buildUi(strings: WebviewStrings): Ui {
     zoom: zoom => change(() => { state.sprites.zoom = zoom; }),
     grid: grid => change(() => { state.sprites.grid = grid; }),
     flag: flag => change(() => { state.flag = flag; }),
-    select: selection => change(() => { state.sprites.selection = selection; }),
+    select: selection => select(() => { state.sprites.selection = selection; }),
     // A scroll changes nothing to draw.
     scroll: scroll => {
       state.sprites.scroll = scroll;
       save();
     },
+    menu: openMenu,
   });
   const map = new MapTab(strings, shell.content, {
     zoom: zoom => change(() => { state.map.zoom = zoom; }),
     grid: grid => change(() => { state.map.grid = grid; }),
     flag: flag => change(() => { state.flag = flag; }),
-    select: selection => change(() => { state.map.selection = selection; }),
+    select: selection => select(() => { state.map.selection = selection; }),
     scroll: scroll => {
       state.map.scroll = scroll;
       save();
     },
+    menu: openMenu,
+    shared: back => ui?.shell.openShared(back),
   });
   // A drop names the version of the show that its drag started on, as a key names that of the show it was pressed on.
   const sfx = new SfxTab(strings, shell.content, {
@@ -372,7 +456,7 @@ function unreadable(title: string, notice: Notice | undefined, { data, strings }
 
 // The notice of the shown tab when its section cannot be read, or else the drawing of the tab. A tab is shown before it
 // draws, since a hidden element has no layout to scroll or to keep the middle of the map by.
-function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: boolean }): NoticeView | (() => void) {
+function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: boolean; region?: Rect }): NoticeView | (() => void) {
   const { data, memory, strings, version } = shown;
   const { graphics, sound } = data.analysis;
   const writable = data.format === 'p8';
@@ -388,8 +472,12 @@ function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: 
       if (data.notices.graphics || !graphics) return unreadable(strings.graphicsUnreadable, data.notices.graphics, shown);
       return () => {
         ui.map.element.hidden = false;
-        ui.map.render({ memory, rows: graphics.mapRows, state: state.map, flag: state.flag, dpr: devicePixelRatio });
-        if (scroll.highlight) ui.map.scrollToHighlight();
+        ui.map.render({
+          memory, rows: graphics.mapRows, state: state.map, flag: state.flag, dpr: devicePixelRatio,
+          sharedItem: format(strings.sharedMemoryItem, sharedWords(strings)),
+        });
+        if (scroll.region) ui.map.showRegion(scroll.region);
+        else if (scroll.highlight) ui.map.scrollToHighlight();
       };
     case 'sfx':
       if (data.notices.sound || !sound) return unreadable(strings.soundUnreadable, data.notices.sound, shown);
@@ -438,8 +526,9 @@ function render(): void {
     shell.tools.replaceChildren(...ui[state.tab].tools());
   }
   for (const pane of [ui.sprites.element, ui.map.element, ui.sfx.element, ui.music.element, ui.label.element]) pane.hidden = true;
-  const scroll = { selection: scrollToSelection, highlight: scrollToHighlight };
+  const scroll = { selection: scrollToSelection, highlight: scrollToHighlight, region: regionToShow };
   scrollToSelection = scrollToHighlight = false;
+  regionToShow = undefined;
   const view = tabView(ui, shown, scroll);
   const notice = typeof view === 'function' ? undefined : view;
   shell.showNotice(notice);
@@ -447,12 +536,13 @@ function render(): void {
   // the tools keep their row, so that the content keeps its size.
   shell.tools.classList.toggle('idle', notice !== undefined || (state.tab === 'label' && shown.data.label.kind === 'none'));
   shell.showInfo(notice === undefined ? infoOf(shown) : undefined, infoEvents);
-  const showsShared = notice === undefined && (state.tab === 'sprites' || state.tab === 'map');
-  shell.showShared(showsShared ? { setting: shown.data.sharedSetting, fromCode: shown.data.sharedFromCode } : undefined);
+  shell.showShared({ setting: shown.data.sharedSetting, fromCode: shown.data.sharedFromCode });
   // Undo shows with a result that can be undone, grey once the host no longer offers to undo its operation.
   const shownResult = result?.tab === state.tab ? result : undefined;
-  shell.showButtons(buttonsShown()
-    ? { play: playButton(shown.strings), undo: shownResult?.undo ? { id: shownResult.id, enabled: shownResult.id === undoable } : undefined } : undefined);
+  shell.showButtons(buttonsShown() ? {
+    play: soundTab() ? playButton(shown.strings) : undefined,
+    undo: shownResult?.undo ? { id: shownResult.id, enabled: shownResult.id === undoable } : undefined,
+  } : undefined);
   if (typeof view === 'function') view();
   fit();
 }
@@ -476,7 +566,9 @@ function open(target: InfoTarget | RevealTarget): void {
   select(() => {
     openTarget(state, target);
     scrollToSelection = true;
-    scrollToHighlight = target.tab === 'map';
+    const region = target.tab === 'map' && 'region' in target ? target.region : undefined;
+    scrollToHighlight = target.tab === 'map' && region === undefined;
+    regionToShow = region;
     if (shown) dropStaleSelections(state, shown.data.analysis, shown.data.shared);
   });
 }
@@ -487,12 +579,12 @@ const infoEvents: InfoEvents = {
     const selection = state.map.selection;
     if (!shown || !selection) return;
     const sprite = mapTile(shown.memory, selection.x, selection.y);
-    state.map.highlight = state.map.highlight === sprite ? null : sprite;
+    state.map.highlight = highlightsOnly(state.map.highlight, sprite) ? null : spriteRect(sprite);
   }),
   copy: text => vscode.postMessage({ type: 'copy', text }),
   places: id => vscode.postMessage({ type: 'showPlaces', id }),
   undo: id => operate({ type: 'undo', id }),
-  fix: id => operate({ type: 'fix', id, version: shown?.version ?? 0 }),
+  fix: (id, option) => operate({ type: 'fix', id, option, version: shown?.version ?? 0 }),
   install: () => vscode.postMessage({ type: 'installLs' }),
 };
 
@@ -561,6 +653,25 @@ document.addEventListener('keydown', event => {
     if (!closes && !hasSelection(state.tab)) return;
     take();
     change(() => (closes ? dismiss() : clearSelection(state.tab)));
+    return;
+  }
+  // Ctrl+A selects everything on Sprites and Map while no menu is open; elsewhere the view takes it and does nothing, so
+  // that it never selects the text of the page (m4 design 7.4).
+  const art = artTab();
+  if (shortcutOf(event) === 'selectAll') {
+    take();
+    if (art !== undefined && !menuOpen() && !event.repeat) selectAll();
+    return;
+  }
+  // On Sprites and Map the keys of the menu's items act as on a sound tab (m4 design 7.4); on Map, Space still pans.
+  if (art !== undefined) {
+    if (menuOpen()) return;
+    const shortcut = shortcutOf(event);
+    if (shortcut === 'copy' && getSelection()?.isCollapsed === false) return;
+    const action = shortcut && artActions(art, shown.strings, shown.data.format === 'p8png').flat().find(item => item.shortcut === shortcut);
+    if (!action?.enabled) return;
+    take();
+    if (!event.repeat) action.run();
     return;
   }
   const tab = soundTab();

@@ -71,13 +71,13 @@ export function drawGrid(context: CanvasRenderingContext2D, { left, top, right, 
   for (let row = Math.max(1, top); row < bottom; row++) context.fillRect(left * cell, row * cell, (right - left) * cell, 1);
 }
 
-// The cells of the sprite are filled, with a line along the edges they share with other cells. One path for each, so
-// that the translucent colours do not add up where rectangles meet.
+// The cells of the sprites that marks holds are filled, with a line along the edges they share with other cells. One
+// path for each, so that the translucent colours do not add up where rectangles meet.
 export function highlightCells(
-  context: CanvasRenderingContext2D, memory: Uint8Array, rows: number, span: CellSpan, cell: number, sprite: number, fill: string, line: string,
+  context: CanvasRenderingContext2D, memory: Uint8Array, rows: number, span: CellSpan, cell: number, marks: (sprite: number) => boolean, fill: string, line: string,
 ): void {
   const width = ringWidth(cell / 8), cells = new Path2D(), edges = new Path2D();
-  const same = (column: number, row: number) => column >= 0 && column < 128 && row >= 0 && row < rows && mapTile(memory, column, row) === sprite;
+  const same = (column: number, row: number) => column >= 0 && column < 128 && row >= 0 && row < rows && marks(mapTile(memory, column, row));
   for (let row = span.top; row < span.bottom; row++) {
     for (let column = span.left; column < span.right; column++) {
       if (!same(column, row)) continue;

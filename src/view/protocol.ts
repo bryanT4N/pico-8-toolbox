@@ -1,14 +1,16 @@
+import type { ArtTarget } from '../art/target';
 import type { CodeRegion, SharedRegion } from '../cart/cart';
 import type { CartAnalysis } from '../analysis/usage';
 import type { MusicSelection, SoundTarget } from '../sound/target';
 import type { InfoPart } from './describe';
 
+export type { ArtTarget, Rect } from '../art/target';
 export type { MusicSelection, SoundTarget } from '../sound/target';
 
 export type TabId = 'sprites' | 'map' | 'sfx' | 'music' | 'label';
 
-// On the sprite sheet x and y count columns and rows of sprites, 0–15; on the map they count cells.
-export type Rect = { x: number; y: number; w: number; h: number };
+// The tabs whose content the operations copy, paste, replace and clear.
+export type EditTab = 'sprites' | 'map' | 'sfx' | 'music';
 
 export type RevealTarget = { tab: 'sprites'; sprite: number } | { tab: 'sfx'; sfx: number } | { tab: 'music'; selection: MusicSelection };
 
@@ -87,7 +89,7 @@ export interface ViewData {
   analysis: CartAnalysis;
 }
 
-// What the status item of the shared memory shows.
+// What the shared-memory item of the menu and the options it opens show.
 export interface SharedStatus { setting: SharedRegion; fromCode?: CodeRegion }
 
 // A string with {0}, {1}, … gets its values in the webview.
@@ -189,7 +191,6 @@ export type StringKey =
   | 'loopStartFact'
   | 'loopEndFact'
   | 'stopFact'
-  | 'sharedStatus'
   | 'sharedFromCode'
   | 'sharedMenuTitle'
   | 'sharedUndecidedItem'
@@ -230,13 +231,25 @@ export type StringKey =
   | 'starting'
   | 'playEmptySfx'
   | 'playEmptySfxMany'
-  | 'playAllOff';
+  | 'playAllOff'
+  | 'selectAll'
+  | 'sharedMemoryItem'
+  | 'spritesCount'
+  | 'mapCellsClip'
+  | 'usesSprite'
+  | 'usesSprites'
+  | 'allCellsEmpty';
 
 export type WebviewStrings = Record<StringKey, string>;
 
 // What the last copy holds, which the menu's Paste names: the first patterns of its songs, or its sfx, and the file it
 // came from. id is that of the copy's result, which a later copy closes.
-export type Clip = { id: number; kind: 'songs'; songs: number[]; file: string } | { id: number; kind: 'sfx'; sfx: number[]; file: string };
+export type Clip =
+  | { id: number; kind: 'songs'; songs: number[]; file: string }
+  | { id: number; kind: 'sfx'; sfx: number[]; file: string }
+  // The sprites of a copied rectangle that are not empty, and the size of a copied map region.
+  | { id: number; kind: 'sprites'; sprites: number[]; file: string }
+  | { id: number; kind: 'map'; w: number; h: number; file: string };
 
 // The playback state of a cart view, which comes only from the host. starting covers a play only until the
 // ready line of a player that was not yet ready; a ready player says playing at once (Call 10). pattern is
@@ -246,26 +259,26 @@ export type Playback =
   | { state: 'starting'; target: SoundTarget }
   | { state: 'playing'; target: SoundTarget; channels: { sfx: number; note: number }[]; pattern: number | null };
 
-// The result of an operation of the sound tabs, which the host words. It takes the place of the three lines of the info
-// bar of its tab until the next selection, a click on a tile, Escape or the next operation: line 1 the summary, after
-// a check for an operation done or a warning for one refused, line 2 what changed with it and line 3 the numbering and
-// what was not checked. id names the operation for Undo, for the places in code that a part of kind code lists and for
-// the button of a part of kind fix. call, if any, follows the summary as a button that copies it. select is what the
-// selection becomes, as it follows what moved or what a paste placed, and the view shows its tab; null selects nothing,
-// as after Delete Song, and none keeps the selection (design 7.6, Call 27). version, on the result of an operation that
-// could edit the cart, is the version of the cart's document that select names: the one the edit gave it, or the one it
-// had where the edit changed only other files or nothing; the view applies select once it shows that version or a later
-// one, and at once without a version.
+// The result of an operation of the sound tabs or of the Sprites and Map tabs, which the host words. It takes the place
+// of the three lines of the info bar of its tab until the next selection, a click on a tile, Escape or the next
+// operation: line 1 the summary, after a check for an operation done or a warning for one refused, line 2 what changed
+// with it and line 3 the numbering and what was not checked. id names the operation for Undo, for the places in code
+// that a part of kind code lists and for the button of a part of kind fix. call, if any, follows the summary as a button
+// that copies it. select is what the selection becomes, as it follows what moved or what a paste placed, and the view
+// shows its tab; null selects nothing, as after Delete Song, and none keeps the selection (design 7.6, Call 27).
+// version, on the result of an operation that could edit the cart, is the version of the cart's document that select
+// names: the one the edit gave it, or the one it had where the edit changed only other files or nothing; the view
+// applies select once it shows that version or a later one, and at once without a version.
 export interface OperationResult {
   id: number;
-  tab: 'sfx' | 'music';
+  tab: EditTab;
   outcome: 'done' | 'refused';
   summary: string;
   call?: string;
   changed: InfoPart[];
   notes: InfoPart[];
   undo: boolean;
-  select?: SoundTarget | null;
+  select?: SoundTarget | ArtTarget | null;
   version?: number;
 }
 
@@ -282,18 +295,18 @@ export type HostMessage =
   | { type: 'undoable'; id: number | null }
   | { type: 'playback'; playback: Playback };
 
-// run, goToLine and openAsText come from the buttons of the empty label and of the notices; line counts from 1. The rest
-// come from the sound tabs, and the host answers each operation that it runs to its end with a result, but not one that
-// the person cancels in its question or that finds nothing to do, and not play or stop, which the host answers with
-// playback. A paste with nothing selected places what the clipboard holds where design 2.4 puts it, and tab is the tab
-// it was asked on. Songs are indexes into the analysis (Call 17). undo, fix and showPlaces name the operation of a
-// result; installLs comes from its link. A message that writes names the version of the show that the view acted on,
-// and the host ignores it once the cart has another, as when an earlier message's edit has moved what this one names.
-// undo names none: it acts on no selection, and the host checks the versions that its own edit left (Call 21), so an
-// Undo sent before the view shows the edit still undoes it. play names the version of the show it was sent from; the
-// host ignores a play whose version is not the document's, since the target counts songs and sfx as that show had them,
-// and a play on a newer text would play and mark something other than the selection (Call 11). stop names none: it acts
-// on no selection and stops whatever this view plays.
+// run, goToLine and openAsText come from the buttons of the empty label and of the notices; line counts from 1. The
+// rest come from the sound tabs and from Sprites and Map, and the host answers each operation that it runs to its end
+// with a result, but not one that the person cancels in its question or that finds nothing to do, and not play or stop,
+// which the host answers with playback. A paste with nothing selected places what the clipboard holds where design 2.4
+// puts it, and tab is the tab it was asked on. Songs are indexes into the analysis (Call 17). undo, fix and showPlaces
+// name the operation of a result; installLs comes from its link. A message that writes names the version of the show
+// that the view acted on, and the host ignores it once the cart has another, as when an earlier message's edit has
+// moved what this one names. undo names none: it acts on no selection, and the host checks the versions that its own
+// edit left (Call 21), so an Undo sent before the view shows the edit still undoes it. play names the version of the
+// show it was sent from; the host ignores a play whose version is not the document's, since the target counts songs and
+// sfx as that show had them, and a play on a newer text would play and mark something other than the selection
+// (Call 11). stop names none: it acts on no selection and stops whatever this view plays.
 export type ViewMessage =
   | { type: 'ready' }
   | { type: 'setShared'; shared: SharedRegion }
@@ -302,15 +315,18 @@ export type ViewMessage =
   | { type: 'goToLine'; line: number }
   | { type: 'openAsText' }
   | { type: 'copySound'; target: SoundTarget }
-  | { type: 'paste'; tab: 'sfx' | 'music'; at?: SoundTarget; replace: boolean; version: number }
-  | { type: 'copyToCart'; target: SoundTarget }
+  | { type: 'paste'; tab: EditTab; at?: SoundTarget | ArtTarget; replace: boolean; version: number }
+  | { type: 'copyToCart'; target: SoundTarget | ArtTarget }
+  // The operations of the Sprites and Map tabs: a copy of a rectangle of sprites or of cells, and its clearing.
+  | { type: 'copyArt'; target: ArtTarget }
+  | { type: 'clearArt'; target: ArtTarget; version: number }
   | { type: 'moveSfx'; sfx: number[]; to: number; version: number }
   | { type: 'moveSong'; song: number; to: number; version: number }
   | { type: 'swapSong'; song: number; with: 'earlier' | 'later'; version: number }
   | { type: 'clearSfx'; sfx: number[]; version: number }
   | { type: 'deleteSong'; song: number; version: number }
   | { type: 'undo'; id: number }
-  | { type: 'fix'; id: number; version: number }
+  | { type: 'fix'; id: number; option?: number; version: number }
   | { type: 'showPlaces'; id: number }
   | { type: 'installLs' }
   | { type: 'play'; target: SoundTarget; version: number }

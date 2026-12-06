@@ -17,12 +17,13 @@ export type SfxFilter = 'all' | SfxState;
 // 200 %. The scroll of the sprite sheet and of the label counts their pixels, and that of the map counts cells. The
 // selected sfx run from selection, where a Shift+click or Shift with an arrow starts, to end, which they move; without
 // end the selection is the one sfx. picked, which Ctrl+click makes, holds two sfx or more in order and is then the
-// selection, with selection the one clicked last.
+// selection, with selection the one clicked last. The map's highlight is a sprite or a block of sprites, in columns and
+// rows of the sprite sheet, whose cells the map marks.
 export interface ViewState {
   tab: TabId;
   flag: number | null;
   sprites: { zoom: ZoomSetting; grid: boolean; selection?: Rect; scroll: { x: number; y: number } };
-  map: { zoom: number | null; grid: boolean; selection?: Rect; highlight: number | null; scroll: { x: number; y: number } };
+  map: { zoom: number | null; grid: boolean; selection?: Rect; highlight: Rect | null; scroll: { x: number; y: number } };
   sfx: { filter: SfxFilter; selection?: number; end?: number; picked?: number[] };
   music: { selection?: MusicSelection };
   label: { zoom: ZoomSetting; scroll: { x: number; y: number } };
@@ -85,7 +86,7 @@ export function parseViewState(saved: unknown): ViewState {
   if (typeof map.grid === 'boolean') parsed.map.grid = map.grid;
   const mapSelection = rectIn(map.selection, 128, 64);
   if (mapSelection) parsed.map.selection = mapSelection;
-  if (isIndex(map.highlight, 256)) parsed.map.highlight = map.highlight;
+  parsed.map.highlight = rectIn(map.highlight, 16, 16) ?? null;
   parsed.map.scroll = scrollOffset(map.scroll);
 
   if (isOneOf(SFX_FILTERS, sfx.filter)) parsed.sfx.filter = sfx.filter;
@@ -170,6 +171,19 @@ export function spriteSelectable(sprite: number, shared: SharedRegion): boolean 
   return shared !== 'map' || sprite < FIRST_SHARED_SPRITE;
 }
 
+// A sprite as a block of one, whether a block of sprites holds a sprite, and whether the map's highlight is one sprite
+// alone.
+export const spriteRect = (sprite: number): Rect => ({ x: sprite & 15, y: sprite >> 4, w: 1, h: 1 });
+
+export function blockHolds({ x, y, w, h }: Rect, sprite: number): boolean {
+  const column = sprite & 15, row = sprite >> 4;
+  return column >= x && column < x + w && row >= y && row < y + h;
+}
+
+export function highlightsOnly(highlight: Rect | null, sprite: number): boolean {
+  return highlight !== null && highlight.w === 1 && highlight.h === 1 && blockHolds(highlight, sprite);
+}
+
 // A column and a row: of sprites on the sheet, or of cells on the map.
 export type Cell = { x: number; y: number };
 
@@ -219,16 +233,20 @@ export function growSelection({ anchor, end }: Corners, step: Cell, bound: Bound
   return { anchor, end: clampCell({ x: end.x + step.x, y: end.y + step.y }, bound) };
 }
 
-// A link in the info bar or a hover in code opens the tab it names and selects its sprite, sfx, song or pattern there,
-// or the group of sfx that a link to one of them names; a link to the map highlights every cell of a sprite.
+// A link in the info bar or a hover in code opens the tab it names and selects its sprite or block, sfx, song or pattern
+// there, or the group of sfx that a link to one of them names; a link to the map highlights every cell of a sprite or of
+// a block of sprites, or selects a region.
 export function openTarget(state: ViewState, target: InfoTarget | RevealTarget): void {
   state.tab = target.tab;
   switch (target.tab) {
-    case 'sprites':
-      state.sprites.selection = { x: target.sprite % 16, y: target.sprite >> 4, w: 1, h: 1 };
+    case 'sprites': {
+      const size = 'w' in target ? { w: target.w ?? 1, h: target.h ?? 1 } : { w: 1, h: 1 };
+      state.sprites.selection = { x: target.sprite % 16, y: target.sprite >> 4, ...size };
       break;
+    }
     case 'map':
-      state.map.highlight = target.highlight;
+      if ('region' in target) state.map.selection = target.region;
+      else state.map.highlight = target.highlight;
       break;
     case 'sfx':
       selectSfx(state.sfx, 'all' in target && target.all ? target.all : [target.sfx]);
@@ -256,7 +274,7 @@ export function dropStaleSelections(state: ViewState, { graphics, sound }: CartA
   if (map.selection && graphics && map.selection.y + map.selection.h > graphics.mapRows) map.selection = undefined;
   if (shared !== 'map') return;
   if (sprites.selection && sprites.selection.y + sprites.selection.h > FIRST_SHARED_SPRITE >> 4) sprites.selection = undefined;
-  if (map.highlight !== null && !spriteSelectable(map.highlight, shared)) map.highlight = null;
+  if (map.highlight && map.highlight.y + map.highlight.h > FIRST_SHARED_SPRITE >> 4) map.highlight = null;
 }
 
 export interface TabCounts { sprites?: number; sfx?: number; music?: number }

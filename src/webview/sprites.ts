@@ -19,14 +19,18 @@ export interface SpriteTabInput {
   dpr: number;
 }
 
-// scroll is in pixels of the sheet.
+// scroll is in pixels of the sheet. menu opens the menu of the tab at a point of the window, after a right-click has
+// selected the sprite under it where the selection did not hold it.
 export interface SpriteTabEvents {
   zoom(zoom: ZoomSetting): void;
   grid(grid: boolean): void;
   flag(flag: number | null): void;
   select(selection: Rect): void;
   scroll(scroll: { x: number; y: number }): void;
+  menu(at: { x: number; y: number }): void;
 }
+
+const holds = (r: Rect, c: Cell) => c.x >= r.x && c.x < r.x + r.w && c.y >= r.y && c.y < r.y + r.h;
 
 const SHEET = { width: 128, height: 128 };
 const BOUNDARY_ROW = FIRST_SHARED_SPRITE >> 4;
@@ -128,6 +132,7 @@ export class SpriteTab {
     this.canvas.addEventListener('pointerup', release);
     this.canvas.addEventListener('pointercancel', release);
     this.canvas.addEventListener('lostpointercapture', release);
+    this.canvas.addEventListener('contextmenu', event => this.rightClick(event));
     this.canvas.addEventListener('pointerleave', () => {
       this.pointer = undefined;
       this.showHover();
@@ -275,13 +280,26 @@ export class SpriteTab {
     if (cut > 0) this.tag.style.top = px(top + cut);
   }
 
+  // A press selects the sprite under it, and a drag from there selects a block. Shift+click selects the block from where
+  // the selection started.
   private press(event: PointerEvent): void {
     const cell = this.cellAt(event.clientX, event.clientY);
     const inside = cell.x >= 0 && cell.x < 16 && cell.y >= 0 && cell.y < 16;
     if (event.button !== 0 || !this.input || !inside || !spriteSelectable(cell.y * 16 + cell.x, this.input.shared)) return;
     this.canvas.setPointerCapture(event.pointerId);
     this.dragging = true;
-    this.select({ anchor: cell, end: cell });
+    const selection = this.input.state.selection;
+    this.select(event.shiftKey && selection ? { anchor: selectionCorners(this.corners, selection).anchor, end: cell } : { anchor: cell, end: cell });
+  }
+
+  // A right-click outside the selection selects the sprite under it first; then the menu opens at the pointer.
+  private rightClick(event: MouseEvent): void {
+    event.preventDefault();
+    if (!this.input) return;
+    const cell = this.cellAt(event.clientX, event.clientY), selection = this.input.state.selection;
+    const inside = cell.x >= 0 && cell.x < 16 && cell.y >= 0 && cell.y < 16;
+    if (inside && spriteSelectable(cell.y * 16 + cell.x, this.input.shared) && !(selection && holds(selection, cell))) this.select({ anchor: cell, end: cell });
+    this.events.menu({ x: event.clientX, y: event.clientY });
   }
 
   // A block reaches only as far as the sprites that can be selected.

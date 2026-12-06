@@ -30,14 +30,14 @@ describe('saved view state', () => {
       tab: 'music',
       flag: 7,
       sprites: { zoom: 16, grid: false, selection: { x: 0, y: 2, w: 2, h: 2 }, scroll: { x: 40.5, y: 3 } },
-      map: { zoom: 0.5, grid: true, selection: { x: 16, y: 4, w: 12, h: 6 }, highlight: 3, scroll: { x: 10.5, y: 2 } },
+      map: { zoom: 0.5, grid: true, selection: { x: 16, y: 4, w: 12, h: 6 }, highlight: { x: 2, y: 0, w: 2, h: 2 }, scroll: { x: 10.5, y: 2 } },
       sfx: { filter: 'instrument', selection: 9 },
       music: { selection: { kind: 'song', song: 1 } },
       label: { zoom: 1, scroll: { x: 6, y: 20.5 } },
     };
     assert.deepStrictEqual(parseViewState(JSON.parse(JSON.stringify(valid))), valid);
     const damaged = {
-      tab: 'map', flag: 8, sprites: { zoom: 99, grid: 'yes', scroll: { x: 5, y: -1 } }, map: { zoom: 5, grid: 1, highlight: 256, scroll: { x: -3, y: 2 } },
+      tab: 'map', flag: 8, sprites: { zoom: 99, grid: 'yes', scroll: { x: 5, y: -1 } }, map: { zoom: 5, grid: 1, highlight: { x: 15, y: 0, w: 2, h: 1 }, scroll: { x: -3, y: 2 } },
       sfx: { filter: 'x', selection: '9' }, music: 'song', label: { zoom: 2.5, scroll: { x: -4, y: 9 } },
     };
     const defaults = defaultViewState();
@@ -179,7 +179,8 @@ describe('a target of a link or of a hover in code', () => {
   it('opens the tab of the target and selects what it names, and leaves the other selections', () => {
     assert.deepStrictEqual(opened({ tab: 'sprites', sprite: 37 }), after(s => { s.tab = 'sprites'; s.sprites.selection = one(5, 2); }));
     assert.deepStrictEqual(opened({ tab: 'sprites', sprite: 255 }), after(s => { s.tab = 'sprites'; s.sprites.selection = one(15, 15); }));
-    assert.deepStrictEqual(opened({ tab: 'map', highlight: 18 }), after(s => { s.tab = 'map'; s.map.highlight = 18; }));
+    assert.deepStrictEqual(opened({ tab: 'map', highlight: one(2, 1) }), after(s => { s.tab = 'map'; s.map.highlight = one(2, 1); }));
+    assert.deepStrictEqual(opened({ tab: 'map', highlight: { x: 0, y: 2, w: 2, h: 2 } }), after(s => { s.tab = 'map'; s.map.highlight = { x: 0, y: 2, w: 2, h: 2 }; }));
     assert.deepStrictEqual(opened({ tab: 'sfx', sfx: 6 }), after(s => { s.tab = 'sfx'; s.sfx.selection = 6; }));
     assert.deepStrictEqual(opened({ tab: 'music', selection: { kind: 'song', song: 1 } }), after(s => { s.tab = 'music'; s.music.selection = { kind: 'song', song: 1 }; }));
     assert.deepStrictEqual(opened({ tab: 'music', selection: { kind: 'pattern', pattern: 4 } }),
@@ -209,14 +210,14 @@ describe('selections the cart no longer has', () => {
     assert.deepStrictEqual([map('map', { x: 0, y: 31, w: 1, h: 2 }), map('map', one(0, 63))], [{ x: 0, y: 31, w: 1, h: 2 }, one(0, 63)]);
   });
 
-  it('drops a sprite selection that reaches rows 8–15 and a highlight of sprite 128 or more while the shared region is the map', () => {
+  it('drops a sprite selection and a highlight that reach rows 8–15 of the sheet while the shared region is the map', () => {
     const sprites = (shared: SharedRegion, selection: Rect) => after(shared, s => { s.sprites.selection = selection; }).sprites.selection;
-    const highlight = (shared: SharedRegion, sprite: number) => after(shared, s => { s.map.highlight = sprite; }).map.highlight;
+    const highlight = (shared: SharedRegion, block: Rect) => after(shared, s => { s.map.highlight = block; }).map.highlight;
     assert.deepStrictEqual([sprites('map', { x: 0, y: 6, w: 2, h: 2 }), sprites('map', { x: 0, y: 7, w: 1, h: 2 }), sprites('map', one(3, 8))],
       [{ x: 0, y: 6, w: 2, h: 2 }, undefined, undefined]);
     assert.deepStrictEqual([sprites('undecided', one(3, 8)), sprites('sprites', { x: 0, y: 7, w: 1, h: 2 })], [one(3, 8), { x: 0, y: 7, w: 1, h: 2 }]);
-    assert.deepStrictEqual([highlight('map', 127), highlight('map', 128), highlight('map', 255)], [127, null, null]);
-    assert.deepStrictEqual([highlight('undecided', 200), highlight('sprites', 128)], [200, 128]);
+    assert.deepStrictEqual([highlight('map', one(15, 7)), highlight('map', one(0, 8)), highlight('map', { x: 0, y: 7, w: 2, h: 2 })], [one(15, 7), null, null]);
+    assert.deepStrictEqual([highlight('undecided', one(8, 12)), highlight('sprites', { x: 0, y: 7, w: 2, h: 2 })], [one(8, 12), { x: 0, y: 7, w: 2, h: 2 }]);
   });
 
   it('keeps the song and the map selection while their section cannot be read, since there is nothing to check them against', () => {

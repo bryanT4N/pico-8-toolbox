@@ -73,7 +73,7 @@ export function webviewStrings(): WebviewStrings {
     hoverCell: vscode.l10n.t('{0}, {1} · sprite {2}'),
     visibleCells: vscode.l10n.t('Columns {0}–{1}, rows {2}–{3}'),
     mapSize: vscode.l10n.t('128 × {0}'),
-    rowsBelow: vscode.l10n.t('Rows 32–63 share memory with sprites 128–255. Choose Map under Shared memory to show them.'),
+    rowsBelow: vscode.l10n.t('Rows 32–63 hidden'),
     filterAll: vscode.l10n.t('All'),
     patternOne: vscode.l10n.t('pattern {0}'),
     patternMany: vscode.l10n.t('patterns {0}'),
@@ -108,7 +108,6 @@ export function webviewStrings(): WebviewStrings {
     loopStartFact: vscode.l10n.t('loop start'),
     loopEndFact: vscode.l10n.t('loop end'),
     stopFact: vscode.l10n.t('stop'),
-    sharedStatus: vscode.l10n.t('Shared memory: {0}'),
     sharedFromCode: vscode.l10n.t('{0} (from code)'),
     sharedMenuTitle: vscode.l10n.t('Sprites 128–255 and map rows 32–63 are the same memory. How does this cart use it?'),
     sharedUndecidedItem: vscode.l10n.t('Not set'),
@@ -135,7 +134,7 @@ export function webviewStrings(): WebviewStrings {
     openAsText: vscode.l10n.t('Open as text'),
     readErrorTitle: vscode.l10n.t('This file can\'t be read'),
     sfxRange: vscode.l10n.t('SFX {0}–{1}'),
-    // The menu of the sound tabs, and Undo of a result. Paste names what it would place and the file it came from.
+    // The menu of a tab, and Undo of a result. Paste names what it would place and the file it came from.
     moreActions: vscode.l10n.t('More Actions…'),
     undo: vscode.l10n.t('Undo'),
     paste: vscode.l10n.t('Paste'),
@@ -153,6 +152,16 @@ export function webviewStrings(): WebviewStrings {
     playEmptySfx: vscode.l10n.t('Nothing to play: SFX {0} is empty'),
     playEmptySfxMany: vscode.l10n.t('Nothing to play: the selected SFX are empty'),
     playAllOff: vscode.l10n.t('Nothing to play: all four channels of pattern {0} are off'),
+    // The menu of the Sprites and Map tabs: the shared-memory setting below its separator, which opens the options of the
+    // shared memory, and what Paste names when the clipboard holds sprites or map cells.
+    selectAll: vscode.l10n.t('Select All'),
+    sharedMemoryItem: vscode.l10n.t('Shared Memory: {0}'),
+    spritesCount: vscode.l10n.t('{0} sprites'),
+    mapCellsClip: vscode.l10n.t('{0} × {1} map cells'),
+    // Line 3 of a selected map region: the sprites its cells use, each run a link.
+    usesSprite: vscode.l10n.t('uses sprite {0}'),
+    usesSprites: vscode.l10n.t('uses {0} sprites: {1}'),
+    allCellsEmpty: vscode.l10n.t('all cells are empty'),
   };
 }
 

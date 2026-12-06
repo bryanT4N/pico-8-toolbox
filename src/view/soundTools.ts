@@ -25,7 +25,7 @@ import { format, ranges } from './describe';
 import { applyReplacements, stillApplied } from './edits';
 import type { AppliedEdit } from './edits';
 import { fields, isIndex, isVersion, sfxNumbers, soundTarget } from './protocol';
-import type { HostMessage, OperationResult, SoundTarget, ViewMessage } from './protocol';
+import type { EditTab, HostMessage, OperationResult, SoundTarget, ViewMessage } from './protocol';
 import { CART_VIEW } from './providers';
 import { fileName, patternsTemplate, tabOf, wordResult } from './results';
 import type { Affected, CodeNote, Outcome } from './results';
@@ -123,7 +123,7 @@ function arrangedPlan(result: ArrangeResult, answer: FreshAnswer, kinds: readonl
 
 // The places in code of a result, for Show Places: those that the operation changed, or those that play what a replace
 // of sfx overwrote, in the text after the operation; tab is the tab of the result.
-interface Places { tab: 'sfx' | 'music'; changed: boolean; places: { uri: vscode.Uri; range: vscode.Range }[] }
+interface Places { tab: EditTab; changed: boolean; places: { uri: vscode.Uri; range: vscode.Range }[] }
 
 interface CartItem extends vscode.QuickPickItem { uri?: vscode.Uri }
 
@@ -139,7 +139,7 @@ export class SoundTools implements vscode.Disposable {
   private refused: { id: number; clip: SoundClip; tab: 'sfx' | 'music'; at?: SoundTarget } | undefined;
   // The places of each result that the view can still show, the last of each tab, by id.
   private readonly places = new Map<number, Places>();
-  private readonly latest = new Map<'sfx' | 'music', number>();
+  private readonly latest = new Map<EditTab, number>();
   // An operation that was waiting when its view closed stops before it asks anything or writes.
   private disposed = false;
   private readonly subscription: vscode.Disposable;
@@ -372,8 +372,9 @@ export class SoundTools implements vscode.Disposable {
         }
         // As for a file that cannot be written; the result says so, and Undo keeps the edit before.
         if (applied === undefined) return this.refuse(tab, 'change', { kind: 'notApplied' });
-        // Undo's result shows where this one does, as a song pasted on the SFX tab shows on Music.
-        this.last = { id, tab: result.tab, edit: applied };
+        // Undo's result shows where this one does, as a song pasted on the SFX tab shows on Music. The sound tools word
+        // results of the sound tabs only.
+        this.last = { id, tab: result.tab as 'sfx' | 'music', edit: applied };
         changed = applied.inverse.slice(write.edits.length).map(({ uri, range }) => ({ uri, range }));
         this.deps.notice.afterWrite();
       }

@@ -5,23 +5,28 @@ import type { MusicSelection, OperationResult, Rect, StringKey, WebviewStrings }
 import { blankSprite, FIRST_SHARED_SPRITE, mapTile, spriteFlags } from '../cart/memory';
 import { isEmptySfx, sfxHeader, sfxLoop } from '../analysis/sfx';
 import { channelOn, channelSfx, isDefaultPattern, patternAt, Song, songIndexOf } from '../analysis/music';
+import { highlightsOnly, spriteRect } from './viewState';
 
-// A link to the map opens it with every cell of the sprite highlighted. A link to an sfx with all selects the whole group
-// that it is part of, such as the new sfx of a paste or the sfx that nothing uses.
+// A link to the map opens it with every cell of a sprite or of a block of sprites highlighted, the block in columns and
+// rows of the sprite sheet, or with a region selected. A link to sprites with w and h selects the block of that size from
+// the sprite. A link to an sfx with all selects the whole group that it is part of, such as the new sfx of a paste or the
+// sfx that nothing uses.
 export type InfoTarget =
-  | { tab: 'sprites'; sprite: number }
-  | { tab: 'map'; highlight: number }
+  | { tab: 'sprites'; sprite: number; w?: number; h?: number }
+  | { tab: 'map'; highlight: Rect }
+  | { tab: 'map'; region: Rect }
   | { tab: 'sfx'; sfx: number; all?: number[] }
   | { tab: 'music'; selection: MusicSelection };
 
-// A number, or a run of consecutive numbers written 'a–b', that links to its first item. template, if any, puts words
-// around the link at {0}, as '{0} (channel 3)'.
-export interface ListItem { text: string; target: InfoTarget; template?: string }
+// A number, or a run of consecutive numbers written 'a–b', that links to its first item, or to the whole run; without a
+// target it is plain text. template, if any, puts words around the link at {0}, as '{0} (channel 3)'.
+export interface ListItem { text: string; target?: InfoTarget; template?: string }
 
 // A list holds its items, joined by listSeparator, at {0} of its template. A highlight part is the map's toggle for the
 // cells that use the same sprite. A code part of a result is a link that lists the places in code that operation id
 // changed or that play what it replaced, a fix part of a refused result the button that makes room and then does
-// operation id (design 2.7), and an install part the link that installs PICO-8-LS (design 5).
+// operation id (design 2.7), with option naming which of the buttons of one result it is, and an install part the link
+// that installs PICO-8-LS (design 5).
 export type InfoPart =
   | { kind: 'text'; text: string }
   | { kind: 'flags'; text: string; flags: number[] }
@@ -30,7 +35,7 @@ export type InfoPart =
   | { kind: 'list'; template: string; items: ListItem[] }
   | { kind: 'highlight'; text: string; on: boolean }
   | { kind: 'code'; text: string; id: number }
-  | { kind: 'fix'; text: string; id: number }
+  | { kind: 'fix'; text: string; id: number; option?: number }
   | { kind: 'install'; text: string };
 
 // An item fills the three lines of the info bar: its title and call, its properties, and its relations with the actions
@@ -146,7 +151,7 @@ function describeSprite(sprite: number, graphics: GraphicsAnalysis, { memory, sh
   else if (sprite !== 0 || flags.length > 0) properties.push(flagsPart(flags, strings));
   const relations: InfoPart[] = [];
   if (sprite === 0) relations.push(text(strings.spriteZero));
-  else if (cells > 0) relations.push(link(format(cells === 1 ? strings.mapCellsOne : strings.mapCellsMany, cells), { tab: 'map', highlight: sprite }));
+  else if (cells > 0) relations.push(link(format(cells === 1 ? strings.mapCellsOne : strings.mapCellsMany, cells), { tab: 'map', highlight: spriteRect(sprite) }));
   else if (!empty) relations.push(text(strings.notOnMap));
   if (sprite >= FIRST_SHARED_SPRITE && shared === 'undecided') {
     const row = 32 + ((sprite - FIRST_SHARED_SPRITE) >> 4) * 4;
@@ -161,17 +166,36 @@ export function describeSprites(selection: Rect | undefined, input: DescribeInpu
   const { x, y, w, h } = selection;
   const first = y * 16 + x;
   if (w === 1 && h === 1) return describeSprite(first, graphics, input);
+  // The map cells that any sprite of the block fills, a link that highlights them all, as a single sprite's does; sprite
+  // 0 fills none, since map() leaves its cells empty.
+  let cells = 0;
+  for (let row = y; row < y + h; row++) for (let column = x; column < x + w; column++) if (row + column > 0) cells += graphics.mapCells[row * 16 + column];
   return {
     kind: 'item',
     title: format(strings.spriteBlock, first, (y + h - 1) * 16 + x + w - 1),
     code: `spr(${first}, x, y, ${w}, ${h})`,
     properties: [text(format(strings.position, x * 8, y * 8)), text(format(strings.pixelSize, w * 8, h * 8)), text(format(strings.size, w, h))],
-    relations: [],
+    relations: [cells === 0 ? text(strings.notOnMap) : link(format(cells === 1 ? strings.mapCellsOne : strings.mapCellsMany, cells), { tab: 'map', highlight: { x, y, w, h } })],
   };
 }
 
+// The runs of sprites as links that select them, a run split where a row of the sheet ends, so that each selects a
+// block. Sprites 128–255 are plain text while the shared region is the map, where they cannot be selected.
+export function spriteItems(sprites: readonly number[], shared: SharedRegion): ListItem[] {
+  const rowRuns = runs(sprites).flatMap(([first, last]) => {
+    const parts: [number, number][] = [];
+    for (let start = first; start <= last; start = (start | 15) + 1) parts.push([start, Math.min(last, start | 15)]);
+    return parts;
+  });
+  return rowRuns.map(run => ({
+    text: runText(run),
+    target: shared === 'map' && run[0] >= FIRST_SHARED_SPRITE ? undefined : { tab: 'sprites', sprite: run[0], w: run[1] - run[0] + 1, h: 1 },
+  }));
+}
+
 // While the shared region is the map, sprites 128–255 are map data, and the Sprites tab does not let them be selected.
-function describeCell(x: number, y: number, highlight: number | null, graphics: GraphicsAnalysis, { memory, shared, strings }: DescribeInput): Info {
+// The toggle shows Clear highlight while the highlight is this cell's sprite alone.
+function describeCell(x: number, y: number, highlight: Rect | null, graphics: GraphicsAnalysis, { memory, shared, strings }: DescribeInput): Info {
   const sprite = mapTile(memory, x, y);
   const title = format(strings.cell, x, y);
   const code = `mget(${x}, ${y})`;
@@ -183,22 +207,27 @@ function describeCell(x: number, y: number, highlight: number | null, graphics: 
     flagsPart(flagList(memory, sprite), strings),
   ];
   const relations = [text(format(count === 1 ? strings.sameSpriteOne : strings.sameSpriteMany, count))];
-  const on = highlight === sprite;
+  const on = highlightsOnly(highlight, sprite);
   if (count > 1) relations.push({ kind: 'highlight', text: on ? strings.clearHighlight : strings.highlight, on });
   return { kind: 'item', title, code, properties, relations };
 }
 
-export function describeCells(selection: Rect | undefined, highlight: number | null, input: DescribeInput): Info {
+export function describeCells(selection: Rect | undefined, highlight: Rect | null, input: DescribeInput): Info {
   const { analysis: { graphics }, strings } = input;
   if (!selection || !graphics) return none(strings);
   const { x, y, w, h } = selection;
   if (w === 1 && h === 1) return describeCell(x, y, highlight, graphics, input);
+  const used = new Set<number>();
+  for (let row = y; row < y + h; row++) for (let column = x; column < x + w; column++) used.add(mapTile(input.memory, column, row));
+  used.delete(0);
+  const sprites = [...used];
+  const template = sprites.length === 1 ? strings.usesSprite : format(strings.usesSprites, sprites.length, '{0}');
   return {
     kind: 'item',
     title: format(strings.cells, x, y, x + w - 1, y + h - 1),
     code: `map(${x}, ${y}, x, y, ${w}, ${h})`,
     properties: [text(format(strings.cellsSize, w, h))],
-    relations: [],
+    relations: sprites.length === 0 ? [text(strings.allCellsEmpty)] : [{ kind: 'list', template, items: spriteItems(sprites, input.shared) }],
   };
 }
 

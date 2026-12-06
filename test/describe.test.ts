@@ -39,13 +39,15 @@ const highlight = (on: boolean): InfoPart => ({ kind: 'highlight', text: on ? 'C
 
 describe('the info bar', () => {
   it('describes one sprite: its place and flags on line 2, its map cells on line 3', () => {
-    is(describeSprites(one(3, 0), design), item('Sprite 3', 'spr(3, x, y)', [text('x 24, y 0'), flags(2)], [link('2 map cells', { tab: 'map', highlight: 3 })]));
-    is(describeSprites(one(2, 1), design), item('Sprite 18', 'spr(18, x, y)', [text('x 16, y 8'), flags(0)], [link('1 map cell', { tab: 'map', highlight: 18 })]));
+    is(describeSprites(one(3, 0), design), item('Sprite 3', 'spr(3, x, y)', [text('x 24, y 0'), flags(2)], [link('2 map cells', { tab: 'map', highlight: one(3, 0) })]));
+    is(describeSprites(one(2, 1), design), item('Sprite 18', 'spr(18, x, y)', [text('x 16, y 8'), flags(0)], [link('1 map cell', { tab: 'map', highlight: one(2, 1) })]));
   });
 
-  it('describes a block by its place, its size in pixels and its size in sprites', () => {
-    is(describeSprites({ x: 0, y: 2, w: 2, h: 2 }, design), item('Sprites 32 to 49', 'spr(32, x, y, 2, 2)', [text('x 0, y 16'), text('16 × 16 px'), text('2 × 2')], []));
-    is(describeSprites({ x: 3, y: 1, w: 2, h: 3 }, design), item('Sprites 19 to 52', 'spr(19, x, y, 2, 3)', [text('x 24, y 8'), text('16 × 24 px'), text('2 × 3')], []));
+  it('describes a block by its place, its size in pixels and its size in sprites, and on line 3 the map cells of its sprites, a link that highlights them all', () => {
+    is(describeSprites({ x: 0, y: 2, w: 2, h: 2 }, design), item('Sprites 32 to 49', 'spr(32, x, y, 2, 2)', [text('x 0, y 16'), text('16 × 16 px'), text('2 × 2')], [text('not on the map')]));
+    is(describeSprites({ x: 3, y: 1, w: 2, h: 3 }, design), item('Sprites 19 to 52', 'spr(19, x, y, 2, 3)', [text('x 24, y 8'), text('16 × 24 px'), text('2 × 3')], [text('not on the map')]));
+    is(describeSprites({ x: 2, y: 0, w: 2, h: 2 }, design),
+      item('Sprites 2 to 19', 'spr(2, x, y, 2, 2)', [text('x 16, y 0'), text('16 × 16 px'), text('2 × 2')], [link('3 map cells', { tab: 'map', highlight: { x: 2, y: 0, w: 2, h: 2 } })]));
   });
 
   it('says on line 3 that map() leaves sprite 0 empty, and on line 2 that a sprite with no pixels and no flags is empty', () => {
@@ -58,7 +60,7 @@ describe('the info bar', () => {
     cart.memory[MAP + 5] = 5;
     const input = inputOf(cart);
     is(describeSprites(one(0, 0), input), item('Sprite 0', 'spr(0, x, y)', [text('x 0, y 0'), flags(0)], [text('map() leaves cells with sprite 0 empty')]));
-    is(describeSprites(one(5, 0), input), item('Sprite 5', 'spr(5, x, y)', [text('x 40, y 0'), text('empty')], [link('1 map cell', { tab: 'map', highlight: 5 })]));
+    is(describeSprites(one(5, 0), input), item('Sprite 5', 'spr(5, x, y)', [text('x 40, y 0'), text('empty')], [link('1 map cell', { tab: 'map', highlight: one(5, 0) })]));
   });
 
   it('names the map rows that share memory with sprite 145 on line 3 while the shared region is not set', () => {
@@ -66,10 +68,11 @@ describe('the info bar', () => {
     is(describeSprites(one(1, 9), inputOf(designCart(), 'sprites')), item('Sprite 145', 'spr(145, x, y)', [text('x 8, y 72'), text('empty')], []));
   });
 
-  it('describes a cell: its sprite and flags on line 2, the cells of the sprite and the highlight toggle on line 3', () => {
+  it('describes a cell: its sprite and flags on line 2, the cells of the sprite and the highlight toggle on line 3, on while the highlight is its sprite alone', () => {
     const sprite3 = [link('sprite 3', { tab: 'sprites', sprite: 3 }), flags(2)];
     is(describeCells(one(10, 8), null, design), item('Cell 10, 8', 'mget(10, 8)', sprite3, [text('2 cells use it'), highlight(false)]));
-    is(describeCells(one(10, 8), 3, design), item('Cell 10, 8', 'mget(10, 8)', sprite3, [text('2 cells use it'), highlight(true)]));
+    is(describeCells(one(10, 8), one(3, 0), design), item('Cell 10, 8', 'mget(10, 8)', sprite3, [text('2 cells use it'), highlight(true)]));
+    is(describeCells(one(10, 8), { x: 2, y: 0, w: 2, h: 2 }, design), item('Cell 10, 8', 'mget(10, 8)', sprite3, [text('2 cells use it'), highlight(false)]));
     is(describeCells(one(0, 20), null, design), item('Cell 0, 20', 'mget(0, 20)', [link('sprite 18', { tab: 'sprites', sprite: 18 }), flags(0)], [text('1 cell uses it')]));
   });
 
@@ -86,8 +89,15 @@ describe('the info bar', () => {
     is(describeCells(one(5, 2), null, inputOf(cart, 'map')), item('Cell 5, 2', 'mget(5, 2)', [link('sprite 127', { tab: 'sprites', sprite: 127 }), text('no flags')], [text('1 cell uses it')]));
   });
 
-  it('describes an area by its size in cells', () => {
-    is(describeCells({ x: 16, y: 4, w: 12, h: 6 }, null, design), item('Cells 16, 4 to 27, 9', 'map(16, 4, x, y, 12, 6)', [text('12 × 6 cells')], []));
+  it('describes an area by its size in cells, and the sprites its cells use on line 3, each run within a row of the sheet a link that selects it', () => {
+    is(describeCells({ x: 16, y: 4, w: 12, h: 6 }, null, design), item('Cells 16, 4 to 27, 9', 'map(16, 4, x, y, 12, 6)', [text('12 × 6 cells')], [text('all cells are empty')]));
+    is(describeCells({ x: 8, y: 6, w: 6, h: 4 }, null, design),
+      item('Cells 8, 6 to 13, 9', 'map(8, 6, x, y, 6, 4)', [text('6 × 4 cells')], [list('uses sprite {0}', { text: '3', target: { tab: 'sprites', sprite: 3, w: 1, h: 1 } })]));
+    const cart = designCart();
+    cart.memory.set([14, 15, 16, 17, 18], MAP + 2 * 128 + 40);
+    const run = (first: number, last: number) => ({ text: `${first}–${last}`, target: { tab: 'sprites', sprite: first, w: last - first + 1, h: 1 } as InfoTarget });
+    is(describeCells({ x: 40, y: 2, w: 5, h: 1 }, null, inputOf(cart)),
+      item('Cells 40, 2 to 44, 2', 'map(40, 2, x, y, 5, 1)', [text('5 × 1 cells')], [list('uses 5 sprites: {0}', run(14, 15), run(16, 18))]));
   });
 
   it('describes an sfx: its state and settings on line 2, its instruments, then the patterns that play it, on line 3', () => {
