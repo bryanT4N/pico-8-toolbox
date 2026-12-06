@@ -1,0 +1,28 @@
+import type { Use } from './sheet';
+import type { Rect } from './target';
+
+// Why an operation on sprites or map stopped and left the cart as it was. Design 2.8 checks its items in order.
+export type ArtStop =
+  | { kind: 'pastMapEdge'; rect: Rect; edge: 'column' | 'row'; last: 31 | 63 }             // design 2.8 item 1
+  | { kind: 'cellsHaveContent'; rect: Rect; cells: number }                                  // item 2
+  | { kind: 'noPlace'; w: number; h: number; free: number; largest?: { w: number; h: number; at: number }; scatter: boolean }   // item 3
+  | { kind: 'noGroupPlace'; need: number; free: number; scatter: boolean }                   // item 3, a region's sprites; Call 11
+  | { kind: 'noFreeSprite' }                                                                 // item 3, a copy of one sprite; Call 9
+  | { kind: 'anchorTaken'; at: number; w: number; h: number; taken: number[] }               // a selected place; Call 10
+  | { kind: 'pastSheet'; at: number; w: number; h: number }                                  // Call 10, design 2.7
+  | { kind: 'sharedIsMap' }                                                                  // design 3.5
+  | { kind: 'replaceNeedsSprites' } | { kind: 'replaceNeedsCells' }                          // no selection on the copy's tab; design 2.8
+  | { kind: 'sharedNotSet'; reason: 'noRoomLow' | 'spritesShared' | 'rowsShared' | 'differ'; rows?: [number, number]; uses: Use[] };   // item 4
+
+// What an operation did. Numbers are the target's unless said. mapping: source to target, ascending by source, for every
+// non-empty sprite of a block or every value of a region. A paste of sprites with added empty found an equal block.
+export type ArtDone =
+  | { kind: 'sprites'; memory: Uint8Array; at?: number; w: number; h: number; mapping: [number, number][]; added: number[]; reused: number[] }
+  | { kind: 'region'; memory: Uint8Array; rect: Rect; mapping: [number, number][]; added: number[]; reused: number[];
+      overwritten: number; scattered: boolean }
+  | { kind: 'spritesReplaced'; memory: Uint8Array; at: number; w: number; h: number; cleared: number[]; changed: number[];
+      flags: number; cells: number }       // cleared: emptied; changed: the others that differ; cells and flags count both
+  | { kind: 'spritesCleared'; memory: Uint8Array; rect: Rect; sprites: number[]; cells: number }
+  | { kind: 'regionCleared'; memory: Uint8Array; rect: Rect; cells: number };
+
+export type Step = { kind: 'done'; done: ArtDone } | { kind: 'stopped'; stop: ArtStop };
