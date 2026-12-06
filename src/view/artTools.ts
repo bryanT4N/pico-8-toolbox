@@ -97,13 +97,14 @@ export class ArtTools {
         return true;
       }
       // A move that the view cannot ask for is ignored without a word (move Call 3): a block that is not inside the sheet,
-      // a target that is not a whole number of 0–255, and one where the block would pass the sheet, overlap its own place
-      // in both directions or stay where it is. Its result and its failure show on the Sprites tab.
+      // a target that is not a whole number from 0 on, and one where the block would pass the sheet, as from any target
+      // past 255, overlap its own place in both directions or stay where it is. Its result and its failure show on the
+      // Sprites tab.
       case 'moveSprites': {
         const block = artTarget({ tab: 'sprites', rect: message.rect });
         const { to } = message;
         const version = isVersion(message.version) ? message.version : undefined;
-        const pieces = block !== undefined && Number.isInteger(to) && to >= 0 && to <= 255 ? movedPieces(block.rect, to) : undefined;
+        const pieces = block !== undefined && Number.isInteger(to) && to >= 0 ? movedPieces(block.rect, to) : undefined;
         if (writable(this.source) && block !== undefined && pieces !== undefined && pieces.length > 0) {
           await this.operations.written(version, 'sprites', () => this.run({ kind: 'move', rect: block.rect, to }, 'sprites', {}));
         }
@@ -185,7 +186,7 @@ export class ArtTools {
     if (answers.use !== undefined) await this.deps.shared.set(this.source.uri, answers.use);
     const ended = await this.operations.edit<Stopped>({
       tab,
-      action: asked.kind === 'move' ? 'move' : actionOf(asked, answers),
+      action: actionOf(asked, answers),
       sections: GRAPHICS_SECTIONS,
       write: writeGraphics,
       plan: ({ memory }, answer) => {

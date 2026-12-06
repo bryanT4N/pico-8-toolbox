@@ -651,7 +651,7 @@ describe('the move of sprites in the host', () => {
     // a version that the view did not show.
     const cannot: ViewMessage[] = [
       { ...moveTree(49), version }, { ...moveTree(47), version }, { ...moveTree(32), version },
-      { type: 'moveSprites', rect: { x: 15, y: 2, w: 2, h: 2 }, to: 36, version }, { ...moveTree(256), version }, { ...moveTree(1.5), version },
+      { type: 'moveSprites', rect: { x: 15, y: 2, w: 2, h: 2 }, to: 36, version }, { ...moveTree(256), version }, { ...moveTree(1.5), version }, { ...moveTree(-16), version },
       { ...moveTree(36), version: version + 1 },
     ];
     for (const message of cannot) await c.act(message);
