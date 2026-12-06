@@ -50,8 +50,9 @@ const sprite = (x: number, y: number) => y * 16 + x;
 // The sprites of a rectangle of the sheet in reading order.
 const spritesIn = (rect: Rect) => span(rect.y, rect.y + rect.h - 1).flatMap(y => span(rect.x, rect.x + rect.w - 1).map(x => sprite(x, y)));
 
-// The move as Call 1 has it, read from the two places alone: the block's sprites land on its new place in their order,
-// and the sprites of the new place that are not the block's go, in reading order, to the places that the block leaves.
+// The move as move Call 1 has it, read from the two places alone: the block's sprites land on its new place in their
+// order, and the sprites of the new place that are not the block's go, in reading order, to the places that the block
+// leaves.
 function expectedMoves(rect: Rect, to: number): Map<number, number> {
   const from = spritesIn(rect), at = spritesIn({ ...rect, x: to % 16, y: Math.floor(to / 16) });
   const pushed = at.filter(number => !from.includes(number)), left = from.filter(number => !at.includes(number));
@@ -197,9 +198,11 @@ describe('moving a block of sprites under one use', () => {
   });
 
   it('stops for sprite 0', () => {
-    const memory = sheet({ 0: 1, 1: 2, 2: 3, 5: 4 });
+    const memory = sheet({ 0: 1, 1: 2, 2: 3, 5: 4, 128: 5 });
+    // Sprite 0 against sprite 128 also reaches the shared memory under the map use: sprite 0 stops it first.
+    const moves: [Rect, number][] = [...ZERO_MOVES, [{ x: 0, y: 0, w: 1, h: 1 }, 128]];
     for (const use of USES) {
-      for (const [rect, to] of ZERO_MOVES) {
+      for (const [rect, to] of moves) {
         assert.deepEqual(move(memory, use, rect, to), stopped({ kind: 'spriteZero' }), `${JSON.stringify(rect)} to ${to} under the ${use} use`);
       }
     }

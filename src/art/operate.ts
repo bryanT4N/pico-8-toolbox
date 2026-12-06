@@ -13,7 +13,7 @@ import type { ArtTarget, Rect } from './target';
 
 // An operation of the Sprites or Map tab as a view asks for it. at: the selection of the tab it was asked on. A move
 // takes the block rect so that its top left lands on sprite to; mapFollows: the cart's switch as the host read it when
-// the move runs (Call 6).
+// the move runs (move Call 6).
 export type ArtOp =
   | { kind: 'paste' | 'replace'; clip: ArtClip; at?: ArtTarget; sameCart: boolean }
   | { kind: 'clear'; target: ArtTarget }
