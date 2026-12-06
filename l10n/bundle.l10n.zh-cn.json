@@ -88,7 +88,7 @@
   "sprites": "精灵",
   "map": "地图",
   "{0} (from code)": "{0}（根据代码）",
-  "Sprites 128–255 and map rows 32–63 are the same memory. How does this cart use it?": "精灵 128–255 与地图第 32–63 行共享内存。此卡带如何使用这部分内存？",
+  "Sprites 128–255 and map rows 32–63 share the same memory. Select how this cart uses it.": "精灵 128–255 与地图第 32–63 行共享内存。选择此卡带对这部分内存的用途。",
   "Shown as sprites until you choose.": "设置前按精灵显示。",
   "From code: {0}.": "代码将其用作{0}。",
   "The map shows rows 0–31.": "地图仅显示第 0–31 行。",

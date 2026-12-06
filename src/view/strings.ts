@@ -109,7 +109,7 @@ export function webviewStrings(): WebviewStrings {
     loopEndFact: vscode.l10n.t('loop end'),
     stopFact: vscode.l10n.t('stop'),
     sharedFromCode: vscode.l10n.t('{0} (from code)'),
-    sharedMenuTitle: vscode.l10n.t('Sprites 128–255 and map rows 32–63 are the same memory. How does this cart use it?'),
+    sharedMenuTitle: vscode.l10n.t('Sprites 128–255 and map rows 32–63 share the same memory. Select how this cart uses it.'),
     sharedUndecidedItem: vscode.l10n.t('Not set'),
     sharedUndecidedDesc: vscode.l10n.t('Shown as sprites until you choose.'),
     sharedUndecidedFromCode: vscode.l10n.t('From code: {0}.'),
