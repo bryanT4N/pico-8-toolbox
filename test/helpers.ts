@@ -81,6 +81,14 @@ export function mulberry32(seed: number): () => number {
   };
 }
 
+// A whole number from 0 below n, and true with the chance p, both drawn from mulberry32 with this seed.
+export type Random = { below: (n: number) => number; chance: (p: number) => boolean };
+
+export function randomOf(seed: number): Random {
+  const next = mulberry32(seed);
+  return { below: n => Math.floor(next() * n), chance: p => next() < p };
+}
+
 // The value check gives once it gives one, looked at every 5 ms, or an error naming what was waited for after ms.
 export async function until<T>(what: string, check: () => T | undefined, ms = 3000): Promise<T> {
   const end = performance.now() + ms;

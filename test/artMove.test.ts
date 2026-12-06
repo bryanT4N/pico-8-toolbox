@@ -8,7 +8,8 @@ import type { ArtDone, Step } from '../src/art/stops';
 import type { Rect } from '../src/art/target';
 import { blankMemory, mapTile, MUSIC } from '../src/cart/memory';
 import { doneOf, keeping, paint, sheet, stopped, W, withCells } from './artHelpers';
-import { firstDiff, mulberry32, span } from './helpers';
+import { firstDiff, randomOf, span } from './helpers';
+import type { Random } from './helpers';
 
 type Moved = Extract<ArtDone, { kind: 'spritesMoved' }>;
 
@@ -63,15 +64,15 @@ function expectedMoves(rect: Rect, to: number): Map<number, number> {
 const cellsOf = (memory: Uint8Array, rows: number) => span(0, rows - 1).flatMap(y => span(0, 127).map(x => mapTile(memory, x, y)));
 
 // A blank cart's memory with every byte of the sprites, the map and the flags random.
-function randomMemory(next: () => number): Uint8Array {
+function randomMemory({ below }: Random): Uint8Array {
   const memory = blankMemory();
-  for (let address = 0; address < MUSIC; address++) memory[address] = Math.floor(next() * 256);
+  for (let address = 0; address < MUSIC; address++) memory[address] = below(256);
   return memory;
 }
 
 // A block of up to 8 × 8 sprites inside the sheet, so that some moves keep to sprites 0–127, and a target that keeps it
 // inside: anywhere, along its own row or along its own column, where the two places can overlap.
-function randomMove(below: (n: number) => number): { rect: Rect; to: number } {
+function randomMove({ below }: Random): { rect: Rect; to: number } {
   const x = below(16), y = below(16);
   const rect = { x, y, w: 1 + below(Math.min(8, 16 - x)), h: 1 + below(Math.min(8, 16 - y)) };
   const tx = below(17 - rect.w), ty = below(17 - rect.h);
@@ -125,12 +126,11 @@ describe('moving a block of sprites under one use', () => {
 
   it('a move and the move back give the first memory, for 300 random moves', function () {
     this.timeout(60000);
-    const next = mulberry32(SEED);
-    const below = (n: number) => Math.floor(next() * n);
+    const random = randomOf(SEED);
     let doneAsMap = 0, sharedIsMap = 0;
     for (let n = 0; n < 300;) {
-      const memory = randomMemory(next);
-      const { rect, to } = randomMove(below);
+      const memory = randomMemory(random);
+      const { rect, to } = randomMove(random);
       const from = sprite(rect.x, rect.y);
       if (to === from || !spriteMoveAllowed(rect, to)) continue;
       const moves = expectedMoves(rect, to);
