@@ -1,20 +1,20 @@
 import * as assert from 'assert';
 import { makeArtClip } from '../src/art/clip';
 import type { ArtClip, MapClip, SpriteClip } from '../src/art/clip';
-import { moveSprites } from '../src/art/move';
 import { runArt } from '../src/art/operate';
 import type { Answers, ArtAction, ArtOp, ArtOutcome } from '../src/art/operate';
 import { clearRegion, pasteRegion } from '../src/art/region';
 import { worldOf } from '../src/art/sheet';
 import type { Use } from '../src/art/sheet';
 import { pasteSprites, replaceSprites } from '../src/art/sprites';
-import type { ArtStop, Step } from '../src/art/stops';
+import type { ArtDone, ArtStop, Step } from '../src/art/stops';
 import type { ArtTarget, Rect } from '../src/art/target';
 import type { SharedRegion } from '../src/cart/cart';
 import { blankMemory, SHARED } from '../src/cart/memory';
 import { others, sheet, SPRITES, W, withCells } from './artHelpers';
 
 type NotSet = Extract<ArtStop, { kind: 'sharedNotSet' }>;
+type Moved = Extract<ArtDone, { kind: 'spritesMoved' }>;
 
 // The SpriteClip and the MapClip of makeArtClip.
 function spriteClip(memory: Uint8Array, rect: Rect): SpriteClip {
@@ -68,6 +68,11 @@ const stopped = (action: ArtAction, stop: ArtStop, options: Answers[] = []): Art
 const notSet = (reason: Exclude<NotSet['reason'], 'rowsShared'>, uses: Use[]): ArtStop => ({ kind: 'sharedNotSet', reason, uses });
 const rowsShared = (rows: [number, number], uses: Use[]): ArtStop => ({ kind: 'sharedNotSet', reason: 'rowsShared', rows, uses });
 const NOTHING: ArtOutcome = { kind: 'nothing' };
+
+// A move that is done, with its memory and its counts.
+const moved = (fields: Omit<Moved, 'kind'>): ArtOutcome => ({ kind: 'done', action: 'move', done: { kind: 'spritesMoved', ...fields } });
+// S after the tree moved to 36, whose empty sprites went to 32, 33, 48 and 49.
+const treeAt36 = () => sheet({ 36: 1, 37: 2, 52: 3, 53: 4 });
 
 // What an outcome did, without its memory.
 function fieldsOf(outcome: ArtOutcome): object {
@@ -264,17 +269,14 @@ describe('running an operation on sprites or map under the use of the shared mem
   });
 
   it('moves under the setting', () => {
-    const outcome = run(move(TREE, 36), S, 'sprites');
-    assert.deepEqual(outcome, done('move', moveSprites(W(S), TREE, 36, true)));
-    assert.deepEqual(fieldsOf(outcome), { kind: 'spritesMoved', rect: TREE, to: 36, swapped: false, cells: 0, followed: true });
+    assert.deepEqual(run(move(TREE, 36), S, 'sprites'), moved({ memory: treeAt36(), rect: TREE, to: 36, swapped: false, cells: 0, followed: true }));
   });
 
   it('not set: moves when both uses give the same', () => {
     // The shared memory is 0, which names no sprite under the map use, and cells of rows 0–31 are the same map under both.
     const named = withCells(S.slice(), { x: 3, y: 4 }, [[32, 49]]);
-    const outcome = run(move(TREE, 36), named, 'undecided');
-    assert.deepEqual(outcome, done('move', moveSprites(W(named), TREE, 36, true)));
-    assert.deepEqual(fieldsOf(outcome), { kind: 'spritesMoved', rect: TREE, to: 36, swapped: false, cells: 2, followed: true });
+    assert.deepEqual(run(move(TREE, 36), named, 'undecided'),
+      moved({ memory: withCells(treeAt36(), { x: 3, y: 4 }, [[36, 53]]), rect: TREE, to: 36, swapped: false, cells: 2, followed: true }));
   });
 
   it('not set: asks when a byte of the shared memory equals a moved number', () => {
@@ -285,9 +287,11 @@ describe('running an operation on sprites or map under the use of the shared mem
     assert.deepEqual(run(move(TREE, 36), target, 'undecided'), differ);
     // With the switch off both uses write the same bytes, but only the map use counts the cell it leaves.
     assert.deepEqual(run(move(TREE, 36, false), target, 'undecided'), differ);
-    const outcome = run(move(TREE, 36), target, 'undecided', { use: 'map' });
-    assert.deepEqual(outcome, done('move', moveSprites(W(target, 'map'), TREE, 36, true)));
-    assert.equal(outcome.kind === 'done' ? outcome.done.memory[SHARED] : undefined, 36);
+    // Under the map use cell 0, 32 follows the sprite to 36.
+    const after = treeAt36();
+    after[SHARED] = 36;
+    assert.deepEqual(run(move(TREE, 36), target, 'undecided', { use: 'map' }),
+      moved({ memory: after, rect: TREE, to: 36, swapped: false, cells: 1, followed: true }));
   });
 
   it('not set: asks when the move reaches sprites 128–255', () => {

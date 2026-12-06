@@ -217,8 +217,9 @@ describe('moving a block of sprites under one use', () => {
     const memory = sheet({ 112: 1, 128: 2 });
     for (const [rect, to] of [[{ x: 0, y: 7, w: 1, h: 1 }, 128], [{ x: 0, y: 8, w: 1, h: 1 }, 112]] as [Rect, number][]) {
       assert.deepEqual(move(memory, 'map', rect, to), stopped({ kind: 'sharedIsMap' }));
-      const after = movedOf(move(memory, 'sprites', rect, to)).memory;
-      assert.deepEqual([spriteKey(after, 112), spriteKey(after, 128)], [spriteKey(memory, 128), spriteKey(memory, 112)]);
+      // Under the sprites use 112 and 128 swap.
+      const diff = firstDiff(movedOf(move(memory, 'sprites', rect, to)).memory, sheet({ 112: 2, 128: 1 }));
+      assert.equal(diff, undefined, `${JSON.stringify(rect)} to ${to}: ${diff}`);
     }
   });
 
