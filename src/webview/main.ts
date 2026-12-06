@@ -252,14 +252,22 @@ function shortcutOf(event: KeyboardEvent): Shortcut | undefined {
 // cannot.
 interface TabAction extends MenuAction { shortcut?: Shortcut; writes: boolean }
 
+// The key of an item of a tab's menu acts where its item would. That of Paste and Replace acts also where its item is
+// grey for want of a selection that the copy could replace, whenever the clipboard holds a copy: the host then says on
+// which tab to select first (design 2.8, last item). A .p8.png has no such item.
+function keyActs(action: TabAction | undefined): action is TabAction {
+  return action !== undefined && (action.enabled || (action.shortcut === 'replace' && clipboard !== null));
+}
+
 // The menu of a sound tab, in the groups of design 7.3, for the selection, or for none while the clipboard holds
 // something to paste or this view starts or plays. An item that cannot apply now is grey. The first, alone in its
 // group, plays or stops as Space does, and reads Stop where Space would stop when the menu opens; it keeps what it reads
 // and does it while the menu stays open, so that a Stop picked after the sound ended posts a stop that does nothing
 // (Call 10). Its key reads Space on every platform. A .p8.png, which cannot be written, has only Play, Copy and Copy to
-// Another Cart…. Either tab pastes songs or sfx, and Paste names what it would place. Paste and Replace needs a
-// selection to replace, and several songs are not one song that a copy could replace; the host says why a selection of
-// another kind than the copy cannot be replaced.
+// Another Cart…. Either tab pastes songs or sfx, and Paste names what it would place. Paste and Replace is grey without a
+// selection to replace, and with several songs, which are not one song that a copy could replace. Its key acts there all
+// the same, so that the host says where to select first, as it says why a selection of another kind than the copy cannot
+// be replaced (keyActs).
 function soundActions(target: SoundTarget | undefined, strings: WebviewStrings, png: boolean): TabAction[][] {
   const tab = state.tab === 'music' ? 'music' : 'sfx', version = shown?.version ?? 0;
   const post = (message: ViewMessage) => () => operate(message);
@@ -317,8 +325,9 @@ function selectAll(): void {
 
 // The menu of the Sprites and Map tabs (m4 design 7.3): the operations on the selection, then below the separator the
 // setting of the shared memory, which opens its options above More. Paste names what it would place, from whichever tab
-// it was copied; Paste and Replace needs a selection to replace. A .p8.png, which cannot be written, has Copy, Copy to
-// Another Cart…, Select All and the shared memory.
+// it was copied. Paste and Replace is grey without a selection to replace; its key acts there all the same, so that the
+// host says where to select first (keyActs). A .p8.png, which cannot be written, has Copy, Copy to Another Cart…, Select
+// All and the shared memory.
 function artActions(tab: 'sprites' | 'map', strings: WebviewStrings, png: boolean): TabAction[][] {
   const target = artTarget(), version = shown?.version ?? 0;
   const post = (message: ViewMessage) => () => operate(message);
@@ -632,8 +641,10 @@ function showInstead(notice: NoticeView): void {
 
 // Escape closes a result, or else clears the selection. On a sound tab the keys of the menu's items act from wherever
 // the focus is in the view while no menu is open (design 7.4, Call 31), as their items would: a key whose item is grey
-// does nothing. Space, which plays or stops as the first item does, is the exception: on a button, a link or a field
-// it presses or types as everywhere else, so that keyboard users can still press the tabs and the chips (Call 12).
+// does nothing, but that of Paste and Replace, which acts whenever there is a copy, so that the host says where to
+// select first (keyActs). Space, which plays or stops as the first item does, is the exception to where they act: on a
+// button, a link or a field it presses or types as everywhere else, so that keyboard users can still press the tabs and
+// the chips (Call 12).
 // Ctrl+V pastes with nothing selected too, where design 2.4 puts what the clipboard holds. Ctrl+C with text selected in
 // the page leaves the browser to copy the text. A key held down acts once, as its item does for one pick, rather than
 // making edit after edit, or play and stop after each other, while it is held. A message names the selection as the
@@ -671,7 +682,7 @@ document.addEventListener('keydown', event => {
     const shortcut = shortcutOf(event);
     if (shortcut === 'copy' && getSelection()?.isCollapsed === false) return;
     const action = shortcut && artActions(art, shown.strings, shown.data.format === 'p8png').flat().find(item => item.shortcut === shortcut);
-    if (!action?.enabled) return;
+    if (!keyActs(action)) return;
     take();
     if (!event.repeat) action.run();
     return;
@@ -691,11 +702,12 @@ document.addEventListener('keydown', event => {
   const shortcut = moved ? undefined : shortcutOf(event);
   if (shortcut === 'copy' && getSelection()?.isCollapsed === false) return;
   const action = shortcut && soundActions(soundTarget(), shown.strings, png).flat().find(item => item.shortcut === shortcut);
-  if (!moved && !action?.enabled && !(altArrow(event, tab) && soundTarget() !== undefined)) return;
+  const acts = keyActs(action);
+  if (!moved && !acts && !(altArrow(event, tab) && soundTarget() !== undefined)) return;
   take();
   if (event.repeat) return;
   if (moved) operate(moved);
-  else if (action?.enabled) action.run();
+  else if (acts) action.run();
 });
 
 // A window moved to a screen of another pixel density can keep its size in CSS pixels, which the ResizeObserver of a

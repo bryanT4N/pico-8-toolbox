@@ -381,6 +381,26 @@ describe('the art tools in the host', () => {
     assert.equal(lines(lastResult(b.posted)!)[0], 'Pasted spr(32, x, y, 2, 2)');
   });
 
+  it('says where to select first when a replace comes without a place for the copy', async () => {
+    const { deps } = world();
+    const a = open(deps, A, SOURCE);
+    const b = open(deps, B, BLANK);
+    await flush();
+    const before = undoables(b.posted);
+    await a.act({ type: 'copyArt', target: TREE });
+    await b.act({ type: 'paste', tab: 'sprites', replace: true });
+    await b.act({ type: 'paste', tab: 'music', replace: true });
+    await a.act({ type: 'copyArt', target: REGION });
+    await b.act({ type: 'paste', tab: 'map', replace: true });
+    // A selection of sfx is no place for map cells.
+    await b.act({ type: 'paste', tab: 'sfx', at: { tab: 'sfx', sfx: [3] }, replace: true });
+    const sprites = ['To replace sprites, select the place on the Sprites tab first', '', ''];
+    const cells = ['To replace map cells, select the place on the Map tab first', '', ''];
+    assert.deepStrictEqual(results(b.posted).map(r => [r.tab, r.outcome, r.undo, lines(r)]), [
+      ['sprites', 'refused', false, sprites], ['music', 'refused', false, sprites], ['map', 'refused', false, cells], ['sfx', 'refused', false, cells]]);
+    assert.deepStrictEqual([host.workspaceEdits.length, b.document.getText(), undoables(b.posted)], [0, BLANK, before]);
+  });
+
   it('ignores a map target past the rows that the view shows', async () => {
     // Cell 0, 31 names sprite 5.
     const { deps } = world();
