@@ -252,6 +252,16 @@ function shortcutOf(event: KeyboardEvent): Shortcut | undefined {
 // cannot.
 interface TabAction extends MenuAction { shortcut?: Shortcut; writes: boolean }
 
+// The keys the menu shows for an item are those of its shortcut.
+function menuItem(label: string, enabled: boolean, run: () => void, shortcut?: Shortcut, writes = false): TabAction {
+  return { label, keys: shortcut && SHORTCUT_LABELS[shortcut], enabled, run, shortcut, writes };
+}
+
+// The run of an item that sends the host this message.
+function posting(message: ViewMessage): () => void {
+  return () => operate(message);
+}
+
 // The key of an item of a tab's menu acts where its item would. That of Paste and Replace acts also where its item is
 // grey for want of a selection that the copy could replace, whenever the clipboard holds a copy: the host then says on
 // which tab to select first (design 2.8, last item). A .p8.png has no such item.
@@ -270,9 +280,6 @@ function keyActs(action: TabAction | undefined): action is TabAction {
 // be replaced (keyActs).
 function soundActions(target: SoundTarget | undefined, strings: WebviewStrings, png: boolean): TabAction[][] {
   const tab = state.tab === 'music' ? 'music' : 'sfx', version = shown?.version ?? 0;
-  const post = (message: ViewMessage) => () => operate(message);
-  const action = (label: string, enabled: boolean, run: () => void, shortcut?: Shortcut, writes = false): TabAction =>
-    ({ label, keys: shortcut && SHORTCUT_LABELS[shortcut], enabled, run, shortcut, writes });
   const stops = stopsNow();
   const playOrStop: TabAction[] = [
     { label: stops ? strings.stop : strings.play, keys: 'Space', enabled: stops || selectionPlayable()?.kind === 'items', run: stops ? stop : play, writes: false },
@@ -280,26 +287,26 @@ function soundActions(target: SoundTarget | undefined, strings: WebviewStrings, 
   const copied = copyTarget(target);
   const several = target?.tab === 'music' && target.selection.kind === 'songs';
   const copying = [
-    action(strings.copy, copied !== undefined, () => { if (copied) operate({ type: 'copySound', target: copied }); }, 'copy'),
-    action(clipboard ? format(strings.pasteWhat, clipWords(clipboard, strings), clipboard.file) : strings.paste, clipboard !== null,
-      post({ type: 'paste', tab, at: target, replace: false, version }), 'paste', true),
-    action(strings.pasteReplace, clipboard !== null && target !== undefined && !several, post({ type: 'paste', tab, at: target, replace: true, version }), 'replace', true),
-    action(strings.copyToCart, copied !== undefined, () => { if (copied) operate({ type: 'copyToCart', target: copied }); }),
+    menuItem(strings.copy, copied !== undefined, () => { if (copied) operate({ type: 'copySound', target: copied }); }, 'copy'),
+    menuItem(clipboard ? format(strings.pasteWhat, clipWords(clipboard, strings), clipboard.file) : strings.paste, clipboard !== null,
+      posting({ type: 'paste', tab, at: target, replace: false, version }), 'paste', true),
+    menuItem(strings.pasteReplace, clipboard !== null && target !== undefined && !several, posting({ type: 'paste', tab, at: target, replace: true, version }), 'replace', true),
+    menuItem(strings.copyToCart, copied !== undefined, () => { if (copied) operate({ type: 'copyToCart', target: copied }); }),
   ];
   let groups: TabAction[][];
   if (tab === 'sfx') {
     const sfx = target?.tab === 'sfx' ? target.sfx : [];
-    groups = [playOrStop, copying, [action(strings.clear, sfx.length > 0, post({ type: 'clearSfx', sfx, version }), 'delete', true)]];
+    groups = [playOrStop, copying, [menuItem(strings.clear, sfx.length > 0, posting({ type: 'clearSfx', sfx, version }), 'delete', true)]];
   } else {
     const song = selectedSong(), songs = shown?.data.analysis.sound?.songs.length ?? 0;
     groups = [
       playOrStop,
       copying,
       [
-        action(strings.moveEarlier, song > 0, post({ type: 'swapSong', song, with: 'earlier', version }), 'earlier', true),
-        action(strings.moveLater, song >= 0 && song < songs - 1, post({ type: 'swapSong', song, with: 'later', version }), 'later', true),
+        menuItem(strings.moveEarlier, song > 0, posting({ type: 'swapSong', song, with: 'earlier', version }), 'earlier', true),
+        menuItem(strings.moveLater, song >= 0 && song < songs - 1, posting({ type: 'swapSong', song, with: 'later', version }), 'later', true),
       ],
-      [action(strings.deleteSong, song >= 0, post({ type: 'deleteSong', song, version }), 'delete', true)],
+      [menuItem(strings.deleteSong, song >= 0, posting({ type: 'deleteSong', song, version }), 'delete', true)],
     ];
   }
   return groups.map(group => group.filter(item => !png || !item.writes)).filter(group => group.length > 0);
@@ -330,20 +337,17 @@ function selectAll(): void {
 // All and the shared memory.
 function artActions(tab: 'sprites' | 'map', strings: WebviewStrings, png: boolean): TabAction[][] {
   const target = artTarget(), version = shown?.version ?? 0;
-  const post = (message: ViewMessage) => () => operate(message);
-  const action = (label: string, enabled: boolean, run: () => void, shortcut?: Shortcut, writes = false): TabAction =>
-    ({ label, keys: shortcut && SHORTCUT_LABELS[shortcut], enabled, run, shortcut, writes });
   const groups: TabAction[][] = [
     [
-      action(strings.copy, target !== undefined, () => { if (target) operate({ type: 'copyArt', target }); }, 'copy'),
-      action(clipboard ? format(strings.pasteWhat, clipWords(clipboard, strings), clipboard.file) : strings.paste, clipboard !== null,
-        post({ type: 'paste', tab, at: target, replace: false, version }), 'paste', true),
-      action(strings.pasteReplace, clipboard !== null && target !== undefined, post({ type: 'paste', tab, at: target, replace: true, version }), 'replace', true),
-      action(strings.copyToCart, target !== undefined, () => { if (target) operate({ type: 'copyToCart', target }); }),
-      action(strings.selectAll, true, selectAll, 'selectAll'),
-      action(strings.clear, target !== undefined, () => { if (target) operate({ type: 'clearArt', target, version }); }, 'delete', true),
+      menuItem(strings.copy, target !== undefined, () => { if (target) operate({ type: 'copyArt', target }); }, 'copy'),
+      menuItem(clipboard ? format(strings.pasteWhat, clipWords(clipboard, strings), clipboard.file) : strings.paste, clipboard !== null,
+        posting({ type: 'paste', tab, at: target, replace: false, version }), 'paste', true),
+      menuItem(strings.pasteReplace, clipboard !== null && target !== undefined, posting({ type: 'paste', tab, at: target, replace: true, version }), 'replace', true),
+      menuItem(strings.copyToCart, target !== undefined, () => { if (target) operate({ type: 'copyToCart', target }); }),
+      menuItem(strings.selectAll, true, selectAll, 'selectAll'),
+      menuItem(strings.clear, target !== undefined, () => { if (target) operate({ type: 'clearArt', target, version }); }, 'delete', true),
     ],
-    [action(format(strings.sharedMemoryItem, sharedWords(strings)), true, () => ui?.shell.openShared(menuBack ?? ui.shell.content))],
+    [menuItem(format(strings.sharedMemoryItem, sharedWords(strings)), true, () => ui?.shell.openShared(menuBack ?? ui.shell.content))],
   ];
   return groups.map(group => group.filter(item => !png || !item.writes)).filter(group => group.length > 0);
 }
