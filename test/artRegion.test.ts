@@ -119,12 +119,17 @@ describe('pasting, replacing and clearing a map region under one use', () => {
     const blank = blankMemory();
     assert.deepEqual(paste(R, W(blank), { at: { x: 0, y: 31 } }),
       stopped({ kind: 'pastMapEdge', rect: { x: 0, y: 31, w: 4, h: 2 }, edge: 'row', last: 31 }));
+    const fields = { mapping: SAME, added: [3, 32, 33, 48, 49], reused: [], overwritten: 0, scattered: false };
     const across = { x: 0, y: 31, w: 4, h: 2 };
-    const done = assertRegion(paste(R, W(blank, 'map'), { at: { x: 0, y: 31 } }), R, blank,
-      { rect: across, mapping: SAME, added: [3, 32, 33, 48, 49], reused: [], overwritten: 0, scattered: false });
+    const done = assertRegion(paste(R, W(blank, 'map'), { at: { x: 0, y: 31 } }), R, blank, { rect: across, ...fields });
     assert.deepEqual(cellsAt(done.memory, across), [[3, 32, 33, 0], [0, 48, 49, 3]]);
     assert.deepEqual(paste(R, W(blank, 'map'), { at: { x: 0, y: 63 } }),
       stopped({ kind: 'pastMapEdge', rect: { x: 0, y: 63, w: 4, h: 2 }, edge: 'row', last: 63 }));
+    assert.deepEqual(paste(R, W(blank, 'map'), { at: { x: 126, y: 10 } }),
+      stopped({ kind: 'pastMapEdge', rect: { x: 126, y: 10, w: 4, h: 2 }, edge: 'column', last: 63 }));
+    // A region may end on column 127 and on the last row of the use.
+    assertRegion(paste(R, W(blank), { at: { x: 124, y: 30 } }), R, blank, { rect: { x: 124, y: 30, w: 4, h: 2 }, ...fields });
+    assertRegion(paste(R, W(blank, 'map'), { at: { x: 124, y: 62 } }), R, blank, { rect: { x: 124, y: 62, w: 4, h: 2 }, ...fields });
   });
 
   it('stops before cells that have content, and replaces them once agreed', () => {
@@ -185,6 +190,29 @@ describe('pasting, replacing and clearing a map region under one use', () => {
     const ownFree = blankMemory();
     for (const [source, to] of mapping) copySprite(S, source, ownFree, to);
     assertRegion(paste(R, W(ownFree)), R, ownFree, fields);
+    // Of two equal groups the lower is taken: the other lies four columns to the right.
+    const twice = ownFree.slice();
+    for (const [source, to] of mapping) copySprite(S, source, twice, to + 4);
+    assertRegion(paste(R, W(twice)), R, twice, fields);
+    // reused is ascending, though the kept 49 lands before the equal group at 35.
+    const kept49 = blankMemory();
+    for (const [source, to] of [[3, 35], [32, 64], [33, 65], [48, 80], [49, 49]]) copySprite(S, source, kept49, to);
+    assertRegion(paste(R, W(kept49)), R, kept49, {
+      rect: RECT, mapping: [[3, 35], [32, 64], [33, 65], [48, 80], [49, 49]], added: [], reused: [35, 49, 64, 65, 80], overwritten: 0, scattered: false,
+    });
+
+    // Every member of an equal group is equal: one equal sprite elsewhere leaves the group on its own place.
+    const one = blankMemory();
+    copySprite(S, 33, one, 97);
+    assertRegion(paste(R, W(one)), R, one, { rect: RECT, mapping: SAME, added: [3, 32, 33, 48, 49], reused: [], overwritten: 0, scattered: false });
+    // Every member of an equal group is non-empty: with the copy's 49 at 65, the pair of 49 and an empty 50 still goes to
+    // the lowest free place, not to 65 and 66.
+    const withEmpty = row({ 49: 6 }, 49, 50);
+    const at65 = others(50);
+    copySprite(withEmpty.memory, 49, at65, 65);
+    assertRegion(paste(withEmpty, W(at65)), withEmpty, at65,
+      { rect: withEmpty.rect, mapping: [[49, 1], [50, 2]], added: [1], reused: [], overwritten: 0, scattered: false });
+
     // No value goes on sprite 0, so an equal pair on 0 and 1 is not used.
     const pair = row({ 5: 6, 6: 7 }, 5, 6);
     const onZero = sheet({ 0: 6, 1: 7 });
@@ -217,6 +245,10 @@ describe('pasting, replacing and clearing a map region under one use', () => {
     const target = crowded(9, 20);
     assertRegion(paste(PAIR, W(target), { scatter: true }), PAIR, target,
       { rect: PAIR.rect, mapping: [[5, 20], [9, 9]], added: [9, 20], reused: [], overwritten: 0, scattered: true });
+    // added is ascending, though 9 lands on 9 before 5 lands on 2.
+    const low = crowded(2, 9);
+    assertRegion(paste(PAIR, W(low), { scatter: true }), PAIR, low,
+      { rect: PAIR.rect, mapping: [[5, 2], [9, 9]], added: [2, 9], reused: [], overwritten: 0, scattered: true });
     // An equal of the copy's 5 at 40.
     const equal = crowded(9, 20);
     paint(equal, 40, 6);
