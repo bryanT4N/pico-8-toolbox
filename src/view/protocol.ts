@@ -251,6 +251,7 @@ export type StringKey =
   | 'playAllOff'
   | 'selectAll'
   | 'sharedMemoryItem'
+  | 'updateMap'
   | 'spritesCount'
   | 'mapCellsClip'
   | 'usesSprite'

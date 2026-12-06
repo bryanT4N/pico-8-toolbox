@@ -322,6 +322,7 @@
   "Nothing to play: all four channels of pattern {0} are off": "无可播放的内容：模式 {0} 的四个声道均已关闭",
   "Select All": "全选",
   "Shared Memory: {0}": "共享内存：{0}",
+  "Update the Map When Sprites Move": "移动精灵时更新地图",
   "{0} sprites": "{0} 个精灵",
   "{0} × {1} map cells": "{0} × {1} 格地图",
   "uses sprite {0}": "使用精灵 {0}",

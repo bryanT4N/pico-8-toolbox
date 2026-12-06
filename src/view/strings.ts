@@ -153,9 +153,10 @@ export function webviewStrings(): WebviewStrings {
     playEmptySfxMany: vscode.l10n.t('Nothing to play: the selected SFX are empty'),
     playAllOff: vscode.l10n.t('Nothing to play: all four channels of pattern {0} are off'),
     // The menu of the Sprites and Map tabs: the shared-memory setting below its separator, which opens the options of the
-    // shared memory, and what Paste names when the clipboard holds sprites or map cells.
+    // shared memory, the switch of the Sprites tab, and what Paste names when the clipboard holds sprites or map cells.
     selectAll: vscode.l10n.t('Select All'),
     sharedMemoryItem: vscode.l10n.t('Shared Memory: {0}'),
+    updateMap: vscode.l10n.t('Update the Map When Sprites Move'),
     spritesCount: vscode.l10n.t('{0} sprites'),
     mapCellsClip: vscode.l10n.t('{0} × {1} map cells'),
     // Line 3 of a selected map region: the sprites its cells use, each run a link.

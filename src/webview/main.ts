@@ -8,8 +8,8 @@ import { songIndexOf } from '../analysis/music';
 import { playable, sameTarget } from '../sound/playable';
 import { describeCells, describeLabel, describeMusic, describeSfxSet, describeSprites, format, sfxTitle } from '../view/describe';
 import {
-  ARROW_STEPS, clickSfx, dropStaleSelections, highlightsOnly, openTarget, parseViewState, selectedSfx, selectSfx, spriteBound, spriteRect, TabCounts,
-  tabCounts, toggleSong,
+  ARROW_STEPS, clickSfx, cornersRect, dropStaleSelections, highlightsOnly, moveSelection, openTarget, parseViewState, rectCorners, selectedSfx, selectSfx,
+  spriteBound, spriteRect, TabCounts, tabCounts, toggleSong,
 } from '../view/viewState';
 import { MAC, primaryKey } from './dom';
 import { fromBase64 } from './draw';
@@ -331,12 +331,15 @@ function selectAll(): void {
 }
 
 // The menu of the Sprites and Map tabs (m4 design 7.3): the operations on the selection, then below the separator the
-// setting of the shared memory, which opens its options above More. Paste names what it would place, from whichever tab
-// it was copied. Paste and Replace is grey without a selection to replace; its key acts there all the same, so that the
-// host says where to select first (keyActs). A .p8.png, which cannot be written, has Copy, Copy to Another Cart…, Select
-// All and the shared memory.
+// setting of the shared memory, which opens its options above More, and on Sprites the switch Update the Map When
+// Sprites Move. Paste names what it would place, from whichever tab it was copied. Paste and Replace is grey without a
+// selection to replace; its key acts there all the same, so that the host says where to select first (keyActs). A
+// .p8.png, which cannot be written, has Copy, Copy to Another Cart…, Select All and the shared memory: its sprites do
+// not move, so it has no switch either.
+// The switch shows what the host sent and posts its change without operate, so that it closes no result; the host keeps
+// it for the cart and shows every view of the cart again (move Call 6).
 function artActions(tab: 'sprites' | 'map', strings: WebviewStrings, png: boolean): TabAction[][] {
-  const target = artTarget(), version = shown?.version ?? 0;
+  const target = artTarget(), version = shown?.version ?? 0, mapFollows = shown?.data.mapFollows ?? true;
   const groups: TabAction[][] = [
     [
       menuItem(strings.copy, target !== undefined, () => { if (target) operate({ type: 'copyArt', target }); }, 'copy'),
@@ -347,16 +350,39 @@ function artActions(tab: 'sprites' | 'map', strings: WebviewStrings, png: boolea
       menuItem(strings.selectAll, true, selectAll, 'selectAll'),
       menuItem(strings.clear, target !== undefined, () => { if (target) operate({ type: 'clearArt', target, version }); }, 'delete', true),
     ],
-    [menuItem(format(strings.sharedMemoryItem, sharedWords(strings)), true, () => ui?.shell.openShared(menuBack ?? ui.shell.content))],
+    [
+      menuItem(format(strings.sharedMemoryItem, sharedWords(strings)), true, () => ui?.shell.openShared(menuBack ?? ui.shell.content)),
+      ...(tab === 'sprites' && !png
+        ? [{ ...menuItem(strings.updateMap, true, () => vscode.postMessage({ type: 'setMapFollows', on: !mapFollows })), checked: mapFollows }] : []),
+    ],
   ];
   return groups.map(group => group.filter(item => !png || !item.writes)).filter(group => group.length > 0);
 }
 
-// Alt with an arrow and no other modifier: on SFX a move by a place or a row of the grid, on Music a swap with the song
-// before or after (design 4.1, 4.3).
-function altArrow(event: KeyboardEvent, tab: 'sfx' | 'music'): boolean {
+// Alt with an arrow and no other modifier: on Sprites a move of the block by a column or a row (move Call 10), on SFX a
+// move by a place or a row of the grid, on Music a swap with the song before or after (design 4.1, 4.3).
+function altArrow(event: KeyboardEvent, tab: 'sprites' | 'sfx' | 'music'): boolean {
   if (!event.altKey || event.shiftKey || event.ctrlKey || event.metaKey) return false;
-  return tab === 'sfx' ? ARROW_STEPS[event.key] !== undefined : event.key === 'ArrowLeft' || event.key === 'ArrowRight';
+  return tab === 'music' ? event.key === 'ArrowLeft' || event.key === 'ArrowRight' : ARROW_STEPS[event.key] !== undefined;
+}
+
+// Alt with an arrow is taken on Sprites, SFX and Music whenever something is selected there: also where its step does
+// nothing, on a .p8.png and while a menu is open, so that the same key never moves in one press and leaves the cart
+// view in the next (move Call 10).
+function takesAltArrow(event: KeyboardEvent): boolean {
+  const tab = artTab() === 'sprites' ? 'sprites' : soundTab();
+  if (tab === undefined || !altArrow(event, tab)) return false;
+  return tab === 'sprites' ? state.sprites.selection !== undefined : soundTarget() !== undefined;
+}
+
+// Alt with an arrow moves the selected sprites by a column or a row, as one block whose top left goes to to. A step that
+// the selection could not take, past the sprites that can be selected, does nothing (move Call 3); the host says what
+// else keeps the block from moving, such as sprite 0 (move Call 4).
+function spriteMove(event: KeyboardEvent, version: number): ViewMessage | undefined {
+  const step = ARROW_STEPS[event.key], rect = state.sprites.selection;
+  if (!step || !altArrow(event, 'sprites') || !rect || !shown) return undefined;
+  const { x, y } = cornersRect(moveSelection(rectCorners(rect), step, spriteBound(shown.data.shared)));
+  return x === rect.x && y === rect.y ? undefined : { type: 'moveSprites', rect, to: y * 16 + x, version };
 }
 
 // Alt with an arrow moves one sfx or a run by a place, or by a row of the grid, as one run starting at to. Scattered sfx
@@ -418,6 +444,7 @@ function buildUi(strings: WebviewStrings): Ui {
       save();
     },
     menu: openMenu,
+    move: (rect, to, version) => operate({ type: 'moveSprites', rect, to, version }),
   });
   const map = new MapTab(strings, shell.content, {
     zoom: zoom => change(() => { state.map.zoom = zoom; }),
@@ -480,7 +507,7 @@ function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: 
       if (data.notices.graphics || !graphics) return unreadable(strings.graphicsUnreadable, data.notices.graphics, shown);
       return () => {
         ui.sprites.element.hidden = false;
-        ui.sprites.render({ memory, shared: data.shared, state: state.sprites, flag: state.flag, dpr: devicePixelRatio });
+        ui.sprites.render({ memory, shared: data.shared, state: state.sprites, flag: state.flag, dpr: devicePixelRatio, version, writable });
         if (scroll.selection) ui.sprites.scrollToSelected();
       };
     case 'map':
@@ -656,9 +683,8 @@ function showInstead(notice: NoticeView): void {
 // the host ignores a second move sent before the view shows the first.
 // The keys that the view acts on go no further: VS Code's webview page forwards every keydown that reaches the window to
 // the workbench, whatever the page did with it, where Alt+← would also go back to the last editor. Keys that the view
-// does not act on go on as they came, but Alt with an arrow, which the view takes on a sound tab while anything is
-// selected, moving it or doing nothing, so that the same key never moves a song in one press and leaves the cart view
-// in the next.
+// does not act on go on as they came, but Alt with an arrow, which the view takes on Sprites and on a sound tab while
+// anything is selected there, moving it or doing nothing (takesAltArrow).
 document.addEventListener('keydown', event => {
   if (event.defaultPrevented || !ui || !shown) return;
   const take = () => {
@@ -680,19 +706,29 @@ document.addEventListener('keydown', event => {
     if (art !== undefined && !menuOpen() && !event.repeat) selectAll();
     return;
   }
-  // On Sprites and Map the keys of the menu's items act as on a sound tab (m4 design 7.4); on Map, Space still pans.
+  const altArrowTaken = takesAltArrow(event);
+  if (menuOpen()) {
+    if (altArrowTaken) take();
+    return;
+  }
+  // On Sprites and Map the keys of the menu's items act as on a sound tab (m4 design 7.4), and on Sprites Alt with an
+  // arrow moves the selected block; on Map, Space still pans.
   if (art !== undefined) {
-    if (menuOpen()) return;
-    const shortcut = shortcutOf(event);
+    const png = shown.data.format === 'p8png';
+    const moved = art === 'sprites' && !png ? spriteMove(event, shown.version) : undefined;
+    const shortcut = moved ? undefined : shortcutOf(event);
     if (shortcut === 'copy' && getSelection()?.isCollapsed === false) return;
-    const action = shortcut && artActions(art, shown.strings, shown.data.format === 'p8png').flat().find(item => item.shortcut === shortcut);
-    if (action === undefined || !keyActs(action)) return;
+    const action = shortcut && artActions(art, shown.strings, png).flat().find(item => item.shortcut === shortcut);
+    const acts = action !== undefined && keyActs(action);
+    if (!moved && !acts && !altArrowTaken) return;
     take();
-    if (!event.repeat) action.run();
+    if (event.repeat) return;
+    if (moved) operate(moved);
+    else if (acts) action.run();
     return;
   }
   const tab = soundTab();
-  if (tab === undefined || menuOpen()) return;
+  if (tab === undefined) return;
   const onControl = event.target instanceof Element && event.target.closest('button, a, input') !== null;
   if (event.key === ' ' && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !onControl) {
     const stops = stopsNow();
@@ -707,7 +743,7 @@ document.addEventListener('keydown', event => {
   if (shortcut === 'copy' && getSelection()?.isCollapsed === false) return;
   const action = shortcut && soundActions(soundTarget(), shown.strings, png).flat().find(item => item.shortcut === shortcut);
   const acts = action !== undefined && keyActs(action);
-  if (!moved && !acts && !(altArrow(event, tab) && soundTarget() !== undefined)) return;
+  if (!moved && !acts && !altArrowTaken) return;
   take();
   if (event.repeat) return;
   if (moved) operate(moved);
@@ -736,8 +772,10 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       const { data, strings } = message;
       const memory = fromBase64(data.memory);
       // A drop names the version of the show that its drag started on, which the host ignores once the cart has another,
-      // so a show of another version ends the drag as Escape does, and the tiles show at once that it drops nothing.
+      // so a show of another version ends the drag as Escape does, and the sheet and the tiles show at once that it drops
+      // nothing.
       if (shown && shown.version !== message.version) {
+        ui.sprites.cancelDrag();
         ui.sfx.cancelDrag();
         ui.music.cancelDrag();
       }

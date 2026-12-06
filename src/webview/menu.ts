@@ -1,4 +1,4 @@
-import { clamp, element } from './dom';
+import { clamp, element, icon } from './dom';
 
 // A button that opens a menu of items: the options of the shared memory, and the songs that the Music tab's chips have no
 // room for. Opening the menu gives the focus to its checked item, or else its first, and the arrows move it from item to
@@ -87,8 +87,8 @@ export class PopupMenu {
 
 // An item of the menu of a tab: its words, the keys that do the same, which it shows at its right as VS Code's menus do,
 // and whether it can be picked now. An item that cannot is grey and keeps its place, so that the menu keeps its height
-// and its position (design 7.3).
-export interface MenuAction { label: string; keys?: string; enabled: boolean; run(): void }
+// and its position (design 7.3). An item with checked is a switch, which shows a check at its left while it is on.
+export interface MenuAction { label: string; keys?: string; enabled: boolean; checked?: boolean; run(): void }
 
 const MARGIN = 4;
 
@@ -134,6 +134,9 @@ export class ActionMenu {
     this.anchor?.setAttribute('aria-expanded', 'true');
     const nodes: HTMLElement[] = [];
     this.items = [];
+    // A menu with a switch keeps a column for its check at the left of every item, as VS Code's menus do.
+    const checks = groups.some(group => group.some(action => action.checked !== undefined));
+    this.element.classList.toggle('checks', checks);
     groups.forEach((group, g) => {
       if (g > 0) {
         const line = element('div', 'msep');
@@ -144,7 +147,9 @@ export class ActionMenu {
         const label = element('span', 'mlabel', action.label);
         label.dataset.text = action.label;
         const item = element('button', 'mitem', label, element('span', 'mkey', action.keys ?? ''));
-        item.setAttribute('role', 'menuitem');
+        if (checks) item.prepend(element('span', 'ck', ...(action.checked ? [icon('check', 14)] : [])));
+        item.setAttribute('role', action.checked === undefined ? 'menuitem' : 'menuitemcheckbox');
+        if (action.checked !== undefined) item.setAttribute('aria-checked', String(action.checked));
         item.tabIndex = -1;
         if (action.enabled) this.items.push(item);
         else item.setAttribute('aria-disabled', 'true');

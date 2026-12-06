@@ -756,6 +756,23 @@ body.vscode-reduce-motion .abtn.starting svg {
   color: inherit;
 }
 
+/* A menu with a switch, as that of the Sprites tab, keeps a column for the check at the left of every item. */
+.actions.checks .mitem {
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  gap: 0;
+  padding-left: 8px;
+}
+
+.actions.checks .mkey {
+  padding-left: 32px;
+}
+
+.actions .mitem .ck {
+  display: inline-flex;
+  grid-row: auto;
+  padding-top: 0;
+}
+
 .msep {
   height: 1px;
   margin: 4px 8px;
