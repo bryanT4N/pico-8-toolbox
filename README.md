@@ -4,7 +4,7 @@ English | [简体中文](README.zh-CN.md)
 
 PICO-8 Toolbox is a Visual Studio Code extension for PICO-8 carts and the companion of [PICO-8 Lua Language Server](https://marketplace.visualstudio.com/items?itemName=bryanT4N.pico-8-ls) (PICO-8-LS). It shows the sprites, map, sound effects, music and label of a cart, and gives a call for the selected item to copy into code, such as `spr(3, x, y)` or `music(8)`. Where the first argument of a call to `spr`, `sfx` or `music` is a literal number, it previews the sprite, sound effect, song or pattern that the number names. It reads `.p8` and `.p8.png` files itself, so viewing a cart does not need PICO-8. It calls PICO-8 to play sounds and to run, export and convert carts.
 
-Version 0.1.0 edits only the sound effects and the music of a `.p8` cart. Its sound tools copy songs and sound effects between carts, replace them and arrange them inside a cart (see [Sound tools](#sound-tools)). With PICO-8-LS 0.8.2 or later, an edit that moves sound effects or songs also changes the literal numbers in code that play them. The files of an export or a conversion are made by PICO-8, and open documents are saved before a run or an export only when the user agrees.
+Version 0.1.0 edits the sound effects, the music, the sprites with their flags, and the map of a `.p8` cart. Its sound tools copy songs and sound effects between carts, replace them and arrange them inside a cart (see [Sound tools](#sound-tools)). Its sprite and map tools copy sprites and map regions between carts, replace them and clear them (see [Sprite and map tools](#sprite-and-map-tools)). With PICO-8-LS 0.8.2 or later, an edit that moves sound effects or songs also changes the literal numbers in code that play them. The files of an export or a conversion are made by PICO-8, and open documents are saved before a run or an export only when the user agrees.
 
 PICO-8 Toolbox needs VS Code 1.90 or later. Its interface is in English, and in Simplified Chinese when that is the display language of VS Code.
 
@@ -37,7 +37,7 @@ The cart view has three parts: the header, the content and the info bar.
   The state chips and Fit keep their names as tooltips, and the flag buttons keep their own, Flag 0 to Flag 7. When the tabs do not fit their row, they leave out their icons, then take less padding, and in the narrowest views keep their counts only in their tooltips.
 - When the shown tab has nothing for its tools to act on, as with a notice, the row of tools stays empty and keeps its height.
 - Under the header, the content of the shown tab starts at the top of the content area. The sprite sheet, the label and the grids of SFX and Music are centred across the area, and the map fills it. A notice stands in the middle of the area. Pixel art is drawn without blur at any display scale. No part of the view shows a scrollbar.
-- The info bar at the bottom describes the selection in three lines (see [Info bar](#info-bar)). On the SFX and Music tabs it also shows the result of each operation of the sound tools (see [Results](#results)).
+- The info bar at the bottom describes the selection in three lines (see [Info bar](#info-bar)). On the Sprites, Map, SFX and Music tabs it also shows the result of each operation of the tools (see [Results](#results)).
 
 The header and the info bar keep one height on every tab, for every selection and result and at every width. Switching tabs or selecting an item therefore leaves the size of the content unchanged, and the height of the content depends on the height of the view alone. Each tab works in a view of 360 × 400 pixels, so a cart view can sit beside code or beside a second cart. The view keeps its tab, selections, filters, zoom and scroll position while it is hidden.
 
@@ -45,18 +45,18 @@ The header and the info bar keep one height on every tab, for every selection an
 
 The info bar has three lines of fixed height:
 
-1. The title of the selection and its call to copy. On the Sprites and Map tabs, the status item Shared memory stands at the right end of this line. On the SFX and Music tabs, the right end holds the button Play, which plays the selection (see [Listening](#listening)), and the button More Actions… (⋯), which opens the menu of the sound tools, while something is selected, while a result shows, while the view plays, or while there is sound to paste into a `.p8`. While a result can be undone, Undo stands left of Play.
+1. The title of the selection and its call to copy. The right end holds the same buttons on the Sprites, Map, SFX and Music tabs: Undo, while a result can be undone; Play, on the SFX and Music tabs, which plays the selection (see [Listening](#listening)); and More Actions… (⋯), which opens the menu of the tab. On the Sprites and Map tabs, More Actions… always shows. On the SFX and Music tabs, Play and More Actions… show while something is selected, while a result shows, while the view plays, or while there is something to paste into a `.p8`.
 2. The properties of the item itself.
 3. Its relations to other items, and the actions that apply to it.
 
-Facts on one line are separated by middle dots. No line wraps: a line too long for the view ends in an ellipsis, and pointing at it shows the whole line as a tooltip. With nothing selected, line 1 says No selection in a muted colour, and lines 2 and 3 are empty. While a tab shows a notice, all three lines are empty. On the SFX and Music tabs, the result of an operation takes the place of the three lines for a while (see [Results](#results)).
+Facts on one line are separated by middle dots. No line wraps: a line too long for the view ends in an ellipsis, and pointing at it shows the whole line as a tooltip. With nothing selected, line 1 says No selection in a muted colour, and lines 2 and 3 are empty. While a tab shows a notice, all three lines are empty. The result of an operation takes the place of the three lines for a while (see [Results](#results)).
 
 | Selection | Line 1 | Line 2 | Line 3 |
 | --- | --- | --- | --- |
 | A sprite | Sprite n, `spr(n, x, y)` | Its position on the sheet and its flags | The number of map cells that use it |
-| A block of sprites | Sprites n to m, `spr(n, x, y, w, h)` | Its position, its size in pixels and its size in sprites | Nothing |
+| A block of sprites | Sprites n to m, `spr(n, x, y, w, h)` | Its position, its size in pixels and its size in sprites | The number of map cells that use any of its sprites, or not on the map |
 | A map cell | Cell x, y, `mget(x, y)` | Its sprite and the sprite's flags | The number of cells that use the sprite and, if there are several, Highlight them |
-| An area of cells | Cells x, y to x, y, `map(cx, cy, x, y, w, h)` | Its size in cells | Nothing |
+| An area of cells | Cells x, y to x, y, `map(cx, cy, x, y, w, h)` | Its size in cells | The sprites that its cells use, as in uses 13 sprites: 1, 3, 16–18, 25–26, 32–35, 48–49, or all cells are empty |
 | A sound effect | SFX n, `sfx(n)` | Its state, its speed, its loop or length, and, where its waveform flag is set, waveform instrument for SFX 0 to 7 or waveform flag for the others | Its instruments, the patterns and channels that play it, the sound effects that use it as an instrument, and the patterns that hold it on a channel that is off |
 | Several sound effects | SFX n–m for a run, or the number of sound effects, as in 3 SFX | How many are in each state | Their instruments, the patterns that hold any of them, and the sound effects that use any of them as an instrument |
 | A song | Song at pattern n, `music(n)` | Its patterns and where playback goes after them, its channels, and each channel that is off in some of its patterns, with those patterns | Its instruments and its sound effects |
@@ -77,7 +77,7 @@ While the shared memory is Not set and no use of it is taken from the code, line
 
 A list of numbers is written once, in order and without repeats. Each run of consecutive numbers is written as a range, as in SFX 4, 11–14, 16–19. On line 3 the instruments come first: they are at most SFX 0 to 7, so a cut line loses only the end of a longer list.
 
-A fact in the colour of a link opens what it names. On line 3, each number or range of sound effects or patterns is a link to its first item. Channel numbers are plain text, and so is line 2 of a song. On line 2, the sprite of a map cell opens that sprite, except a sprite from 128 to 255 while the shared memory is set to Map or taken as the map from the code. The song of a pattern opens that song. The number of map cells that use a sprite opens the map with those cells highlighted. For a map cell, Highlight them marks every cell that uses the same sprite, and Clear highlight removes the marks. A click on the call copies it to the clipboard.
+A fact in the colour of a link opens what it names. On line 3, each number or range of sound effects or patterns is a link to its first item. Channel numbers are plain text, and so is line 2 of a song. On line 2, the sprite of a map cell opens that sprite, except a sprite from 128 to 255 while the shared memory is set to Map or taken as the map from the code. The song of a pattern opens that song. The number of map cells that use a sprite, or any sprite of a block, opens the map with those cells highlighted. Each number or range of the sprites that an area of cells uses opens the Sprites tab with those sprites selected. For a map cell, Highlight them marks every cell that uses the same sprite, and Clear highlight removes the marks. A click on the call copies it to the clipboard.
 
 ### Sprites
 
@@ -87,7 +87,7 @@ The Sprites tab shows the sprite sheet with the column numbers 0 to F above it a
 - Grid: lines between the sprites.
 - Zoom: Zoom out, the zoom as a percentage, Zoom in, and Fit. Fit shows the whole sheet at the largest whole zoom that fits. Past Fit, the sheet scrolls with the wheel or the trackpad.
 
-Pointing at a sprite shows its number. A click selects a sprite, and a drag selects a block. The arrow keys move the selection, Shift with an arrow key resizes it, and Escape clears it. A dashed line marks where sprites 128 to 255 begin, the part of the sheet that shares memory with the map (see [Shared memory](#shared-memory)).
+Pointing at a sprite shows its number. A click selects a sprite, and a drag selects a block. Shift with a click selects the block from where the selection started to the sprite clicked. Ctrl+A (⌘A on macOS), or Select All in the menu of the tab, selects every sprite that can be selected. The arrow keys move the selection, Shift with an arrow key resizes it, and Escape clears it. A dashed line marks where sprites 128 to 255 begin, the part of the sheet that shares memory with the map (see [Shared memory](#shared-memory)).
 
 ### Map
 
@@ -97,7 +97,7 @@ The Map tab draws the map with its sprites, between rulers that number the colum
 - A drag with the middle button, or with the left button while Space is held, pans the map.
 - The minimap at the bottom right shows the whole map and frames the part in view. A click or a drag on the minimap moves the view there.
 
-Pointing at a cell shows its column, its row and its sprite. A click selects a cell and a drag selects an area; the arrow keys, Shift and Escape work as on Sprites. When the map shows rows 0 to 31, a band under row 31 says how to show rows 32 to 63.
+Pointing at a cell shows its column, its row and its sprite. A click selects a cell and a drag selects an area; Shift with a click, the arrow keys, Shift with an arrow key and Escape work as on Sprites, and Select All takes the whole map as shown. When the map shows rows 0 to 31, a band under row 31 says Rows 32–63 hidden. Under these words it has a link in the words of the menu, such as Shared Memory: Not set, which opens the options of the shared memory.
 
 ### SFX
 
@@ -121,9 +121,9 @@ The Label tab shows the label of a `.p8`, from its `__label__` section, or the w
 
 ### Shared memory
 
-Sprites 128 to 255 and map rows 32 to 63 are the same memory, and a cart may use it for either. The cart does not record which, and PICO-8 Toolbox does not guess it from the data. The status item Shared memory sits at the right end of line 1 of the info bar on the Sprites and Map tabs. It opens a menu that sets this for each cart: Not set, Sprites or Map. When line 1 has no room for the title, the call and the whole item, the item takes a short form that shows only the setting, or the use taken from the code with a code icon, and its arrow. Its tooltip gives the whole status.
+Sprites 128 to 255 and map rows 32 to 63 are the same memory, and a cart may use it for either. The cart does not record which, and PICO-8 Toolbox does not guess it from the data. The menu of the Sprites and Map tabs has an item for it under a separator, which names the setting, as in Shared Memory: Not set. The item opens the options that set this for each cart: Not set, Sprites or Map. The link under row 31 of the map opens the same options.
 
-With PICO-8-LS 0.8.2 or later, while the setting is Not set, PICO-8 Toolbox takes the use from the code of a `.p8` cart. A call counts only when PICO-8-LS finds that it surely reaches PICO-8's own function, and only with a literal number, rounded down, in the argument that says where. A sprite from 128 to 255 in `spr`, `fget` or `fset` shows sprites, and so does the sheet y of `sspr`, its second argument, from 64 to 127. A row from 32 to 63, the second argument of `map`, `mget` or `mset`, shows the map, unless the first argument of `mget` or `mset`, the column, is a literal number off the map, outside 0 to 127 once rounded down. When the code shows one use alone, the view takes it: the status item then reads Shared memory: map (from code), for example, or map with a code icon in the short form, and Not set in the menu says From code: map. PICO-8 Toolbox reads the code again when the view opens, when the cart changes and when a file that the cart includes is saved. While the code has a syntax error, the last use taken stays. Code that shows both uses or neither leaves Not set. So does a `.p8.png` cart, whose code PICO-8-LS does not read, and so does VS Code without PICO-8-LS 0.8.2 or later. A setting chosen in the menu wins over the code.
+With PICO-8-LS 0.8.2 or later, while the setting is Not set, PICO-8 Toolbox takes the use from the code of a `.p8` cart. A call counts only when PICO-8-LS finds that it surely reaches PICO-8's own function, and only by arguments that are literal numbers, rounded down. A call shows sprites when the sprites it uses (see [Sprites in code](#sprites-in-code)) include one from 128 to 255, as `spr(112, x, y, 1, 2)` does, which draws sprites 112 and 128. An `sspr` whose rectangle is not known shows sprites by its sheet y alone, its second argument, from 64 to 127. A row from 32 to 63, the second argument of `map`, `mget` or `mset`, shows the map, unless the first argument of `mget` or `mset`, the column, is a literal number off the map, outside 0 to 127 once rounded down. A `map` from a row of 0 to 31 shows the map as well when its height, its sixth argument, takes it to row 32 or past it. When the code shows one use alone, the view takes it: the item of the menu then reads Shared Memory: Map (from code), for example, and Not set in its options says From code: map. PICO-8 Toolbox reads the code again when the view opens, when the cart changes and when a file that the cart includes is saved. While the code has a syntax error, the last use taken stays. Code that shows both uses or neither leaves Not set. So does a `.p8.png` cart, whose code PICO-8-LS does not read, and so does VS Code without PICO-8-LS 0.8.2 or later. A setting chosen in the menu wins over the code.
 
 - With Map, or with Not set and the map taken from the code, the Map tab shows 64 rows. Sprites 128 to 255 are hatched, cannot be selected and are not counted on the Sprites tab.
 - Otherwise the Map tab shows rows 0 to 31. With Not set and no use taken from the code, line 3 of a sprite from 128 to 255 names the map rows that share its memory.
@@ -166,7 +166,7 @@ The operations act on the selection (see [SFX](#sfx) and [Music](#music)), where
 | Move Earlier, Move Later | Music | Alt+←, Alt+→ | ⌥←, ⌥→ |
 | Delete Song | Music | Delete | ⌘⌫ |
 
-Paste names what it would place and the cart it came from, as in Paste: Song at pattern 0 (coin-cave.p8). The keys act from anywhere in the view, a tab or the info bar included, except while a menu is open. Space is the exception on a focused button or link, which it presses as it does everywhere else, so that the tabs and the chips can still be pressed from the keyboard. The view keeps the keys of the items that apply, so VS Code does not also act on them. While something is selected, it also keeps Alt with an arrow key on the SFX tab, and Alt+← and Alt+→ on the Music tab, doing nothing where no move applies, so that these keys never run VS Code's Go Back or Go Forward from a selection there. Other keys, and those of other grey items, reach VS Code as usual. Escape closes a result, and pressed again clears the selection.
+Paste names what it would place and the cart it came from, as in Paste: Song at pattern 0 (coin-cave.p8). The keys act from anywhere in the view, a tab or the info bar included, except while a menu is open. Space is the exception on a focused button or link, which it presses as it does everywhere else, so that the tabs and the chips can still be pressed from the keyboard. The view keeps the keys of the items that apply, so VS Code does not also act on them. It keeps the keys of Paste and Replace whenever there is a copy to paste, also while the item is grey; line 1 then says what to select first (see [Replace](#replace)). While something is selected, it also keeps Alt with an arrow key on the SFX tab, and Alt+← and Alt+→ on the Music tab, doing nothing where no move applies, so that these keys never run VS Code's Go Back or Go Forward from a selection there. Other keys, and those of other grey items, reach VS Code as usual. Escape closes a result, and pressed again clears the selection.
 
 ### Copy and paste
 
@@ -178,7 +178,7 @@ To move sound between two carts, open their cart views side by side, for example
 
 The result of a copy names what it carries, as in Copied the song at pattern 0 on line 1 and 4 patterns and 4 SFX, with instrument SFX 6 on line 2. Copy also writes one line to the system clipboard, such as `PICO-8 Toolbox: song at pattern 0 from coin-cave.p8`. Paste works only while the clipboard still holds that line: after anything else is copied, in VS Code or in another program, there is nothing to paste. The copy itself lives in the VS Code window where it was made: in another window Paste is grey, and Copy to Another Cart… reaches any cart through Browse….
 
-Paste takes songs or sound effects on either tab, with or without a selection, then shows the tab of what it placed, with that selected. Line 1 of its result says what was pasted, with the call of one song or one sound effect, as in Pasted the song `music(16)`. Line 2 lists what it added and the identical sound effects that it used in place of copies, as in added patterns 16–19, SFX 20–23 · reused instrument: SFX 6. Line 3 says same numbers as in the source cart, or lists the numbers that changed, as in renumbered: patterns 0–3 → 16–19 · SFX 8–11 → 20–23.
+Paste takes songs or sound effects on any of the Sprites, Map, SFX and Music tabs, with or without a selection, then shows the tab of what it placed, with that selected. Line 1 of its result says what was pasted, with the call of one song or one sound effect, as in Pasted the song `music(16)`. Line 2 lists what it added and the identical sound effects that it used in place of copies, as in added patterns 16–19, SFX 20–23 · reused instrument: SFX 6. Line 3 says same numbers as in the source cart, or lists the numbers that changed, as in renumbered: patterns 0–3 → 16–19 · SFX 8–11 → 20–23.
 
 Copy to Another Cart… pastes into another cart, whose view need not be open. It lists the `.p8` files of the workspace, those viewed most recently in the cart view first and the rest by path, then Browse…. The cart view of the cart chosen opens beside this one, and the paste and its result happen there. The system clipboard is left as it was.
 
@@ -210,7 +210,7 @@ Paste and Replace puts the copy in place of the selection, so that whatever play
 - Sound effects: the copied sound effects overwrite the selected ones, in order, when the selection counts as many; otherwise they overwrite the numbers from the lowest selected one on. Past SFX 63 the replace is refused. The instruments they need are placed as a paste places them. Line 2 names what now sounds different: the songs that play the overwritten sound effects, the sound effects that play one of them as an instrument, and the places in code that play either, as in affected: the song at pattern 0, SFX 21 · 2 places in code.
 - A song: select one song, or a pattern of it, and replace it with a copy of one song. The new song starts at the first pattern of the old one, so `music(n)` in code needs no change, and the patterns of the old song become empty. The sound effects and instruments that only the old song used are cleared, as in cleared SFX 14, no longer used, and the new song's sound effects take their numbers first, so that it usually keeps the old numbers. This needs PICO-8-LS 0.8.2 or later to have read all of the code, since a call could still play them; otherwise they stay, and line 3 names them, as in kept SFX 9 (code not checked). A new song longer than the old one needs free patterns after it, and otherwise line 1 says how many more it needs.
 
-A copy of songs replaces only a song, and a copy of sound effects only sound effects; otherwise line 1 says what to select, as in To replace a song, select it on the Music tab first.
+A copy of songs replaces only a song, and a copy of sound effects only sound effects; otherwise line 1 says what to select, as in To replace a song, select it on the Music tab first. With nothing selected, or with several songs selected, Paste and Replace is grey, and its keys still answer on line 1.
 
 ### Arranging inside a cart
 
@@ -227,7 +227,7 @@ A move changes the sound effect numbers in every pattern, on channels on and off
 
 With PICO-8-LS 0.8.2 or later, an edit that moves sound effects or songs also changes the numbers in code that play them. It changes the first argument of each call to `sfx` or `music`, in the cart and in the files it includes, where that argument is a literal number and the sound effect or pattern it reaches has moved, whether or not PICO-8-LS is sure that the call reaches PICO-8's own function. The new number is written in decimal. A number reaches a sound effect or a pattern as PICO-8 plays it: rounded down, then for `sfx`, -1 and -2 reach none, -3 and below reach 0, and 64 and above reach 63; for `music`, -1 reaches none, -2 and below reach 0, and 64 and above reach 63. So `sfx(-5)` plays SFX 0, and becomes `sfx(5)` when SFX 0 moves to 5. A paste and a replace change no code, except where the button of a refused paste moves sound effects first.
 
-Before an edit that changes code, a dialog asks first where PICO-8-LS could not read all of the code, as after a syntax error, since the calls it could not read do not change. A second dialog asks where a file to change is also included by other carts. Either can cancel the edit, and then nothing changes. The result links to the places in code that changed, as in 2 places in code, which opens a list of them. Line 3 names what was not checked: calls whose argument is not a literal number, as in Not checked: 1 call without a number, and code that PICO-8-LS could not read. When PICO-8-LS has not read the latest text of a file within a second, the operation is not done.
+Before an edit that changes code, a dialog asks first where PICO-8-LS could not read all of the code, as after a syntax error, since the calls it could not read do not change. A second dialog asks where a file to change is also included by other carts. Either can cancel the edit, and then nothing changes. The result links to the places in code that changed, as in 2 places in code, which opens a list of them. Line 3 names what was not checked: calls whose argument is not a literal number, as in Not checked: 1 call with an argument that is not a number, and code that PICO-8-LS could not read. When PICO-8-LS has not read the latest text of a file within a second, the operation is not done.
 
 Without PICO-8-LS 0.8.2 or later, or when it gives no answer, every operation works without changing code, and line 3 says numbers in code not checked, with the link Install PICO-8-LS where VS Code does not have it. No literal is then known, so a paste can take a number that code plays.
 
@@ -274,6 +274,136 @@ In a cart of version 10 or older, or without a version, PICO-8 takes the slide o
 ### Not in this version
 
 - Dragging between two cart views. Copy and paste take its place.
+
+## Sprite and map tools
+
+The Sprites and Map tabs copy sprites and map regions from one cart and paste them into another, or into the same cart, replace sprites or a map region with a copy, and clear them. A sprite always travels with its flags, and a map region with the sprites that its cells use. A `.p8.png` cannot be written, so its cart view only copies.
+
+The operations act on the selection (see [Sprites](#sprites) and [Map](#map)). More Actions… (⋯) at the right end of line 1 of the info bar, or a right-click on the sheet or the map, opens the menu of the tab; a right-click outside the selection selects that sprite or cell first. The menu shows the keys of each item and greys the items that cannot apply now.
+
+| Item | Keys | Keys on macOS |
+| --- | --- | --- |
+| Copy | Ctrl+C | ⌘C |
+| Paste | Ctrl+V | ⌘V |
+| Paste and Replace | Ctrl+Shift+V | ⇧⌘V |
+| Copy to Another Cart… | | |
+| Select All | Ctrl+A | ⌘A |
+| Clear | Delete | ⌘⌫ |
+| Shared Memory | | |
+
+Paste names what it would place and the cart it came from, as in Paste: 4 sprites (coin-cave.p8) or Paste: 16 × 16 map cells (coin-cave.p8). The last item stands under a separator. It names the setting of the shared memory, as in Shared Memory: Not set, and opens its options (see [Shared memory](#shared-memory)). The keys act from anywhere in the view, as those of the sound tools do (see [Sound tools](#sound-tools)). On the Map tab, Space still pans the map.
+
+### Copying sprites and map regions
+
+To move sprites or a map region between two carts, open their cart views side by side, for example with Split Editor. Copy takes the selection as it is at that moment, so that a later change of the source does not change what is pasted:
+
+- of sprites, the pixels and the flags of each selected sprite that is not empty, with its place on the sheet. The empty sprites of the selected rectangle are no part of the copy, so a rectangle can frame a group of any shape;
+- of a map region, the value of each cell, with the pixels and the flags of every sprite that those values name. Sprite 0 is excepted, since a cell of 0 is empty. While the region is selected, line 3 of the info bar lists these sprites, as in uses 13 sprites: 1, 3, 16–18, 25–26, 32–35, 48–49.
+
+The result of a copy names what it carries: Copied 4 sprites on line 1 and pixels and flags of sprites 32–33, 48–49 on line 2, or Copied the map region and 16 × 16 cells, with the 13 sprites they use. Copy also writes one line to the system clipboard, such as `PICO-8 Toolbox: 16 x 16 map cells at 4,6 from coin-cave.p8`, and Paste works only while the clipboard still holds that line, as for sound (see [Copy and paste](#copy-and-paste)). The window keeps one copy, of sound or of sprites or of a map region. Paste on any of the four tabs pastes it, then shows the tab of what it placed.
+
+Nothing is copied where the selected sprites or the selected cells are all empty. Nothing is copied either where the cart uses sprites 128 to 255 as map rows and a selected cell holds a value from 128 to 255, which names no sprite there.
+
+Copy to Another Cart… works as on the SFX and Music tabs: the cart view of the cart chosen opens beside this one, and the paste and its result happen there, as with nothing selected.
+
+### How a paste places sprites
+
+A pasted group of sprites keeps its size, its shape and its arrangement. A thing of 16 × 16 pixels is four sprites that `spr(n, x, y, 2, 2)` draws as one rectangle of the sheet, so the group moves as a whole: each sprite keeps its distance in columns and rows from the others. The numbers stay the same where they can. Paste takes the first of these that applies:
+
+1. The selected place. When Paste is asked on the Sprites tab and the top left of the selection is a free sprite, the group goes there. Where it does not fit there, nothing is pasted, and line 1 says why: No room: no free place of 2 × 2 from sprite 100, with the sprites there that are taken on line 2, or Can't paste: 2 × 2 sprites from sprite 47 reach past the sprite sheet. A selected sprite with content is no place, and neither is a selection on another tab.
+2. An identical group that the target holds already: the same arrangement with the same pixels and flags, at the same numbers or else at the lowest. Nothing is written. Line 1 says Already here with the call of that group, and line 2 says sprites 34–35, 50–51 are the same as the copy; nothing changed.
+3. Its own numbers, where the group fits there.
+4. The lowest place where it fits, counted from sprite 0 by the top left of its rectangle. Every number then changes by the same amount.
+
+A group fits a place when its whole rectangle lies inside the sheet of 16 × 16 sprites and each of its sprites lands on a free sprite, or on a sprite that is identical already and is left as it is. The arrangement is counted in the columns and rows of the sheet, not in numbers. Nothing lies to the right of column F, so a group never wraps onto the next row, and a group of 2 × 2 cannot start in column F.
+
+A sprite is free when it is empty, with no flags and only pixels of colour 0, is not sprite 0, is the value of no map cell, and is used by no call in code (see [Sprites in code](#sprites-in-code)). In the cart that the copy came from, a paste makes a second copy, so an identical group is not looked for there.
+
+Line 1 of the result gives the call of the pasted group, as in Pasted `spr(34, x, y, 2, 2)`. Line 2 lists the sprites added, as in added sprites 34–35, 50–51. Line 3 says same numbers as in the source cart, or gives the change, as in renumbered: sprite 32 → 34 (each number plus 2). The view shows the Sprites tab with the pasted sprites selected. A paste changes no map cell and no code, since it writes only free sprites, which nothing names.
+
+### How a paste places a map region
+
+A region goes to the top left of the selection when Paste is asked on the Map tab with a selection, and otherwise to the cells it came from. Where a region belongs is a matter of the level, so Paste does not look for empty cells elsewhere. The view then shows the Map tab, moves to the region and selects it.
+
+The sprites that the region uses come with it:
+
+- A value whose sprite the target holds already, identical, at the same number keeps its number, and nothing is written for it.
+- The other sprites are placed as one group that keeps its arrangement on the sheet, as a paste of sprites places it: on an identical group elsewhere, else at their own numbers, else at the lowest place where the group fits, counted from sprite 1. A thing drawn from several sprites therefore stays whole, whatever its shape.
+- Where numbers change, the pasted cells are written with the new ones.
+
+Different values always get different numbers, also where two sprites of the source are identical, since the code of the source may tell them apart by number. A cell of 0 stays 0, which `map()` does not draw, and no sprite of a region is put on number 0. An empty sprite that cells name keeps its number where the sprite of that number in the target is empty too, and otherwise takes a free sprite of its own.
+
+Line 1 of the result gives the call of the region, as in Pasted `map(16, 0, x, y, 16, 16)`. Line 2 lists the sprites added and the identical sprites used in place of copies, as in added sprites 3, 25, 32–35, 48–49 · reused sprites 1, 16–18, 26. Line 3 says same numbers as in the source cart, or gives the change, as in renumbered: sprite 3 → 35 (each number plus 32). Each group of numbers on line 2 is a link that selects it on the Sprites tab.
+
+### When a paste asks first
+
+A paste that cannot go on as asked changes nothing. Line 1 of the result says why, line 2 gives the numbers involved, and line 3 holds a button where the paste can go on in another way. One thing is asked at a time: the button agrees to it, and the next comes up only where it applies. They come in this order:
+
+1. Can't paste: past the edge of the map. Line 2 names the column or the row, as in 16 × 16 cells from cell 120, 0 reach past column 127. There is no button.
+2. Can't paste: the target cells have content. Line 2 counts them, as in 66 of cells 4, 6 to 19, 21 are not empty, and Replace These Cells goes on as a replace (see [Replacing sprites and map regions](#replacing-sprites-and-map-regions)).
+3. No place keeps the arrangement.
+   - For a group of sprites, line 1 says No room: no free place of 2 × 2. Line 2 gives the free sprites and the largest free place, as in 16 free sprites · the largest free place is 2 × 1, at sprite 100, and a click selects that place. Place One by One puts each sprite on the lowest free sprite. The arrangement is then given up: line 1 says Pasted 4 sprites, with no call, and line 3 lists every new number, as in renumbered: sprite 32 → 9 · 33 → 20 · 48 → 37 · 49 → 54.
+   - For the sprites of a region, line 1 says Can't paste: the sprites it uses cannot keep their arrangement, and line 2 says 13 sprites to place, free: 16. Place the Sprites One by One then gives each sprite an identical sprite elsewhere, else its own number where that is free, else the lowest free sprite.
+   - The button is there only when the free sprites are enough.
+4. Can't paste: the use of the shared memory is not set (see [Two uses of the shared memory](#two-uses-of-the-shared-memory)).
+
+### Replacing sprites and map regions
+
+Paste and Replace puts the copy over the selection of the tab that the copy belongs to, from its top left; the size of the selection does not matter. It asks nothing first: the result says what changed, and Undo reverts it. Without a selection there, line 1 says To replace sprites, select the place on the Sprites tab first, or To replace map cells, select the place on the Map tab first. While the tab shown has no selection, Paste and Replace is grey, and its keys still answer on line 1.
+
+- Sprites: the rectangle of the target becomes the copied rectangle, with its pixels and flags, and an empty sprite of the copy empties the sprite under it. The map cells and the calls that name these numbers then show the new sprites, with no change of their own. Only the sprites that differ are written. Line 1 says Replaced with the call. Line 2 names the sprites emptied, then the others changed, as in cleared sprites 13–15 · changed sprites 32–33, 48–49, and then how many sprites changed their flags. Line 3 names what now looks different, as in affected: 8 map cells · 2 places in code, where the places in code open a list of the calls. A replace that would change nothing says Already here, as a paste does. To make the sheet of one cart the same as that of another, copy the whole sheet with Select All and replace at sprite 0.
+- A map region: every cell of the region is overwritten, also by the cells of 0 of the copy. The sprites it uses come with it as in a paste, and may ask to be placed one by one. Line 3 adds how many cells with content were overwritten, as in same numbers as in the source cart · over 66 cells that had content. The sprites that the overwritten cells used stay as they are, since code may still draw them.
+
+A replace is refused where the rectangle of sprites would reach past the sheet, where the region would reach past the map, and where the cart uses sprites 128 to 255 as map rows and the replace would change a sprite there.
+
+### Clearing sprites and map regions
+
+Clear empties the selection of a `.p8`.
+
+- Sprites: the pixels and the flags of the selected sprites become 0. Where map cells or calls in code still use some of them, a dialog asks first and counts those uses, as in Sprites 32–33 are still in use. Clear them? with 3 map cells · 1 place in code. Line 2 of the result names the sprites cleared, and line 3 what the clear affected.
+- A map region: the selected cells become 0. No dialog asks, since the map shows what happened and Undo reverts it. Line 2 says how many cells had content, as in 16 × 16 cells, 66 of them had content.
+
+A selection with nothing to clear is left as it is, with no result.
+
+### Two uses of the shared memory
+
+Sprites 128 to 255 and map rows 32 to 63 are the same memory (see [Shared memory](#shared-memory)). With the setting Sprites, or the sprites use taken from the code, the tools treat sprites 128 to 255 as any others, and the map has rows 0 to 31. With Map, or the map use taken from the code, the map has 64 rows. Sprites 128 to 255 are then no free sprites, no identical sprite is looked for among them and no number is kept there, and a replace or a clear that would change one of them is refused, as in Can't replace: this cart uses sprites 128–255 as map rows.
+
+While the setting is Not set and the code shows no use, the view shows this memory as sprites, and a copy reads it so. An operation that changes the cart is worked out under both uses. Where both give the same cart and the same result, it is done and the setting stays Not set. That is the usual case: the two uses differ only where this memory holds something, or where the operation reaches sprites 128 to 255 or rows 32 to 63. Otherwise nothing changes. Line 1 says Can't paste: the use of the shared memory is not set, line 2 says where the two uses differ, and line 3 has a button for each use under which the operation completes with no further question:
+
+| Line 2 | Buttons |
+| --- | --- |
+| no room in sprites 1–127; the sprites would go into sprites 128–255, in the shared memory | Use as Sprites and Paste |
+| sprites 128–255 are in the shared memory, where the selected place lies there or a replace would change sprites there | Use as Sprites and Paste |
+| rows 32–35 are in the shared memory, where a region reaches below row 31 | Use as Map and Paste |
+| the two uses give different results | Use as Sprites and Paste, Use as Map and Paste |
+
+A button saves the setting and then does the operation, and line 2 of the result begins with shared memory set to Sprites or shared memory set to Map. Undo reverts the cart and leaves the setting, which the menu can change. A replace and a clear have these buttons in their own words, such as Use as Sprites and Replace.
+
+### Sprites in code
+
+A paste, a replace and a clear change no code. With PICO-8-LS 0.8.2 or later, the tools read the calls in the cart and in the files it includes to know which sprites the code uses. A sprite that a call uses is not free, so a paste never takes it, and a replace or a clear names the calls that use the sprites it changed.
+
+- `spr(n, x, y, w, h)` uses the sprites under the rectangle that it draws: from the top left of sprite n, `flr(w * 8)` pixels wide and `flr(h * 8)` pixels high, cut at the edge of the sheet. Without w and h it uses sprite n.
+- `sspr(sx, sy, sw, sh, …)` uses the sprites under its rectangle of pixels.
+- `fget(n)` and `fset(n)` use sprite n, and `mset(x, y, v)` uses the sprite of its value, unless that is 0.
+
+These arguments count only as literal numbers, rounded down. A call counts whether or not PICO-8-LS is sure that it reaches PICO-8's own function. A `spr` whose sprite is a literal number while its width or its height is not counts for that sprite alone.
+
+Where a call has an argument that is not a literal number, line 3 of the result counts it, as in Not checked: 1 call with an argument that is not a number. Line 3 also says when PICO-8-LS could not read all of the code. Without PICO-8-LS 0.8.2 or later, or when it gives no answer, the tools work all the same, and line 3 says numbers in code not checked, with the link Install PICO-8-LS where VS Code does not have it. No call is then known, so a paste can take a sprite that code draws. Code can also use a sprite number in ways that are never checked, as when it compares the result of `mget` with a number or works a sprite number out in a variable.
+
+### Writing sprites and the map
+
+Each operation makes one edit of the open document of the cart, which Undo reverts, as the sound tools do (see [Writing and Undo](#writing-and-undo)). The edit replaces only the rows of `__gfx__`, `__gff__` and `__map__` that change, and leaves every other line as it was. A row that the cart leaves out is written with the values that PICO-8 reads for it, and a missing section goes where PICO-8 puts it. Map rows 32 to 63 are written in rows 64 to 127 of `__gfx__`, where PICO-8 keeps them. `__label__` is never changed. The notification that asks to load the cart again in PICO-8 comes after the first edit, as described there.
+
+While a line of `__gfx__`, `__gff__` or `__map__` cannot be read (see [Lines that cannot be read](#lines-that-cannot-be-read)), the Sprites and Map tabs show a notice and have nothing to select. A paste into such a cart changes nothing, and line 1 says Can't paste: the sprite and map data of this cart cannot be read.
+
+### What these tools do not do
+
+- Drawing pixels, editing single cells and setting flags. PICO-8's own editors do these.
+- Dragging between two cart views. Copy and paste take its place.
+- Moving a map region inside a cart. A copy pasted into the same cart gives a second region.
+- PICO-8's own clipboard format, and sprites from image files.
 
 ## Previews in code
 
