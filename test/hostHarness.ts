@@ -4,7 +4,8 @@ import * as assert from 'assert';
 import type * as vscode from 'vscode';
 import type { SectionName } from '../src/cart/cart';
 import { readP8 } from '../src/cart/p8';
-import type { Call, CartCode, Incomplete } from '../src/code/ls';
+import type { Call, CallName, CartCode, Incomplete } from '../src/code/ls';
+import { CartClipboard } from '../src/view/cartClipboard';
 import { CartSource, CartViewDeps, showCartView } from '../src/view/cartView';
 import { partText } from '../src/view/describe';
 import { CartPanels } from '../src/view/panels';
@@ -13,7 +14,6 @@ import { loadP8 } from '../src/view/providers';
 import { RecentCarts } from '../src/view/recent';
 import { ReloadNotice } from '../src/view/reloadNotice';
 import { SharedRegionStore } from '../src/view/sharedRegion';
-import { SoundClipboard } from '../src/view/soundClipboard';
 import { resultStrings } from '../src/view/strings';
 import { delay, FakePlayer } from './helpers';
 
@@ -26,6 +26,22 @@ const en = resultStrings();
 export function positionIn(text: string, offset: number): { line: number; character: number } {
   const before = text.slice(0, offset).split(/\r\n|\r|\n/);
   return { line: before.length - 1, character: before[before.length - 1].length };
+}
+
+// The calls of these names in the text of file, as PICO-8-LS gives them: each argument with its range, and with its value
+// where it is a whole number written in digits.
+export function callsIn(file: StubUri, text: string, names: readonly CallName[]): Call[] {
+  return [...text.matchAll(new RegExp(`\\b(${names.join('|')})\\(([^()]*)\\)`, 'g'))].map(m => {
+    const at = m.index!, name = m[1] as CallName;
+    let from = at + name.length + 1;
+    const args = m[2].split(',').map(written => {
+      const start = from + written.length - written.trimStart().length, end = from + written.trimEnd().length;
+      from += written.length + 1;
+      const range = { start: positionIn(text, start), end: positionIn(text, end) };
+      return /^\d+$/.test(written.trim()) ? { range, value: Number(written) } : { range };
+    });
+    return { name, file: file.toString(), range: { start: positionIn(text, at), end: positionIn(text, at + m[0].length) }, certain: true, args };
+  });
 }
 
 // The row lines of the sections of a text that names gives.
@@ -52,6 +68,9 @@ export function answer(files: StubUri[], calls: Call[], options: { incomplete?: 
     calls,
   };
 }
+
+// The notice after the first write of a window.
+export const NOTICE = 'If this cart is open in PICO-8, load it there again. Saving it from PICO-8 would overwrite this change.';
 
 export const results = (posted: HostMessage[]) => posted.flatMap(m => (m.type === 'result' ? [m.result] : []));
 export const lastResult = (posted: HostMessage[]) => results(posted).at(-1);
@@ -96,7 +115,7 @@ export function world() {
     shared: new SharedRegionStore(memento().state),
     recent: new RecentCarts(),
     actions: { run: async () => undefined, locate: async () => undefined },
-    clipboard: new SoundClipboard(),
+    clipboard: new CartClipboard(),
     notice: new ReloadNotice(state),
     player: new FakePlayer(),
     log: { error: (...args: unknown[]) => { logged.push(args); } },

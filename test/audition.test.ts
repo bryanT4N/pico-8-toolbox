@@ -7,6 +7,7 @@ import { sfxBase } from '../src/cart/memory';
 import { readP8 } from '../src/cart/p8';
 import { Pico8Actions } from '../src/pico8/actions';
 import type { PlayerFailure } from '../src/pico8/player';
+import { CartClipboard } from '../src/view/cartClipboard';
 import { CartSource, CartViewDeps, LoadedCart, showCartView } from '../src/view/cartView';
 import { CartPanels } from '../src/view/panels';
 import type { HostMessage, Playback, SoundTarget, ViewMessage } from '../src/view/protocol';
@@ -14,7 +15,6 @@ import { loadP8 } from '../src/view/providers';
 import { RecentCarts } from '../src/view/recent';
 import { ReloadNotice } from '../src/view/reloadNotice';
 import { SharedRegionStore } from '../src/view/sharedRegion';
-import { SoundClipboard } from '../src/view/soundClipboard';
 import { cartText, FakePlayer, hex, musicRows, sfxLine, sfxRows, until } from './helpers';
 
 const SETTING = 'pico-8-toolbox.pico8Path';
@@ -67,7 +67,7 @@ function world() {
     shared: new SharedRegionStore(memento().state),
     recent: new RecentCarts(),
     actions: new Pico8Actions({ isFile: file => file === PICO8 }),
-    clipboard: new SoundClipboard(),
+    clipboard: new CartClipboard(),
     notice: new ReloadNotice(memento().state),
     player,
     log: { error: (...args: unknown[]) => { logged.push(args); } },

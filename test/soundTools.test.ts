@@ -3,15 +3,15 @@ import { disk, host, installLs, memento, Range, StubUri, stubUri } from './vscod
 import * as assert from 'assert';
 import * as vscode from 'vscode';
 import { readP8 } from '../src/cart/p8';
-import type { Call, Incomplete } from '../src/code/ls';
+import type { Incomplete } from '../src/code/ls';
 import type { CartViewDeps } from '../src/view/cartView';
 import type { SoundTarget, ViewMessage } from '../src/view/protocol';
 import { makeClip } from '../src/sound/paste';
 import { ReloadNotice } from '../src/view/reloadNotice';
 import { cartText, delay, lsApi, musicRows, sfxLine, sfxRows } from './helpers';
 import {
-  A, answer, B, C, clipboards, D, flush, hostHooks, lastResult, LIB, lines, logged, MAIN, open, positionIn, results, rowLines, textOf, undoables,
-  View, waitFor, world,
+  A, answer, B, C, callsIn, clipboards, D, flush, hostHooks, lastResult, LIB, lines, logged, MAIN, NOTICE, open, results, rowLines, textOf,
+  undoables, View, waitFor, world,
 } from './hostHarness';
 
 const span = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, i) => first + i);
@@ -56,14 +56,8 @@ const SWAP_SOUND: [Record<number, string>, Record<number, string>] = [
 
 const SONG_0: SoundTarget = { tab: 'music', selection: { kind: 'song', song: 0 } };
 
-// The sfx and music calls of the text of file with a number as argument 0, as PICO-8-LS gives them.
-function literalCalls(file: StubUri, text: string): Call[] {
-  return [...text.matchAll(/\b(sfx|music)\((\d+)\)/g)].map(m => {
-    const at = m.index!, name = m[1] as 'sfx' | 'music';
-    const arg = { start: positionIn(text, at + name.length + 1), end: positionIn(text, at + m[0].length - 1) };
-    return { name, file: file.toString(), range: { start: positionIn(text, at), end: positionIn(text, at + m[0].length) }, certain: true, args: [{ range: arg, value: Number(m[2]) }] };
-  });
-}
+// The sfx and music calls of the text of file, as PICO-8-LS gives them.
+const literalCalls = (file: StubUri, text: string) => callsIn(file, text, ['sfx', 'music']);
 
 // Copies the song at pattern 0 of the source in a view of its own.
 async function copySong(deps: CartViewDeps): Promise<View> {
@@ -302,8 +296,6 @@ describe('the sound tools in the host', () => {
     await d.act({ type: 'undo', id: moved.id });
     assert.equal(textOf(LIB), 'sfx(4)\n-- more\n');
   });
-
-  const NOTICE = 'If this cart is open in PICO-8, load it there again. Saving it from PICO-8 would overwrite this change.';
 
   it('shows the reload notice once per window, after its first write', async () => {
     const { deps, stored } = world();
@@ -816,7 +808,7 @@ describe('the sound tools in the host', () => {
     const refused = lastResult(b.posted)!;
     assert.deepStrictEqual([lines(refused), refused.outcome, refused.tab], [['Can\'t change the cart: an unexpected error occurred', '', ''], 'refused', 'sfx']);
     assert.deepStrictEqual([logged.map(args => args.map(String)), host.workspaceEdits.length, b.document.getText()],
-      [[['A sound operation failed:', 'Error: no dialog']], 0, text]);
+      [[['An operation failed:', 'Error: no dialog']], 0, text]);
     logged.length = 0;
   });
 
@@ -841,7 +833,7 @@ describe('the sound tools in the host', () => {
     const refused = lastResult(b.posted)!;
     assert.deepStrictEqual([lines(refused), refused.outcome, refused.tab], [['Can\'t change the cart: an unexpected error occurred', '', ''], 'refused', 'music']);
     assert.deepStrictEqual([logged.map(args => args.map(String)), host.workspaceEdits.length, b.document.getText()],
-      [[['A sound operation failed:', 'Error: edit failed']], 1, text]);
+      [[['An operation failed:', 'Error: edit failed']], 1, text]);
     logged.length = 0;
   });
 

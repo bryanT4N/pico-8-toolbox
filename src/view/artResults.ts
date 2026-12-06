@@ -8,7 +8,7 @@ import { mappingRuns } from '../sound/moves';
 import { format, mapCall, runText, sprCall, spriteItems, text } from './describe';
 import type { InfoPart } from './describe';
 import type { ArtTarget, EditTab, OperationResult } from './protocol';
-import { codeNotes, placesInCode, refusalSummary } from './results';
+import { codeNotes, placesInCode, refusalSummary, tabOf } from './results';
 import type { CodeNote, ResultStrings, Words } from './results';
 import { spriteCell } from './viewState';
 
@@ -79,11 +79,14 @@ function numbering(done: Placed, strings: ResultStrings): InfoPart[] {
   });
 }
 
+// The words for count map cells, as a result and a question before a clear give them.
+export const mapCellsCount = (count: number, strings: ResultStrings) => format(count === 1 ? strings.mapCell : strings.mapCells, count);
+
 // What a replace or a clear of sprites affects (Call 20): the map cells that show a sprite it changed, then the places
 // in code that use one, as a link that lists them.
 function affected(id: number, cells: number, uses: number, strings: ResultStrings): InfoPart[] {
   if (cells === 0) return placesInCode(id, uses, strings, strings.affected);
-  return [text(format(strings.affected, format(cells === 1 ? strings.mapCell : strings.mapCells, cells))), ...placesInCode(id, uses, strings)];
+  return [text(format(strings.affected, mapCellsCount(cells, strings))), ...placesInCode(id, uses, strings)];
 }
 
 // Line 1 has the call that draws what was placed or replaced, after its verb alone (design 2.6, 7.1); after one by one
@@ -239,7 +242,7 @@ function stopWords(id: number, action: Action, stop: ArtStop | CopyRefusal, opti
 export function wordArtResult(id: number, words: ArtWords, shared: SharedRegion, strings: ResultStrings): OperationResult {
   switch (words.kind) {
     case 'copied':
-      return { id, tab: words.clip.kind === 'sprites' ? 'sprites' : 'map', outcome: 'done', ...copiedWords(words.clip, shared, strings), undo: false };
+      return { id, tab: tabOf(words.clip), outcome: 'done', ...copiedWords(words.clip, shared, strings), undo: false };
     case 'done': {
       const { tab, words: lines, select, undo } = doneWords(id, words, shared, strings);
       const set = words.setUse === undefined ? [] : [text(words.setUse === 'sprites' ? strings.sharedSetSprites : strings.sharedSetMap)];

@@ -1,45 +1,71 @@
 import type * as vscode from 'vscode';
+import type { ArtClip } from '../art/clip';
+import type { CodeRegion } from '../cart/cart';
 import { openCart } from '../commands/openCartView';
 import type { SoundClip } from '../sound/paste';
+import { ArtTools } from './artTools';
 import type { CartSource, CartViewDeps } from './cartView';
 import { Operations, writable } from './operations';
-import { fields, isIndex, soundTarget } from './protocol';
-import type { HostMessage, SoundTarget, ViewMessage } from './protocol';
+import { artTarget, fields, isIndex, isVersion, soundTarget } from './protocol';
+import type { ArtTarget, EditTab, HostMessage, SoundTarget, ViewMessage } from './protocol';
 import { CART_VIEW } from './providers';
 import { tabOf } from './results';
 import { SoundTools } from './soundTools';
 
-// A copy that Copy to Another Cart… pastes in the view of the cart picked.
-export type CartClip = SoundClip;
+// A copy of either family, which a paste and Copy to Another Cart… place.
+export type CartClip = SoundClip | ArtClip;
 
 // The tools of one cart view: the operations that every tab's tools share, with their one order and their one Undo
-// (m4 Call 21), the sound tools, and Copy to Another Cart….
+// (m4 Call 21), the tools of each family, and what goes through them by the family of a copy or of a result.
 export class CartTools implements vscode.Disposable {
   private readonly key: string;
   private readonly operations: Operations;
   private readonly sound: SoundTools;
+  private readonly art: ArtTools;
 
-  constructor(private readonly source: CartSource, private readonly deps: CartViewDeps, post: (message: HostMessage) => void) {
+  constructor(private readonly source: CartSource, private readonly deps: CartViewDeps, private readonly post: (message: HostMessage) => void,
+    fromCode: () => CodeRegion | undefined) {
     this.key = source.uri.toString();
     this.operations = new Operations(source, deps, post);
-    this.sound = new SoundTools(source, deps, this.operations, post);
+    this.sound = new SoundTools(source, deps, this.operations);
+    this.art = new ArtTools(source, deps, this.operations, fromCode);
   }
 
-  // false: the message is not one of the tools. Undo, Show Places and the link that installs PICO-8-LS act on the
-  // results of every tab, and Copy to Another Cart…, which takes a sound target, is handled here too; the rest go to
-  // the tools of their family. Undo names no version, as the versions that its own edit left are checked (Call 21). A
-  // copy to another cart that fails says so as a copy does, on the tab it was asked on.
+  // false: the message is not one of the tools. A paste takes the family of what the clipboard holds, whichever tab it
+  // was asked on (m4 Call 22), and the button of a result that of the result. Undo, Show Places and the link that
+  // installs PICO-8-LS act on the results of every tab, and Copy to Another Cart… takes a target of either family; the
+  // rest go to the tools of their family. Undo names no version, as the versions that its own edit left are checked
+  // (Call 21). A copy to another cart that fails says so as a copy does, on the tab it was asked on.
   async handle(message: ViewMessage): Promise<boolean> {
     const value = fields(message);
+    const version = isVersion(value.version) ? value.version : undefined;
+    const writes = writable(this.source);
     const id = isIndex(value.id, Number.MAX_SAFE_INTEGER) ? value.id : undefined;
     switch (message.type) {
+      case 'paste': {
+        const tab = message.tab === 'sprites' || message.tab === 'map' || message.tab === 'sfx' || message.tab === 'music' ? message.tab : undefined;
+        const at = message.at === undefined ? undefined : soundTarget(message.at) ?? artTarget(message.at);
+        const valid = tab !== undefined && (message.at === undefined || at !== undefined) && typeof message.replace === 'boolean';
+        // A selection is that of the tab the paste was asked on; one of another tab is no place.
+        if (writes && valid) await this.operations.written(version, tab, () => this.pasteFromClipboard(tab, at?.tab === tab ? at : undefined, message.replace));
+        return true;
+      }
+      case 'fix': {
+        const { option } = value;
+        if (writes && id !== undefined && (option === undefined || isIndex(option, Number.MAX_SAFE_INTEGER))) {
+          await this.operations.written(version, this.operations.resultTab(id), async () => {
+            if (!await this.art.fix(id, option)) await this.sound.fix(id);
+          });
+        }
+        return true;
+      }
       case 'copyToCart': {
-        const target = soundTarget(message.target);
+        const target = soundTarget(message.target) ?? artTarget(message.target);
         if (target !== undefined) await this.operations.queued(() => this.copyToCart(target), target.tab, 'copy');
         return true;
       }
       case 'undo':
-        if (writable(this.source) && id !== undefined) await this.operations.undo(id);
+        if (writes && id !== undefined) await this.operations.undo(id);
         return true;
       case 'showPlaces':
         if (id !== undefined) await this.operations.showPlaces(id).then(undefined, error => this.operations.report(error));
@@ -48,13 +74,13 @@ export class CartTools implements vscode.Disposable {
         await this.operations.installLs().then(undefined, error => this.operations.report(error));
         return true;
       default:
-        return this.sound.handle(message);
+        return await this.art.handle(message) || this.sound.handle(message);
     }
   }
 
   // The paste of Copy to Another Cart…, where design 2.4 puts things, with its result in this view (design 2.8).
   async pasteClip(clip: CartClip): Promise<void> {
-    if (writable(this.source)) await this.operations.queued(() => this.sound.paste(clip, tabOf(clip), undefined, false), tabOf(clip));
+    if (writable(this.source)) await this.operations.queued(() => this.paste(clip, tabOf(clip), undefined, false), tabOf(clip));
   }
 
   undoable(): number | null {
@@ -65,16 +91,31 @@ export class CartTools implements vscode.Disposable {
     this.operations.dispose();
   }
 
+  // A paste with no copy behind the line on the system clipboard does nothing, and tells the view so (Call 23).
+  private async pasteFromClipboard(tab: EditTab, at: SoundTarget | ArtTarget | undefined, replacing: boolean): Promise<void> {
+    const clip = await this.deps.clipboard.current();
+    if (clip === undefined) this.post({ type: 'clipboard', holds: null });
+    else await this.paste(clip, tab, at, replacing);
+  }
+
+  private paste(clip: CartClip, tab: EditTab, at: SoundTarget | ArtTarget | undefined, replacing: boolean): Promise<void> {
+    return clip.kind === 'sprites' || clip.kind === 'map' ? this.art.paste(clip, tab, at, replacing) : this.sound.paste(clip, tab, at, replacing);
+  }
+
+  private clipOf(target: SoundTarget | ArtTarget): Promise<CartClip | undefined> {
+    return target.tab === 'sprites' || target.tab === 'map' ? this.art.clipOf(target) : this.sound.clipOf(target);
+  }
+
   // Copy to Another Cart…: the copy goes straight into the view of the cart that the person picks, beside this one,
   // without the system clipboard (design 2.8, Call 24).
-  private async copyToCart(target: SoundTarget): Promise<void> {
-    const clip = await this.sound.clipOf(target);
+  private async copyToCart(target: SoundTarget | ArtTarget): Promise<void> {
+    const clip = await this.clipOf(target);
     if (clip === undefined) return;
     const cart = await this.operations.pickCart();
     if (cart === undefined) return;
     const key = cart.toString();
     // Browse… can pick this cart, whose operations wait for this one to end.
-    if (key === this.key) return this.sound.paste(clip, tabOf(clip), undefined, false);
+    if (key === this.key) return this.paste(clip, tabOf(clip), undefined, false);
     const tools = this.deps.panels.tools(key);
     const panel = this.deps.panels.panels(key).at(-1);
     // A view on screen has its webview, and sends no ready when it is shown again.

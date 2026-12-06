@@ -11,7 +11,7 @@ import type { Refusal } from '../sound/refusal';
 import { ascending, span } from '../sound/slots';
 import { format, list, listItems, ranges, runText, songsTarget, text } from './describe';
 import type { InfoPart, InfoTarget, ListItem } from './describe';
-import type { EditTab, OperationResult, SoundTarget } from './protocol';
+import type { Clip, EditTab, OperationResult, SoundTarget } from './protocol';
 import type { resultStrings } from './strings';
 
 export type ResultStrings = ReturnType<typeof resultStrings>;
@@ -49,7 +49,8 @@ export type Words = Pick<OperationResult, 'summary' | 'call' | 'changed' | 'note
 const isRun = (numbers: readonly number[]) => numbers.every((n, i) => n === numbers[0] + i);
 // A map of a move holds only the slots that moved.
 const after = (map: ReadonlyMap<number, number>, slot: number) => map.get(slot) ?? slot;
-export const tabOf = (clip: SoundClip) => (clip.kind === 'songs' ? 'music' : 'sfx');
+// The tab of what a copy of either family holds.
+export const tabOf = (clip: { kind: Clip['kind'] }): EditTab => (clip.kind === 'songs' ? 'music' : clip.kind);
 
 // A link to an sfx of a group selects the whole group (design 7.6, Call 25).
 const sfxGroup = (all: readonly number[]) => (sfx: number): InfoTarget => (all.length > 1 ? { tab: 'sfx', sfx, all: [...all] } : { tab: 'sfx', sfx });
@@ -86,10 +87,12 @@ export function fileName(uri: string): string {
 const callPlace = (call: Call, slot: number): [number, string, number] =>
   [call.args[0]?.value ?? slot, fileName(call.file), call.range.start.line + 1];
 
+// The words for count places in code, as a result and a question before a clear give them.
+export const placesCount = (count: number, strings: ResultStrings) => format(count === 1 ? strings.placeInCode : strings.placesInCode, count);
+
 // The link that lists the places in code, with words around it at {0} of template.
 export function placesInCode(id: number, count: number, strings: ResultStrings, template = '{0}'): InfoPart[] {
-  const places = format(count === 1 ? strings.placeInCode : strings.placesInCode, count);
-  return count > 0 ? [{ kind: 'code', text: format(template, places), id }] : [];
+  return count > 0 ? [{ kind: 'code', text: format(template, placesCount(count, strings)), id }] : [];
 }
 
 const editCount = (code: CodeNote) => (code.kind === 'checked' ? code.edits.length : 0);

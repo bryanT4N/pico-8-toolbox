@@ -1,3 +1,4 @@
+import { setCell } from '../src/art/sheet';
 import { blankMemory, FLAGS, spriteRowAddress } from '../src/cart/memory';
 import type { Call, CallName } from '../src/code/ls';
 
@@ -18,6 +19,12 @@ export function paint(memory: Uint8Array, sprite: number, seed: number, flags = 
 export function sheet(painted: Record<number, number>): Uint8Array {
   const memory = blankMemory();
   for (const [sprite, seed] of Object.entries(painted)) paint(memory, Number(sprite), seed);
+  return memory;
+}
+
+// Writes rows of cells from the cell at.
+export function withCells(memory: Uint8Array, at: { x: number; y: number }, rows: number[][]): Uint8Array {
+  rows.forEach((cells, dy) => cells.forEach((value, dx) => setCell(memory, at.x + dx, at.y + dy, value)));
   return memory;
 }
 

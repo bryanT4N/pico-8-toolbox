@@ -18,11 +18,11 @@ import { ascending, codeSlots, slotOfCall, span } from '../sound/slots';
 import type { SlotCall } from '../sound/slots';
 import type { CartSource, CartViewDeps } from './cartView';
 import { format, ranges } from './describe';
-import { codeOf, nextId, writable } from './operations';
+import { askClear, codeNote, codeOf, nextId, writable } from './operations';
 import type { EditSpec, FreshAnswer, Operations, Plan } from './operations';
 import { fields, isIndex, isVersion, sfxNumbers, soundTarget } from './protocol';
-import type { HostMessage, SoundTarget, ViewMessage } from './protocol';
-import { patternsTemplate, wordResult } from './results';
+import type { ArtTarget, EditTab, SoundTarget, ViewMessage } from './protocol';
+import { patternsTemplate, placesCount, wordResult } from './results';
 import type { Affected, CodeNote, Outcome } from './results';
 import { resultStrings } from './strings';
 
@@ -46,11 +46,8 @@ function affectedBy(memory: Uint8Array, overwritten: ReadonlySet<number>, code: 
 
 // What the result says about the code: the literals rewritten, and the calls of the kinds whose slots the operation
 // changed that have no number and so may reach one of them (design 5).
-function noteOf(answer: FreshAnswer, edits: CodeEdit[], kinds: readonly SlotCall[]): CodeNote {
-  if (answer.kind === 'none') return { kind: answer.note };
-  const unnumbered = unnumberedCalls(answer.code).filter(call => kinds.includes(call.name as SlotCall)).length;
-  return { kind: 'checked', edits, unnumbered, partial: !answer.code.complete };
-}
+const noteOf = (answer: FreshAnswer, edits: CodeEdit[], kinds: readonly SlotCall[]): CodeNote =>
+  codeNote(answer, edits, code => unnumberedCalls(code).filter(call => kinds.includes(call.name as SlotCall)).length);
 
 type Planned = Plan | { refusal: Refusal } | undefined;
 
@@ -73,34 +70,26 @@ function arrangedPlan(result: ArrangeResult, answer: FreshAnswer, kinds: readonl
 export class SoundTools {
   private readonly key: string;
   // The last paste refused for want of room for an instrument, whose result offers the fix (design 2.7).
-  private refused: { id: number; clip: SoundClip; tab: 'sfx' | 'music'; at?: SoundTarget } | undefined;
+  private refused: { id: number; clip: SoundClip; tab: EditTab; at?: SoundTarget } | undefined;
 
-  constructor(private readonly source: CartSource, private readonly deps: CartViewDeps, private readonly operations: Operations,
-    private readonly post: (message: HostMessage) => void) {
+  constructor(private readonly source: CartSource, private readonly deps: CartViewDeps, private readonly operations: Operations) {
     this.key = source.uri.toString();
   }
 
   // false: the message is not one of the sound tools. A .p8.png is read-only, so only its copies do anything, and a
   // message that writes needs the version of the show it was sent from. A failure is logged, and the operation says on
   // its tab that it failed, since the view closed the last result when it sent the message: one that writes that the
-  // cart could not be changed, and a copy that it could not copy.
+  // cart could not be changed, and a copy that it could not copy. A paste and the button of a result go through the
+  // tools of the view, which know the family of the copy and of the result.
   async handle(message: ViewMessage): Promise<boolean> {
     const value = fields(message);
     const version = isVersion(value.version) ? value.version : undefined;
     const writes = writable(this.source);
-    const id = isIndex(value.id, Number.MAX_SAFE_INTEGER) ? value.id : undefined;
     const { operations } = this;
     switch (message.type) {
       case 'copySound': {
         const target = soundTarget(message.target);
         if (target !== undefined) await operations.queued(() => this.copy(target), target.tab, 'copy');
-        return true;
-      }
-      case 'paste': {
-        const tab = message.tab === 'sfx' || message.tab === 'music' ? message.tab : undefined;
-        const at = message.at === undefined ? undefined : soundTarget(message.at);
-        const valid = tab !== undefined && (message.at === undefined || at !== undefined) && typeof message.replace === 'boolean';
-        if (writes && valid) await operations.written(version, tab, () => this.pasteFromClipboard(tab, at, message.replace));
         return true;
       }
       case 'moveSfx': {
@@ -123,9 +112,6 @@ export class SoundTools {
       }
       case 'deleteSong':
         if (writes && Number.isInteger(message.song)) await operations.written(version, 'music', () => this.deleteSong(message.song));
-        return true;
-      case 'fix':
-        if (writes && id !== undefined) await operations.written(version, this.refused?.id === id ? this.refused.tab : undefined, () => this.fix(id));
         return true;
       default:
         return false;
@@ -153,7 +139,7 @@ export class SoundTools {
 
   // An edit of __sfx__ and __music__, whose writer refuses rows that an old cart would read otherwise (Call 26), and
   // whose own refusals are worded on the tab it was asked on.
-  private edit(tab: 'sfx' | 'music', action: Action, plan: EditSpec<Refusal>['plan']): Promise<{ id: number; refusal: Refusal } | undefined> {
+  private edit(tab: EditTab, action: Action, plan: EditSpec<Refusal>['plan']): Promise<{ id: number; refusal: Refusal } | undefined> {
     return this.operations.edit<Refusal>({
       tab,
       action,
@@ -167,20 +153,15 @@ export class SoundTools {
     });
   }
 
-  // A paste with no copy behind the line on the system clipboard does nothing, and tells the view so (Call 23).
-  private async pasteFromClipboard(tab: 'sfx' | 'music', at: SoundTarget | undefined, replacing: boolean): Promise<void> {
-    const clip = await this.deps.clipboard.current();
-    if (clip === undefined) this.post({ type: 'clipboard', holds: null });
-    else await this.paste(clip, tab, at, replacing);
-  }
-
   // A paste changes no code but the literals of the sfx that its fix moves first (design 2.4, 2.7). A replace of sfx
-  // names the songs and the calls that now play the new sfx, as the cart had them before (design 2.6).
-  async paste(clip: SoundClip, tab: 'sfx' | 'music', at: SoundTarget | undefined, replacing: boolean, fix = false): Promise<void> {
+  // names the songs and the calls that now play the new sfx, as the cart had them before (design 2.6). tab: the tab the
+  // paste was asked on, where its refusal shows (m4 Call 22); at: the selection there, which only a sound tab gives.
+  async paste(clip: SoundClip, tab: EditTab, at: SoundTarget | ArtTarget | undefined, replacing: boolean, fix = false): Promise<void> {
     const kinds: SlotCall[] = clip.kind === 'songs' ? ['sfx', 'music'] : ['sfx'];
+    const place = at !== undefined && (at.tab === 'sfx' || at.tab === 'music') ? at : undefined;
     const refused = await this.edit(tab, replacing ? 'replace' : 'paste', async ({ memory }, answer) => {
       const code = codeOf(answer);
-      const into = { memory, uri: this.key, code, at, fix };
+      const into = { memory, uri: this.key, code, at: place, fix };
       const result = replacing ? replace(clip, into) : paste(clip, into);
       if (result.kind === 'refused') return { refusal: result.refusal };
       const { pasted } = result;
@@ -195,10 +176,11 @@ export class SoundTools {
         uses: { title: vscode.l10n.t('Places in code that use these SFX'), places: uses.map(call => ({ file: call.file, range: call.args[0].range })) },
       };
     });
-    if (refused?.refusal.kind === 'noInstrumentRoom' && refused.refusal.fix !== undefined) this.refused = { id: refused.id, clip, tab, at };
+    if (refused?.refusal.kind === 'noInstrumentRoom' && refused.refusal.fix !== undefined) this.refused = { id: refused.id, clip, tab, at: place };
   }
 
-  private async fix(id: number): Promise<void> {
+  // The button of the last paste refused for want of room for an instrument; another id does nothing.
+  async fix(id: number): Promise<void> {
     const refused = this.refused;
     if (refused?.id !== id) return;
     this.refused = undefined;
@@ -259,13 +241,12 @@ export class SoundTools {
     const detail = [
       ...(patterns.length > 0 ? [format(patternsTemplate(patterns.length, strings), ranges(patterns, separator))] : []),
       ...(users.length > 0 ? [format(strings.usedBySfx, ranges(users, separator))] : []),
-      ...(calls.length > 0 ? [format(calls.length === 1 ? strings.placeInCode : strings.placesInCode, calls.length)] : []),
-    ].join(' · ');
+      ...(calls.length > 0 ? [placesCount(calls.length, strings)] : []),
+    ];
     const message = used.length === 1
       ? vscode.l10n.t('SFX {0} is still in use. Clear it?', ranges(used, separator))
       : vscode.l10n.t('SFX {0} are still in use. Clear them?', ranges(used, separator));
-    const clear = vscode.l10n.t('Clear');
-    return await vscode.window.showWarningMessage(message, { modal: true, detail }, clear) === clear;
+    return askClear(message, detail);
   }
 
   // The sfx that nothing plays once the song is gone are offered for clearing, picked where PICO-8-LS read all of the

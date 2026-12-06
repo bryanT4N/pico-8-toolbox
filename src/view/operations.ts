@@ -15,6 +15,7 @@ import { applyReplacements, stillApplied } from './edits';
 import type { AppliedEdit } from './edits';
 import type { EditTab, HostMessage, OperationResult } from './protocol';
 import { fileName, wordEditRefusal, wordResult } from './results';
+import type { CodeNote } from './results';
 import { resultStrings } from './strings';
 
 // Every operation of every view has an id of its own, so that a view never takes the id of another view's result, as
@@ -37,6 +38,20 @@ export type CodeAnswer = { kind: 'read'; code: CartCode } | { kind: 'none'; note
 export type FreshAnswer = Exclude<CodeAnswer, { kind: 'stale' }>;
 
 export const codeOf = (answer: FreshAnswer) => (answer.kind === 'read' ? answer.code : undefined);
+
+// What the result of an operation that read the code says about it (design 5, Call 19): the literals rewritten, the
+// count of calls that unnumbered finds, whose arguments have no value and so may reach what the operation changed, and
+// whether PICO-8-LS read the code in part.
+export function codeNote(answer: FreshAnswer, edits: CodeEdit[], unnumbered: (code: CartCode) => number): CodeNote {
+  if (answer.kind === 'none') return { kind: answer.note };
+  return { kind: 'checked', edits, unnumbered: unnumbered(answer.code), partial: !answer.code.complete };
+}
+
+// The question before a clear of what is still in use, with the uses in its detail; true: the person chose Clear.
+export async function askClear(message: string, detail: readonly string[]): Promise<boolean> {
+  const clear = vscode.l10n.t('Clear');
+  return await vscode.window.showWarningMessage(message, { modal: true, detail: detail.join(' · ') }, clear) === clear;
+}
 
 const RETRY_MS = 100;
 const STALE_AFTER_MS = 1000;
@@ -134,7 +149,7 @@ export class Operations implements vscode.Disposable {
   // A failure that no operation expects, such as a file that cannot be read, is written to the PICO-8 Toolbox channel of
   // the Output panel.
   report(error: unknown): void {
-    this.deps.log.error('A sound operation failed:', error);
+    this.deps.log.error('An operation failed:', error);
   }
 
   // tab: where the failure of the operation shows, and action: what it was, a copy or a change of the cart.
@@ -164,6 +179,11 @@ export class Operations implements vscode.Disposable {
     this.latest.set(result.tab, result.id);
     if (places !== undefined && places.places.length > 0) this.places.set(result.id, places);
     this.post({ type: 'result', result });
+  }
+
+  // The tab whose last result has this id, where an operation started from a button of that result shows its failure.
+  resultTab(id: number): EditTab | undefined {
+    return [...this.latest].find(([, latest]) => latest === id)?.[0];
   }
 
   refuse(tab: EditTab, action: Action, refusal: EditRefusal): number {

@@ -7,6 +7,7 @@ import { decideShared } from '../code/sharedFromCode';
 import type { Pico8Actions } from '../pico8/actions';
 import { Audition } from './audition';
 import type { AuditionPlayer } from './audition';
+import type { CartClipboard } from './cartClipboard';
 import { CartTools } from './cartTools';
 import { cartViewHtml } from './html';
 import { CartPanels } from './panels';
@@ -14,7 +15,6 @@ import { HostMessage, ViewMessage, WebviewStrings } from './protocol';
 import { RecentCarts } from './recent';
 import type { ReloadNotice } from './reloadNotice';
 import { SharedRegionStore } from './sharedRegion';
-import type { SoundClipboard } from './soundClipboard';
 import { readErrorMessage, unreadableNotice, webviewStrings } from './strings';
 import { buildViewData } from './viewData';
 
@@ -55,7 +55,7 @@ export interface CartViewDeps {
   shared: SharedRegionStore;
   recent: RecentCarts;
   actions: Pick<Pico8Actions, 'run' | 'locate'>;
-  clipboard: SoundClipboard;
+  clipboard: CartClipboard;
   notice: ReloadNotice;
   player: AuditionPlayer;
   // The PICO-8 Toolbox channel of the Output panel, where a failure that no operation expects is written.
@@ -101,7 +101,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
   const post = (message: HostMessage) => void webview.postMessage(message);
   // The tools and the audition post after waits and questions, by when the view may have closed.
   const postWhileOpen = (message: HostMessage) => { if (!disposed) post(message); };
-  const tools = new CartTools(source, deps, postWhileOpen);
+  const tools = new CartTools(source, deps, postWhileOpen, () => fromCode);
   const audition = new Audition(source, deps, postWhileOpen);
   // What a paste would place, as the system clipboard holds it now (Call 23).
   const postClipboard = () => {

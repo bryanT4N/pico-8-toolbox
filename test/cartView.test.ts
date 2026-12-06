@@ -10,6 +10,7 @@ import { Cart, SharedRegion } from '../src/cart/cart';
 import type { Call, CallName, CartCode, Incomplete } from '../src/code/ls';
 import { exportCommand, showCodeCommand } from '../src/commands/cartCommands';
 import type { ExportFormat } from '../src/pico8/export';
+import { CartClipboard } from '../src/view/cartClipboard';
 import { CartSource, CartViewDeps, LoadedCart, showCartView } from '../src/view/cartView';
 import { CartPanels } from '../src/view/panels';
 import { HostMessage, RevealTarget, ViewMessage } from '../src/view/protocol';
@@ -17,7 +18,6 @@ import { loadCart, loadP8 } from '../src/view/providers';
 import { RecentCarts } from '../src/view/recent';
 import { ReloadNotice } from '../src/view/reloadNotice';
 import { SharedRegionStore } from '../src/view/sharedRegion';
-import { SoundClipboard } from '../src/view/soundClipboard';
 import { basicCart, cartText, codeOf, delay, FakePlayer, fixture, lsApi } from './helpers';
 
 const uri = stubUri('/carts/basic.p8') as unknown as vscode.Uri;
@@ -60,7 +60,7 @@ function open(load: CartSource['load'], state: vscode.Memento, options: OpenOpti
     shared: new SharedRegionStore(state),
     recent: new RecentCarts(),
     actions: options.actions ?? noActions,
-    clipboard: new SoundClipboard(),
+    clipboard: new CartClipboard(),
     notice: new ReloadNotice(memento().state),
     player: new FakePlayer(),
     log: noLog,

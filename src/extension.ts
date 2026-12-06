@@ -5,13 +5,13 @@ import { SHOW_IN_CART_VIEW, showInCartView } from './commands/showInCartView';
 import { CartHoverProvider, HOVER_SELECTOR } from './hover/hoverProvider';
 import { Pico8Actions } from './pico8/actions';
 import { Player } from './pico8/player';
+import { CartClipboard } from './view/cartClipboard';
 import { CartViewDeps } from './view/cartView';
 import { CartPanels } from './view/panels';
 import { CART_IMAGE_VIEW, CART_VIEW, CartImageEditorProvider, CartTextEditorProvider } from './view/providers';
 import { RecentCarts } from './view/recent';
 import { ReloadNotice } from './view/reloadNotice';
 import { SharedRegionStore } from './view/sharedRegion';
-import { SoundClipboard } from './view/soundClipboard';
 
 // The one player of the window (Call 15). It is not among the subscriptions: VS Code disposes those without waiting,
 // and PICO-8's folder can go only after PICO-8 has exited, so deactivate ends it (Call 16).
@@ -22,7 +22,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const shared = new SharedRegionStore(context.workspaceState);
   const recent = new RecentCarts();
   const actions = new Pico8Actions();
-  const clipboard = new SoundClipboard();
+  const clipboard = new CartClipboard();
   // The notice's Don't Show Again holds for every workspace (design 6.2).
   const notice = new ReloadNotice(context.globalState);
   // The lines that a person may look for go to a channel of the Output panel, which the README names. The name is that

@@ -4,14 +4,14 @@ import type { ArtClip, MapClip, SpriteClip } from '../src/art/clip';
 import { runArt } from '../src/art/operate';
 import type { Answers, ArtAction, ArtOp, ArtOutcome } from '../src/art/operate';
 import { clearRegion, pasteRegion } from '../src/art/region';
-import { setCell, worldOf } from '../src/art/sheet';
+import { worldOf } from '../src/art/sheet';
 import type { Use } from '../src/art/sheet';
 import { pasteSprites, replaceSprites } from '../src/art/sprites';
 import type { ArtStop, Step } from '../src/art/stops';
 import type { ArtTarget, Rect } from '../src/art/target';
 import type { SharedRegion } from '../src/cart/cart';
 import { blankMemory, SHARED } from '../src/cart/memory';
-import { paint, sheet } from './artHelpers';
+import { paint, sheet, withCells } from './artHelpers';
 
 type NotSet = Extract<ArtStop, { kind: 'sharedNotSet' }>;
 
@@ -29,12 +29,6 @@ function spriteClip(memory: Uint8Array, rect: Rect): SpriteClip {
 function region(memory: Uint8Array, rect: Rect, use: Use = 'sprites'): MapClip {
   const made = makeArtClip('file:///carts/source.p8', 'source.p8', memory, use, { tab: 'map', rect });
   return made.kind === 'clip' && made.clip.kind === 'map' ? made.clip : assert.fail('no copy of a region');
-}
-
-// Writes rows of cells from the cell at.
-function withCells(memory: Uint8Array, at: { x: number; y: number }, rows: number[][]): Uint8Array {
-  rows.forEach((cells, dy) => cells.forEach((value, dx) => setCell(memory, at.x + dx, at.y + dy, value)));
-  return memory;
 }
 
 // The tree, a 2 × 2 block of sprites 32, 33, 48 and 49, and its sprite 32 alone.

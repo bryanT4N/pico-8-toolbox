@@ -3,6 +3,7 @@ import * as path from 'path';
 import { Cart } from '../src/cart/cart';
 import { blankMemory, FLAGS, MAP, MUSIC, SFX, SFX_SIZE, spriteRowAddress } from '../src/cart/memory';
 import { readP8 } from '../src/cart/p8';
+import { gffRow, gfxRow, mapRow } from '../src/cart/write';
 import type { Call, CartCode, Incomplete } from '../src/code/ls';
 import type { PlayListener } from '../src/pico8/player';
 import type { PlayItem } from '../src/sound/playable';
@@ -126,6 +127,13 @@ export function sfxRows(rows: Record<number, string>): string[] {
 export function sfxLine(header: string, notes: string[]): string {
   return header + [...notes, ...Array(32 - notes.length).fill('00000')].join('');
 }
+
+// Every row of __gfx__, __gff__ and __map__ that holds the memory, as PICO-8 writes them.
+const rowsOf = (count: number, row: (memory: Uint8Array, row: number) => string) => (memory: Uint8Array) =>
+  Array.from({ length: count }, (_, r) => row(memory, r));
+export const gfxRows = rowsOf(128, gfxRow);
+export const gffRows = rowsOf(2, gffRow);
+export const mapRows = rowsOf(32, mapRow);
 
 // The sprites, map cells, sfx and patterns of the demo cart that the design of the cart view shows.
 export function designCart(): Cart {

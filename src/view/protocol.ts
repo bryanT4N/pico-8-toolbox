@@ -56,6 +56,21 @@ export function soundTarget(value: unknown): SoundTarget | undefined {
   return music === undefined ? undefined : { tab: 'music', selection: music };
 }
 
+// A run of length whole cells from start, at least one, that ends inside count.
+const within = (start: unknown, length: unknown, count: number) =>
+  isIndex(start, count) && Number.isInteger(length) && (length as number) >= 1 && (start as number) + (length as number) <= count;
+
+// A target of the Sprites or Map tab from a message, checked and copied as soundTarget does: a rectangle of whole
+// numbers, of a width and a height from 1, inside the 16 × 16 sprites of the sheet or the 128 × 64 cells of the map.
+export function artTarget(value: unknown): ArtTarget | undefined {
+  const { tab, rect } = fields(value);
+  const size = tab === 'sprites' ? [16, 16] : tab === 'map' ? [128, 64] : undefined;
+  const { x, y, w, h } = fields(rect);
+  if (size === undefined || !within(x, w, size[0]) || !within(y, h, size[1])) return undefined;
+  const copy = { x: x as number, y: y as number, w: w as number, h: h as number };
+  return tab === 'sprites' ? { tab, rect: copy } : { tab: 'map', rect: copy };
+}
+
 // A link reveals one song or one pattern, never several songs.
 export function isRevealTarget(value: unknown): value is RevealTarget {
   const target = fields(value);

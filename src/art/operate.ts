@@ -102,7 +102,7 @@ function optionsOf(stop: ArtStop, answers: Answers): Answers[] {
 }
 
 // A paste answered with replace is a replace from then on, in its words and its buttons (Call 15).
-function actionOf(op: ArtOp, answers: Answers): ArtAction {
+export function actionOf(op: ArtOp, answers: Answers): ArtAction {
   if (op.kind === 'clear') return 'clear';
   return answers.replace === true ? 'replace' : op.kind;
 }

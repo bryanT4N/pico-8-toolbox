@@ -7,7 +7,7 @@ import type { Use, World } from '../src/art/sheet';
 import type { ArtDone, ArtStop, Step } from '../src/art/stops';
 import type { Rect } from '../src/art/target';
 import { blankMemory, mapTile } from '../src/cart/memory';
-import { paint, sheet } from './artHelpers';
+import { paint, sheet, withCells } from './artHelpers';
 
 type Region = Extract<ArtDone, { kind: 'region' }>;
 type Mapping = [number, number][];
@@ -22,12 +22,6 @@ const W = (memory: Uint8Array, use: Use = 'sprites', code: number[] = []) => wor
 function region(memory: Uint8Array, rect: Rect, use: Use = 'sprites'): MapClip {
   const made = makeArtClip('file:///carts/source.p8', 'source.p8', memory, use, { tab: 'map', rect });
   return made.kind === 'clip' && made.clip.kind === 'map' ? made.clip : assert.fail('no copy of a region');
-}
-
-// Writes rows of cells from the cell at.
-function withCells(memory: Uint8Array, at: { x: number; y: number }, rows: number[][]): Uint8Array {
-  rows.forEach((cells, dy) => cells.forEach((value, dx) => setCell(memory, at.x + dx, at.y + dy, value)));
-  return memory;
 }
 
 // The cells of a rectangle of the map, row by row.
