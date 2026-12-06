@@ -71,7 +71,8 @@ export function doneOf(step: Step | undefined): ArtDone {
   return step.kind === 'done' ? step.done : assert.fail('stopped: ' + JSON.stringify(step.stop));
 }
 
-// The pieces of the move of the block to to, which fails the test where movedPieces gives none.
+// The pieces of the move of the block to to, which fails the test where movedPieces gives undefined, a move that cannot
+// be made.
 export const piecesOf = (rect: Rect, to: number): MovedPiece[] => movedPieces(rect, to) ?? assert.fail(`no pieces for ${JSON.stringify(rect)} to ${to}`);
 
 const RANGE = { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };

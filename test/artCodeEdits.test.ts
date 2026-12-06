@@ -51,7 +51,7 @@ describe('the move of sprites in code', () => {
       [call('spr', 32, x, y, 1.5, 1), [0, '36']],
       [call('spr', 32.5, x, y), [0, '36']],
       [call('fget', 32), [0, '36']],
-      // In the second file.
+      // In the cart, not in the file of the other calls.
       [{ ...call('fset', 49, 1, on), file: CART }, [0, '53']],
       [call('fget', 36), [0, '32']],
       [call('sspr', 0, 16, 16, 16, x, y), [0, '32']],
