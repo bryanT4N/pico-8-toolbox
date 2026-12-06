@@ -242,6 +242,7 @@ export function resultStrings() {
     newSongChanges: vscode.l10n.t('the new song would not play as in its cart'),
     copyHoldsSongs: vscode.l10n.t('the copy holds {0} songs'),
     soundUnreadable: vscode.l10n.t('the sound data of this cart cannot be read'),
+    graphicsUnreadable: vscode.l10n.t('the sprite and map data of this cart cannot be read'),
     slidesBack: vscode.l10n.t('PICO-8 would then take the slides off the silent notes of this old cart'),
     codeNotRead: vscode.l10n.t('PICO-8-LS has not read the latest text of {0}'),
     notApplied: vscode.l10n.t('VS Code did not apply the edit'),

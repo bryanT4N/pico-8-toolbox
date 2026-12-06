@@ -231,6 +231,7 @@
   "the new song would not play as in its cart": "新歌曲的播放将与来源卡带不同",
   "the copy holds {0} songs": "复制的内容包含 {0} 首歌曲",
   "the sound data of this cart cannot be read": "无法读取此卡带的声音数据",
+  "the sprite and map data of this cart cannot be read": "无法读取此卡带的精灵和地图数据",
   "PICO-8 would then take the slides off the silent notes of this old cart": "修改后 PICO-8 将去除此旧版卡带中静音音符的滑音",
   "PICO-8-LS has not read the latest text of {0}": "语言服务器尚未读取 {0} 的最新内容",
   "No room for an instrument: 0–7 are all taken": "无法粘贴乐器：音效 0–7 均已占用",

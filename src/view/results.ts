@@ -1,12 +1,13 @@
 import { detectSongs, songIndexOf } from '../analysis/music';
 import { isEmptySfx } from '../analysis/sfx';
 import { analyzeSound } from '../analysis/usage';
+import type { Action, EditRefusal } from '../cart/refusal';
 import type { Call } from '../code/ls';
 import type { Arranged } from '../sound/arrange';
 import type { CodeEdit } from '../sound/codeEdits';
 import { mappingRuns } from '../sound/moves';
 import type { Pasted, SoundClip } from '../sound/paste';
-import type { Action, Refusal } from '../sound/refusal';
+import type { Refusal } from '../sound/refusal';
 import { ascending, span } from '../sound/slots';
 import { format, list, listItems, ranges, runText, songsTarget, text } from './describe';
 import type { InfoPart, InfoTarget, ListItem } from './describe';
@@ -303,10 +304,30 @@ export function refusalSummary(action: Action, reason: string, strings: ResultSt
   return format(asked[action], reason);
 }
 
-// Line 1 says why, line 2 gives the numbers involved, and line 3 holds the button that makes room (design 2.7, 7.6).
-function refusedWords(id: number, action: Action, refusal: Refusal, strings: ResultStrings): Words {
+// Why the edit of an operation of any tab was not made, in line 1 alone.
+export function wordEditRefusal(id: number, tab: EditTab, action: Action, refusal: EditRefusal, strings: ResultStrings): OperationResult {
   const cant = (reason: string) => refusalSummary(action, reason, strings);
-  const only = (summary: string): Words => ({ summary, changed: [], notes: [] });
+  const only = (summary: string): OperationResult => ({ id, tab, outcome: 'refused', summary, changed: [], notes: [], undo: false });
+  switch (refusal.kind) {
+    case 'soundUnreadable': return only(cant(strings.soundUnreadable));
+    case 'graphicsUnreadable': return only(cant(strings.graphicsUnreadable));
+    case 'slides': return only(cant(strings.slidesBack));
+    case 'staleCode': return only(cant(format(strings.codeNotRead, fileName(refusal.file))));
+    // Whatever was asked, the edit of the cart is what failed.
+    case 'notApplied': return only(format(strings.cantChange, strings.notApplied));
+    case 'changedMeanwhile': return only(format(strings.cantChange, format(strings.changedMeanwhile, fileName(refusal.file))));
+    case 'fileUnavailable': return only(format(strings.cantChange, format(strings.fileUnavailable, fileName(refusal.file))));
+    // Whatever an operation that writes was asked to do, it failed to change the cart; a copy failed to copy.
+    case 'unexpected': return only(format(action === 'copy' ? strings.cantCopy : strings.cantChange, strings.unexpectedError));
+  }
+}
+
+// Line 1 says why, line 2 gives the numbers involved, and line 3 holds the button that makes room (design 2.7, 7.6). A
+// refusal of the edit has the words it has on every tab.
+function refusedResult(id: number, tab: EditTab, action: Action, refusal: Refusal, strings: ResultStrings): OperationResult {
+  const refused = (words: Words): OperationResult => ({ id, tab, outcome: 'refused', ...words, undo: false });
+  const cant = (reason: string) => refusalSummary(action, reason, strings);
+  const only = (summary: string) => refused({ summary, changed: [], notes: [] });
   const sep = strings.listSeparator;
   // A replace places instruments and sfx as a paste does, and a refusal for want of sfx slots names the replace; a selected
   // start belongs to a paste alone. Only a paste places patterns (Call 9), and a replace that does not fit is
@@ -314,7 +335,7 @@ function refusedWords(id: number, action: Action, refusal: Refusal, strings: Res
   const replacing = action === 'replace';
   switch (refusal.kind) {
     case 'instrumentLeaves':
-      return { summary: format(strings.cantMoveInstrument, refusal.sfx), changed: [text(strings.instrumentsStay), ...sfxList(strings.usedBySfx, refusal.usedBy)], notes: [] };
+      return refused({ summary: format(strings.cantMoveInstrument, refusal.sfx), changed: [text(strings.instrumentsStay), ...sfxList(strings.usedBySfx, refusal.usedBy)], notes: [] });
     case 'pastEnd': return only(cant(refusal.what === 'sfx' ? strings.pastSfx63 : strings.pastPattern63));
     case 'patternsTaken': {
       const [first, last] = refusal.patterns;
@@ -328,11 +349,11 @@ function refusedWords(id: number, action: Action, refusal: Refusal, strings: Res
       const notes: InfoPart[] = sides === undefined ? [] : [{
         kind: 'fix', id, text: format(strings.fixMove, sides.from.map(runText).join(sep), sides.to.map(runText).join(sep)),
       }];
-      return {
+      return refused({
         summary: replacing ? strings.noRoomInstrumentReplace : strings.noRoomInstrument,
         changed: [text(format(strings.mustGoLow, ranges(instruments, sep))), ...sfxList(notInstruments.length === 1 ? strings.notInstrumentOne : strings.notInstrumentMany, notInstruments)],
         notes,
-      };
+      });
     }
     case 'noSfxRoom': {
       const { need, free, from, unused } = refusal;
@@ -340,7 +361,7 @@ function refusedWords(id: number, action: Action, refusal: Refusal, strings: Res
       const summary = replacing ? format(short === 1 ? strings.noRoomSfxReplaceOne : strings.noRoomSfxReplaceMany, short)
         : from === undefined ? format(short === 1 ? strings.noRoomSfxOne : strings.noRoomSfxMany, short)
         : format(short === 1 ? strings.noRoomSfxFromOne : strings.noRoomSfxFromMany, from, short);
-      return { summary, changed: [text(format(strings.sfxToPlace, need, free)), ...sfxList(unused.length === 1 ? strings.unusedOne : strings.unusedMany, unused)], notes: [] };
+      return refused({ summary, changed: [text(format(strings.sfxToPlace, need, free)), ...sfxList(unused.length === 1 ? strings.unusedOne : strings.unusedMany, unused)], notes: [] });
     }
     case 'noPatternRoom': {
       // The longest run is free, so no song holds it to select. A song of one pattern is refused only where no pattern
@@ -352,21 +373,13 @@ function refusedWords(id: number, action: Action, refusal: Refusal, strings: Res
         : from === undefined && need > 1 ? [text(strings.noFreePattern)] : [];
       const summary = from === undefined ? (need === 1 ? strings.noRoomPattern : format(strings.noRoomPatterns, need))
         : need === 1 ? format(strings.noRoomPatternFrom, from) : format(strings.noRoomPatternsFrom, from, need);
-      return { summary, changed, notes: [] };
+      return refused({ summary, changed, notes: [] });
     }
     case 'replaceNeedsSong': return only(strings.replaceNeedsSong);
     case 'replaceNeedsSfx': return only(strings.replaceNeedsSfx);
     case 'replaceOneSong': return only(cant(format(strings.copyHoldsSongs, refusal.songs)));
     case 'replaceLonger': return only(format(refusal.more === 1 ? strings.replaceLongerOne : strings.replaceLonger, refusal.more, refusal.after));
-    case 'soundUnreadable': return only(cant(strings.soundUnreadable));
-    case 'slides': return only(cant(strings.slidesBack));
-    case 'staleCode': return only(cant(format(strings.codeNotRead, fileName(refusal.file))));
-    // Whatever was asked, the edit of the cart is what failed.
-    case 'notApplied': return only(format(strings.cantChange, strings.notApplied));
-    case 'changedMeanwhile': return only(format(strings.cantChange, format(strings.changedMeanwhile, fileName(refusal.file))));
-    case 'fileUnavailable': return only(format(strings.cantChange, format(strings.fileUnavailable, fileName(refusal.file))));
-    // Whatever an operation that writes was asked to do, it failed to change the cart; a copy failed to copy.
-    case 'unexpected': return only(format(action === 'copy' ? strings.cantCopy : strings.cantChange, strings.unexpectedError));
+    default: return wordEditRefusal(id, tab, action, refusal, strings);
   }
 }
 
@@ -412,6 +425,6 @@ export function wordResult(id: number, outcome: Outcome, strings: ResultStrings)
     case 'undone':
       return done(outcome.tab, { summary: strings.undone, changed: [], notes: [] }, undefined, false);
     case 'refused':
-      return { id, tab: outcome.tab, outcome: 'refused', ...refusedWords(id, outcome.action, outcome.refusal, strings), undo: false };
+      return refusedResult(id, outcome.tab, outcome.action, outcome.refusal, strings);
   }
 }

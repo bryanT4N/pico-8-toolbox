@@ -15,7 +15,7 @@ import { codeSlots } from '../src/sound/slots';
 import { partText } from '../src/view/describe';
 import type { InfoPart } from '../src/view/describe';
 import type { OperationResult, SoundTarget } from '../src/view/protocol';
-import { wordResult } from '../src/view/results';
+import { wordEditRefusal, wordResult } from '../src/view/results';
 import type { CodeNote, Outcome, ResultStrings } from '../src/view/results';
 import { resultStrings } from '../src/view/strings';
 import { codeOf, memoryOf, musicRows, repoFile, sfxLine, sfxRows } from './helpers';
@@ -652,6 +652,21 @@ describe('the words of results', () => {
       const r = word({ kind: 'refused', tab: 'music', action, refusal });
       assert.deepStrictEqual([lines(r.en, en), lines(r.zh, zh)], [english, chinese], JSON.stringify(refusal));
       assert.deepStrictEqual([r.en.outcome, r.en.undo, r.en.call, r.en.select], ['refused', false, undefined, undefined]);
+    }
+  });
+
+  it('words a cart whose sprite and map data cannot be read', () => {
+    const rows: [Action, string, string][] = [
+      ['paste', 'Can\'t paste: the sprite and map data of this cart cannot be read', '无法粘贴：无法读取此卡带的精灵和地图数据'],
+      ['replace', 'Can\'t replace: the sprite and map data of this cart cannot be read', '无法替换：无法读取此卡带的精灵和地图数据'],
+      ['clear', 'Can\'t clear: the sprite and map data of this cart cannot be read', '无法清空：无法读取此卡带的精灵和地图数据'],
+      ['copy', 'Can\'t copy: the sprite and map data of this cart cannot be read', '无法复制：无法读取此卡带的精灵和地图数据'],
+    ];
+    for (const [action, english, chinese] of rows) {
+      const worded = (strings: ResultStrings) => wordEditRefusal(7, 'sprites', action, { kind: 'graphicsUnreadable' }, strings);
+      const r = worded(en);
+      assert.deepStrictEqual([lines(r, en), lines(worded(zh), zh)], [[english, '', ''], [chinese, '', '']], action);
+      assert.deepStrictEqual([r.id, r.tab, r.outcome, r.undo, r.call, r.select], [7, 'sprites', 'refused', false, undefined, undefined]);
     }
   });
 });

@@ -182,7 +182,7 @@ function open(deps: CartViewDeps, uri: StubUri, text: string, options: ViewOptio
     : { uri: uri as unknown as vscode.Uri, format, load, onDidChange: changed.event };
   showCartView(panel as unknown as vscode.WebviewPanel, source, deps);
   receive.fire({ type: 'ready' });
-  const tools = () => deps.panels.soundTools(uri.toString()) ?? assert.fail('no sound tools for ' + uri.path);
+  const tools = () => deps.panels.tools(uri.toString()) ?? assert.fail('no sound tools for ' + uri.path);
   // Runs one message of the sound tools to its end.
   const act = (message: Sent) => tools().handle(('version' in message || !WRITING.has(message.type) ? message : { ...message, version: document.version }) as ViewMessage);
   const activate = () => { panel.active = true; viewState.fire(); };
@@ -268,7 +268,7 @@ describe('the sound tools in the host', () => {
     host.applyResult = false;
     await b.act({ type: 'undo', id: pasted.id });
     assert.equal(lines(lastResult(b.posted)!)[0], 'Can\'t change the cart: VS Code did not apply the edit');
-    assert.deepStrictEqual([b.document.getText(), deps.panels.soundTools(B.toString())!.undoable()], [text, pasted.id]);
+    assert.deepStrictEqual([b.document.getText(), deps.panels.tools(B.toString())!.undoable()], [text, pasted.id]);
     host.applyResult = true;
     await b.act({ type: 'undo', id: pasted.id });
     assert.deepStrictEqual([lines(lastResult(b.posted)!)[0], b.document.getText(), undoables(b.posted).at(-1)], ['Undid the change', GUARDED, null]);
@@ -731,6 +731,27 @@ describe('the sound tools in the host', () => {
     // The view still shows the version before the paste, and its Undo carries none.
     await b.tools().handle({ type: 'undo', id: pasted.id });
     assert.deepStrictEqual([b.document.getText(), lines(lastResult(b.posted)!)], [GUARDED, ['Undid the change', '', '']]);
+  });
+
+  it('keeps one Undo for the operations of a view', async () => {
+    const { deps } = world();
+    const a = open(deps, A, SOURCE);
+    await flush();
+    await a.act({ type: 'copySound', target: { tab: 'sfx', sfx: [8] } });
+    // SFX 9 of the target is in no pattern and in no code, so that the clear asks nothing.
+    const b = open(deps, B, target({ 9: OTHER }, {}));
+    await flush();
+    await b.act({ type: 'paste', tab: 'sfx', replace: false });
+    const pasted = lastResult(b.posted)!;
+    await b.act({ type: 'clearSfx', sfx: [9] });
+    const cleared = lastResult(b.posted)!;
+    assert.deepStrictEqual([pasted.undo, cleared.undo, host.workspaceEdits.length], [true, true, 2]);
+    // The view has one Undo, the clear's: the paste's id changes nothing, and the view is told which Undo is left.
+    const text = b.document.getText();
+    const resultsBefore = results(b.posted).length;
+    await b.act({ type: 'undo', id: pasted.id });
+    assert.deepStrictEqual([b.document.getText(), host.workspaceEdits.length, results(b.posted).length, b.posted.at(-1)],
+      [text, 2, resultsBefore, { type: 'undoable', id: cleared.id }]);
   });
 
   it('stops an operation that waits when its view closes, before it asks or writes', async () => {

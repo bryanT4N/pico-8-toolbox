@@ -7,6 +7,7 @@ import { decideShared } from '../code/sharedFromCode';
 import type { Pico8Actions } from '../pico8/actions';
 import { Audition } from './audition';
 import type { AuditionPlayer } from './audition';
+import { CartTools } from './cartTools';
 import { cartViewHtml } from './html';
 import { CartPanels } from './panels';
 import { HostMessage, ViewMessage, WebviewStrings } from './protocol';
@@ -14,7 +15,6 @@ import { RecentCarts } from './recent';
 import type { ReloadNotice } from './reloadNotice';
 import { SharedRegionStore } from './sharedRegion';
 import type { SoundClipboard } from './soundClipboard';
-import { SoundTools } from './soundTools';
 import { readErrorMessage, unreadableNotice, webviewStrings } from './strings';
 import { buildViewData } from './viewData';
 
@@ -99,9 +99,9 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
   let asked = 0;
   let decision: Promise<void> = Promise.resolve();
   const post = (message: HostMessage) => void webview.postMessage(message);
-  // The sound tools and the audition post after waits and questions, by when the view may have closed.
+  // The tools and the audition post after waits and questions, by when the view may have closed.
   const postWhileOpen = (message: HostMessage) => { if (!disposed) post(message); };
-  const tools = new SoundTools(source, deps, postWhileOpen);
+  const tools = new CartTools(source, deps, postWhileOpen);
   const audition = new Audition(source, deps, postWhileOpen);
   // What a paste would place, as the system clipboard holds it now (Call 23).
   const postClipboard = () => {
@@ -188,7 +188,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
 
   const subscriptions = [
     deps.panels.register(key, panel),
-    deps.panels.registerSound(key, tools),
+    deps.panels.registerTools(key, tools),
     tools,
     audition,
     deps.clipboard.onDidChange(postClipboard),
@@ -229,7 +229,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
           if (source.format === 'p8') void vscode.commands.executeCommand('vscode.openWith', source.uri, 'default');
           break;
         // A play that fails where no play expects it, as where the message that offers Select PICO-8… or its dialog
-        // cannot be shown, is written to the log as the sound tools write theirs.
+        // cannot be shown, is written to the log as the operations of the tools write theirs.
         default:
           void audition.handle(message).then(
             handled => { if (!handled) void tools.handle(message); },

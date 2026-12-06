@@ -1,9 +1,9 @@
+import type { Action, EditRefusal } from '../cart/refusal';
 import type { Entry } from './playback';
 
-// What the user asked for when an operation was refused; the result opens with it ("Can't move: …").
-export type Action = 'move' | 'paste' | 'replace' | 'change' | 'copy' | 'clear';
+export type { Action } from '../cart/refusal';
 
-// Why an operation on sound was not done, with the numbers that its result names.
+// Why an operation on sound was not done, with the numbers that its result names, or why its edit was not made.
 export type Refusal =
   | { kind: 'instrumentLeaves'; sfx: number; usedBy: number[] }          // move: an instrument would leave 0–7
   | { kind: 'pastEnd'; action: 'move' | 'replace'; what: 'sfx' | 'pattern' }   // past SFX 63 or pattern 63
@@ -18,10 +18,4 @@ export type Refusal =
   | { kind: 'noPatternRoom'; need: number; from?: number; longest?: [number, number]; left?: true }
   | { kind: 'replaceNeedsSong' } | { kind: 'replaceNeedsSfx' } | { kind: 'replaceOneSong'; songs: number }
   | { kind: 'replaceLonger'; more: number; after: number }
-  | { kind: 'soundUnreadable' }
-  | { kind: 'slides' }                                                   // writer, Call 26
-  | { kind: 'staleCode'; file: string }                                  // Call 18
-  | { kind: 'notApplied' }                                               // VS Code refused the WorkspaceEdit
-  | { kind: 'changedMeanwhile'; file: string }                           // a document kept changing before the edit
-  | { kind: 'fileUnavailable'; file: string }                            // a code file of the edit could not be opened
-  | { kind: 'unexpected' };                                              // an operation that writes threw
+  | EditRefusal;
