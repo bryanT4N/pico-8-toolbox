@@ -1,0 +1,154 @@
+// The stub goes first, so that the glue below finds it in place of the vscode module.
+import { EventEmitter, host, memento, resetHost, StubUri, stubUri, textDocument } from './vscodeStub';
+import * as assert from 'assert';
+import type * as vscode from 'vscode';
+import type { Call, CartCode, Incomplete } from '../src/code/ls';
+import { CartSource, CartViewDeps, showCartView } from '../src/view/cartView';
+import { partText } from '../src/view/describe';
+import { CartPanels } from '../src/view/panels';
+import type { HostMessage, OperationResult, ViewMessage } from '../src/view/protocol';
+import { loadP8 } from '../src/view/providers';
+import { RecentCarts } from '../src/view/recent';
+import { ReloadNotice } from '../src/view/reloadNotice';
+import { SharedRegionStore } from '../src/view/sharedRegion';
+import { SoundClipboard } from '../src/view/soundClipboard';
+import { resultStrings } from '../src/view/strings';
+import { delay, FakePlayer } from './helpers';
+
+export const A = stubUri('/carts/a.p8'), B = stubUri('/carts/b.p8'), C = stubUri('/carts/c.p8'), D = stubUri('/carts/d.p8');
+export const LIB = stubUri('/carts/lib.lua'), MAIN = stubUri('/carts/main.lua');
+export const flush = () => new Promise(resolve => setImmediate(resolve));
+const en = resultStrings();
+
+// Where a text holds a literal: the line and character of the offset, as LSP counts them.
+export function positionIn(text: string, offset: number): { line: number; character: number } {
+  const before = text.slice(0, offset).split(/\r\n|\r|\n/);
+  return { line: before.length - 1, character: before[before.length - 1].length };
+}
+
+// The text of an open document, which PICO-8-LS reads.
+export const textOf = (file: StubUri) => (host.documents.find(d => d.uri.toString() === file.toString()) ?? assert.fail('not open: ' + file.path)).getText();
+
+// The version of an open document, as PICO-8-LS gives it, or null for a file read from the disk.
+const versionOf = (uri: string) => (host.documents.find(d => d.uri.toString() === uri)?.version ?? null);
+
+// An answer of PICO-8-LS for the cart, the first file, with the versions of the open documents; carts gives the carts
+// that include a file, the cart alone by default.
+export function answer(files: StubUri[], calls: Call[], options: { incomplete?: Incomplete[]; carts?: Record<string, StubUri[]> } = {}): CartCode {
+  const incomplete = options.incomplete ?? [];
+  return {
+    complete: incomplete.length === 0,
+    incomplete,
+    files: files.map(file => ({ uri: file.toString(), version: versionOf(file.toString()), carts: (options.carts?.[file.path] ?? [files[0]]).map(String) })),
+    calls,
+  };
+}
+
+export const results = (posted: HostMessage[]) => posted.flatMap(m => (m.type === 'result' ? [m.result] : []));
+export const lastResult = (posted: HostMessage[]) => results(posted).at(-1);
+export const undoables = (posted: HostMessage[]) => posted.flatMap(m => (m.type === 'undoable' ? [m.id] : []));
+export const clipboards = (posted: HostMessage[]) => posted.flatMap(m => (m.type === 'clipboard' ? [m.holds] : []));
+
+// The three lines of a result in English.
+export const lines = (r: OperationResult) => [
+  r.summary + (r.call ? ' ' + r.call : ''),
+  r.changed.map(part => partText(part, en)).join(' · '),
+  r.notes.map(part => partText(part, en)).join(' · '),
+];
+
+export async function waitFor<T>(find: () => T | undefined, ms = 3000): Promise<T> {
+  const until = Date.now() + ms;
+  for (;;) {
+    const found = find();
+    if (found !== undefined) return found;
+    if (Date.now() > until) assert.fail('waited in vain');
+    await delay(5);
+  }
+}
+
+// What the views wrote to the log channel as errors since the test began, each with its arguments.
+export const logged: unknown[][] = [];
+
+// The hooks of a describe of host tests. Each test ends with the stub reset. An operation that fails unexpectedly is
+// logged and changes nothing, so every test that sees nothing happen must also see nothing logged; each test that makes
+// an operation fail empties the log itself.
+export function hostHooks(): void {
+  afterEach(resetHost);
+  beforeEach(() => { logged.length = 0; });
+  afterEach(() => { assert.deepStrictEqual(logged.map(args => args.map(String).join(' ')), []); });
+}
+
+// The views of one window, which share the panels, the clipboard and the reload notice.
+export function world() {
+  const { stored, state } = memento();
+  const deps: CartViewDeps = {
+    extensionUri: stubUri('/extension') as unknown as vscode.Uri,
+    panels: new CartPanels(),
+    shared: new SharedRegionStore(memento().state),
+    recent: new RecentCarts(),
+    actions: { run: async () => undefined, locate: async () => undefined },
+    clipboard: new SoundClipboard(),
+    notice: new ReloadNotice(state),
+    player: new FakePlayer(),
+    log: { error: (...args: unknown[]) => { logged.push(args); } },
+  };
+  return { deps, stored, state };
+}
+
+export type View = ReturnType<typeof open>;
+
+// The messages that write, which name the version of the show they were sent from.
+const WRITING: ReadonlySet<ViewMessage['type']> = new Set<ViewMessage['type']>(['paste', 'clearArt', 'moveSfx', 'moveSong', 'swapSong', 'clearSfx', 'deleteSong', 'fix']);
+
+// A message as a test sends it: one that writes may leave out its version, and then has that of the document, as from a
+// view that has shown the latest text.
+type Sent = ViewMessage extends infer M ? M extends { version: number } ? Omit<M, 'version'> & { version?: number } : M : never;
+
+// The source of a cart view of the text: a .p8 is the text as an open document, and a .p8.png has no document and loads
+// the cart of the text. load replaces the loading of the cart.
+export interface SourceOptions { format?: CartSource['format']; load?: CartSource['load'] }
+export function cartSource(uri: StubUri, text: string, options: SourceOptions = {}) {
+  const format = options.format ?? 'p8';
+  const document = textDocument(uri, text);
+  if (format === 'p8') host.documents.push(document);
+  const changed = new EventEmitter<void>();
+  host.changed.event(e => { if (e.document === document) changed.fire(); });
+  const load = options.load ?? (async () => loadP8(document));
+  const source: CartSource = format === 'p8'
+    ? { uri: uri as unknown as vscode.Uri, format, document: document as unknown as vscode.TextDocument, load, onDidChange: changed.event }
+    : { uri: uri as unknown as vscode.Uri, format, load, onDidChange: changed.event };
+  return { source, document };
+}
+
+// Opens a cart view of the source of the text on a fake panel that records what the host posts, and sends ready from the
+// webview. visible: false gives a panel in the background.
+export interface ViewOptions extends SourceOptions { visible?: boolean }
+export function open(deps: CartViewDeps, uri: StubUri, text: string, options: ViewOptions = {}) {
+  const { source, document } = cartSource(uri, text, options);
+  const receive = new EventEmitter<ViewMessage>();
+  const viewState = new EventEmitter<void>();
+  const disposed = new EventEmitter<void>();
+  const posted: HostMessage[] = [];
+  const panel = {
+    active: true,
+    visible: options.visible ?? true,
+    reveal: () => undefined,
+    webview: {
+      options: {},
+      html: '',
+      cspSource: 'csp',
+      asWebviewUri: (resource: unknown) => resource,
+      postMessage: async (message: HostMessage) => { posted.push(message); return true; },
+      onDidReceiveMessage: receive.event,
+    },
+    onDidDispose: disposed.event,
+    onDidChangeViewState: viewState.event,
+  };
+  showCartView(panel as unknown as vscode.WebviewPanel, source, deps);
+  receive.fire({ type: 'ready' });
+  const tools = () => deps.panels.tools(uri.toString()) ?? assert.fail('no tools for ' + uri.path);
+  // Runs one message of the cart's tools to its end.
+  const act = (message: Sent) => tools().handle(('version' in message || !WRITING.has(message.type) ? message : { ...message, version: document.version }) as ViewMessage);
+  const activate = () => { panel.active = true; viewState.fire(); };
+  return { uri, document, posted, receive, panel, tools, act, activate, close: () => disposed.fire() };
+}

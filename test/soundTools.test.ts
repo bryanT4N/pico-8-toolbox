@@ -1,26 +1,18 @@
 // The stub goes first, so that the glue below finds it in place of the vscode module.
-import { disk, EventEmitter, host, installLs, memento, Range, resetHost, StubUri, stubUri, textDocument } from './vscodeStub';
+import { disk, host, installLs, memento, Range, StubUri, stubUri } from './vscodeStub';
 import * as assert from 'assert';
 import * as vscode from 'vscode';
 import { readP8 } from '../src/cart/p8';
-import type { Call, CartCode, Incomplete } from '../src/code/ls';
-import { CartSource, CartViewDeps, showCartView } from '../src/view/cartView';
-import { partText } from '../src/view/describe';
-import { CartPanels } from '../src/view/panels';
-import type { HostMessage, OperationResult, SoundTarget, ViewMessage } from '../src/view/protocol';
+import type { Call, Incomplete } from '../src/code/ls';
+import type { CartViewDeps } from '../src/view/cartView';
+import type { SoundTarget, ViewMessage } from '../src/view/protocol';
 import { makeClip } from '../src/sound/paste';
-import { loadP8 } from '../src/view/providers';
-import { RecentCarts } from '../src/view/recent';
 import { ReloadNotice } from '../src/view/reloadNotice';
-import { SharedRegionStore } from '../src/view/sharedRegion';
-import { SoundClipboard } from '../src/view/soundClipboard';
-import { resultStrings } from '../src/view/strings';
-import { cartText, delay, FakePlayer, lsApi, musicRows, sfxLine, sfxRows } from './helpers';
-
-const A = stubUri('/carts/a.p8'), B = stubUri('/carts/b.p8'), C = stubUri('/carts/c.p8'), D = stubUri('/carts/d.p8');
-const LIB = stubUri('/carts/lib.lua'), MAIN = stubUri('/carts/main.lua');
-const flush = () => new Promise(resolve => setImmediate(resolve));
-const en = resultStrings();
+import { cartText, delay, lsApi, musicRows, sfxLine, sfxRows } from './helpers';
+import {
+  A, answer, B, C, clipboards, D, flush, hostHooks, lastResult, LIB, lines, logged, MAIN, open, positionIn, results, textOf, undoables, View,
+  waitFor, world,
+} from './hostHarness';
 
 const span = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, i) => first + i);
 const rowsOf = (slots: readonly number[], line: string): Record<number, string> => Object.fromEntries(slots.map(s => [s, line]));
@@ -64,12 +56,6 @@ const SWAP_SOUND: [Record<number, string>, Record<number, string>] = [
 
 const SONG_0: SoundTarget = { tab: 'music', selection: { kind: 'song', song: 0 } };
 
-// Where a text holds a literal: the line and character of the offset, as LSP counts them.
-function positionIn(text: string, offset: number): { line: number; character: number } {
-  const before = text.slice(0, offset).split(/\r\n|\r|\n/);
-  return { line: before.length - 1, character: before[before.length - 1].length };
-}
-
 // The sfx and music calls of the text of file with a number as argument 0, as PICO-8-LS gives them.
 function literalCalls(file: StubUri, text: string): Call[] {
   return [...text.matchAll(/\b(sfx|music)\((\d+)\)/g)].map(m => {
@@ -77,116 +63,6 @@ function literalCalls(file: StubUri, text: string): Call[] {
     const arg = { start: positionIn(text, at + name.length + 1), end: positionIn(text, at + m[0].length - 1) };
     return { name, file: file.toString(), range: { start: positionIn(text, at), end: positionIn(text, at + m[0].length) }, certain: true, args: [{ range: arg, value: Number(m[2]) }] };
   });
-}
-
-// The text of an open document, which PICO-8-LS reads.
-const textOf = (file: StubUri) => (host.documents.find(d => d.uri.toString() === file.toString()) ?? assert.fail('not open: ' + file.path)).getText();
-
-// The version of an open document, as PICO-8-LS gives it, or null for a file read from the disk.
-const versionOf = (uri: string) => (host.documents.find(d => d.uri.toString() === uri)?.version ?? null);
-
-// An answer of PICO-8-LS for the cart, the first file, with the versions of the open documents; carts gives the carts
-// that include a file, the cart alone by default.
-function answer(files: StubUri[], calls: Call[], options: { incomplete?: Incomplete[]; carts?: Record<string, StubUri[]> } = {}): CartCode {
-  const incomplete = options.incomplete ?? [];
-  return {
-    complete: incomplete.length === 0,
-    incomplete,
-    files: files.map(file => ({ uri: file.toString(), version: versionOf(file.toString()), carts: (options.carts?.[file.path] ?? [files[0]]).map(String) })),
-    calls,
-  };
-}
-
-const results = (posted: HostMessage[]) => posted.flatMap(m => (m.type === 'result' ? [m.result] : []));
-const lastResult = (posted: HostMessage[]) => results(posted).at(-1);
-const undoables = (posted: HostMessage[]) => posted.flatMap(m => (m.type === 'undoable' ? [m.id] : []));
-const clipboards = (posted: HostMessage[]) => posted.flatMap(m => (m.type === 'clipboard' ? [m.holds] : []));
-
-// The three lines of a result in English.
-const lines = (r: OperationResult) => [
-  r.summary + (r.call ? ' ' + r.call : ''),
-  r.changed.map(part => partText(part, en)).join(' · '),
-  r.notes.map(part => partText(part, en)).join(' · '),
-];
-
-async function waitFor<T>(find: () => T | undefined, ms = 3000): Promise<T> {
-  const until = Date.now() + ms;
-  for (;;) {
-    const found = find();
-    if (found !== undefined) return found;
-    if (Date.now() > until) assert.fail('waited in vain');
-    await delay(5);
-  }
-}
-
-// What the views wrote to the log channel as errors, each with its arguments.
-let logged: unknown[][] = [];
-
-// The views of one window, which share the panels, the clipboard and the reload notice.
-function world() {
-  const { stored, state } = memento();
-  const deps: CartViewDeps = {
-    extensionUri: stubUri('/extension') as unknown as vscode.Uri,
-    panels: new CartPanels(),
-    shared: new SharedRegionStore(memento().state),
-    recent: new RecentCarts(),
-    actions: { run: async () => undefined, locate: async () => undefined },
-    clipboard: new SoundClipboard(),
-    notice: new ReloadNotice(state),
-    player: new FakePlayer(),
-    log: { error: (...args: unknown[]) => { logged.push(args); } },
-  };
-  return { deps, stored, state };
-}
-
-type View = ReturnType<typeof open>;
-
-const WRITING: ReadonlySet<string> = new Set(['paste', 'moveSfx', 'moveSong', 'swapSong', 'clearSfx', 'deleteSong', 'fix']);
-
-// A message as a test sends it: one that writes may leave out its version, and then has that of the document, as from a
-// view that has shown the latest text.
-type Sent = ViewMessage extends infer M ? M extends { version: number } ? Omit<M, 'version'> & { version?: number } : M : never;
-
-// Opens a cart view of the text on a fake panel that records what the host posts, with the text as an open document for
-// a .p8, and sends ready from the webview. A .p8.png has no document, and loads the cart of the text. visible: false
-// gives a panel in the background; load replaces the loading of the cart.
-interface ViewOptions { format?: CartSource['format']; visible?: boolean; load?: CartSource['load'] }
-function open(deps: CartViewDeps, uri: StubUri, text: string, options: ViewOptions = {}) {
-  const format = options.format ?? 'p8';
-  const document = textDocument(uri, text);
-  if (format === 'p8') host.documents.push(document);
-  const receive = new EventEmitter<ViewMessage>();
-  const viewState = new EventEmitter<void>();
-  const disposed = new EventEmitter<void>();
-  const changed = new EventEmitter<void>();
-  host.changed.event(e => { if (e.document === document) changed.fire(); });
-  const posted: HostMessage[] = [];
-  const panel = {
-    active: true,
-    visible: options.visible ?? true,
-    reveal: () => undefined,
-    webview: {
-      options: {},
-      html: '',
-      cspSource: 'csp',
-      asWebviewUri: (resource: unknown) => resource,
-      postMessage: async (message: HostMessage) => { posted.push(message); return true; },
-      onDidReceiveMessage: receive.event,
-    },
-    onDidDispose: disposed.event,
-    onDidChangeViewState: viewState.event,
-  };
-  const load = options.load ?? (async () => loadP8(document));
-  const source: CartSource = format === 'p8'
-    ? { uri: uri as unknown as vscode.Uri, format, document: document as unknown as vscode.TextDocument, load, onDidChange: changed.event }
-    : { uri: uri as unknown as vscode.Uri, format, load, onDidChange: changed.event };
-  showCartView(panel as unknown as vscode.WebviewPanel, source, deps);
-  receive.fire({ type: 'ready' });
-  const tools = () => deps.panels.tools(uri.toString()) ?? assert.fail('no tools for ' + uri.path);
-  // Runs one message of the sound tools to its end.
-  const act = (message: Sent) => tools().handle(('version' in message || !WRITING.has(message.type) ? message : { ...message, version: document.version }) as ViewMessage);
-  const activate = () => { panel.active = true; viewState.fire(); };
-  return { uri, document, posted, receive, panel, tools, act, activate, close: () => disposed.fire() };
 }
 
 // Copies the song at pattern 0 of the source in a view of its own.
@@ -205,11 +81,7 @@ function soundRowLines(text: string): Set<number> {
 }
 
 describe('the sound tools in the host', () => {
-  afterEach(resetHost);
-  // An operation that fails unexpectedly is logged and changes nothing, so every test that sees nothing happen must also
-  // see nothing logged; each test that makes an operation fail empties the log itself.
-  beforeEach(() => { logged = []; });
-  afterEach(() => { assert.deepStrictEqual(logged.map(args => args.map(String).join(' ')), []); });
+  hostHooks();
 
   it('copies a song in one view and pastes it in another, as one edit of the target\'s rows that Undo reverses', async () => {
     const { deps } = world();
@@ -595,7 +467,7 @@ describe('the sound tools in the host', () => {
     host.commandError = new Error('no editor');
     await a.act({ type: 'copyToCart', target: SONG_0 });
     assert.deepStrictEqual([deps.panels.takePendingPaste(C.toString()), logged.map(args => String(args[1]))], [undefined, ['Error: no editor']]);
-    logged = [];
+    logged.length = 0;
     hidden.receive.fire({ type: 'ready' });
     await delay(50);
     assert.deepStrictEqual(results(hidden.posted), []);
@@ -791,7 +663,7 @@ describe('the sound tools in the host', () => {
     const refused = lastResult(b.posted)!;
     assert.deepStrictEqual([lines(refused), refused.outcome, refused.tab], [['Can\'t copy: an unexpected error occurred', '', ''], 'refused', 'music']);
     assert.deepStrictEqual([host.workspaceEdits.length, results(b.posted).length, host.clipboard, b.document.getText()], [0, 1, [], GUARDED]);
-    logged = [];
+    logged.length = 0;
   });
 
   it('refuses an edit whose code file cannot be opened', async () => {
@@ -949,7 +821,7 @@ describe('the sound tools in the host', () => {
     assert.deepStrictEqual([lines(refused), refused.outcome, refused.tab], [['Can\'t change the cart: an unexpected error occurred', '', ''], 'refused', 'sfx']);
     assert.deepStrictEqual([logged.map(args => args.map(String)), host.workspaceEdits.length, b.document.getText()],
       [[['A sound operation failed:', 'Error: no dialog']], 0, text]);
-    logged = [];
+    logged.length = 0;
   });
 
   it('says that an Undo failed unexpectedly, on the tab of its edit', async () => {
@@ -974,7 +846,7 @@ describe('the sound tools in the host', () => {
     assert.deepStrictEqual([lines(refused), refused.outcome, refused.tab], [['Can\'t change the cart: an unexpected error occurred', '', ''], 'refused', 'music']);
     assert.deepStrictEqual([logged.map(args => args.map(String)), host.workspaceEdits.length, b.document.getText()],
       [[['A sound operation failed:', 'Error: edit failed']], 1, text]);
-    logged = [];
+    logged.length = 0;
   });
 
   it('names after deleting a song only the music calls that played something before and nothing now', async () => {
