@@ -1,5 +1,6 @@
 import type { SharedRegion } from '../cart/cart';
 import { cellAddress, FLAGS, mapTile, spriteRowAddress } from '../cart/memory';
+import type { Rect } from './target';
 
 // The use of the shared memory that an operation on sprites or map runs under: sprites 128–255, or map rows 32–63.
 export type Use = Exclude<SharedRegion, 'undecided'>;
@@ -33,6 +34,13 @@ export function copySprite(from: Uint8Array, sprite: number, to: Uint8Array, at:
 
 export function clearSprite(memory: Uint8Array, sprite: number): void {
   for (const address of SPRITE_BYTES[sprite]) memory[address] = 0;
+}
+
+// The sprites of a rectangle of the sheet, row by row, which is ascending.
+export function spritesOfRect(rect: Rect): number[] {
+  const sprites: number[] = [];
+  for (let y = rect.y; y < rect.y + rect.h; y++) for (let x = rect.x; x < rect.x + rect.w; x++) sprites.push(y * 16 + x);
+  return sprites;
 }
 
 // Rows 32–63 are the shared memory, as mapTile reads them (m4 §3).

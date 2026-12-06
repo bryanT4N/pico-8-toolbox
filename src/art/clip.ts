@@ -1,5 +1,5 @@
 import { FIRST_SHARED_SPRITE, mapTile } from '../cart/memory';
-import { isEmptySprite } from './sheet';
+import { isEmptySprite, spritesOfRect } from './sheet';
 import type { Use } from './sheet';
 import type { ArtTarget, Rect } from './target';
 
@@ -14,13 +14,6 @@ export type ArtClip = SpriteClip | MapClip;
 // A copy is not made of nothing, nor of cells whose values name map rows rather than sprites (design 2.3).
 export type CopyRefusal = { kind: 'emptySprites' } | { kind: 'emptyCells' } | { kind: 'cellsNameMapRows' };
 
-// The sprites of a rectangle of the sheet, row by row, which is ascending.
-export function spritesIn(rect: Rect): number[] {
-  const sprites: number[] = [];
-  for (let y = rect.y; y < rect.y + rect.h; y++) for (let x = rect.x; x < rect.x + rect.w; x++) sprites.push(y * 16 + x);
-  return sprites;
-}
-
 function valuesIn(memory: Uint8Array, rect: Rect): number[] {
   const values = new Set<number>();
   for (let y = rect.y; y < rect.y + rect.h; y++) for (let x = rect.x; x < rect.x + rect.w; x++) values.add(mapTile(memory, x, y));
@@ -33,7 +26,7 @@ export function makeArtClip(uri: string, file: string, memory: Uint8Array, use: 
   const copy = memory.slice();
   const { rect } = target;
   if (target.tab === 'sprites') {
-    const sprites = spritesIn(rect).filter(sprite => !isEmptySprite(copy, sprite));
+    const sprites = spritesOfRect(rect).filter(sprite => !isEmptySprite(copy, sprite));
     if (sprites.length === 0) return { kind: 'refused', refusal: { kind: 'emptySprites' } };
     return { kind: 'clip', clip: { kind: 'sprites', uri, file, memory: copy, rect, sprites } };
   }

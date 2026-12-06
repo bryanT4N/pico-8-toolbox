@@ -1,7 +1,6 @@
 import { spriteFlags } from '../cart/memory';
-import { spritesIn } from './clip';
 import type { SpriteClip } from './clip';
-import { cellsUsing, clearSprite, copySprite, isEmptySprite, isFree, spriteKey, unused } from './sheet';
+import { cellsUsing, clearSprite, copySprite, isEmptySprite, isFree, spriteKey, spritesOfRect, unused } from './sheet';
 import type { World } from './sheet';
 import type { ArtDone, ArtStop, Step } from './stops';
 import type { Rect } from './target';
@@ -156,7 +155,7 @@ export function replaceSprites(clip: SpriteClip, world: World, at: number): Step
   const { rect } = clip, { w, h } = rect;
   if (!insideSheet(at, w, h)) return stopped({ kind: 'pastSheet', at, w, h });
   const to = landsOn(rect, at);
-  const differ = spritesIn(rect).filter(sprite => spriteKey(clip.memory, sprite) !== spriteKey(world.memory, to(sprite)));
+  const differ = spritesOfRect(rect).filter(sprite => spriteKey(clip.memory, sprite) !== spriteKey(world.memory, to(sprite)));
   if (differ.some(sprite => to(sprite) > world.top)) return stopped({ kind: 'sharedIsMap' });
   const memory = world.memory.slice();
   if (differ.length === 0) {
@@ -177,7 +176,7 @@ export function replaceSprites(clip: SpriteClip, world: World, at: number): Step
 // use, content in 128–255 is map rows 32–63 and stops the clear (design 3.5). cells: those of the use's rows that name a
 // cleared sprite (Call 20).
 export function clearSprites(world: World, rect: Rect): Step | undefined {
-  const sprites = spritesIn(rect).filter(sprite => !isEmptySprite(world.memory, sprite));
+  const sprites = spritesOfRect(rect).filter(sprite => !isEmptySprite(world.memory, sprite));
   if (sprites.length === 0) return undefined;
   if (sprites.some(sprite => sprite > world.top)) return stopped({ kind: 'sharedIsMap' });
   const memory = world.memory.slice();
