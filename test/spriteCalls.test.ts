@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import type { Call } from '../src/code/ls';
-import { callsUsing, codeSprites, spritesOfCall, unreadSpriteCalls } from '../src/code/spriteCalls';
+import { callsUsing, codeSprites, sheetRect, spritesOfCall, unreadSpriteCalls } from '../src/code/spriteCalls';
 import { call } from './artHelpers';
 import { codeOf } from './helpers';
 
@@ -76,5 +76,23 @@ describe('the sprites that calls use', () => {
     const using = (sprites: number[]) => callsUsing(code, new Set(sprites)).map(c => code.calls.indexOf(c));
     assert.deepEqual([using([34, 44, 100]), using([9]), using([1]), using([19, 100]), using([])], [[0, 3], [1], [5], [], []]);
     assert.deepEqual(callsUsing(undefined, new Set([9])), []);
+  });
+
+  it('gives the rectangle that a spr or an sspr draws from', () => {
+    const rect = (left: number, top: number, width: number, height: number) => ({ left, top, width, height });
+    const RECTS: [string, Call, ReturnType<typeof sheetRect>][] = [
+      ['spr(17,x,y,2,2)', call('spr', 17, x, y, 2, 2), rect(8, 8, 16, 16)],
+      ['spr(15,x,y,2,1)', call('spr', 15, x, y, 2, 1), rect(120, 0, 16, 8)],
+      ['spr(1,x,y,1.5,1)', call('spr', 1, x, y, 1.5, 1), rect(8, 0, 12, 8)],
+      ['spr(7)', call('spr', 7), rect(56, 0, 8, 8)],
+      ['sspr(16.5,8,8.5,8)', call('sspr', 16.5, 8, 8.5, 8), rect(16, 8, 8, 8)],
+      ['sspr(-4,8,8,8)', call('sspr', -4, 8, 8, 8), rect(-4, 8, 8, 8)],
+      ['spr(n)', call('spr', n), undefined],
+      ['spr(3,x,y,w)', call('spr', 3, x, y, w), undefined],
+      ['spr(256)', call('spr', 256), undefined],
+      ['sspr(sx,8,8,8)', call('sspr', sx, 8, 8, 8), undefined],
+      ['fget(5)', call('fget', 5), undefined],
+    ];
+    assert.deepEqual(RECTS.map(([text, c]) => [text, sheetRect(c)]), RECTS.map(([text, , expected]) => [text, expected]));
   });
 });
