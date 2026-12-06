@@ -911,6 +911,18 @@ describe('the sound tools in the host', () => {
     assert.equal(host.workspaceEdits.length, 0);
   });
 
+  it('changes the sound of a cart whose sprite data cannot be read', async () => {
+    // The row of __gfx__ has 127 digits, and SFX 9 is in no pattern and in no code, so that the clear asks nothing.
+    const text = target({ 9: note('18') }, {}).replace('__sfx__', '__gfx__\r\n' + '0'.repeat(127) + '\r\n__sfx__');
+    const { deps } = world();
+    const b = open(deps, B, text);
+    await flush();
+    await b.act({ type: 'clearSfx', sfx: [9] });
+    const cleared = lastResult(b.posted)!;
+    assert.deepStrictEqual([lines(cleared)[0], cleared.outcome, cleared.undo, host.workspaceEdits.length], ['Cleared SFX 9', 'done', true, 1]);
+    assert.equal(b.document.getText(), text.replace(note('18'), EMPTY));
+  });
+
   it('refuses a write that the reader cannot read back, and changes nothing', async () => {
     // A note of volume 0 with a slide, which an old cart without instrument notes loses when PICO-8 loads it (M1 fact 15).
     const slide = cartText([['__sfx__', sfxRows({ 8: sfxLine('00100000', ['18001']) })]]);

@@ -25,10 +25,10 @@ export class CartTools implements vscode.Disposable {
     this.sound = new SoundTools(source, deps, this.operations, post);
   }
 
-  // false: the message is not one of the tools. Undo, Show Places and the link that installs PICO-8-LS act on the
-  // results of every tab, and the other messages go to the tools of their family. Undo names no version, as the
-  // versions that its own edit left are checked (Call 21). A copy to another cart that fails says so as a copy does, on
-  // the tab it was asked on.
+  // false: the message is not one of the tools. Copy to Another Cart…, Undo, Show Places and the link that installs
+  // PICO-8-LS serve every tab and are handled here; the rest go to the tools of their family. Undo names no version, as
+  // the versions that its own edit left are checked (Call 21). A copy to another cart that fails says so as a copy does,
+  // on the tab it was asked on.
   async handle(message: ViewMessage): Promise<boolean> {
     const value = fields(message);
     const id = isIndex(value.id, Number.MAX_SAFE_INTEGER) ? value.id : undefined;

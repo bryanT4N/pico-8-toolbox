@@ -1,8 +1,9 @@
 // What the user asked for when an operation was refused; the result opens with it ("Can't move: …").
 export type Action = 'move' | 'paste' | 'replace' | 'change' | 'copy' | 'clear';
 
-// Why the edit of an operation of any tab was not made: a section that it reads cannot be read, the writer refused the
-// new rows, PICO-8-LS has not read the text, or the edit itself failed.
+// Why an operation of any tab was refused or failed: a section that it reads cannot be read, the writer refused the new
+// rows, PICO-8-LS has not read the text, the edit could not be made, or the operation threw. A copy makes no edit, so of
+// these only an unreadable section and a throw can concern it.
 export type EditRefusal =
   | { kind: 'soundUnreadable' }                                          // __sfx__ or __music__
   | { kind: 'graphicsUnreadable' }                                       // __gfx__, __gff__ or __map__

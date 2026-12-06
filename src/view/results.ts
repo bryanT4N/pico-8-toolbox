@@ -304,7 +304,9 @@ export function refusalSummary(action: Action, reason: string, strings: ResultSt
   return format(asked[action], reason);
 }
 
-// Why the edit of an operation of any tab was not made, in line 1 alone.
+// Why an operation of any tab was refused or failed, in line 1 alone: a section that it reads cannot be read, the writer
+// refused the new rows, PICO-8-LS has not read the text, the edit could not be made, or the operation threw. A copy, which
+// makes no edit, gets these words where a section it reads cannot be read or where it throws.
 export function wordEditRefusal(id: number, tab: EditTab, action: Action, refusal: EditRefusal, strings: ResultStrings): OperationResult {
   const cant = (reason: string) => refusalSummary(action, reason, strings);
   const only = (summary: string): OperationResult => ({ id, tab, outcome: 'refused', summary, changed: [], notes: [], undo: false });

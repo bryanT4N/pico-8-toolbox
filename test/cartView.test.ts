@@ -73,8 +73,8 @@ function open(load: CartSource['load'], state: vscode.Memento, options: OpenOpti
   return { posted, receive, panel, activate, change: () => changed.fire(), close: () => disposed.fire() };
 }
 
-// The messages that change what the view shows, without those of the sound tools, which say what a paste would place and
-// what Undo would undo.
+// The messages that change what the view shows, without clipboard, which says what a paste would place, and undoable,
+// which says what Undo would undo.
 const views = (posted: HostMessage[]) => posted.filter(m => m.type !== 'clipboard' && m.type !== 'undoable');
 const shown = (posted: HostMessage[]) => views(posted).map(m => (m.type === 'reveal' ? ['reveal', m.target] : [m.type]));
 
@@ -141,7 +141,7 @@ describe('cart view host', () => {
       [['notCart', 'This file is not a PICO-8 cart image: it does not read as a PNG image.', 'p8png']],
       [['notCart', 'This file is not a PICO-8 cart: its first line does not begin with "pico-8 cartridge".', 'p8']]]);
   });
-  it('ignores every message that neither the view nor its sound tools send', async () => {
+  it('ignores every message that neither the view nor its tools send', async () => {
     const { stored, state } = memento();
     const runs: unknown[] = [];
     const { posted, receive } = open(cartLoad, state, { actions: { ...noActions, run: async cart => { runs.push(cart); } } });
