@@ -5,7 +5,7 @@ import { call } from './artHelpers';
 import { codeOf } from './helpers';
 
 // Variables of the code, as arguments without a value.
-const n = undefined, x = undefined, y = undefined, w = undefined, sx = undefined, v = undefined;
+const n = undefined, x = undefined, y = undefined, w = undefined, h = undefined, sx = undefined, v = undefined;
 
 const FILES = ['file:///c/game.p8', 'file:///c/main.lua'];
 
@@ -51,26 +51,29 @@ describe('the sprites that calls use', () => {
   });
 
   it('knows no sprites of a call whose needed argument has no value', () => {
-    const unread = [call('spr', n), call('spr', 1, x, y, w, 1), call('sspr', sx, 8, 8, 8), call('mset', 1, 1, v)];
+    const unknown = [call('spr', n), { ...call('sspr', sx, 8, 8, 8), certain: false }, call('fget', n), call('mset', 1, 1, v)];
+    const ownSprite = [call('spr', 1, x, y, w, 1), call('spr', 1, x, y, 1, h)];
+    const offSheet = call('spr', 300, x, y, w);
     const others = [call('map', 0, 0, 0, 0, 16, 16), call('map', x, y), call('mget', 1, 1), call('mget', x, y), call('sfx', 3), call('sfx', n),
       call('music', 0), call('music', n)];
-    assert.deepEqual([...unread, ...others].map(c => spritesOfCall(c)), Array(unread.length + others.length).fill(undefined));
-    const code = codeOf(FILES, [call('spr', 7), ...unread, call('fget', 5), ...others]);
-    assert.deepEqual(unreadSpriteCalls(code).map(c => code.calls.indexOf(c)), [1, 2, 3, 4]);
+    assert.deepEqual([...unknown, ...others].map(c => spritesOfCall(c)), Array(unknown.length + others.length).fill(undefined));
+    assert.deepEqual([...ownSprite, offSheet].map(c => spritesOfCall(c)), [[1], [1], []]);
+    const code = codeOf(FILES, [call('spr', 7), ...unknown, call('fget', 5), ...ownSprite, offSheet, ...others]);
+    assert.deepEqual(unreadSpriteCalls(code).map(c => code.calls.indexOf(c)), [1, 2, 3, 4, 6, 7]);
   });
 
   it('collects the sprites of every call, certain or not', () => {
     const code = codeOf(FILES, [call('spr', 17, x, y, 2, 2), { ...call('fget', 9), certain: false }, call('spr', n), call('mset', 1, 1, 300.7),
-      call('map', 0, 0, 0, 0, 16, 16), call('sfx', 3)]);
-    assert.deepEqual([...codeSprites(code)].sort((a, b) => a - b), [9, 17, 18, 33, 34, 44]);
+      call('spr', 1, x, y, w, 1), call('map', 0, 0, 0, 0, 16, 16), call('sfx', 3)]);
+    assert.deepEqual([...codeSprites(code)].sort((a, b) => a - b), [1, 9, 17, 18, 33, 34, 44]);
     assert.equal(codeSprites(undefined).size, 0);
   });
 
   it('gives the calls whose sprites hold one of a set, certain or not', () => {
     const code = codeOf(FILES, [call('spr', 17, x, y, 2, 2), { ...call('fget', 9), certain: false }, call('spr', n), call('mset', 1, 1, 300.7),
-      call('sfx', 34)]);
+      call('sfx', 34), call('spr', 1, x, y, w, 1)]);
     const using = (sprites: number[]) => callsUsing(code, new Set(sprites)).map(c => code.calls.indexOf(c));
-    assert.deepEqual([using([34, 44, 100]), using([9]), using([19, 100]), using([])], [[0, 3], [1], [], []]);
+    assert.deepEqual([using([34, 44, 100]), using([9]), using([1]), using([19, 100]), using([])], [[0, 3], [1], [5], [], []]);
     assert.deepEqual(callsUsing(undefined, new Set([9])), []);
   });
 });

@@ -3,28 +3,21 @@ import { FIRST_SHARED_SPRITE } from '../cart/memory';
 import type { Call, CartCode } from './ls';
 import { spritesOfCall } from './spriteCalls';
 
-// PICO-8 0.2.7 floors the arguments of spr, map, mget and mset and the y of sspr, so -0.5 is -1 and 127.9 is 127
-// (m2 §2, m4 §2).
+// PICO-8 0.2.7 floors the arguments of map, mget and mset and the y of sspr, so -0.5 is -1 and 127.9 is 127 (m2 §2,
+// m4 §2).
 function floorsInto(value: number, low: number, high: number): boolean {
   const at = Math.floor(value);
   return at >= low && at <= high;
 }
 
-// A call shows sprites 128–255 when the sprites it draws or names hold one (design 3.5). Where its rectangle is not
-// known, an sspr shows them by its y alone, in their rows 64–127 of the sheet, and an spr by its sprite alone, 128–255,
-// at whose corner any rectangle it draws starts (Call 5).
+// A call shows sprites 128–255 when the sprites it is known to draw or name hold one (design 3.5), as a spr whose size
+// has no value does by its own sprite. An sspr whose rectangle is not known shows them by its y alone, in their rows
+// 64–127 of the sheet (Call 5).
 function showsSprites(call: Call): boolean {
   const sprites = spritesOfCall(call);
   if (sprites !== undefined) return sprites.some(sprite => sprite >= FIRST_SHARED_SPRITE);
-  if (call.name === 'sspr') {
-    const y = call.args[1]?.value;
-    return y !== undefined && floorsInto(y, 64, 127);
-  }
-  if (call.name === 'spr') {
-    const n = call.args[0]?.value;
-    return n !== undefined && floorsInto(n, FIRST_SHARED_SPRITE, 255);
-  }
-  return false;
+  const y = call.name === 'sspr' ? call.args[1]?.value : undefined;
+  return y !== undefined && floorsInto(y, 64, 127);
 }
 
 // map, mget and mset reach map rows 32–63 by their row, argument 1. Off the 128 × 64 map, mget gives 0 and mset changes
