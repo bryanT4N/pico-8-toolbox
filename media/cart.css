@@ -381,6 +381,35 @@ svg {
   flex: 1 1 auto;
 }
 
+/* Line 1 of an item or a result with a call: the words before the call give way first and end in an ellipsis, and the
+   call keeps its width up to the room that fitInfo leaves it, past which its code ends in an ellipsis inside the button
+   (m4 design 7.1). */
+.ileft.call {
+  display: flex;
+  align-items: flex-start;
+}
+
+.ileft.call > * {
+  flex: none;
+}
+
+.ileft.call > .what {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ileft.call > .codebtn {
+  min-width: 0;
+}
+
+.codebtn .ctext {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .info .none {
   color: var(--fg3);
 }
@@ -408,7 +437,7 @@ svg {
   vertical-align: top;
 }
 
-/* The menu of the shared memory opens from line 1, whose text does not wrap; the menu's does. */
+/* The options of the shared memory open from line 1, whose text does not wrap; theirs does. */
 .info .menu {
   line-height: 1.4;
   white-space: normal;
@@ -520,8 +549,8 @@ svg {
   background: var(--hover);
 }
 
-/* The button of a refused result that makes room and does the operation: the one action the result offers, in the
-   colours of a primary button (design 2.7). */
+/* A button of a refused result that answers the refusal and does the operation, in the colours of a primary button
+   (design 2.7). */
 .lbtn.fixbtn {
   border-color: var(--button-border);
   background: var(--button);
@@ -532,45 +561,21 @@ svg {
   background: var(--button-hover);
 }
 
+/* The options of the shared memory, which the menu of Sprites and Map opens, lie in a box of no width after More, its
+   gap taken back, so that they open above it with their right edge at its own, as the menu does from it (m4 design
+   7.1). Their button stays hidden. */
 .status {
   position: relative;
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 2px;
-  margin-left: auto;
+  align-self: stretch;
+  margin-left: -2px;
 }
 
-.sitem {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 22px;
-  padding: 0 6px;
-  border-radius: 4px;
-  color: var(--fg2);
-  font-size: 12px;
-  white-space: nowrap;
+.status .menu {
+  bottom: calc(100% + 4px);
 }
 
-/* The short form of the item: the setting, or the word of a region taken from the code and a code icon, and the
-   chevron. */
-.info.short-status .sname, .scode {
-  display: none;
-}
-
-.info.short-status .scode {
-  display: block;
-}
-
-.sitem:hover, .sitem[aria-expanded="true"] {
-  background: var(--hover);
-  color: var(--fg);
-}
-
-/* The buttons at the right of line 1 of the sound tabs, where Sprites and Map show the status item: Undo while a result
-   can be undone, then Play and More, which have one size and one place in every state, so that nothing in the line
-   moves (design 7.1). */
+/* The buttons at the right of line 1: Undo while a result can be undone, then Play on the sound tabs and More, which have
+   one size and one place in every state, so that nothing in the line moves (design 7.1, m4 design 7.1). */
 .acts {
   display: flex;
   flex: none;
@@ -749,6 +754,23 @@ body.vscode-reduce-motion .abtn.starting svg {
 
 .actions .mitem[aria-disabled="true"] .mkey {
   color: inherit;
+}
+
+/* A menu with a switch, as that of the Sprites tab, keeps a column for the check at the left of every item. */
+.actions.checks .mitem {
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  gap: 0;
+  padding-left: 8px;
+}
+
+.actions.checks .mkey {
+  padding-left: 32px;
+}
+
+.actions .mitem .ck {
+  display: inline-flex;
+  grid-row: auto;
+  padding-top: 0;
 }
 
 .msep {
@@ -1121,11 +1143,16 @@ canvas {
   cursor: default;
 }
 
-/* The text stays at the left of the view while the strip scrolls with the map; map.ts sets how wide it may grow. */
-.strip span {
-  display: block;
+/* The notice stays at the left of the view while the strip scrolls with the map; map.ts gives it the width left of the
+   minimap. Its fact and its link take a line each, and wrap inside that width. */
+.strip .stext {
   position: sticky;
   left: 16px;
+  line-height: 18px;
+}
+
+.strip .stext > * {
+  display: block;
 }
 
 .minimap {

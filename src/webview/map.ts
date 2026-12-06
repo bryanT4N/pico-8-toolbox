@@ -2,9 +2,9 @@ import type { Rect, WebviewStrings } from '../view/protocol';
 import type { Cell, Corners, ViewState } from '../view/viewState';
 import { mapTile } from '../cart/memory';
 import { format } from '../view/describe';
-import { ARROW_STEPS, clampCell, cornersRect, growSelection, moveSelection, rectCorners, selectionCorners } from '../view/viewState';
+import { ARROW_STEPS, clampCell, cornersRect, growSelection, moveSelection, rectCorners, rectHolds, selectionCorners, spriteCell } from '../view/viewState';
 import { MAP_LEVELS, mapFitLevel, nearestLevel, zoomPercent } from '../view/zoom';
-import { clamp, element, px } from './dom';
+import { clamp, element, MAC, px } from './dom';
 import { devicePixels, ringWidth, scrollBoxIntoView, ScrollSaver, scrollToOffset, themeColour } from './draw';
 import {
   cellsInView, dimCells, drawCells, drawGrid, drawHover, drawRulers, drawSelection, highlightCells, mapImage, RulerStyle,
@@ -12,22 +12,34 @@ import {
 import { Minimap } from './minimap';
 import { artTools, ArtTools } from './tools';
 
+// sharedItem is the words of the menu's shared-memory item, which the notice under row 31 links with.
 export interface MapTabInput {
   memory: Uint8Array;
   rows: 32 | 64;
   state: ViewState['map'];
   flag: number | null;
   dpr: number;
+  sharedItem: string;
 }
 
-// scroll is in cells.
+// scroll is in cells. menu opens the menu of the tab at a point of the window, after a right-click has selected the cell
+// under it where the selection did not hold it. shared opens the options of the shared memory, as the menu's item does,
+// and gives the focus to back when they close.
 export interface MapTabEvents {
   zoom(zoom: number): void;
   grid(grid: boolean): void;
   flag(flag: number | null): void;
   select(selection: Rect): void;
   scroll(scroll: { x: number; y: number }): void;
+  menu(at: { x: number; y: number }): void;
+  shared(back: HTMLElement): void;
 }
+
+// The room between the notice under row 31 and the minimap.
+const NOTICE_GAP = 8;
+
+// The sprites whose cells the highlight marks: those of its block but sprite 0, whose cells map() leaves empty.
+const highlighted = (block: Rect) => (sprite: number) => sprite !== 0 && rectHolds(block, spriteCell(sprite));
 
 // A notch of a mouse wheel comes as one Ctrl+wheel event of about 100 px, a trackpad pinch as many of a few px.
 const WHEEL_STEP = 50;
@@ -56,7 +68,8 @@ export class MapTab {
   private readonly world = element('div', 'world');
   private readonly cells = element('div', 'cells');
   private readonly strip = element('div', 'strip');
-  private readonly stripText = element('span');
+  private readonly stripLink = element('button', 'linkbtn');
+  private readonly stripText = element('div', 'stext');
   private readonly tag = element('div', 'htag');
   private readonly minimap = new Minimap((x, y) => this.centreOn(x, y));
   private readonly resize = new ResizeObserver(() => this.layout());
@@ -99,7 +112,11 @@ export class MapTab {
       fit: () => this.zoomTo(this.fitLevel),
     });
 
-    this.stripText.textContent = strings.rowsBelow;
+    // The notice under row 31 says that the rows below are not shown, and links on a line of its own to the options of
+    // the shared memory, in the words of the menu's item (m4 design 7.7). A click with the mouse leaves the keys with the
+    // content, as the menu's item does (Call 12).
+    this.stripLink.addEventListener('click', event => events.shared(event.detail > 0 ? content : this.stripLink));
+    this.stripText.append(element('span', '', strings.rowsBelow), this.stripLink);
     this.strip.append(this.stripText);
     this.world.append(this.cells, this.strip);
     this.viewport.append(this.canvas, this.world);
@@ -109,6 +126,7 @@ export class MapTab {
 
     const viewport = this.viewport;
     viewport.addEventListener('pointerdown', event => this.press(event));
+    viewport.addEventListener('contextmenu', event => this.rightClick(event));
     viewport.addEventListener('pointermove', event => this.move(event));
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) viewport.addEventListener(type, () => this.release());
     viewport.addEventListener('pointerleave', () => {
@@ -141,16 +159,16 @@ export class MapTab {
     this.layout();
   }
 
-  // A link to the map shows the cells of the sprite it highlights: when none of them is in view, the first in reading
+  // A link to the map shows the cells of the sprites it highlights: when none of them is in view, the first in reading
   // order comes to the middle of the view.
   scrollToHighlight(): void {
     const input = this.input;
     if (!input || input.state.highlight === null || this.scale === undefined) return;
-    const { memory, rows, state: { highlight } } = input, shows = this.cellShows();
+    const { memory, rows, state: { highlight } } = input, shows = this.cellShows(), marks = highlighted(highlight);
     let first: Cell | undefined;
     for (let row = 0; row < rows; row++) {
       for (let column = 0; column < 128; column++) {
-        if (mapTile(memory, column, row) !== highlight) continue;
+        if (!marks(mapTile(memory, column, row))) continue;
         if (shows(column, row)) return;
         first ??= { x: column, y: row };
       }
@@ -160,6 +178,16 @@ export class MapTab {
     viewport.scrollLeft = (first.x + 0.5) * size - viewport.clientWidth / 2;
     viewport.scrollTop = (first.y + 0.5) * size - viewport.clientHeight / 2;
     this.clearOfMinimap({ ...first, w: 1, h: 1 }, 0);
+  }
+
+  // After a paste of map cells, and for a link to a region: the region comes to the middle of the view where it fits in
+  // it, and its top left to the top left of the view where it does not. The zoom stays (m4 design 7.7).
+  showRegion({ x, y, w, h }: Rect): void {
+    if (this.scale === undefined) return;
+    const size = 8 * this.scale, viewport = this.viewport;
+    const fits = w * size <= viewport.clientWidth && h * size <= viewport.clientHeight;
+    viewport.scrollLeft = fits ? (x + w / 2) * size - viewport.clientWidth / 2 : x * size;
+    viewport.scrollTop = fits ? (y + h / 2) * size - viewport.clientHeight / 2 : y * size;
   }
 
   dispose(): void {
@@ -192,10 +220,11 @@ export class MapTab {
     this.showMinimap(input);
     const minimap = this.minimap.element.getBoundingClientRect(), offset = parseFloat(getComputedStyle(this.minimap.element).bottom);
     this.strip.hidden = rows !== 32;
-    // The text of the strip stays at the left of the view and ends short of the minimap, unless that leaves it less
-    // than half the view.
+    this.stripLink.textContent = input.sharedItem;
+    // The notice stays at the left of the view and ends a gap short of the minimap, so that the minimap covers none of
+    // it; its lines wrap inside that width.
     const view = viewport.getBoundingClientRect(), margin = parseFloat(getComputedStyle(this.strip).paddingLeft);
-    this.stripText.style.maxWidth = px(Math.max(minimap.left - view.left, view.width / 2) - 2 * margin);
+    this.stripText.style.width = px(Math.max(0, minimap.left - view.left - margin - NOTICE_GAP));
     this.world.style.width = px(128 * size);
     this.world.style.paddingBottom = px(minimap.height + 2 * offset);
     this.cells.style.height = px(rows * size);
@@ -262,7 +291,7 @@ export class MapTab {
     drawCells(context, this.image.canvas, span, cell);
     if (flag !== null) dimCells(context, memory, span, cell, flag);
     if (state.grid) drawGrid(context, span, cell);
-    if (state.highlight !== null) highlightCells(context, memory, rows, span, cell, state.highlight, this.theme.sameSprite, this.theme.sameSpriteLine);
+    if (state.highlight !== null) highlightCells(context, memory, rows, span, cell, highlighted(state.highlight), this.theme.sameSprite, this.theme.sameSpriteLine);
     if (state.selection) drawSelection(context, state.selection, rows, cell, this.theme.accent);
     const hovered = this.hovered();
     if (hovered) drawHover(context, hovered, cell, dpr);
@@ -323,9 +352,11 @@ export class MapTab {
     };
   }
 
-  // A left press selects, and a press of the middle button, or of the left one with Space held, pans.
+  // A left press selects, and a press of the middle button, or of the left one with Space held, pans. On macOS a press
+  // of the main button with Ctrl held is the secondary click, which starts nothing here: the menu event that follows it
+  // opens the menu, as a right-click does.
   private press(event: PointerEvent): void {
-    if (!this.input || this.drag) return;
+    if (!this.input || this.drag || (MAC && event.ctrlKey && event.button === 0)) return;
     const viewport = this.viewport;
     if (event.button === 1 || (event.button === 0 && this.spaceHeld)) {
       viewport.setPointerCapture(event.pointerId);
@@ -339,7 +370,18 @@ export class MapTab {
     if (event.button !== 0 || !this.onMap(cell)) return;
     viewport.setPointerCapture(event.pointerId);
     this.drag = 'select';
-    this.select({ anchor: cell, end: cell });
+    // Shift+click selects the region from where the selection started.
+    const selection = this.input.state.selection;
+    this.select(event.shiftKey && selection ? { anchor: selectionCorners(this.corners, selection).anchor, end: cell } : { anchor: cell, end: cell });
+  }
+
+  // A right-click outside the selection selects the cell under it first; then the menu opens at the pointer.
+  private rightClick(event: MouseEvent): void {
+    event.preventDefault();
+    if (!this.input || this.drag) return;
+    const cell = this.cellAt(event.clientX, event.clientY), selection = this.input.state.selection;
+    if (this.onMap(cell) && !(selection && rectHolds(selection, cell))) this.select({ anchor: cell, end: cell });
+    this.events.menu({ x: event.clientX, y: event.clientY });
   }
 
   private move(event: PointerEvent): void {

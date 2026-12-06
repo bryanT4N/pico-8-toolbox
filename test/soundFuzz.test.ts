@@ -9,28 +9,11 @@ import { makeClip, paste } from '../src/sound/paste';
 import type { SoundClip } from '../src/sound/paste';
 import { codeSlots, freePatterns, freeSfx } from '../src/sound/slots';
 import type { SoundTarget } from '../src/sound/target';
+import { randomOf } from './helpers';
+import type { Random } from './helpers';
 
 const SRC = 'file:///carts/source.p8', DST = 'file:///carts/target.p8';
 const SEED = 0x5f3759df;
-
-// mulberry32: a small generator whose seed makes every case of a failure come again.
-function mulberry32(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = state;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-type Random = { below: (n: number) => number; chance: (p: number) => boolean };
-
-function randomOf(seed: number): Random {
-  const next = mulberry32(seed);
-  return { below: n => Math.floor(next() * n), chance: p => next() < p };
-}
 
 // A cart with sfx of a few notes, some of which play an sfx in 0–7 as an instrument and a few of which, in 0–7, have the
 // waveform flag, the rest empty, sfx 0 among them at the speed 1 that PICO-8 reads for its missing row (m3 §7); and

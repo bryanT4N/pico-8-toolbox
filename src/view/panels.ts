@@ -1,15 +1,14 @@
 import * as vscode from 'vscode';
-import type { SoundClip } from '../sound/paste';
+import type { CartClip, CartTools } from './cartTools';
 import { HostMessage, isRevealTarget, RevealTarget } from './protocol';
-import type { SoundTools } from './soundTools';
 
 export class CartPanels implements vscode.Disposable {
   // The panels of a cart, in the order they were last active, the most recent last.
   private readonly byKey = new Map<string, Set<vscode.WebviewPanel>>();
   private readonly pending = new Map<string, RevealTarget>();
   // A paste of Copy to Another Cart waits for the view of its cart as a target waits (design 2.8).
-  private readonly pendingPastes = new Map<string, SoundClip>();
-  private readonly sound = new Map<string, SoundTools>();
+  private readonly pendingPastes = new Map<string, CartClip>();
+  private readonly cartTools = new Map<string, CartTools>();
   private readonly refreshed = new vscode.EventEmitter<string>();
   readonly onDidRefresh: vscode.Event<string> = this.refreshed.event;
 
@@ -66,23 +65,23 @@ export class CartPanels implements vscode.Disposable {
     return target;
   }
 
-  // The sound tools of the view of a cart that registered last, which a paste from another view uses.
-  registerSound(key: string, tools: SoundTools): vscode.Disposable {
-    this.sound.set(key, tools);
+  // The tools of the view of a cart that registered last, which a paste from another view uses.
+  registerTools(key: string, tools: CartTools): vscode.Disposable {
+    this.cartTools.set(key, tools);
     return new vscode.Disposable(() => {
-      if (this.sound.get(key) === tools) this.sound.delete(key);
+      if (this.cartTools.get(key) === tools) this.cartTools.delete(key);
     });
   }
 
-  soundTools(key: string): SoundTools | undefined {
-    return this.sound.get(key);
+  tools(key: string): CartTools | undefined {
+    return this.cartTools.get(key);
   }
 
-  pasteWhenReady(key: string, clip: SoundClip): void {
+  pasteWhenReady(key: string, clip: CartClip): void {
     this.pendingPastes.set(key, clip);
   }
 
-  takePendingPaste(key: string): SoundClip | undefined {
+  takePendingPaste(key: string): CartClip | undefined {
     const clip = this.pendingPastes.get(key);
     this.pendingPastes.delete(key);
     return clip;

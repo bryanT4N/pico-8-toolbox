@@ -1,14 +1,14 @@
 import type { CodeRegion, SharedRegion } from '../cart/cart';
-import type { SharedStatus, TabId, WebviewStrings } from '../view/protocol';
+import type { SharedSettingShown, TabId, WebviewStrings } from '../view/protocol';
 import type { Info, InfoPart, InfoTarget } from '../view/describe';
 import type { TabCounts } from '../view/viewState';
 import { format, partText } from '../view/describe';
-import { element, icon, overflows } from './dom';
+import { element, icon, overflows, px } from './dom';
 import { PopupMenu } from './menu';
 
 // play is a press of the Play button of the sound tabs, which plays or stops; a press of a grey Play is not passed on.
-// more opens their menu from its button, with back, which takes the focus when the menu closes: the content after a
-// click with the mouse, and the button after a press from the keyboard (Call 12).
+// more opens the menu of the tab from its button, with back, which takes the focus when the menu closes: the content
+// after a click with the mouse, and the button after a press from the keyboard (Call 12).
 export interface ShellEvents {
   tab(tab: TabId): void;
   shared(shared: SharedRegion): void;
@@ -16,25 +16,24 @@ export interface ShellEvents {
   more(button: HTMLButtonElement, back: HTMLElement): void;
 }
 
-// places lists the places in code of a result's code part, undo undoes the operation of a result, fix makes room and
-// does the operation that a result refused, and install installs PICO-8-LS.
+// places lists the places in code of a result's code part, undo undoes the operation of a result, fix answers the
+// refusal of a result with the button named by option and does the operation it refused, and install installs PICO-8-LS.
 export interface InfoEvents {
   link(target: InfoTarget): void;
   highlight(): void;
   copy(text: string): void;
   places(id: number): void;
   undo(id: number): void;
-  fix(id: number): void;
+  fix(id: number, option?: number): void;
   install(): void;
 }
 
-// The buttons at the right of line 1 on the SFX and Music tabs, where Sprites and Map show the shared-memory status item:
-// Play and More, and Undo left of them while a result that can be undone shows, grey once its operation can no longer be
-// undone (design 6.2, 7.1, Call 29). undo.id names that operation. Play shows the play icon, the stop icon, or the
-// spinner while PICO-8 starts, and title is its tooltip; a Play that cannot be pressed is grey, and its title says why
-// (Calls 9, 10).
-export interface SoundButtons {
-  play: { shows: 'play' | 'stop' | 'starting'; enabled: boolean; title: string };
+// The buttons at the right of line 1: Play on the SFX and Music tabs, and More, and Undo left of them while a result
+// that can be undone shows, grey once its operation can no longer be undone (design 6.2, 7.1, Call 29; m4 design 7.1).
+// undo.id names that operation. Play shows the play icon, the stop icon, or the spinner while PICO-8 starts, and title
+// is its tooltip; a Play that cannot be pressed is grey, and its title says why (Calls 9, 10).
+export interface Line1Buttons {
+  play?: { shows: 'play' | 'stop' | 'starting'; enabled: boolean; title: string };
   undo?: { id: number; enabled: boolean };
 }
 
@@ -52,8 +51,10 @@ export interface Shell {
   setTabs(active: TabId, counts: TabCounts): void;
   showNotice(notice: NoticeView | undefined): void;
   showInfo(info: Info | undefined, events: InfoEvents): void;
-  showShared(status: SharedStatus | undefined): void;
-  showButtons(buttons: SoundButtons | undefined): void;
+  showShared(shared: SharedSettingShown): void;
+  // Opens the options of the shared memory above More; back takes the focus when they close.
+  openShared(back: HTMLElement): void;
+  showButtons(buttons: Line1Buttons | undefined): void;
   // Fits the tabs, the tools and the info bar to the width of the window; tabStep, if given, is the shown tab's own step
   // in fitting the tools.
   fit(tabStep?: () => void): void;
@@ -88,26 +89,18 @@ export function noticePanel(notice: NoticeView): HTMLElement {
   return element('div', 'notice', ...noticeParts(notice));
 }
 
-// The status item of the shared memory, at the right of line 1 on Sprites and Map. Its short form shows only the setting,
-// or the word of a region taken from the code and a code icon, and its tooltip and accessible name give the whole
-// status. The description of Not set gives the region taken from the code, if any, whatever the setting, and while the
-// setting is Not set the setting gives it too.
-function sharedStatus(strings: WebviewStrings, content: HTMLElement, pick: (shared: SharedRegion) => void) {
+// The options of the shared memory, which the item below the separator of the menu of Sprites and Map opens above More;
+// the button of the menu stays hidden (m4 design 7.1). The description of Not set gives the region taken from the code,
+// if any, whatever the setting.
+function sharedOptions(strings: WebviewStrings, content: HTMLElement, pick: (shared: SharedRegion) => void) {
   const regionText: Record<SharedRegion, string> = { undecided: strings.sharedUndecided, sprites: strings.sharedSprites, map: strings.sharedMap };
   const choices: [SharedRegion, string, string][] = [
     ['undecided', strings.sharedUndecidedItem, strings.sharedUndecidedDesc],
     ['sprites', strings.sharedSpritesItem, strings.sharedSpritesDesc],
     ['map', strings.sharedMapItem, strings.sharedMapDesc],
   ];
-  const [before, after = ''] = strings.sharedStatus.split('{0}');
-  const [codeBefore, codeAfter = ''] = strings.sharedFromCode.split('{0}');
-  const setting = element('span');
-  const codeWordsBefore = element('span', 'sname');
-  const codeWordsAfter = element('span', 'sname');
-  const codeIcon = icon('code');
-  codeIcon.classList.add('scode');
-  const label = element('span', '', element('span', 'sname', before), codeWordsBefore, setting, codeWordsAfter, element('span', 'sname', after));
-  const button = element('button', 'sitem', label, codeIcon, icon('chevronUp'));
+  const button = element('button');
+  button.hidden = true;
   const title = element('div', 'mtitle', strings.sharedMenuTitle);
   title.id = 'shared-menu-title';
   const descriptions = choices.map(([, , description]) => element('span', 'd', description));
@@ -120,32 +113,19 @@ function sharedStatus(strings: WebviewStrings, content: HTMLElement, pick: (shar
 
   // A pick shows the new setting with the region from the code that the view last gave.
   let fromCode: CodeRegion | undefined;
-  const show = (value: SharedStatus | undefined) => {
-    status.element.hidden = value === undefined;
-    if (value === undefined) {
-      status.close();
-      return;
-    }
+  const show = (value: SharedSettingShown) => {
     fromCode = value.fromCode;
-    const taken = value.setting === 'undecided' ? fromCode : undefined;
-    setting.textContent = regionText[taken ?? value.setting];
-    codeWordsBefore.textContent = taken === undefined ? '' : codeBefore;
-    codeWordsAfter.textContent = taken === undefined ? '' : codeAfter;
-    codeIcon.toggleAttribute('hidden', taken === undefined);
-    const whole = format(strings.sharedStatus, taken === undefined ? regionText[value.setting] : format(strings.sharedFromCode, regionText[taken]));
-    button.title = whole;
-    button.setAttribute('aria-label', whole);
     undecidedDescription.textContent = fromCode === undefined ? strings.sharedUndecidedDesc : format(strings.sharedUndecidedFromCode, regionText[fromCode]);
     choices.forEach(([region], index) => items[index].setAttribute('aria-checked', String(region === value.setting)));
   };
-  const status = new PopupMenu('status', button, content, index => {
+  const options = new PopupMenu('status', button, content, index => {
     const [region] = choices[index];
     show({ setting: region, fromCode });
     pick(region);
   });
-  status.menu.setAttribute('aria-labelledby', title.id);
-  status.setItems(items, title);
-  return { element: status.element, show };
+  options.menu.setAttribute('aria-labelledby', title.id);
+  options.setItems(items, title);
+  return { menu: options, show };
 }
 
 // The words of a template around {0}, with the nodes at {0}.
@@ -186,7 +166,7 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
   // Three lines of one height whatever they hold, so that the content keeps its size. Each line that can be cut keeps its
   // words in data-text, its tooltip once cut.
   const left = element('div', 'ileft');
-  const status = sharedStatus(strings, content, events.shared);
+  const shared = sharedOptions(strings, content, events.shared);
   const line2 = element('div', 'iline l2');
   const line3 = element('div', 'iline l3');
   // Play and More have one size and one place in every state, so that Undo, which comes and goes left of them, moves
@@ -202,7 +182,7 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
   buttons.hidden = true;
   let undoId: number | undefined;
   let playEnabled = false;
-  let playShows: SoundButtons['play']['shows'] | undefined;
+  let playShows: NonNullable<Line1Buttons['play']>['shows'] | undefined;
   undo.addEventListener('click', () => {
     if (undoId !== undefined && !undo.disabled) infoEvents?.undo(undoId);
   });
@@ -214,12 +194,13 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
     if (event.detail > 0) content.focus({ preventScroll: true });
   });
   more.addEventListener('click', event => events.more(more, event.detail > 0 ? content : more));
-  const info = element('div', 'info', element('div', 'iline l1', left, status.element, buttons), line2, line3);
-  // The three lines are a live region that a screen reader reads as they change. The status item and its menu change only
-  // as they are used, and the short form only with the width, so they are left out of it, as are Undo, Play and More,
-  // which come with the lines they act on.
+  // More shows pressed while the options of the shared memory that its menu opened are open.
+  buttons.append(shared.menu.element);
+  shared.menu.closed = () => more.setAttribute('aria-expanded', 'false');
+  const info = element('div', 'info', element('div', 'iline l1', left, buttons), line2, line3);
+  // The three lines are a live region that a screen reader reads as they change. Undo, Play, More and the options of the
+  // shared memory are left out of it: they come with the lines they act on, or change only as they are used.
   info.setAttribute('aria-live', 'polite');
-  status.element.setAttribute('aria-live', 'off');
   buttons.setAttribute('aria-live', 'off');
   // A line that the focus has scrolled to a link past its ellipsis goes back to its start once the focus leaves it.
   for (const line of [left, line2, line3]) {
@@ -237,11 +218,13 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 
   // A click with the mouse on a call's copy button, or on a link that lists places in code or opens the page of
-  // PICO-8-LS, leaves the keys with the content, as a click on Play does (Call 12).
+  // PICO-8-LS, leaves the keys with the content, as a click on Play does (Call 12). A click copies the whole call, however
+  // much of it the button shows; while line 1 is cut, the button's tooltip is the whole line, which fitInfo keeps in
+  // data-title.
   const codeButton = (code: string) => {
     const mark = element('span', 'cp', icon('copy'));
-    const button = element('button', 'codebtn', code, mark);
-    button.title = strings.copy;
+    const button = element('button', 'codebtn', element('span', 'ctext', code), mark);
+    button.title = button.dataset.title = strings.copy;
     button.addEventListener('click', event => {
       infoEvents?.copy(code);
       if (event.detail > 0) content.focus({ preventScroll: true });
@@ -250,7 +233,7 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
       clearTimeout(copiedTimer);
       copiedTimer = setTimeout(() => {
         mark.replaceChildren(icon('copy'));
-        button.title = strings.copy;
+        button.title = button.dataset.title ?? strings.copy;
       }, COPIED_MS);
     });
     return button;
@@ -276,10 +259,10 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
   };
 
   // The fix runs an operation, whose result builds the bar again, so the keys go back to the content.
-  const fixButton = (text: string, id: number) => {
+  const fixButton = (text: string, id: number, option?: number) => {
     const button = element('button', 'lbtn fixbtn', text);
     button.addEventListener('click', () => {
-      infoEvents?.fix(id);
+      infoEvents?.fix(id, option);
       content.focus({ preventScroll: true });
     });
     return button;
@@ -297,7 +280,7 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
         return element('span', 'part', linkButton(part.text, part.target));
       case 'list': {
         const items = part.items.flatMap((item, i) => [
-          ...(i > 0 ? [strings.listSeparator] : []), ...around(item.template ?? '{0}', linkButton(item.text, item.target)),
+          ...(i > 0 ? [strings.listSeparator] : []), ...around(item.template ?? '{0}', item.target ? linkButton(item.text, item.target) : item.text),
         ]);
         return element('span', 'part', ...around(part.template, ...items));
       }
@@ -312,7 +295,7 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
       case 'code':
         return element('span', 'part', actionLink(part.text, () => infoEvents?.places(part.id)));
       case 'fix':
-        return element('span', 'part', fixButton(part.text, part.id));
+        return element('span', 'part', fixButton(part.text, part.id, part.option));
       case 'install':
         return element('span', 'part', actionLink(part.text, () => infoEvents?.install()));
     }
@@ -324,6 +307,7 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
     line.replaceChildren(...nodes);
     line.dataset.text = words;
     line.scrollLeft = 0;
+    line.classList.toggle('call', nodes.some(node => node instanceof HTMLElement && node.classList.contains('codebtn')));
   };
 
   const fillParts = (line: HTMLElement, parts: InfoPart[]) => {
@@ -337,13 +321,27 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
     fill(line, parts.map(part => partText(part, strings)).join(' · '), ...nodes);
   };
 
-  // The status item drops the words around its setting before the title or the call is cut.
+  // Line 1 with a call (m4 design 7.1): the words before the call give way first, ending in an ellipsis, and the call
+  // shows whole, since a call without its end reads as another call. Only a call wider than all the room that the line
+  // leaves it, besides the words, is cut, inside its button. The line is cut where its words or its call are, as well as
+  // where it overflows itself.
   const fitInfo = () => {
-    info.classList.remove('short-status');
-    if (!status.element.hidden && overflows(left)) info.classList.add('short-status');
     for (const line of [left, line2, line3]) {
-      if (overflows(line)) line.title = line.dataset.text ?? '';
+      const call = line.querySelector<HTMLElement>(':scope > .codebtn');
+      const words = call ? line.querySelector<HTMLElement>(':scope > .what') : null;
+      if (call && words) {
+        call.style.maxWidth = '';
+        const room = line.getBoundingClientRect().right - call.getBoundingClientRect().left + words.getBoundingClientRect().width;
+        if (line.clientWidth > 0) call.style.maxWidth = px(Math.max(0, room));
+      }
+      const callText = call?.querySelector<HTMLElement>('.ctext') ?? null;
+      const cut = overflows(line) || [words, callText].some(el => el !== null && overflows(el));
+      if (cut) line.title = line.dataset.text ?? '';
       else line.removeAttribute('title');
+      if (call) {
+        call.dataset.title = cut ? line.dataset.text ?? '' : strings.copy;
+        if (call.title !== strings.copied) call.title = call.dataset.title;
+      }
     }
   };
 
@@ -421,17 +419,22 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
       fitInfo();
     },
     showShared(value) {
-      status.show(value);
-      fitInfo();
+      shared.show(value);
+    },
+    openShared(back) {
+      more.setAttribute('aria-expanded', 'true');
+      shared.menu.show(back);
     },
     // Play is grey by aria-disabled, which keeps the tooltip that says why, where a disabled button would show none
     // (Call 9). Its icon is put in only for a new state, so that a render does not start the spinner over.
     showButtons(value) {
       buttons.hidden = value === undefined;
+      if (value === undefined) shared.menu.close();
       undoId = value?.undo?.id;
       undo.hidden = value?.undo === undefined;
       undo.disabled = value?.undo?.enabled !== true;
-      if (value) {
+      play.hidden = value?.play === undefined;
+      if (value?.play) {
         const { shows, enabled, title } = value.play;
         playEnabled = enabled;
         if (enabled) play.removeAttribute('aria-disabled');

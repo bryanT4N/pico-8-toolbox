@@ -1,16 +1,17 @@
 import { detectSongs, songIndexOf } from '../analysis/music';
 import { isEmptySfx } from '../analysis/sfx';
 import { analyzeSound } from '../analysis/usage';
+import type { Action, EditRefusal } from '../cart/refusal';
+import type { CodeEdit } from '../code/codeEdit';
 import type { Call } from '../code/ls';
 import type { Arranged } from '../sound/arrange';
-import type { CodeEdit } from '../sound/codeEdits';
 import { mappingRuns } from '../sound/moves';
 import type { Pasted, SoundClip } from '../sound/paste';
-import type { Action, Refusal } from '../sound/refusal';
+import type { Refusal } from '../sound/refusal';
 import { ascending, span } from '../sound/slots';
 import { format, list, listItems, ranges, runText, songsTarget, text } from './describe';
 import type { InfoPart, InfoTarget, ListItem } from './describe';
-import type { OperationResult, SoundTarget } from './protocol';
+import type { Clip, EditTab, OperationResult, SoundTarget } from './protocol';
 import type { resultStrings } from './strings';
 
 export type ResultStrings = ReturnType<typeof resultStrings>;
@@ -38,17 +39,18 @@ export type Outcome =
   | { kind: 'movedSong' | 'swappedSongs'; songs: number[]; arranged: Arranged; code: CodeNote }
   | { kind: 'cleared'; sfx: number[]; selected: number[]; code: CodeNote }
   | { kind: 'deletedSong'; song: number; cleared: number[]; silenced: Call[]; code: CodeNote }
-  | { kind: 'undone'; tab: 'sfx' | 'music' }
-  | { kind: 'refused'; tab: 'sfx' | 'music'; action: Action; refusal: Refusal };
+  | { kind: 'undone'; tab: EditTab }
+  | { kind: 'refused'; tab: EditTab; action: Action; refusal: Refusal };
 
 export interface Affected { songs: number[]; sfx: number[]; calls: number }
 
-type Words = Pick<OperationResult, 'summary' | 'call' | 'changed' | 'notes'>;
+export type Words = Pick<OperationResult, 'summary' | 'call' | 'changed' | 'notes'>;
 
 const isRun = (numbers: readonly number[]) => numbers.every((n, i) => n === numbers[0] + i);
 // A map of a move holds only the slots that moved.
 const after = (map: ReadonlyMap<number, number>, slot: number) => map.get(slot) ?? slot;
-export const tabOf = (clip: SoundClip) => (clip.kind === 'songs' ? 'music' : 'sfx');
+// The tab of what a copy of either family holds.
+export const tabOf = (clip: { kind: Clip['kind'] }): EditTab => (clip.kind === 'songs' ? 'music' : clip.kind);
 
 // A link to an sfx of a group selects the whole group (design 7.6, Call 25).
 const sfxGroup = (all: readonly number[]) => (sfx: number): InfoTarget => (all.length > 1 ? { tab: 'sfx', sfx, all: [...all] } : { tab: 'sfx', sfx });
@@ -85,19 +87,22 @@ export function fileName(uri: string): string {
 const callPlace = (call: Call, slot: number): [number, string, number] =>
   [call.args[0]?.value ?? slot, fileName(call.file), call.range.start.line + 1];
 
+// The words for count places in code, as a result and a question before a clear give them.
+export const placesCount = (count: number, strings: ResultStrings) => format(count === 1 ? strings.placeInCode : strings.placesInCode, count);
+
 // The link that lists the places in code, with words around it at {0} of template.
-function placesInCode(id: number, count: number, strings: ResultStrings, template = '{0}'): InfoPart[] {
-  const places = format(count === 1 ? strings.placeInCode : strings.placesInCode, count);
-  return count > 0 ? [{ kind: 'code', text: format(template, places), id }] : [];
+export function placesInCode(id: number, count: number, strings: ResultStrings, template = '{0}'): InfoPart[] {
+  return count > 0 ? [{ kind: 'code', text: format(template, placesCount(count, strings)), id }] : [];
 }
 
-const editCount = (code: CodeNote) => (code.kind === 'checked' ? code.edits.length : 0);
+// The literals that an operation rewrote in code, which its places in code count.
+export const editCount = (code: CodeNote) => (code.kind === 'checked' ? code.edits.length : 0);
 
 // The words for count patterns, with their numbers at {0}, as any list of patterns in a result or in a dialog names them.
 export const patternsTemplate = (count: number, strings: ResultStrings) => (count === 1 ? strings.pattern : strings.patterns);
 
 // Line 3 says what was not checked in code, with the link that installs PICO-8-LS where it is missing (design 5).
-function codeNotes(code: CodeNote, strings: ResultStrings): InfoPart[] {
+export function codeNotes(code: CodeNote, strings: ResultStrings): InfoPart[] {
   switch (code.kind) {
     case 'none': return [];
     case 'absent': return [text(strings.codeNotChecked), { kind: 'install', text: strings.installLs }];
@@ -142,7 +147,7 @@ function addedPart(pasted: Pasted, strings: ResultStrings): InfoPart[] {
 }
 
 function reusedParts({ instruments, sfx }: Pasted['reused'], strings: ResultStrings): InfoPart[] {
-  return [...sfxList(instruments.length === 1 ? strings.sharedInstrument : strings.sharedInstruments, instruments), ...sfxList(strings.sharedSfx, sfx)];
+  return [...sfxList(instruments.length === 1 ? strings.reusedInstrument : strings.reusedInstruments, instruments), ...sfxList(strings.reusedSfx, sfx)];
 }
 
 // The two sides of moves of sfx, run by run, so that each source lines up with its target: '3, 5' to '40, 41' (design
@@ -297,11 +302,38 @@ function playsDifferently({ action, cause, entry, at }: Extract<Refusal, { kind:
   return at === undefined ? strings.anotherSongChanges : format(strings.anotherSongChangesAt, at);
 }
 
-// Line 1 says why, line 2 gives the numbers involved, and line 3 holds the button that makes room (design 2.7, 7.6).
-function refusedWords(id: number, action: Action, refusal: Refusal, strings: ResultStrings): Words {
-  const cant = (reason: string) =>
-    format({ move: strings.cantMove, paste: strings.cantPaste, replace: strings.cantReplace, change: strings.cantChange, copy: strings.cantCopy }[action], reason);
-  const only = (summary: string): Words => ({ summary, changed: [], notes: [] });
+// Line 1 of a refusal: what was asked, with the reason after it.
+export function refusalSummary(action: Action, reason: string, strings: ResultStrings): string {
+  const asked = { move: strings.cantMove, paste: strings.cantPaste, replace: strings.cantReplace, change: strings.cantChange, copy: strings.cantCopy, clear: strings.cantClear };
+  return format(asked[action], reason);
+}
+
+// Why an operation of any tab was refused or failed, in line 1 alone: a section that it reads cannot be read, the writer
+// refused the new rows, PICO-8-LS has not read the text, the edit could not be made, or the operation threw. A copy, which
+// makes no edit, gets these words where a section it reads cannot be read or where it throws.
+export function wordEditRefusal(id: number, tab: EditTab, action: Action, refusal: EditRefusal, strings: ResultStrings): OperationResult {
+  const cant = (reason: string) => refusalSummary(action, reason, strings);
+  const only = (summary: string): OperationResult => ({ id, tab, outcome: 'refused', summary, changed: [], notes: [], undo: false });
+  switch (refusal.kind) {
+    case 'soundUnreadable': return only(cant(strings.soundUnreadable));
+    case 'graphicsUnreadable': return only(cant(strings.graphicsUnreadable));
+    case 'slides': return only(cant(strings.slidesBack));
+    case 'staleCode': return only(cant(format(strings.codeNotRead, fileName(refusal.file))));
+    // Whatever was asked, the edit of the cart is what failed.
+    case 'notApplied': return only(format(strings.cantChange, strings.notApplied));
+    case 'changedMeanwhile': return only(format(strings.cantChange, format(strings.changedMeanwhile, fileName(refusal.file))));
+    case 'fileUnavailable': return only(format(strings.cantChange, format(strings.fileUnavailable, fileName(refusal.file))));
+    // Whatever an operation that writes was asked to do, it failed to change the cart; a copy failed to copy.
+    case 'unexpected': return only(format(action === 'copy' ? strings.cantCopy : strings.cantChange, strings.unexpectedError));
+  }
+}
+
+// Line 1 says why, line 2 gives the numbers involved, and line 3 holds the button that makes room (design 2.7, 7.6). A
+// refusal of the edit has the words it has on every tab.
+function refusedResult(id: number, tab: EditTab, action: Action, refusal: Refusal, strings: ResultStrings): OperationResult {
+  const refused = (words: Words): OperationResult => ({ id, tab, outcome: 'refused', ...words, undo: false });
+  const cant = (reason: string) => refusalSummary(action, reason, strings);
+  const only = (summary: string) => refused({ summary, changed: [], notes: [] });
   const sep = strings.listSeparator;
   // A replace places instruments and sfx as a paste does, and a refusal for want of sfx slots names the replace; a selected
   // start belongs to a paste alone. Only a paste places patterns (Call 9), and a replace that does not fit is
@@ -309,7 +341,7 @@ function refusedWords(id: number, action: Action, refusal: Refusal, strings: Res
   const replacing = action === 'replace';
   switch (refusal.kind) {
     case 'instrumentLeaves':
-      return { summary: format(strings.cantMoveInstrument, refusal.sfx), changed: [text(strings.instrumentsStay), ...sfxList(strings.usedBySfx, refusal.usedBy)], notes: [] };
+      return refused({ summary: format(strings.cantMoveInstrument, refusal.sfx), changed: [text(strings.instrumentsStay), ...sfxList(strings.usedBySfx, refusal.usedBy)], notes: [] });
     case 'pastEnd': return only(cant(refusal.what === 'sfx' ? strings.pastSfx63 : strings.pastPattern63));
     case 'patternsTaken': {
       const [first, last] = refusal.patterns;
@@ -323,11 +355,11 @@ function refusedWords(id: number, action: Action, refusal: Refusal, strings: Res
       const notes: InfoPart[] = sides === undefined ? [] : [{
         kind: 'fix', id, text: format(strings.fixMove, sides.from.map(runText).join(sep), sides.to.map(runText).join(sep)),
       }];
-      return {
+      return refused({
         summary: replacing ? strings.noRoomInstrumentReplace : strings.noRoomInstrument,
         changed: [text(format(strings.mustGoLow, ranges(instruments, sep))), ...sfxList(notInstruments.length === 1 ? strings.notInstrumentOne : strings.notInstrumentMany, notInstruments)],
         notes,
-      };
+      });
     }
     case 'noSfxRoom': {
       const { need, free, from, unused } = refusal;
@@ -335,7 +367,7 @@ function refusedWords(id: number, action: Action, refusal: Refusal, strings: Res
       const summary = replacing ? format(short === 1 ? strings.noRoomSfxReplaceOne : strings.noRoomSfxReplaceMany, short)
         : from === undefined ? format(short === 1 ? strings.noRoomSfxOne : strings.noRoomSfxMany, short)
         : format(short === 1 ? strings.noRoomSfxFromOne : strings.noRoomSfxFromMany, from, short);
-      return { summary, changed: [text(format(strings.sfxToPlace, need, free)), ...sfxList(unused.length === 1 ? strings.unusedOne : strings.unusedMany, unused)], notes: [] };
+      return refused({ summary, changed: [text(format(strings.sfxToPlace, need, free)), ...sfxList(unused.length === 1 ? strings.unusedOne : strings.unusedMany, unused)], notes: [] });
     }
     case 'noPatternRoom': {
       // The longest run is free, so no song holds it to select. A song of one pattern is refused only where no pattern
@@ -347,21 +379,13 @@ function refusedWords(id: number, action: Action, refusal: Refusal, strings: Res
         : from === undefined && need > 1 ? [text(strings.noFreePattern)] : [];
       const summary = from === undefined ? (need === 1 ? strings.noRoomPattern : format(strings.noRoomPatterns, need))
         : need === 1 ? format(strings.noRoomPatternFrom, from) : format(strings.noRoomPatternsFrom, from, need);
-      return { summary, changed, notes: [] };
+      return refused({ summary, changed, notes: [] });
     }
     case 'replaceNeedsSong': return only(strings.replaceNeedsSong);
     case 'replaceNeedsSfx': return only(strings.replaceNeedsSfx);
     case 'replaceOneSong': return only(cant(format(strings.copyHoldsSongs, refusal.songs)));
     case 'replaceLonger': return only(format(refusal.more === 1 ? strings.replaceLongerOne : strings.replaceLonger, refusal.more, refusal.after));
-    case 'soundUnreadable': return only(cant(strings.soundUnreadable));
-    case 'slides': return only(cant(strings.slidesBack));
-    case 'staleCode': return only(cant(format(strings.codeNotRead, fileName(refusal.file))));
-    // Whatever was asked, the edit of the cart is what failed.
-    case 'notApplied': return only(format(strings.cantChange, strings.notApplied));
-    case 'changedMeanwhile': return only(format(strings.cantChange, format(strings.changedMeanwhile, fileName(refusal.file))));
-    case 'fileUnavailable': return only(format(strings.cantChange, format(strings.fileUnavailable, fileName(refusal.file))));
-    // Whatever an operation that writes was asked to do, it failed to change the cart; a copy failed to copy.
-    case 'unexpected': return only(format(action === 'copy' ? strings.cantCopy : strings.cantChange, strings.unexpectedError));
+    default: return wordEditRefusal(id, tab, action, refusal, strings);
   }
 }
 
@@ -373,7 +397,7 @@ function songTarget(memory: Uint8Array, first: number): SoundTarget {
 // The three lines of the info bar after an operation (design 7.6, Call 25). Every operation that is done can be undone
 // but a copy, which changes nothing, and an Undo; the selection follows what an operation placed or moved (Call 27).
 export function wordResult(id: number, outcome: Outcome, strings: ResultStrings): OperationResult {
-  const done = (tab: 'sfx' | 'music', words: Words, select: SoundTarget | null | undefined, undo = true): OperationResult =>
+  const done = (tab: EditTab, words: Words, select: SoundTarget | null | undefined, undo = true): OperationResult =>
     ({ id, tab, outcome: 'done', ...words, undo, ...(select === undefined ? {} : { select }) });
   switch (outcome.kind) {
     case 'copied':
@@ -407,6 +431,6 @@ export function wordResult(id: number, outcome: Outcome, strings: ResultStrings)
     case 'undone':
       return done(outcome.tab, { summary: strings.undone, changed: [], notes: [] }, undefined, false);
     case 'refused':
-      return { id, tab: outcome.tab, outcome: 'refused', ...refusedWords(id, outcome.action, outcome.refusal, strings), undo: false };
+      return refusedResult(id, outcome.tab, outcome.action, outcome.refusal, strings);
   }
 }

@@ -28,9 +28,10 @@ function noticesOf(cart: Cart, notice: (unreadable: Unreadable) => string): View
 // shared is the setting, and fromCode the region that the code shows, which the view draws only while the setting is Not
 // set.
 export function buildViewData(input: {
-  fileName: string; cart: Cart; shared: SharedRegion; fromCode?: CodeRegion; png?: Uint8Array; notice: (unreadable: Unreadable) => string;
+  fileName: string; cart: Cart; shared: SharedRegion; fromCode?: CodeRegion; mapFollows: boolean; png?: Uint8Array;
+  notice: (unreadable: Unreadable) => string;
 }): ViewData {
-  const { fileName, cart, shared, fromCode, png, notice } = input;
+  const { fileName, cart, shared, fromCode, mapFollows, png, notice } = input;
   const drawn = shared === 'undecided' ? fromCode ?? 'undecided' : shared;
   return {
     fileName,
@@ -41,6 +42,7 @@ export function buildViewData(input: {
     shared: drawn,
     sharedSetting: shared,
     sharedFromCode: fromCode,
+    mapFollows,
     analysis: analyzeCart(cart, drawn),
   };
 }

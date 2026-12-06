@@ -1,5 +1,5 @@
 // The stub goes first, so that the strings below find it in place of the vscode module.
-import './vscodeStub';
+import { translated } from './vscodeStub';
 import * as assert from 'assert';
 import * as fs from 'fs';
 import { detectSongs } from '../src/analysis/music';
@@ -15,15 +15,13 @@ import { codeSlots } from '../src/sound/slots';
 import { partText } from '../src/view/describe';
 import type { InfoPart } from '../src/view/describe';
 import type { OperationResult, SoundTarget } from '../src/view/protocol';
-import { wordResult } from '../src/view/results';
+import { wordEditRefusal, wordResult } from '../src/view/results';
 import type { CodeNote, Outcome, ResultStrings } from '../src/view/results';
 import { resultStrings } from '../src/view/strings';
-import { codeOf, memoryOf, musicRows, repoFile, sfxLine, sfxRows } from './helpers';
+import { codeOf, memoryOf, musicRows, repoFile, sfxLine, sfxRows, span } from './helpers';
 
 const en = resultStrings();
-const bundleZh: Record<string, string> = JSON.parse(fs.readFileSync(repoFile('l10n', 'bundle.l10n.zh-cn.json'), 'utf8'));
-const zh = Object.fromEntries(Object.entries(en).map(([key, value]) =>
-  [key, bundleZh[value] ?? assert.fail(`no Chinese for ${value}`)])) as ResultStrings;
+const zh = translated(JSON.parse(fs.readFileSync(repoFile('l10n', 'bundle.l10n.zh-cn.json'), 'utf8')), resultStrings);
 
 const lines = (r: OperationResult, strings: ResultStrings) => [
   r.summary + (r.call ? ' ' + r.call : ''),
@@ -45,7 +43,6 @@ function says(outcome: Outcome, english: string[], chinese: string[]): Operation
 
 const SRC = 'file:///carts/source.p8', DST = 'file:///carts/target.p8', MAIN = 'file:///carts/main.lua';
 
-const span = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, i) => first + i);
 const rowsOf = (slots: readonly number[], line: string): Record<number, string> => Object.fromEntries(slots.map(s => [s, line]));
 const note = (pitch: string) => sfxLine('00100000', [pitch + '050']);
 
@@ -182,7 +179,7 @@ describe('the words of results', () => {
     ]);
     const done = pasted(paste(song0(), into(crowded)));
     const r = says({ kind: 'pasted', clip: song0(), pasted: done, code: CHECKED },
-      ['Pasted the song music(16)', 'added patterns 16–19, SFX 20–23 · shared instrument: SFX 6', 'renumbered: patterns 0–3 → 16–19 · SFX 8–11 → 20–23'],
+      ['Pasted the song music(16)', 'added patterns 16–19, SFX 20–23 · reused instrument: SFX 6', 'renumbered: patterns 0–3 → 16–19 · SFX 8–11 → 20–23'],
       ['已粘贴歌曲 music(16)', '新增模式 16–19、音效 20–23 · 复用乐器音效 6', '编号变更：模式 0–3 → 16–19 · 音效 8–11 → 20–23']);
     assert.deepStrictEqual([r.tab, r.outcome, r.undo], ['music', 'done', true]);
     assert.deepStrictEqual(r.select, songAt(0));
@@ -195,6 +192,17 @@ describe('the words of results', () => {
     says({ kind: 'pasted', clip: song0(), pasted: pasted(paste(song0(), into(memoryOf([])))), code: CHECKED },
       ['Pasted the song music(0)', 'added patterns 0–3, SFX 6, 8–11', 'same numbers as in the source cart'],
       ['已粘贴歌曲 music(0)', '新增模式 0–3、音效 6、8–11', '编号与来源卡带一致']);
+  });
+
+  it('names the instruments and the sfx that a paste reused', () => {
+    // The target holds both instruments of the copied song, and an sfx with the sound of the source's sfx 12 at 30.
+    const instruments = memoryOf([['__sfx__', sfxRows({ 6: INSTRUMENT, 7: sfxLine('00020000', ['20470', '20460']) })]]);
+    says({ kind: 'pasted', clip: twoInstruments(), pasted: pasted(paste(twoInstruments(), into(instruments))), code: CHECKED },
+      ['Pasted the song music(0)', 'added patterns 0–3, SFX 8–11 · reused instruments: SFX 6–7', 'same numbers as in the source cart'],
+      ['已粘贴歌曲 music(0)', '新增模式 0–3、音效 8–11 · 复用乐器音效 6–7', '编号与来源卡带一致']);
+    const sound = memoryOf([['__sfx__', sfxRows({ 30: sfxLine('00140000', ['20350']) })]]);
+    says({ kind: 'pasted', clip: sfxCopy([12]), pasted: pasted(paste(sfxCopy([12]), into(sound))), code: CHECKED },
+      ['Pasted the SFX sfx(30)', 'reused SFX 30', 'renumbered: SFX 12 → 30'], ['已粘贴音效 sfx(30)', '复用音效 30', '编号变更：音效 12 → 30']);
   });
 
   it('words a paste of scattered sfx', () => {
@@ -329,7 +337,7 @@ describe('the words of results', () => {
     const code = codeOf([DST], [call('sfx', 9, 2), call('sfx', 4, 5), call('sfx', undefined, 8)]);
     const done = arranged(moveSfx(swapCart(), [9], 4, code));
     const r = says({ kind: 'movedSfx', selected: [9], arranged: done, code: checked(code, done) },
-      ['Swapped SFX 9 and 4', 'patterns 0–3 · 2 places in code', 'Not checked: 1 call without a number'],
+      ['Swapped SFX 9 and 4', 'patterns 0–3 · 2 places in code', 'Not checked: 1 call with an argument that is not a number'],
       ['已交换音效 9 与 4', '模式 0–3 · 代码中 2 处', '未检查：1 处调用的参数不是字面量']);
     assert.deepStrictEqual([r.tab, r.undo, r.select], ['sfx', true, { tab: 'sfx', sfx: [4] }]);
     assert.deepStrictEqual(r.changed[1], { kind: 'code', text: '2 places in code', id: 7 });
@@ -643,6 +651,21 @@ describe('the words of results', () => {
       const r = word({ kind: 'refused', tab: 'music', action, refusal });
       assert.deepStrictEqual([lines(r.en, en), lines(r.zh, zh)], [english, chinese], JSON.stringify(refusal));
       assert.deepStrictEqual([r.en.outcome, r.en.undo, r.en.call, r.en.select], ['refused', false, undefined, undefined]);
+    }
+  });
+
+  it('words a cart whose sprite and map data cannot be read', () => {
+    const rows: [Action, string, string][] = [
+      ['paste', 'Can\'t paste: the sprite and map data of this cart cannot be read', '无法粘贴：无法读取此卡带的精灵和地图数据'],
+      ['replace', 'Can\'t replace: the sprite and map data of this cart cannot be read', '无法替换：无法读取此卡带的精灵和地图数据'],
+      ['clear', 'Can\'t clear: the sprite and map data of this cart cannot be read', '无法清空：无法读取此卡带的精灵和地图数据'],
+      ['copy', 'Can\'t copy: the sprite and map data of this cart cannot be read', '无法复制：无法读取此卡带的精灵和地图数据'],
+    ];
+    for (const [action, english, chinese] of rows) {
+      const worded = (strings: ResultStrings) => wordEditRefusal(7, 'sprites', action, { kind: 'graphicsUnreadable' }, strings);
+      const r = worded(en);
+      assert.deepStrictEqual([lines(r, en), lines(worded(zh), zh)], [[english, '', ''], [chinese, '', '']], action);
+      assert.deepStrictEqual([r.id, r.tab, r.outcome, r.undo, r.call, r.select], [7, 'sprites', 'refused', false, undefined, undefined]);
     }
   });
 });

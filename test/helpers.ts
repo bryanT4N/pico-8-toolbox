@@ -1,9 +1,10 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { Cart } from '../src/cart/cart';
-import { blankMemory, FLAGS, MAP, MUSIC, SFX, SFX_SIZE } from '../src/cart/memory';
+import { blankMemory, FLAGS, MAP, MUSIC, SFX, SFX_SIZE, spriteRowAddress } from '../src/cart/memory';
 import { readP8 } from '../src/cart/p8';
-import type { Call, CartCode, Incomplete } from '../src/code/ls';
+import { gffRow, gfxRow, mapRow } from '../src/cart/write';
+import type { Call, CartCode, Incomplete, LsRange } from '../src/code/ls';
 import type { PlayListener } from '../src/pico8/player';
 import type { PlayItem } from '../src/sound/playable';
 import type { AuditionPlayer } from '../src/view/audition';
@@ -20,6 +21,12 @@ export function repoFile(...parts: string[]): string {
 
 export function hex(bytes: Uint8Array): string {
   return Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+// The address and both values of the first byte where two memories differ.
+export function firstDiff(actual: Uint8Array, expected: Uint8Array): string | undefined {
+  const i = expected.findIndex((b, k) => actual[k] !== b);
+  return i < 0 ? undefined : `byte 0x${i.toString(16)} reads 0x${actual[i].toString(16)}, expected 0x${expected[i].toString(16)}`;
 }
 
 export function cartText(sections: [string, string[]][]): string {
@@ -58,6 +65,30 @@ export function lsApi(overrides: object = {}) {
 }
 
 export const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+// The whole numbers from first to last.
+export const span = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, i) => first + i);
+
+// mulberry32: a small generator whose seed makes every case of a failure come again.
+function mulberry32(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// below gives a whole number from 0 up to n - 1, and chance gives true with the chance p.
+export type Random = { below: (n: number) => number; chance: (p: number) => boolean };
+
+// A Random whose below and chance are both drawn from mulberry32 with this seed.
+export function randomOf(seed: number): Random {
+  const next = mulberry32(seed);
+  return { below: n => Math.floor(next() * n), chance: p => next() < p };
+}
 
 // The value check gives once it gives one, looked at every 5 ms, or an error naming what was waited for after ms.
 export async function until<T>(what: string, check: () => T | undefined, ms = 3000): Promise<T> {
@@ -110,6 +141,10 @@ export function codeOf(uris: string[], calls: Call[] = [], incomplete: Incomplet
   return { complete: incomplete.length === 0, incomplete, files: uris.map(uri => ({ uri, version: null, carts: [uris[0]] })), calls };
 }
 
+// The range of a line from character start to character end.
+export const range = (line: number, start: number, end: number): LsRange =>
+  ({ start: { line, character: start }, end: { line, character: end } });
+
 function rowsUpTo(rows: Record<number, string>, missing: string): string[] {
   const count = Math.max(-1, ...Object.keys(rows).map(Number)) + 1;
   return Array.from({ length: count }, (_, r) => rows[r] ?? missing);
@@ -127,10 +162,17 @@ export function sfxLine(header: string, notes: string[]): string {
   return header + [...notes, ...Array(32 - notes.length).fill('00000')].join('');
 }
 
+// Every row of __gfx__, __gff__ and __map__ that holds the memory, as PICO-8 writes them.
+const rowsOf = (count: number, row: (memory: Uint8Array, row: number) => string) => (memory: Uint8Array) =>
+  Array.from({ length: count }, (_, r) => row(memory, r));
+export const gfxRows = rowsOf(128, gfxRow);
+export const gffRows = rowsOf(2, gffRow);
+export const mapRows = rowsOf(32, mapRow);
+
 // The sprites, map cells, sfx and patterns of the demo cart that the design of the cart view shows.
 export function designCart(): Cart {
   const m = blankMemory();
-  for (const sprite of [3, 18, 32, 33, 48, 49]) m[(sprite >> 4) * 512 + (sprite & 15) * 4] = 7;
+  for (const sprite of [3, 18, 32, 33, 48, 49]) m[spriteRowAddress(sprite, 0)] = 7;
   m[FLAGS + 3] = 4;
   m[FLAGS + 18] = 1;
   m[MAP + 8 * 128 + 10] = 3;

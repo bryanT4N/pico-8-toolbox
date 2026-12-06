@@ -7,14 +7,15 @@ import { decideShared } from '../code/sharedFromCode';
 import type { Pico8Actions } from '../pico8/actions';
 import { Audition } from './audition';
 import type { AuditionPlayer } from './audition';
+import type { CartClipboard } from './cartClipboard';
+import { CartTools } from './cartTools';
 import { cartViewHtml } from './html';
+import type { MapFollowsStore } from './mapFollows';
 import { CartPanels } from './panels';
 import { HostMessage, ViewMessage, WebviewStrings } from './protocol';
 import { RecentCarts } from './recent';
 import type { ReloadNotice } from './reloadNotice';
 import { SharedRegionStore } from './sharedRegion';
-import type { SoundClipboard } from './soundClipboard';
-import { SoundTools } from './soundTools';
 import { readErrorMessage, unreadableNotice, webviewStrings } from './strings';
 import { buildViewData } from './viewData';
 
@@ -53,13 +54,22 @@ export interface CartViewDeps {
   extensionUri: vscode.Uri;
   panels: CartPanels;
   shared: SharedRegionStore;
+  mapFollows: MapFollowsStore;
   recent: RecentCarts;
   actions: Pick<Pico8Actions, 'run' | 'locate'>;
-  clipboard: SoundClipboard;
+  clipboard: CartClipboard;
   notice: ReloadNotice;
   player: AuditionPlayer;
   // The PICO-8 Toolbox channel of the Output panel, where a failure that no operation expects is written.
   log: Pick<vscode.LogOutputChannel, 'error'>;
+}
+
+// Every view of a cart shows a change of one of the cart's settings, whichever view or button made it (m4 move Call
+// 17).
+export function refreshOnSettings({ panels, shared, mapFollows }: Pick<CartViewDeps, 'panels' | 'shared' | 'mapFollows'>): vscode.Disposable {
+  const refresh = (uri: vscode.Uri) => panels.refresh(uri.toString());
+  const subscriptions = [shared.onDidChange(refresh), mapFollows.onDidChange(refresh)];
+  return new vscode.Disposable(() => subscriptions.forEach(s => s.dispose()));
 }
 
 // Shows the text of a .p8 in the group that has it open, else beside, with the selection in the middle of the view. A
@@ -99,9 +109,9 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
   let asked = 0;
   let decision: Promise<void> = Promise.resolve();
   const post = (message: HostMessage) => void webview.postMessage(message);
-  // The sound tools and the audition post after waits and questions, by when the view may have closed.
+  // The tools and the audition post after waits and questions, by when the view may have closed.
   const postWhileOpen = (message: HostMessage) => { if (!disposed) post(message); };
-  const tools = new SoundTools(source, deps, postWhileOpen);
+  const tools = new CartTools(source, deps, postWhileOpen, () => fromCode);
   const audition = new Audition(source, deps, postWhileOpen);
   // What a paste would place, as the system clipboard holds it now (Call 23).
   const postClipboard = () => {
@@ -120,6 +130,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
       cart: loaded.cart,
       shared: deps.shared.get(source.uri),
       fromCode,
+      mapFollows: deps.mapFollows.get(source.uri),
       png: loaded.png,
       notice: unreadableNotice,
     });
@@ -188,7 +199,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
 
   const subscriptions = [
     deps.panels.register(key, panel),
-    deps.panels.registerSound(key, tools),
+    deps.panels.registerTools(key, tools),
     tools,
     audition,
     deps.clipboard.onDidChange(postClipboard),
@@ -211,8 +222,14 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
           break;
         case 'setShared':
           if (!isSharedRegion(message.shared)) break;
-          // The status item already shows the new value, so a failed store sends the stored value back to it.
+          // The options of the shared memory already show the new value, so a failed store sends back the stored one.
           void deps.shared.set(source.uri, message.shared).then(undefined, () => send());
+          break;
+        case 'setMapFollows':
+          if (typeof message.on !== 'boolean') break;
+          // After a store that fails, the value that the store gives is sent again, so that the view shows it whatever
+          // it drew at the click (m4 move Call 6).
+          void deps.mapFollows.set(source.uri, message.on).then(undefined, () => send());
           break;
         case 'copy':
           if (typeof message.text === 'string' && message.text.length <= MAX_COPY) void vscode.env.clipboard.writeText(message.text);
@@ -229,7 +246,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
           if (source.format === 'p8') void vscode.commands.executeCommand('vscode.openWith', source.uri, 'default');
           break;
         // A play that fails where no play expects it, as where the message that offers Select PICO-8… or its dialog
-        // cannot be shown, is written to the log as the sound tools write theirs.
+        // cannot be shown, is written to the log as the operations of the tools write theirs.
         default:
           void audition.handle(message).then(
             handled => { if (!handled) void tools.handle(message); },

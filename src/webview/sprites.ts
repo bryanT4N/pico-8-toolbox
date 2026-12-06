@@ -1,32 +1,53 @@
 import type { SharedRegion } from '../cart/cart';
 import type { Rect, WebviewStrings } from '../view/protocol';
 import type { Cell, Corners, ViewState, ZoomSetting } from '../view/viewState';
+import { spriteMoveAllowed } from '../art/moves';
 import { FIRST_SHARED_SPRITE, spriteFlags, spritePixel } from '../cart/memory';
 import {
-  ARROW_STEPS, clampCell, cornersRect, growSelection, moveSelection, rectCorners, selectionCorners, spriteBound, spriteSelectable,
+  ARROW_STEPS, clampCell, cornersRect, growSelection, moveSelection, rectCorners, rectHolds, selectionCorners, spriteBound, spriteSelectable,
 } from '../view/viewState';
 import { zoomPercent } from '../view/zoom';
-import { clamp, element, px } from './dom';
+import { clamp, element, MAC, px } from './dom';
 import { DIM, GRID, PixelImage, ringWidth, scrollBoxIntoView, selectionRing, themeColour } from './draw';
 import { PixelScroller } from './pixelScroller';
 import { artTools, ArtTools } from './tools';
 
+// version is that of the show the sheet was drawn from, which a move names; writable is false for a .p8.png, whose
+// sprites do not move.
 export interface SpriteTabInput {
   memory: Uint8Array;
   shared: SharedRegion;
   state: ViewState['sprites'];
   flag: number | null;
   dpr: number;
+  version: number;
+  writable: boolean;
 }
 
-// scroll is in pixels of the sheet.
+// scroll is in pixels of the sheet. menu opens the menu of the tab at a point of the window, after a right-click has
+// selected the sprite under it where the selection did not hold it. move asks to move the block rect so that its top
+// left lands on sprite to, in the cart at version.
 export interface SpriteTabEvents {
   zoom(zoom: ZoomSetting): void;
   grid(grid: boolean): void;
   flag(flag: number | null): void;
   select(selection: Rect): void;
   scroll(scroll: { x: number; y: number }): void;
+  menu(at: { x: number; y: number }): void;
+  move(rect: Rect, to: number, version: number): void;
 }
+
+// A press inside the selection becomes a move once the pointer has gone farther than this, in CSS px, as a drag of the
+// sound tools' tiles does (m4 design 4.2, 7.5).
+const MOVE_START = 4;
+// The block that a move holds shows at 40 %, as the tiles that the sound tools drag do, under a veil of the background
+// (m4 design 7.5).
+const MOVE_VEIL = 0.6;
+
+// A move of the selected block under way: the block, the sprite pressed, where the pointer went down and the version of
+// the show it started on; once the pointer has gone MOVE_START px, the top left where the block would land and whether
+// it can land there.
+interface Move { from: Rect; pressed: Cell; start: { x: number; y: number }; version: number; landing?: { at: Cell; allowed: boolean } }
 
 const SHEET = { width: 128, height: 128 };
 const BOUNDARY_ROW = FIRST_SHARED_SPRITE >> 4;
@@ -83,6 +104,15 @@ export class SpriteTab {
   private hatch: HTMLCanvasElement | undefined;
   private corners: Corners | undefined;
   private dragging = false;
+  private move: Move | undefined;
+  // Escape ends a move from the press on and does nothing else then, so it neither closes the result nor clears the
+  // selection, and goes no further, as the view's other keys (move Call 11; main.ts).
+  private readonly onEscape = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape' || !this.move) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.endMove(false);
+  };
   // The last place of the pointer over the sheet, in the coordinates of the window.
   private pointer: { x: number; y: number } | undefined;
 
@@ -114,26 +144,37 @@ export class SpriteTab {
     this.element.append(this.scroller.element, this.hoverCell, this.tag);
 
     this.canvas.addEventListener('pointerdown', event => this.press(event));
-    const release = () => {
+    // A release drops a block that a move holds; a cancel, or the loss of the pointer, drops nothing.
+    const release = (drop: boolean) => {
       this.dragging = false;
+      this.endMove(drop);
       this.showHover();
     };
     this.canvas.addEventListener('pointermove', event => {
-      this.pointer = { x: event.clientX, y: event.clientY };
+      const pointer = { x: event.clientX, y: event.clientY };
+      this.pointer = pointer;
       // A release that the canvas did not see, outside the webview, shows as a move with no button down.
-      if (this.dragging && event.buttons === 0) release();
+      if ((this.dragging || this.move) && event.buttons === 0) release(false);
+      else if (this.move) this.moveTo(this.move, pointer);
       else if (this.dragging) this.drag(event);
       else this.showHover();
     });
-    this.canvas.addEventListener('pointerup', release);
-    this.canvas.addEventListener('pointercancel', release);
-    this.canvas.addEventListener('lostpointercapture', release);
+    this.canvas.addEventListener('pointerup', () => release(true));
+    this.canvas.addEventListener('pointercancel', () => release(false));
+    this.canvas.addEventListener('lostpointercapture', () => release(false));
+    this.canvas.addEventListener('contextmenu', event => this.rightClick(event));
     this.canvas.addEventListener('pointerleave', () => {
       this.pointer = undefined;
       this.showHover();
     });
-    this.scroller.element.addEventListener('scroll', () => this.showHover());
+    // The sheet does not scroll by itself during a move, but a scroll by the wheel or the keys places the block under the
+    // pointer again (move Call 11).
+    this.scroller.element.addEventListener('scroll', () => {
+      if (this.move?.landing && this.pointer) this.place(this.move, this.pointer);
+      else this.showHover();
+    });
     content.addEventListener('keydown', this.onKey);
+    document.addEventListener('keydown', this.onEscape, true);
     this.resize.observe(content);
   }
 
@@ -155,7 +196,13 @@ export class SpriteTab {
   dispose(): void {
     this.resize.disconnect();
     this.content.removeEventListener('keydown', this.onKey);
+    document.removeEventListener('keydown', this.onEscape, true);
     this.scroller.dispose();
+  }
+
+  // A show of another version ends a move as Escape does: its drop would name a version that the host ignores.
+  cancelDrag(): void {
+    this.endMove(false);
   }
 
   // The fit is the largest whole zoom at which the sheet and its numbers, in the padding of its box, fit in the content.
@@ -225,6 +272,18 @@ export class SpriteTab {
       const box = { x: x * cell, y: y * cell, w: w * cell, h: h * cell };
       selectionRing(context, box, { width: size, height: size }, ringWidth(this.scroller.zoom), themeColour('--accent', '#0078d4'));
     }
+    // The block that a move holds fades with its ring, and a frame shows where it would land: in the accent colour where
+    // it can, in the error colour where it cannot (m4 design 7.5).
+    const landing = this.move?.landing;
+    if (this.move && landing) {
+      const { from } = this.move, ring = ringWidth(this.scroller.zoom);
+      context.globalAlpha = MOVE_VEIL;
+      context.fillStyle = themeColour('--bg', '#1f1f1f');
+      context.fillRect(from.x * cell - ring - 1, from.y * cell - ring - 1, from.w * cell + 2 * ring + 2, from.h * cell + 2 * ring + 2);
+      context.globalAlpha = 1;
+      const box = { x: landing.at.x * cell, y: landing.at.y * cell, w: from.w * cell, h: from.h * cell };
+      selectionRing(context, box, { width: size, height: size }, ring, landing.allowed ? themeColour('--accent', '#0078d4') : themeColour('--error', '#f85149'));
+    }
   }
 
   // The container query hides the note in a narrow content; it is also left out where it would make the sheet scroll.
@@ -242,9 +301,10 @@ export class SpriteTab {
     return { x: Math.floor((x - rect.left) * 16 / rect.width), y: Math.floor((y - rect.top) * 16 / rect.height) };
   }
 
-  // The sprite under the pointer and its box in the pane, while no drag goes on and the sprite is in view.
+  // The sprite under the pointer and its box in the pane, while no drag goes on, nor a move that has left its press, and
+  // the sprite is in view.
   private hovered(): { sprite: number; left: number; top: number; size: number; pane: DOMRect } | undefined {
-    if (!this.pointer || !this.input || this.dragging) return undefined;
+    if (!this.pointer || !this.input || this.dragging || this.move?.landing) return undefined;
     const cell = this.cellAt(this.pointer.x, this.pointer.y);
     if (cell.x < 0 || cell.x > 15 || cell.y < 0 || cell.y > 15) return undefined;
     const pane = this.element.getBoundingClientRect(), sheet = this.canvas.getBoundingClientRect(), size = sheet.width / 16;
@@ -275,13 +335,67 @@ export class SpriteTab {
     if (cut > 0) this.tag.style.top = px(top + cut);
   }
 
+  // A press selects the sprite under it, and a drag from there selects a block. Shift+click selects the block from where
+  // the selection started. A press inside the selection of a cart that can be written selects nothing yet: once the
+  // pointer has gone MOVE_START px it moves the block, and a release before that selects the sprite pressed (m4 design
+  // 4.2). On macOS a press of the main button with Ctrl held is the secondary click, which starts nothing here: the menu
+  // event that follows it opens the menu, as a right-click does.
   private press(event: PointerEvent): void {
+    if (MAC && event.ctrlKey && event.button === 0) return;
     const cell = this.cellAt(event.clientX, event.clientY);
     const inside = cell.x >= 0 && cell.x < 16 && cell.y >= 0 && cell.y < 16;
     if (event.button !== 0 || !this.input || !inside || !spriteSelectable(cell.y * 16 + cell.x, this.input.shared)) return;
     this.canvas.setPointerCapture(event.pointerId);
+    const selection = this.input.state.selection;
+    if (!event.shiftKey && selection && this.input.writable && rectHolds(selection, cell)) {
+      this.move = { from: selection, pressed: cell, start: { x: event.clientX, y: event.clientY }, version: this.input.version };
+      return;
+    }
     this.dragging = true;
-    this.select({ anchor: cell, end: cell });
+    this.select(event.shiftKey && selection ? { anchor: selectionCorners(this.corners, selection).anchor, end: cell } : { anchor: cell, end: cell });
+  }
+
+  // The block follows the pointer once it has gone MOVE_START px from the press.
+  private moveTo(move: Move, pointer: { x: number; y: number }): void {
+    if (move.landing || Math.hypot(pointer.x - move.start.x, pointer.y - move.start.y) > MOVE_START) this.place(move, pointer);
+  }
+
+  // The block keeps the sprite pressed under the pointer and stays on the sprites that can be selected, inside the sheet
+  // (move Call 3); whether it can land there is spriteMoveAllowed (move Call 11).
+  private place(move: Move, pointer: { x: number; y: number }): void {
+    if (!this.input) return;
+    const { from, pressed } = move, { rows } = spriteBound(this.input.shared), cell = this.cellAt(pointer.x, pointer.y);
+    const at = { x: clamp(cell.x - (pressed.x - from.x), 0, 16 - from.w), y: clamp(cell.y - (pressed.y - from.y), 0, rows - from.h) };
+    move.landing = { at, allowed: spriteMoveAllowed(from, at.y * 16 + at.x) };
+    document.body.dataset.drag = move.landing.allowed ? 'move' : 'no';
+    this.draw(this.input);
+    this.showHover();
+  }
+
+  // Ends the move, if any. A drop before the pointer has gone MOVE_START px is a click, which selects the sprite pressed;
+  // a drop where the block can land asks to move it there, unless that is its own place (move Call 11). Every other end
+  // drops nothing, and the sheet shows the block as it was.
+  private endMove(drop: boolean): void {
+    const move = this.move;
+    if (!move) return;
+    this.move = undefined;
+    delete document.body.dataset.drag;
+    const landing = move.landing;
+    if (drop && !landing) this.select({ anchor: move.pressed, end: move.pressed });
+    else if (drop && landing?.allowed && (landing.at.x !== move.from.x || landing.at.y !== move.from.y)) {
+      this.events.move(move.from, landing.at.y * 16 + landing.at.x, move.version);
+    }
+    if (this.input) this.draw(this.input);
+  }
+
+  // A right-click outside the selection selects the sprite under it first; then the menu opens at the pointer.
+  private rightClick(event: MouseEvent): void {
+    event.preventDefault();
+    if (!this.input || this.dragging || this.move) return;
+    const cell = this.cellAt(event.clientX, event.clientY), selection = this.input.state.selection;
+    const inside = cell.x >= 0 && cell.x < 16 && cell.y >= 0 && cell.y < 16;
+    if (inside && spriteSelectable(cell.y * 16 + cell.x, this.input.shared) && !(selection && rectHolds(selection, cell))) this.select({ anchor: cell, end: cell });
+    this.events.menu({ x: event.clientX, y: event.clientY });
   }
 
   // A block reaches only as far as the sprites that can be selected.

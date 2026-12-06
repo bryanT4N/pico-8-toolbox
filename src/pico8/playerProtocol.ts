@@ -1,4 +1,4 @@
-import { musicRow, sfxRow } from '../cart/write';
+import { gfxRow, musicRow, sfxRow } from '../cart/write';
 import type { PlayItem } from '../sound/playable';
 
 export const REQUEST_FILE = 'req.p8';
@@ -31,10 +31,9 @@ export function requestCart(seq: number, items: readonly PlayItem[], memory: Uin
 
   const head = new Uint8Array(128);
   head.set([seq, items.length === 0 ? 0 : KIND[items[0].kind], items.length, ...numbers]);
-  const gfx = [0, 64].map(at => Array.from(head.subarray(at, at + 64), b => (b & 15).toString(16) + (b >> 4).toString(16)).join(''));
   return [
     'pico-8 cartridge // http://www.pico-8.com', 'version 43',
-    '__gfx__', ...gfx,
+    '__gfx__', gfxRow(head, 0), gfxRow(head, 1),
     '__sfx__', ...Array.from({ length: 64 }, (_, s) => sfxRow(memory, s)),
     '__music__', ...Array.from({ length: 64 }, (_, p) => musicRow(memory, p)),
   ].join('\n') + '\n';

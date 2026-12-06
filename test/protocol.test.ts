@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { isRevealTarget, isVersion, musicSelection } from '../src/view/protocol';
+import { artTarget, isRevealTarget, isVersion, musicSelection } from '../src/view/protocol';
 
 describe('reveal targets', () => {
   it('accepts a sprite 0–255, an sfx 0–63, and a song or a pattern 0–63', () => {
@@ -34,5 +34,24 @@ describe('reveal targets', () => {
     ];
     assert.deepEqual(bad.map(musicSelection), bad.map(() => undefined));
     assert.equal(isRevealTarget({ tab: 'music', selection: { kind: 'songs', songs: [1, 3] } }), false);
+  });
+  it('takes an art target whose rectangle lies inside the sheet or the map', () => {
+    const good = [{ tab: 'sprites', rect: { x: 14, y: 15, w: 2, h: 1 } }, { tab: 'map', rect: { x: 127, y: 63, w: 1, h: 1 } }];
+    for (const target of good) {
+      const taken = artTarget({ ...target, rect: { ...target.rect, z: 1 }, extra: true });
+      assert.deepStrictEqual(taken, target);
+      assert.notStrictEqual(taken!.rect, target.rect);
+    }
+    const rect = (x: unknown, y: unknown, w: unknown, h: unknown) => ({ x, y, w, h });
+    const bad: unknown[] = [
+      { tab: 'sprites', rect: rect(15, 0, 2, 1) }, { tab: 'sprites', rect: rect(0, 15, 1, 2) }, { tab: 'sprites', rect: rect(16, 0, 1, 1) },
+      { tab: 'map', rect: rect(127, 0, 2, 1) }, { tab: 'map', rect: rect(0, 63, 1, 2) }, { tab: 'map', rect: rect(0, 64, 1, 1) },
+      { tab: 'map', rect: rect(0, 0, 0, 1) }, { tab: 'map', rect: rect(0, 0, 1, 0) }, { tab: 'map', rect: rect(-1, 0, 1, 1) },
+      { tab: 'map', rect: rect(1.5, 0, 1, 1) }, { tab: 'map', rect: rect(0, 0, 1.5, 1) }, { tab: 'map', rect: rect(0, 0, '2', 1) },
+      { tab: 'map', rect: rect(0, 0, NaN, 1) }, { tab: 'map', rect: rect(0, 0, 1, undefined) }, { tab: 'map', rect: { x: 0, y: 0, w: 1 } },
+      { tab: 'sfx', rect: rect(0, 0, 1, 1) }, { tab: 'label', rect: rect(0, 0, 1, 1) }, { tab: 'map' }, { tab: 'map', rect: null },
+      { rect: rect(0, 0, 1, 1) }, null, undefined, 3, 'map', [],
+    ];
+    assert.deepEqual(bad.map(artTarget), bad.map(() => undefined));
   });
 });

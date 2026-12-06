@@ -1,10 +1,7 @@
-import type { Call, CartCode, LsRange } from '../code/ls';
+import type { CodeEdit } from '../code/codeEdit';
+import type { Call, CartCode } from '../code/ls';
 import { slotOfCall } from './slots';
 import type { SlotCall } from './slots';
-
-// from and to are slots. range is argument 0's, which lies wholly in file, since an argument that does not has no
-// value.
-export interface CodeEdit { file: string; range: LsRange; text: string; call: Call; from: number; to: number }
 
 // Rewrites each literal whose slot moved with the new slot as a decimal integer, whatever its old form, such as 0x0c,
 // -5 or 70; a literal whose slot stays is left alone (Call 19, design 5).
@@ -15,7 +12,7 @@ export function renumberCalls(code: CartCode, sfx: ReadonlyMap<number, number>, 
     if (from === undefined) continue;
     const to = (call.name === 'sfx' ? sfx : patterns).get(from);
     if (to === undefined || to === from) continue;
-    edits.push({ file: call.file, range: call.args[0].range, text: String(to), call, from, to });
+    edits.push({ file: call.file, range: call.args[0].range, text: String(to) });
   }
   return edits;
 }

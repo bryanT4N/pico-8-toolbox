@@ -1,24 +1,11 @@
-import * as vscode from 'vscode';
+import type * as vscode from 'vscode';
 import { isSharedRegion, SharedRegion } from '../cart/cart';
+import { CartSetting } from './cartSetting';
 
-const KEY = 'pico-8-toolbox.sharedRegion:';
-
-export class SharedRegionStore implements vscode.Disposable {
-  private readonly changed = new vscode.EventEmitter<vscode.Uri>();
-  readonly onDidChange: vscode.Event<vscode.Uri> = this.changed.event;
-
-  constructor(private readonly state: vscode.Memento) {}
-
-  get(uri: vscode.Uri): SharedRegion {
-    const stored = this.state.get<unknown>(KEY + uri.toString());
-    return isSharedRegion(stored) ? stored : 'undecided';
-  }
-
-  set(uri: vscode.Uri, value: SharedRegion): Thenable<void> {
-    return this.state.update(KEY + uri.toString(), value).then(() => this.changed.fire(uri));
-  }
-
-  dispose(): void {
-    this.changed.dispose();
+// The use of the shared memory that each cart is set to; a stored value other than sprites, map and undecided reads as
+// undecided.
+export class SharedRegionStore extends CartSetting<SharedRegion> {
+  constructor(state: vscode.Memento) {
+    super(state, 'pico-8-toolbox.sharedRegion:', stored => (isSharedRegion(stored) ? stored : 'undecided'));
   }
 }

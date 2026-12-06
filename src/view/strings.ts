@@ -73,7 +73,7 @@ export function webviewStrings(): WebviewStrings {
     hoverCell: vscode.l10n.t('{0}, {1} · sprite {2}'),
     visibleCells: vscode.l10n.t('Columns {0}–{1}, rows {2}–{3}'),
     mapSize: vscode.l10n.t('128 × {0}'),
-    rowsBelow: vscode.l10n.t('Rows 32–63 share memory with sprites 128–255. Choose Map under Shared memory to show them.'),
+    rowsBelow: vscode.l10n.t('Rows 32–63 hidden'),
     filterAll: vscode.l10n.t('All'),
     patternOne: vscode.l10n.t('pattern {0}'),
     patternMany: vscode.l10n.t('patterns {0}'),
@@ -108,9 +108,8 @@ export function webviewStrings(): WebviewStrings {
     loopStartFact: vscode.l10n.t('loop start'),
     loopEndFact: vscode.l10n.t('loop end'),
     stopFact: vscode.l10n.t('stop'),
-    sharedStatus: vscode.l10n.t('Shared memory: {0}'),
     sharedFromCode: vscode.l10n.t('{0} (from code)'),
-    sharedMenuTitle: vscode.l10n.t('Sprites 128–255 and map rows 32–63 are the same memory. How does this cart use it?'),
+    sharedMenuTitle: vscode.l10n.t('Sprites 128–255 and map rows 32–63 share the same memory. Select how this cart uses it.'),
     sharedUndecidedItem: vscode.l10n.t('Not set'),
     sharedUndecidedDesc: vscode.l10n.t('Shown as sprites until you choose.'),
     sharedUndecidedFromCode: vscode.l10n.t('From code: {0}.'),
@@ -135,7 +134,7 @@ export function webviewStrings(): WebviewStrings {
     openAsText: vscode.l10n.t('Open as text'),
     readErrorTitle: vscode.l10n.t('This file can\'t be read'),
     sfxRange: vscode.l10n.t('SFX {0}–{1}'),
-    // The menu of the sound tabs, and Undo of a result. Paste names what it would place and the file it came from.
+    // The menu of a tab, and Undo of a result. Paste names what it would place and the file it came from.
     moreActions: vscode.l10n.t('More Actions…'),
     undo: vscode.l10n.t('Undo'),
     paste: vscode.l10n.t('Paste'),
@@ -153,11 +152,22 @@ export function webviewStrings(): WebviewStrings {
     playEmptySfx: vscode.l10n.t('Nothing to play: SFX {0} is empty'),
     playEmptySfxMany: vscode.l10n.t('Nothing to play: the selected SFX are empty'),
     playAllOff: vscode.l10n.t('Nothing to play: all four channels of pattern {0} are off'),
+    // The menu of the Sprites and Map tabs: the shared-memory setting below its separator, which opens the options of the
+    // shared memory, the switch of the Sprites tab, and what Paste names when the clipboard holds sprites or map cells.
+    selectAll: vscode.l10n.t('Select All'),
+    sharedMemoryItem: vscode.l10n.t('Shared Memory: {0}'),
+    updateMap: vscode.l10n.t('Update the Map When Sprites Move'),
+    spritesCount: vscode.l10n.t('{0} sprites'),
+    mapCellsClip: vscode.l10n.t('{0} × {1} map cells'),
+    // Line 3 of a selected map region: the sprites its cells use, each run a link.
+    usesSprite: vscode.l10n.t('uses sprite {0}'),
+    usesSprites: vscode.l10n.t('uses {0} sprites: {1}'),
+    allCellsEmpty: vscode.l10n.t('all cells are empty'),
   };
 }
 
-// The words of the results of the sound tools, which the host puts in a result message. A count of one and of more
-// have their own words.
+// The words of the results of the sound tools and of the tools of the Sprites and Map tabs, which the host puts in a
+// result message. A count of one and of more have their own words.
 export function resultStrings() {
   return {
     swappedSfx: vscode.l10n.t('Swapped SFX {0} and {1}'),
@@ -169,8 +179,8 @@ export function resultStrings() {
     instrumentsIn: vscode.l10n.t('instruments in SFX {0}'),
     placeInCode: vscode.l10n.t('{0} place in code'),
     placesInCode: vscode.l10n.t('{0} places in code'),
-    notCheckedOne: vscode.l10n.t('Not checked: {0} call without a number'),
-    notCheckedMany: vscode.l10n.t('Not checked: {0} calls without a number'),
+    notCheckedOne: vscode.l10n.t('Not checked: {0} call with an argument that is not a number'),
+    notCheckedMany: vscode.l10n.t('Not checked: {0} calls with an argument that is not a number'),
     sfx: vscode.l10n.t('SFX {0}'),
     // A song named inside a line; the title of a song is the view's Song at pattern {0}.
     theSongAt: vscode.l10n.t('the song at pattern {0}'),
@@ -193,9 +203,9 @@ export function resultStrings() {
     replacedSong: vscode.l10n.t('Replaced the song'),
     replacedSfx: vscode.l10n.t('Replaced SFX {0}'),
     added: vscode.l10n.t('added {0}'),
-    sharedInstrument: vscode.l10n.t('shared instrument: SFX {0}'),
-    sharedInstruments: vscode.l10n.t('shared instruments: SFX {0}'),
-    sharedSfx: vscode.l10n.t('shared SFX {0}'),
+    reusedInstrument: vscode.l10n.t('reused instrument: SFX {0}'),
+    reusedInstruments: vscode.l10n.t('reused instruments: SFX {0}'),
+    reusedSfx: vscode.l10n.t('reused SFX {0}'),
     renumbered: vscode.l10n.t('renumbered: {0}'),
     sameNumbers: vscode.l10n.t('same numbers as in the source cart'),
     patternsMore: vscode.l10n.t('patterns {0} ({1} more)'),
@@ -219,6 +229,7 @@ export function resultStrings() {
     cantReplace: vscode.l10n.t('Can\'t replace: {0}'),
     cantChange: vscode.l10n.t('Can\'t change the cart: {0}'),
     cantCopy: vscode.l10n.t('Can\'t copy: {0}'),
+    cantClear: vscode.l10n.t('Can\'t clear: {0}'),
     pastSfx63: vscode.l10n.t('past SFX 63'),
     pastPattern63: vscode.l10n.t('past pattern 63'),
     patternTaken: vscode.l10n.t('pattern {0} is not free'),
@@ -232,6 +243,7 @@ export function resultStrings() {
     newSongChanges: vscode.l10n.t('the new song would not play as in its cart'),
     copyHoldsSongs: vscode.l10n.t('the copy holds {0} songs'),
     soundUnreadable: vscode.l10n.t('the sound data of this cart cannot be read'),
+    graphicsUnreadable: vscode.l10n.t('the sprite and map data of this cart cannot be read'),
     slidesBack: vscode.l10n.t('PICO-8 would then take the slides off the silent notes of this old cart'),
     codeNotRead: vscode.l10n.t('PICO-8-LS has not read the latest text of {0}'),
     notApplied: vscode.l10n.t('VS Code did not apply the edit'),
@@ -274,6 +286,108 @@ export function resultStrings() {
     keptSfx: vscode.l10n.t('kept SFX {0} (code not checked)'),
     // Undo of the last operation, from its result.
     undone: vscode.l10n.t('Undid the change'),
+    // The operations of the Sprites and Map tabs: a copy.
+    copiedSprite: vscode.l10n.t('Copied sprite {0}'),
+    copiedSprites: vscode.l10n.t('Copied {0} sprites'),
+    pixelsOfSprite: vscode.l10n.t('pixels and flags of sprite {0}'),
+    pixelsOfSprites: vscode.l10n.t('pixels and flags of sprites {0}'),
+    copiedMap: vscode.l10n.t('Copied the map region'),
+    mapWithSprite: vscode.l10n.t('{0} × {1} cells, with the sprite they use'),
+    mapWithSprites: vscode.l10n.t('{0} × {1} cells, with the {2} sprites they use'),
+    // A paste. Line 1 of a result that has a call is a verb, and the call after it; a paste placed one by one has no call
+    // and says how many sprites it placed. A list of sprites names them once, before its first run or its first mapping.
+    pasted: vscode.l10n.t('Pasted'),
+    pastedSprite: vscode.l10n.t('Pasted {0} sprite'),
+    pastedSprites: vscode.l10n.t('Pasted {0} sprites'),
+    spriteOne: vscode.l10n.t('sprite {0}'),
+    spritesMany: vscode.l10n.t('sprites {0}'),
+    reusedSprite: vscode.l10n.t('reused sprite {0}'),
+    reusedSprites: vscode.l10n.t('reused sprites {0}'),
+    sharedSetSprites: vscode.l10n.t('shared memory set to Sprites'),
+    sharedSetMap: vscode.l10n.t('shared memory set to Map'),
+    spriteMapping: vscode.l10n.t('sprite {0} → {1}'),
+    spriteShiftUp: vscode.l10n.t('sprite {0} → {1} (each number plus {2})'),
+    spriteShiftDown: vscode.l10n.t('sprite {0} → {1} (each number minus {2})'),
+    alreadyHere: vscode.l10n.t('Already here'),
+    sameAsCopyOne: vscode.l10n.t('sprite {0} is the same as the copy; nothing changed'),
+    sameAsCopy: vscode.l10n.t('sprites {0} are the same as the copy; nothing changed'),
+    // A replace and a clear. A replace of sprites names the sprites it emptied, then the others it changed. The cells that
+    // a replace or a clear of sprites affects have words of their own in Chinese, apart from those of a selection.
+    replaced: vscode.l10n.t('Replaced'),
+    clearedSpriteOne: vscode.l10n.t('cleared sprite {0}'),
+    clearedSpritesMany: vscode.l10n.t('cleared sprites {0}'),
+    changedSprite: vscode.l10n.t('changed sprite {0}'),
+    changedSprites: vscode.l10n.t('changed sprites {0}'),
+    mapCell: vscode.l10n.t({ message: '{0} map cell', comment: 'result' }),
+    mapCells: vscode.l10n.t({ message: '{0} map cells', comment: 'result' }),
+    flagsChangedOne: vscode.l10n.t('the flags of {0} sprite changed'),
+    flagsChanged: vscode.l10n.t('the flags of {0} sprites changed'),
+    overCell: vscode.l10n.t('over {0} cell that had content'),
+    overCells: vscode.l10n.t('over {0} cells that had content'),
+    clearedSprite: vscode.l10n.t('Cleared sprite {0}'),
+    clearedSprites: vscode.l10n.t('Cleared {0} sprites'),
+    clearedMap: vscode.l10n.t('Cleared the map region'),
+    clearedCells: vscode.l10n.t('{0} × {1} cells, {2} of them had content'),
+    // A move of sprites inside a cart, with the map cells and the mset calls that it left while the map does not follow
+    // and the link to the calls whose rectangle did not move as a whole.
+    movedSprite: vscode.l10n.t('Moved sprite {0} to {1}'),
+    movedSprites: vscode.l10n.t('Moved {0} sprites to sprite {1}'),
+    swappedSprite: vscode.l10n.t('Swapped sprites {0} and {1}'),
+    swappedSprites: vscode.l10n.t('Swapped the {2} sprites at {0} and at {1}'),
+    mapCellNotUpdated: vscode.l10n.t('{0} map cell not updated'),
+    mapCellsNotUpdated: vscode.l10n.t('{0} map cells not updated'),
+    msetNotUpdatedOne: vscode.l10n.t('{0} mset call not updated'),
+    msetNotUpdated: vscode.l10n.t('{0} mset calls not updated'),
+    partlyMovedOne: vscode.l10n.t('{0} call draws a rectangle that did not move as a whole'),
+    partlyMoved: vscode.l10n.t('{0} calls draw rectangles that did not move as a whole'),
+    // Why a copy, a paste, a replace or a clear of sprites or map cells, or a move of sprites, was refused, and the
+    // buttons that answer it. A reason that a replace can give as well comes without its "Can't paste:", which the
+    // result puts before it.
+    emptySprites: vscode.l10n.t('the selected sprites are empty'),
+    emptyCells: vscode.l10n.t('the selected cells are empty'),
+    cellsNameMapRows: vscode.l10n.t('the cells name sprites 128–255, which this cart uses as map rows'),
+    noFreeSprite: vscode.l10n.t('No room: no free sprite'),
+    noFreePlace: vscode.l10n.t('No room: no free place of {0} × {1}'),
+    noFreePlaceFrom: vscode.l10n.t('No room: no free place of {1} × {2} from sprite {0}'),
+    freeSprite: vscode.l10n.t('{0} free sprite'),
+    freeSprites: vscode.l10n.t('{0} free sprites'),
+    largestPlace: vscode.l10n.t('the largest free place is {0} × {1}, at sprite {2}'),
+    placeOneByOne: vscode.l10n.t('Place One by One'),
+    cannotKeepArrangement: vscode.l10n.t('the sprites it uses cannot keep their arrangement'),
+    placeSpritesOneByOne: vscode.l10n.t('Place the Sprites One by One'),
+    spriteTaken: vscode.l10n.t('sprite {0} is taken'),
+    spritesTaken: vscode.l10n.t('sprites {0} are taken'),
+    cellsHaveContent: vscode.l10n.t('the target cells have content'),
+    cellsNotEmptyOne: vscode.l10n.t('{0} of cells {1} is not empty'),
+    cellsNotEmpty: vscode.l10n.t('{0} of cells {1} are not empty'),
+    cellRange: vscode.l10n.t('{0}, {1} to {2}, {3}'),
+    replaceCells: vscode.l10n.t('Replace These Cells'),
+    pastMapEdge: vscode.l10n.t('past the edge of the map'),
+    pastColumn: vscode.l10n.t('{0} × {1} cells from cell {2}, {3} reach past column 127'),
+    pastRow: vscode.l10n.t('{0} × {1} cells from cell {2}, {3} reach past row {4}'),
+    spriteToPlace: vscode.l10n.t('{0} sprite to place, free: {1}'),
+    spritesToPlace: vscode.l10n.t('{0} sprites to place, free: {1}'),
+    // Line 1 of a refusal while the shared memory is not set, line 2, which says where the two uses differ, and the
+    // buttons that set the use and go on.
+    sharedNotSet: vscode.l10n.t('the use of the shared memory is not set'),
+    noRoomLow: vscode.l10n.t('no room in sprites 1–127; the sprites would go into sprites 128–255, in the shared memory'),
+    sharedSpritesIn: vscode.l10n.t('sprites 128–255 are in the shared memory'),
+    sharedRowIn: vscode.l10n.t('row {0} is in the shared memory'),
+    sharedRowsIn: vscode.l10n.t('rows {0}–{1} are in the shared memory'),
+    usesDiffer: vscode.l10n.t('the two uses give different results'),
+    useSpritesPaste: vscode.l10n.t('Use as Sprites and Paste'),
+    useMapPaste: vscode.l10n.t('Use as Map and Paste'),
+    useSpritesReplace: vscode.l10n.t('Use as Sprites and Replace'),
+    useMapReplace: vscode.l10n.t('Use as Map and Replace'),
+    useSpritesClear: vscode.l10n.t('Use as Sprites and Clear'),
+    useMapClear: vscode.l10n.t('Use as Map and Clear'),
+    useSpritesMove: vscode.l10n.t('Use as Sprites and Move'),
+    useMapMove: vscode.l10n.t('Use as Map and Move'),
+    replaceNeedsSprites: vscode.l10n.t('To replace sprites, select the place on the Sprites tab first'),
+    replaceNeedsCells: vscode.l10n.t('To replace map cells, select the place on the Map tab first'),
+    pastSheet: vscode.l10n.t('{1} × {2} sprites from sprite {0} reach past the sprite sheet'),
+    sharedIsMap: vscode.l10n.t('this cart uses sprites 128–255 as map rows'),
+    spriteZeroStays: vscode.l10n.t('sprite 0 stands for an empty map cell'),
   };
 }
 
