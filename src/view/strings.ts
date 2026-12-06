@@ -329,7 +329,7 @@ export function resultStrings() {
     clearedMap: vscode.l10n.t('Cleared the map region'),
     clearedCells: vscode.l10n.t('{0} × {1} cells, {2} of them had content'),
     // A move of sprites inside a cart, with the map cells and the mset calls that it left while the map does not follow
-    // and the link to the calls that draw only part of what moved.
+    // and the link to the calls whose rectangle did not move as a whole.
     movedSprite: vscode.l10n.t('Moved sprite {0} to {1}'),
     movedSprites: vscode.l10n.t('Moved {0} sprites to sprite {1}'),
     swappedSprite: vscode.l10n.t('Swapped sprites {0} and {1}'),
@@ -338,8 +338,8 @@ export function resultStrings() {
     mapCellsNotUpdated: vscode.l10n.t('{0} map cells not updated'),
     msetNotUpdatedOne: vscode.l10n.t('{0} mset call not updated'),
     msetNotUpdated: vscode.l10n.t('{0} mset calls not updated'),
-    partlyMovedOne: vscode.l10n.t('{0} call draws only part of what moved'),
-    partlyMoved: vscode.l10n.t('{0} calls draw only part of what moved'),
+    partlyMovedOne: vscode.l10n.t('{0} call draws a rectangle that did not move as a whole'),
+    partlyMoved: vscode.l10n.t('{0} calls draw rectangles that did not move as a whole'),
     // Why a copy, a paste, a replace or a clear of sprites or map cells, or a move of sprites, was refused, and the
     // buttons that answer it. A reason that a replace can give as well comes without its "Can't paste:", which the
     // result puts before it.

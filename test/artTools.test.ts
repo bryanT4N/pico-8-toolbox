@@ -505,14 +505,14 @@ describe('the move of sprites in the host', () => {
     assert.deepStrictEqual([c.document.getText(), textOf(LIB)], [text, lib]);
   });
 
-  it('asks before a move that a call draws only part of, and lists those calls', async () => {
+  it('asks before a move that leaves a call whose rectangle does not move as a whole, and lists those calls', async () => {
     answerCalls();
     const { deps } = world();
     const text = target(treeCart(), [...CODE, PARTLY]);
     const c = open(deps, C, text);
     await flush();
     const asked = {
-      kind: 'warning', message: '1 call in code draws only part of what moves. Its picture will change. Move anyway?', modal: true, items: ['Move'],
+      kind: 'warning', message: '1 call in code draws a rectangle that does not move as a whole. Its picture will change. Move anyway?', modal: true, items: ['Move'],
       detail: 'c.p8, line 6',
     };
     await c.act(moveTree(36));
@@ -521,14 +521,14 @@ describe('the move of sprites in the host', () => {
     await c.act(moveTree(36));
     const moved = lastResult(c.posted)!;
     assert.deepStrictEqual([modals(), host.workspaceEdits.length, luaOf(c)], [[asked, asked], 1, ['spr(36, x, y, 2, 2)', 'mset(1, 1, 37)', PARTLY]]);
-    assert.deepStrictEqual([lines(moved)[2], moved.notes[0]], ['1 call draws only part of what moved', { kind: 'code', text: '1 call draws only part of what moved', id: moved.id }]);
+    assert.deepStrictEqual([lines(moved)[2], moved.notes[0]], ['1 call draws a rectangle that did not move as a whole', { kind: 'code', text: '1 call draws a rectangle that did not move as a whole', id: moved.id }]);
     await c.act({ type: 'showPlaces', id: moved.id });
     assert.deepStrictEqual(picked(), [[[
-      ['Calls that draw only part of what moved', SEPARATOR], ['c.p8, line 6', undefined],
+      ['Calls whose rectangle did not move as a whole', SEPARATOR], ['c.p8, line 6', undefined],
       ['Places in code that changed', SEPARATOR], ['c.p8, line 4', undefined], ['c.p8, line 5', undefined]], { title: 'Places in code' }]]);
   });
 
-  it('lists the calls that draw only part alone when no literal changed', async () => {
+  it('lists the calls whose rectangle did not move as a whole alone when no literal changed', async () => {
     answerCalls();
     host.answer = (message, items) => items[0];
     const { deps } = world();
@@ -536,10 +536,10 @@ describe('the move of sprites in the host', () => {
     await flush();
     await c.act(moveTree(36));
     await c.act({ type: 'showPlaces', id: lastResult(c.posted)!.id });
-    assert.deepStrictEqual(picked(), [[[['c.p8, line 4', undefined]], { title: 'Calls that draw only part of what moved' }]]);
+    assert.deepStrictEqual(picked(), [[[['c.p8, line 4', undefined]], { title: 'Calls whose rectangle did not move as a whole' }]]);
   });
 
-  it('lists a call that draws only part where it stands after the edit', async () => {
+  it('lists a call whose rectangle did not move as a whole where it stands after the edit', async () => {
     answerCalls();
     host.answer = (message, items) => items[0];
     // The second item, the call that draws sprites 9, 10 and 11, which PICO-8-LS gives at characters 13 to 31 of line 4.
@@ -565,7 +565,7 @@ describe('the move of sprites in the host', () => {
     const c = open(deps, C, text);
     await flush();
     const questions = [
-      '1 call in code draws only part of what moves. Its picture will change. Move anyway?',
+      '1 call in code draws a rectangle that does not move as a whole. Its picture will change. Move anyway?',
       'PICO-8-LS could not read all of the code (c.p8, line 6). Calls it could not read will not change. Continue?',
       'These files are also included by other carts: lib.lua. Change their calls too?',
     ];

@@ -55,13 +55,13 @@ function changedSprites(done: ArtDone): number[] {
   }
 }
 
-// The question before a move that calls draw only part of, with their count in its message and their places as its
-// detail (move Call 8); true: the person chose Move.
+// The question before a move that leaves calls whose rectangle does not move as a whole, with their count in its
+// message and their places as its detail (move Call 8); true: the person chose Move.
 async function confirmPartial(partial: readonly Call[]): Promise<boolean> {
   const move = vscode.l10n.t('Move');
   const message = partial.length === 1
-    ? vscode.l10n.t('{0} call in code draws only part of what moves. Its picture will change. Move anyway?', partial.length)
-    : vscode.l10n.t('{0} calls in code draw only part of what moves. Their picture will change. Move anyway?', partial.length);
+    ? vscode.l10n.t('{0} call in code draws a rectangle that does not move as a whole. Its picture will change. Move anyway?', partial.length)
+    : vscode.l10n.t('{0} calls in code draw rectangles that do not move as a whole. Their picture will change. Move anyway?', partial.length);
   return await vscode.window.showWarningMessage(message, { modal: true, detail: placeList(partial) }, move) === move;
 }
 
@@ -229,10 +229,10 @@ export class ArtTools {
   }
 
   // A move rewrites the literals of the calls that follow it, the mset calls only while the map follows (move Calls 6,
-  // 7). The calls that draw only part of what moves are asked about first, and a cancel ends the move with no result;
-  // the questions about code come after (move Calls 8, 9). The result counts the mset calls left, lists the calls that
-  // draw only part, and counts the sprite calls whose needed arguments have no value as not checked, but an mset only
-  // while the map follows, since no mset is read for the move while it does not.
+  // 7). The calls whose rectangle does not move as a whole are asked about first, and a cancel ends the move with no
+  // result; the questions about code come after (move Calls 8, 9). The result counts the mset calls left, lists the
+  // calls asked about, and counts the sprite calls whose needed arguments have no value as not checked, but an mset
+  // only while the map follows, since no mset is read for the move while it does not.
   private async planMove(done: Moved, answers: Answers, shared: SharedRegion, answer: FreshAnswer): Promise<Plan | undefined> {
     const code = codeOf(answer);
     // A move is done only where it has pieces.
@@ -246,7 +246,7 @@ export class ArtTools {
       edits,
       renumbers: true,
       result: id => wordArtResult(id, words, shared, resultStrings()),
-      uses: { title: vscode.l10n.t('Calls that draw only part of what moved'), places: partial.map(call => ({ file: call.file, range: call.range })) },
+      uses: { title: vscode.l10n.t('Calls whose rectangle did not move as a whole'), places: partial.map(call => ({ file: call.file, range: call.range })) },
     };
   }
 

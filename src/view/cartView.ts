@@ -64,7 +64,8 @@ export interface CartViewDeps {
   log: Pick<vscode.LogOutputChannel, 'error'>;
 }
 
-// Every view of a cart shows a change of one of the cart's settings, whichever view or button made it (move Call 17).
+// Every view of a cart shows a change of one of the cart's settings, whichever view or button made it (m4 move Call
+// 17).
 export function refreshOnSettings({ panels, shared, mapFollows }: Pick<CartViewDeps, 'panels' | 'shared' | 'mapFollows'>): vscode.Disposable {
   const refresh = (uri: vscode.Uri) => panels.refresh(uri.toString());
   const subscriptions = [shared.onDidChange(refresh), mapFollows.onDidChange(refresh)];
@@ -227,7 +228,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
         case 'setMapFollows':
           if (typeof message.on !== 'boolean') break;
           // After a store that fails, the value that the store gives is sent again, so that the view shows it whatever
-          // it drew at the click (move Call 6).
+          // it drew at the click (m4 move Call 6).
           void deps.mapFollows.set(source.uri, message.on).then(undefined, () => send());
           break;
         case 'copy':

@@ -81,8 +81,8 @@ export class PopupMenu {
       return;
     }
     // A key that the menu acts on goes no further than the menu, as in the menu of a tab: VS Code's webview page forwards
-    // every keydown that reaches the window to the workbench, where Alt with an arrow would also go back to the last
-    // editor (move Call 10).
+    // every keydown that reaches the window to the workbench, where Alt+← would also go back to the last editor and
+    // Alt+→ forward (m4 move Call 10).
     event.preventDefault();
     event.stopPropagation();
   }

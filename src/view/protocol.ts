@@ -92,7 +92,7 @@ export type Notice = { text: string; line: number };
 
 // memory and the indexes of a label are base64. shared is the region that the view draws: the setting, or while the
 // setting is Not set, the region that the code shows, if any. mapFollows is the cart's switch Update the Map When
-// Sprites Move, which the view shows as the host sends it and never keeps (move Call 6).
+// Sprites Move, which the view shows as the host sends it and never keeps (m4 move Call 6).
 export interface ViewData {
   fileName: string;
   format: 'p8' | 'p8png';

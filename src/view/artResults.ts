@@ -15,9 +15,10 @@ import { spriteCell } from './viewState';
 
 // What an operation of the Sprites or Map tab did or why it did not, for wordArtResult. A copy; an operation done, with
 // the use that the button it answered set, the count of the calls that its result's own list names, which use what a
-// replace or a clear changed (Call 20) or draw only part of what a move moved (move Call 8), for a move the count of the
-// mset calls that it left while the map does not follow, none where absent (move Call 6), and what it found in code; or
-// a stop, or a copy refused, with the tab it was asked on and the answers that its buttons carry (Call 15).
+// replace or a clear changed (Call 20) or whose rectangle a move did not move as a whole (move Call 8), for a move the
+// count of the mset calls that it left while the map does not follow, none where absent (move Call 6), and what it
+// found in code; or a stop, or a copy refused, with the tab it was asked on and the answers that its buttons carry
+// (Call 15).
 export type ArtWords =
   | { kind: 'copied'; clip: ArtClip }
   | { kind: 'done'; action: ArtAction; done: ArtDone; setUse?: Use; uses: number; msetLeft?: number; code: CodeNote }
@@ -143,8 +144,8 @@ function doneWords(id: number, { action, done, uses, msetLeft = 0, code }: Done,
     }
     // Line 1 has no call. Line 2 has the map cells that followed, or while the map does not follow the cells and then the
     // mset calls that were left, and last the literals that changed, with no "affected:"; line 3 has the link to the
-    // calls that draw only part of what moved before the notes about code. The block is selected at its new place (move
-    // Call 12).
+    // calls whose rectangle did not move as a whole before the notes about code. The block is selected at its new place
+    // (move Call 12).
     case 'spritesMoved': {
       const { rect, to, swapped, cells, followed } = done;
       const from = topLeft(rect), count = rect.w * rect.h;

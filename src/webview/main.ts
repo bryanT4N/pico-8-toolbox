@@ -337,7 +337,7 @@ function selectAll(): void {
 // .p8.png, which cannot be written, has Copy, Copy to Another Cart…, Select All and the shared memory: its sprites do
 // not move, so it has no switch either.
 // The switch shows what the host sent and posts its change without operate, so that it closes no result; the host keeps
-// it for the cart and shows every view of the cart again (move Call 6).
+// it for the cart and shows every view of the cart again (m4 move Call 6).
 function artActions(tab: 'sprites' | 'map', strings: WebviewStrings, png: boolean): TabAction[][] {
   const target = artTarget(), version = shown?.version ?? 0, mapFollows = shown?.data.mapFollows ?? true;
   const groups: TabAction[][] = [
@@ -359,8 +359,8 @@ function artActions(tab: 'sprites' | 'map', strings: WebviewStrings, png: boolea
   return groups.map(group => group.filter(item => !png || !item.writes)).filter(group => group.length > 0);
 }
 
-// Alt with an arrow and no other modifier: on Sprites a move of the block by a column or a row (move Call 10), on SFX a
-// move by a place or a row of the grid, on Music a swap with the song before or after (design 4.1, 4.3).
+// Alt with an arrow and no other modifier: on Sprites a move of the block by a column or a row (m4 move Call 10), on
+// SFX a move by a place or a row of the grid, on Music a swap with the song before or after (design 4.1, 4.3).
 function altArrow(event: KeyboardEvent, tab: 'sprites' | 'sfx' | 'music'): boolean {
   if (!event.altKey || event.shiftKey || event.ctrlKey || event.metaKey) return false;
   return tab === 'music' ? event.key === 'ArrowLeft' || event.key === 'ArrowRight' : ARROW_STEPS[event.key] !== undefined;
@@ -368,7 +368,7 @@ function altArrow(event: KeyboardEvent, tab: 'sprites' | 'sfx' | 'music'): boole
 
 // Alt with an arrow is taken on Sprites, SFX and Music whenever something is selected there: also where its step does
 // nothing, on a .p8.png and while the menu of the tab is open, so that the same key never moves in one press and leaves
-// the cart view in the next (move Call 10). The options of the shared memory and the menu of +N take every arrow
+// the cart view in the next (m4 move Call 10). The options of the shared memory and the menu of +N take every arrow
 // themselves, with Alt or without, before it comes here (PopupMenu of menu.ts).
 function takesAltArrow(event: KeyboardEvent): boolean {
   const tab = artTab() === 'sprites' ? 'sprites' : soundTab();
@@ -377,8 +377,8 @@ function takesAltArrow(event: KeyboardEvent): boolean {
 }
 
 // Alt with an arrow moves the selected sprites by a column or a row, as one block whose top left goes to to. A step that
-// the selection could not take, past the sprites that can be selected, does nothing (move Call 3); the host says what
-// else keeps the block from moving, such as sprite 0 (move Call 4).
+// the selection could not take, past the sprites that can be selected, does nothing (m4 move Call 3); the host says
+// what else keeps the block from moving, such as sprite 0 (m4 move Call 4).
 function spriteMove(event: KeyboardEvent, version: number): ViewMessage | undefined {
   const step = ARROW_STEPS[event.key], rect = state.sprites.selection;
   if (!step || !altArrow(event, 'sprites') || !rect || !shown) return undefined;

@@ -71,7 +71,7 @@ describe('the move of sprites in code', () => {
     assert.deepEqual(stays.actual, { edits: [], partial: [], left: stays.calls.slice(0, 2) });
   });
 
-  it('names the calls that draw only part of what moves', () => {
+  it('names the calls whose rectangle does not move as a whole', () => {
     // Past the block, across both pieces, 12 pixels from the block's second column, and one column off the block.
     const parts = moveIn([[call('spr', 32, x, y, 3, 2)], [call('spr', 32, x, y, 6, 2)], [call('spr', 33, x, y, 1.5, 1)],
       [call('sspr', 8, 16, 16, 16, x, y)]], SWAP, true);

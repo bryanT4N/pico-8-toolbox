@@ -37,12 +37,12 @@ describe('the operations of a cart view', () => {
     const { source } = cartSource(B, cartText([['__lua__', ['spr(1, 0, 0)', 'spr(2, 0, 0)']]]));
     const operations = new Operations(source, deps, () => undefined);
     const at = (line: number) => ({ uri: B as unknown as vscode.Uri, range: new vscode.Range(line, 4, line, 5) });
-    const partly = { title: 'Calls that draw only part of what moved', places: [at(3)] };
+    const partly = { title: 'Calls whose rectangle did not move as a whole', places: [at(3)] };
     const changed = { title: 'Places in code that changed', places: [at(3), at(4)] };
     const result = (tab: EditTab): OperationResult => ({ id: nextId(), tab, outcome: 'done', summary: 'Done', changed: [], notes: [], undo: true });
     const one = result('sprites'), two = result('map');
     // A list without places is left out.
-    operations.show(one, [{ title: 'Calls that draw only part of what moved', places: [] }, changed]);
+    operations.show(one, [{ title: 'Calls whose rectangle did not move as a whole', places: [] }, changed]);
     operations.show(two, [partly, changed]);
     await operations.showPlaces(one.id);
     await operations.showPlaces(two.id);
@@ -50,7 +50,7 @@ describe('the operations of a cart view', () => {
     const separator = vscode.QuickPickItemKind.Separator;
     assert.deepStrictEqual(host.quickPicks.map(({ items, options }) => [(items as vscode.QuickPickItem[]).map(item => [item.label, item.kind]), options]), [
       [[['b.p8, line 4', undefined], ['b.p8, line 5', undefined]], { title: 'Places in code that changed' }],
-      [[['Calls that draw only part of what moved', separator], ['b.p8, line 4', undefined],
+      [[['Calls whose rectangle did not move as a whole', separator], ['b.p8, line 4', undefined],
         ['Places in code that changed', separator], ['b.p8, line 4', undefined], ['b.p8, line 5', undefined]], { title: 'Places in code' }],
     ]);
   });

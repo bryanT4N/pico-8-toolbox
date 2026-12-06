@@ -10,8 +10,9 @@ import type { MovedPiece } from './moves';
 // written (move Call 6). A spr or an sspr changes only where the rectangle it draws from lies wholly inside one piece,
 // so that it draws the same picture after: spr takes the new number of its sprite, and sx and sy of sspr go by eight
 // pixels for each column and row that the piece goes, each only where the piece goes that way. Any other touched spr or
-// sspr draws only part of what moves and is partial (move Call 8). A spr whose width or height has no value has no
-// rectangle and is neither, since it counts as not checked.
+// sspr is partial (move Call 8): its rectangle does not move as a whole, since it holds sprites that stay, lies across
+// both pieces or is cut by the sheet's edge. A spr whose width or height has no value has no rectangle and is neither,
+// since it counts as not checked.
 // edits: in the order of the calls, and for an sspr sx before sy. partial: in the order of the calls. left: while mset
 // is false, the mset calls whose third argument names a moved sprite; else empty.
 export function renumberSpriteCalls(code: CartCode, pieces: readonly MovedPiece[], mset: boolean): { edits: CodeEdit[]; partial: Call[]; left: Call[] } {

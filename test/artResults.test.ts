@@ -281,16 +281,16 @@ describe('the words of the results of sprites and map', () => {
       ['已将 4 个精灵移至精灵 36', '共享内存已设为“地图” · 地图中 8 格', ''], 'map');
   });
 
-  // The places in code of line 2 list the literals that changed, and the link of line 3 the calls that draw only part of
-  // what moved, which come before the notes about code (move Calls 8 and 12).
-  it('links the calls that draw only part of what moved', () => {
+  // The places in code of line 2 list the literals that changed, and the link of line 3 the calls whose rectangle did
+  // not move as a whole, which come before the notes about code (move Calls 8 and 12).
+  it('links the calls whose rectangle did not move as a whole', () => {
     const r = says(move(moved(BLOCK_32, 36, { cells: 8 }), { uses: 2, code: { ...TWO_EDITS, unnumbered: 1 } }),
-      ['Moved 4 sprites to sprite 36', '8 map cells · 2 places in code', '2 calls draw only part of what moved · Not checked: 1 call with an argument that is not a number'],
-      ['已将 4 个精灵移至精灵 36', '地图中 8 格 · 代码中 2 处', '2 处调用绘制的范围只有一部分被移动 · 未检查：1 处调用的参数不是字面量']);
-    assert.deepStrictEqual([r.changed[1], r.notes[0]], [{ kind: 'code', text: '2 places in code', id: 7 }, { kind: 'code', text: '2 calls draw only part of what moved', id: 7 }]);
+      ['Moved 4 sprites to sprite 36', '8 map cells · 2 places in code', '2 calls draw rectangles that did not move as a whole · Not checked: 1 call with an argument that is not a number'],
+      ['已将 4 个精灵移至精灵 36', '地图中 8 格 · 代码中 2 处', '2 处调用绘制的矩形未作为整体移动 · 未检查：1 处调用的参数不是字面量']);
+    assert.deepStrictEqual([r.changed[1], r.notes[0]], [{ kind: 'code', text: '2 places in code', id: 7 }, { kind: 'code', text: '2 calls draw rectangles that did not move as a whole', id: 7 }]);
     says(move(moved(BLOCK_32, 36, { cells: 8 }), { uses: 1, code: TWO_EDITS }),
-      ['Moved 4 sprites to sprite 36', '8 map cells · 2 places in code', '1 call draws only part of what moved'],
-      ['已将 4 个精灵移至精灵 36', '地图中 8 格 · 代码中 2 处', '1 处调用绘制的范围只有一部分被移动']);
+      ['Moved 4 sprites to sprite 36', '8 map cells · 2 places in code', '1 call draws a rectangle that did not move as a whole'],
+      ['已将 4 个精灵移至精灵 36', '地图中 8 格 · 代码中 2 处', '1 处调用绘制的矩形未作为整体移动']);
   });
 
   it('words each stop', () => {

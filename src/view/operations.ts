@@ -92,8 +92,8 @@ async function askCode(cart: vscode.Uri): Promise<CodeAnswer> {
 // What an operation that writes found to do. next: the new memory. edits: the literals it rewrites. renumbers: it moves
 // what literals name, so that calls that PICO-8-LS could not read would name something else. result: its words, under
 // the id of its result. uses: the plan's own list of places in code, with its title, as the calls that play what a
-// replace of sfx overwrote or those that draw only part of what a move moved, which Show Places lists before the
-// literals that changed (move Call 8).
+// replace of sfx overwrote or those whose rectangle a move of sprites did not move as a whole, which Show Places lists
+// before the literals that changed (m4 move Call 8).
 export interface Plan {
   next: Uint8Array; edits: CodeEdit[]; renumbers: boolean;
   result(id: number): OperationResult;
@@ -116,7 +116,7 @@ interface PlaceList { title: string; places: { uri: vscode.Uri; range: vscode.Ra
 interface PlaceItem extends vscode.QuickPickItem { place?: PlaceList['places'][number] }
 
 // Where a place of the plan stands after the edit: each literal that the edit rewrote before it on its line, with text
-// of another length, moves it along the line (move Call 8). A literal never spans lines.
+// of another length, moves it along the line (m4 move Call 8). A literal never spans lines.
 function afterEdits(file: string, range: LsRange, edits: readonly CodeEdit[]): vscode.Range {
   const moved = ({ line, character }: LsRange['start']) => character + edits
     .filter(edit => uriKey(edit.file) === uriKey(file) && edit.range.end.line === line && edit.range.end.character <= character)
@@ -311,7 +311,7 @@ export class Operations implements vscode.Disposable {
         this.deps.notice.afterWrite();
       }
       // Show Places lists the places in code that the plan names, each where it stands after the edit, then the literals
-      // that the edit changed (move Call 8).
+      // that the edit changed (m4 move Call 8).
       const { uses } = planned;
       const own = uses === undefined ? []
         : [{ title: uses.title, places: uses.places.map(({ file, range }) => ({ uri: vscode.Uri.parse(file), range: afterEdits(file, range, planned.edits) })) }];
@@ -373,7 +373,7 @@ export class Operations implements vscode.Disposable {
     this.post({ type: 'undoable', id: this.undoable() });
   }
 
-  // One list shows as it is; two show in one quick pick, each under a separator with its title (move Call 8).
+  // One list shows as it is; two show in one quick pick, each under a separator with its title (m4 move Call 8).
   async showPlaces(id: number): Promise<void> {
     const lists = this.places.get(id);
     if (lists === undefined) return;
