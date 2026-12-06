@@ -100,6 +100,17 @@ describe('the info bar', () => {
       item('Cells 40, 2 to 44, 2', 'map(40, 2, x, y, 5, 1)', [text('5 × 1 cells')], [list('uses 5 sprites: {0}', run(14, 15), run(16, 18))]));
   });
 
+  it('writes the sprites 128 and above that an area uses as plain text while the shared region is the map, and links them otherwise', () => {
+    const cart = designCart();
+    cart.memory.set([126, 127, 128, 129], MAP + 2 * 128 + 40);
+    const run = (first: number, last: number): ListItem => ({ text: `${first}–${last}`, target: { tab: 'sprites', sprite: first, w: last - first + 1, h: 1 } });
+    const area = (shared: SharedRegion) => describeCells({ x: 40, y: 2, w: 4, h: 1 }, null, inputOf(cart, shared));
+    is(area('map'), item('Cells 40, 2 to 43, 2', 'map(40, 2, x, y, 4, 1)', [text('4 × 1 cells')], [list('uses 4 sprites: {0}', run(126, 127), { text: '128–129' })]));
+    for (const shared of ['undecided', 'sprites'] as const) {
+      is(area(shared), item('Cells 40, 2 to 43, 2', 'map(40, 2, x, y, 4, 1)', [text('4 × 1 cells')], [list('uses 4 sprites: {0}', run(126, 127), run(128, 129))]));
+    }
+  });
+
   it('describes an sfx: its state and settings on line 2, its instruments, then the patterns that play it, on line 3', () => {
     is(describeSfx(9, design), item('SFX 9', 'sfx(9)', [state('music', 'In music'), text('speed 16')],
       [list('instruments SFX {0}', sfx('6')), list('patterns {0}, channel 1', pattern('0–3'))]));

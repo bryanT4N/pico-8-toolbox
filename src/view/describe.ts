@@ -189,7 +189,7 @@ export function spriteItems(sprites: readonly number[], shared: SharedRegion): L
   });
   return rowRuns.map(run => ({
     text: runText(run),
-    target: shared === 'map' && run[0] >= FIRST_SHARED_SPRITE ? undefined : { tab: 'sprites', sprite: run[0], w: run[1] - run[0] + 1, h: 1 },
+    ...(shared === 'map' && run[0] >= FIRST_SHARED_SPRITE ? {} : { target: { tab: 'sprites', sprite: run[0], w: run[1] - run[0] + 1, h: 1 } }),
   }));
 }
 

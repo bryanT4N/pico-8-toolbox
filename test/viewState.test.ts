@@ -6,7 +6,7 @@ import type { InfoTarget } from '../src/view/describe';
 import type { Rect, RevealTarget } from '../src/view/protocol';
 import {
   clampCell, clickSfx, cornersRect, defaultViewState, dropStaleSelections, growSelection, moveSelection, openTarget, parseViewState, rectCorners,
-  selectedSfx, selectedSongs, selectionCorners, selectSfx, spriteBound, tabCounts, toggleSong, ViewState,
+  rectHolds, selectedSfx, selectedSongs, selectionCorners, selectSfx, spriteBound, tabCounts, toggleSong, ViewState,
 } from '../src/view/viewState';
 import { designCart } from './helpers';
 
@@ -185,6 +185,27 @@ describe('a target of a link or of a hover in code', () => {
     assert.deepStrictEqual(opened({ tab: 'music', selection: { kind: 'song', song: 1 } }), after(s => { s.tab = 'music'; s.music.selection = { kind: 'song', song: 1 }; }));
     assert.deepStrictEqual(opened({ tab: 'music', selection: { kind: 'pattern', pattern: 4 } }),
       after(s => { s.tab = 'music'; s.music.selection = { kind: 'pattern', pattern: 4 }; }));
+  });
+
+  it('selects the block of a run of sprites from its first sprite, one row high where the run gives no height', () => {
+    assert.deepStrictEqual(opened({ tab: 'sprites', sprite: 19, w: 2, h: 2 }), after(s => { s.tab = 'sprites'; s.sprites.selection = { x: 3, y: 1, w: 2, h: 2 }; }));
+    assert.deepStrictEqual(opened({ tab: 'sprites', sprite: 126, w: 2 }), after(s => { s.tab = 'sprites'; s.sprites.selection = { x: 14, y: 7, w: 2, h: 1 }; }));
+  });
+
+  it('selects a region of the map and leaves its highlight', () => {
+    const region = { x: 100, y: 20, w: 28, h: 12 };
+    const highlighted = (state: ViewState) => { state.map.highlight = one(3, 0); };
+    const state = after(highlighted);
+    openTarget(state, { tab: 'map', region });
+    assert.deepStrictEqual(state, after(s => { highlighted(s); s.tab = 'map'; s.map.selection = { x: 100, y: 20, w: 28, h: 12 }; }));
+  });
+});
+
+describe('a rectangle of sprites or cells', () => {
+  it('holds the cells from its top left to its last column and row, and none past them', () => {
+    const rect = { x: 2, y: 1, w: 3, h: 2 };
+    for (const cell of [{ x: 2, y: 1 }, { x: 4, y: 1 }, { x: 2, y: 2 }, { x: 4, y: 2 }]) assert.ok(rectHolds(rect, cell), `${cell.x}, ${cell.y}`);
+    for (const cell of [{ x: 1, y: 1 }, { x: 5, y: 1 }, { x: 2, y: 0 }, { x: 2, y: 3 }]) assert.ok(!rectHolds(rect, cell), `${cell.x}, ${cell.y}`);
   });
 });
 
