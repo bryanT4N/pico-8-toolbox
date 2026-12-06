@@ -94,14 +94,15 @@ function groupOf(b: Bringing): Group {
 
 // The group with its lowest value on sprite at: every member keeps its offset in columns and rows from the lowest value,
 // so nothing wraps from the last column into the next row (design 2.5). Undefined where a member would land outside the
-// 16 × 16 sheet.
+// 16 × 16 sheet: past either side, or below the last row. No member lies above the lowest value's row, so none can land
+// above the first.
 function placeAt(b: Bringing, group: Group, at: number): Landing[] | undefined {
   const lowest = group.members[0];
   const landed: Landing[] = [];
   for (const value of group.members) {
     const column = at % 16 + value % 16 - lowest % 16;
     const row = Math.floor(at / 16) + Math.floor(value / 16) - Math.floor(lowest / 16);
-    if (column < 0 || column > 15 || row < 0 || row > 15) return undefined;
+    if (column < 0 || column > 15 || row > 15) return undefined;
     const sprite = row * 16 + column;
     landed.push({ value, sprite, offer: offerOf(b, group.had, value, sprite) });
   }
@@ -132,8 +133,8 @@ const lowestPlace = (b: Bringing, group: Group) => firstPlace(b, group, SPRITES,
 // A pass of one by one: the number it finds for a value, given the numbers that values have.
 type Choice = (value: number, had: ReadonlySet<number>) => Landing | undefined;
 
-// Runs a pass over the values in ascending order, so that a number one value gets is given to no other, and returns the
-// values it found no number for.
+// Takes the values in the order given and records in had each number it gives, so that no later value gets it. Returns
+// the values it found no number for.
 function pass(values: readonly number[], had: Set<number>, landed: Landing[], choose: Choice): number[] {
   const left: number[] = [];
   for (const value of values) {
@@ -163,7 +164,8 @@ const lowestFree = (b: Bringing): Choice => (value, had) => {
 
 // No place keeps the arrangement (Call 11). need: the values that the first pass leaves, which each need a free sprite;
 // free: the free sprites that no value has. One by one is offered when free is at least need, and runs once agreed.
-// Three passes keep more numbers than one pass per value.
+// Each pass takes the group's values in ascending order, as the group lists them (Call 11). Three passes keep more
+// numbers than one pass per value.
 function oneByOne(b: Bringing, group: Group, scatter: boolean): Step {
   const had = new Set(group.had);
   const landed = [...group.kept];
@@ -218,7 +220,8 @@ export function pasteRegion(clip: MapClip, world: World, into: { at?: { x: numbe
 }
 
 // Writes 0 to every cell of the rectangle (design 4.1); with no cell of content it does nothing (Call 13). cells: those
-// that had content.
+// that had content. The rectangle lies in the rows of the use's map: a view selects only the rows it shows, and the host
+// ignores a map target outside them, so no stop is built here.
 export function clearRegion(world: World, rect: Rect): Step | undefined {
   const cells = cellsWithContent(world, rect);
   if (cells === 0) return undefined;
