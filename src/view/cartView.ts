@@ -211,7 +211,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
           break;
         case 'setShared':
           if (!isSharedRegion(message.shared)) break;
-          // The status item already shows the new value, so a failed store sends the stored value back to it.
+          // The options of the shared memory already show the new value, so a failed store sends back the stored one.
           void deps.shared.set(source.uri, message.shared).then(undefined, () => send());
           break;
         case 'copy':

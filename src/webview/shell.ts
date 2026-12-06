@@ -1,5 +1,5 @@
 import type { CodeRegion, SharedRegion } from '../cart/cart';
-import type { SharedStatus, TabId, WebviewStrings } from '../view/protocol';
+import type { SharedSettingShown, TabId, WebviewStrings } from '../view/protocol';
 import type { Info, InfoPart, InfoTarget } from '../view/describe';
 import type { TabCounts } from '../view/viewState';
 import { format, partText } from '../view/describe';
@@ -16,8 +16,8 @@ export interface ShellEvents {
   more(button: HTMLButtonElement, back: HTMLElement): void;
 }
 
-// places lists the places in code of a result's code part, undo undoes the operation of a result, fix makes room and
-// does the operation that a result refused, and install installs PICO-8-LS.
+// places lists the places in code of a result's code part, undo undoes the operation of a result, fix answers the
+// refusal of a result with the button named by option and does the operation it refused, and install installs PICO-8-LS.
 export interface InfoEvents {
   link(target: InfoTarget): void;
   highlight(): void;
@@ -32,7 +32,7 @@ export interface InfoEvents {
 // that can be undone shows, grey once its operation can no longer be undone (design 6.2, 7.1, Call 29; m4 design 7.1).
 // undo.id names that operation. Play shows the play icon, the stop icon, or the spinner while PICO-8 starts, and title
 // is its tooltip; a Play that cannot be pressed is grey, and its title says why (Calls 9, 10).
-export interface SoundButtons {
+export interface Line1Buttons {
   play?: { shows: 'play' | 'stop' | 'starting'; enabled: boolean; title: string };
   undo?: { id: number; enabled: boolean };
 }
@@ -51,10 +51,10 @@ export interface Shell {
   setTabs(active: TabId, counts: TabCounts): void;
   showNotice(notice: NoticeView | undefined): void;
   showInfo(info: Info | undefined, events: InfoEvents): void;
-  showShared(status: SharedStatus): void;
+  showShared(shared: SharedSettingShown): void;
   // Opens the options of the shared memory above More; back takes the focus when they close.
   openShared(back: HTMLElement): void;
-  showButtons(buttons: SoundButtons | undefined): void;
+  showButtons(buttons: Line1Buttons | undefined): void;
   // Fits the tabs, the tools and the info bar to the width of the window; tabStep, if given, is the shown tab's own step
   // in fitting the tools.
   fit(tabStep?: () => void): void;
@@ -113,19 +113,19 @@ function sharedOptions(strings: WebviewStrings, content: HTMLElement, pick: (sha
 
   // A pick shows the new setting with the region from the code that the view last gave.
   let fromCode: CodeRegion | undefined;
-  const show = (value: SharedStatus) => {
+  const show = (value: SharedSettingShown) => {
     fromCode = value.fromCode;
     undecidedDescription.textContent = fromCode === undefined ? strings.sharedUndecidedDesc : format(strings.sharedUndecidedFromCode, regionText[fromCode]);
     choices.forEach(([region], index) => items[index].setAttribute('aria-checked', String(region === value.setting)));
   };
-  const status = new PopupMenu('status', button, content, index => {
+  const options = new PopupMenu('status', button, content, index => {
     const [region] = choices[index];
     show({ setting: region, fromCode });
     pick(region);
   });
-  status.menu.setAttribute('aria-labelledby', title.id);
-  status.setItems(items, title);
-  return { menu: status, show };
+  options.menu.setAttribute('aria-labelledby', title.id);
+  options.setItems(items, title);
+  return { menu: options, show };
 }
 
 // The words of a template around {0}, with the nodes at {0}.
@@ -182,7 +182,7 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
   buttons.hidden = true;
   let undoId: number | undefined;
   let playEnabled = false;
-  let playShows: NonNullable<SoundButtons['play']>['shows'] | undefined;
+  let playShows: NonNullable<Line1Buttons['play']>['shows'] | undefined;
   undo.addEventListener('click', () => {
     if (undoId !== undefined && !undo.disabled) infoEvents?.undo(undoId);
   });
@@ -321,10 +321,10 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
     fill(line, parts.map(part => partText(part, strings)).join(' · '), ...nodes);
   };
 
-  // Line 1 with a call (design 7.1): the words before the call give way first, ending in an ellipsis, and the call shows
-  // whole, since a call without its end reads as another call. Only a call wider than all the room that the line leaves
-  // it, besides the words, is cut, inside its button. The line is cut where its words or its call are, as well as where
-  // it overflows itself.
+  // Line 1 with a call (m4 design 7.1): the words before the call give way first, ending in an ellipsis, and the call
+  // shows whole, since a call without its end reads as another call. Only a call wider than all the room that the line
+  // leaves it, besides the words, is cut, inside its button. The line is cut where its words or its call are, as well as
+  // where it overflows itself.
   const fitInfo = () => {
     for (const line of [left, line2, line3]) {
       const call = line.querySelector<HTMLElement>(':scope > .codebtn');

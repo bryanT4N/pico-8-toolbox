@@ -92,12 +92,13 @@ export interface MenuAction { label: string; keys?: string; enabled: boolean; ru
 
 const MARGIN = 4;
 
-// The menu of the operations of a tab, which the More button of the info bar and a right-click on a tile open,
-// drawn in the page in the look of the menus above. From the button it opens upward, its right edge at the button's;
-// from a point it opens down and to the right, and upward or to the left where the window has no room that way; either
-// way it stays MARGIN px inside the window. Opening gives the focus to its first item that can be picked, and the arrows
-// move it among those. It closes on Escape, on a pick, when the focus leaves it and on a press anywhere else, and gives
-// the focus back to what it was given; a press on the button that opened it is left to the button, which closes it.
+// The menu of the operations of a tab, which the More button of the info bar and a right-click on a tile, the sprite
+// sheet or the map open, drawn in the page in the look of the menus above. From the button it opens upward, its right
+// edge at the button's; from a point it opens down and to the right, and upward or to the left where the window has no
+// room that way; either way it stays MARGIN px inside the window. Opening gives the focus to its first item that can be
+// picked, and the arrows move it among those. It closes on Escape, on a pick, when the focus leaves it and on a press
+// anywhere else, and gives the focus back to what it was given; a press on the button that opened it is left to the
+// button, which closes it.
 export class ActionMenu {
   readonly element = element('div', 'menu actions');
   private items: HTMLButtonElement[] = [];

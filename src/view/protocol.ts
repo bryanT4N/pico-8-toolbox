@@ -90,7 +90,7 @@ export interface ViewData {
 }
 
 // What the shared-memory item of the menu and the options it opens show.
-export interface SharedStatus { setting: SharedRegion; fromCode?: CodeRegion }
+export interface SharedSettingShown { setting: SharedRegion; fromCode?: CodeRegion }
 
 // A string with {0}, {1}, … gets its values in the webview.
 export type StringKey =

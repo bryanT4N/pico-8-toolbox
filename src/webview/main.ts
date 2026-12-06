@@ -18,7 +18,7 @@ import { MapTab } from './map';
 import { ActionMenu, MenuAction } from './menu';
 import { MusicTab } from './music';
 import { SfxTab } from './sfx';
-import { createShell, InfoEvents, noticePanel, NoticeView, Shell, SoundButtons } from './shell';
+import { createShell, InfoEvents, Line1Buttons, noticePanel, NoticeView, Shell } from './shell';
 import { SpriteTab } from './sprites';
 
 interface VsCodeApi {
@@ -197,7 +197,7 @@ function pressPlay(): void {
 // The Play button shows the spinner while this view starts, the stop icon while it plays, and the play icon otherwise.
 // It is grey where the selection has nothing to play, with the reason as its tooltip, and where nothing is selected, as
 // when the buttons show for a paste (Calls 9, 10).
-function playButton(strings: WebviewStrings): SoundButtons['play'] {
+function playButton(strings: WebviewStrings): Line1Buttons['play'] {
   if (playback.state === 'starting') return { shows: 'starting', enabled: true, title: strings.starting };
   if (playback.state === 'playing') return { shows: 'stop', enabled: true, title: strings.stop };
   const what = selectionPlayable();
@@ -248,7 +248,9 @@ function shortcutOf(event: KeyboardEvent): Shortcut | undefined {
   return event.key === 'ArrowLeft' ? 'earlier' : event.key === 'ArrowRight' ? 'later' : undefined;
 }
 
-interface SoundAction extends MenuAction { shortcut?: Shortcut; writes: boolean }
+// An item of the menu of a tab, with the shortcut that does the same and whether it writes the cart, which a .p8.png
+// cannot.
+interface TabAction extends MenuAction { shortcut?: Shortcut; writes: boolean }
 
 // The menu of a sound tab, in the groups of design 7.3, for the selection, or for none while the clipboard holds
 // something to paste or this view starts or plays. An item that cannot apply now is grey. The first, alone in its
@@ -258,13 +260,13 @@ interface SoundAction extends MenuAction { shortcut?: Shortcut; writes: boolean 
 // Another Cart…. Either tab pastes songs or sfx, and Paste names what it would place. Paste and Replace needs a
 // selection to replace, and several songs are not one song that a copy could replace; the host says why a selection of
 // another kind than the copy cannot be replaced.
-function soundActions(target: SoundTarget | undefined, strings: WebviewStrings, png: boolean): SoundAction[][] {
+function soundActions(target: SoundTarget | undefined, strings: WebviewStrings, png: boolean): TabAction[][] {
   const tab = state.tab === 'music' ? 'music' : 'sfx', version = shown?.version ?? 0;
   const post = (message: ViewMessage) => () => operate(message);
-  const action = (label: string, enabled: boolean, run: () => void, shortcut?: Shortcut, writes = false): SoundAction =>
+  const action = (label: string, enabled: boolean, run: () => void, shortcut?: Shortcut, writes = false): TabAction =>
     ({ label, keys: shortcut && SHORTCUT_LABELS[shortcut], enabled, run, shortcut, writes });
   const stops = stopsNow();
-  const playOrStop: SoundAction[] = [
+  const playOrStop: TabAction[] = [
     { label: stops ? strings.stop : strings.play, keys: 'Space', enabled: stops || selectionPlayable()?.kind === 'items', run: stops ? stop : play, writes: false },
   ];
   const copied = copyTarget(target);
@@ -276,7 +278,7 @@ function soundActions(target: SoundTarget | undefined, strings: WebviewStrings, 
     action(strings.pasteReplace, clipboard !== null && target !== undefined && !several, post({ type: 'paste', tab, at: target, replace: true, version }), 'replace', true),
     action(strings.copyToCart, copied !== undefined, () => { if (copied) operate({ type: 'copyToCart', target: copied }); }),
   ];
-  let groups: SoundAction[][];
+  let groups: TabAction[][];
   if (tab === 'sfx') {
     const sfx = target?.tab === 'sfx' ? target.sfx : [];
     groups = [playOrStop, copying, [action(strings.clear, sfx.length > 0, post({ type: 'clearSfx', sfx, version }), 'delete', true)]];
@@ -317,12 +319,12 @@ function selectAll(): void {
 // setting of the shared memory, which opens its options above More. Paste names what it would place, from whichever tab
 // it was copied; Paste and Replace needs a selection to replace. A .p8.png, which cannot be written, has Copy, Copy to
 // Another Cart…, Select All and the shared memory.
-function artActions(tab: 'sprites' | 'map', strings: WebviewStrings, png: boolean): SoundAction[][] {
+function artActions(tab: 'sprites' | 'map', strings: WebviewStrings, png: boolean): TabAction[][] {
   const target = artTarget(), version = shown?.version ?? 0;
   const post = (message: ViewMessage) => () => operate(message);
-  const action = (label: string, enabled: boolean, run: () => void, shortcut?: Shortcut, writes = false): SoundAction =>
+  const action = (label: string, enabled: boolean, run: () => void, shortcut?: Shortcut, writes = false): TabAction =>
     ({ label, keys: shortcut && SHORTCUT_LABELS[shortcut], enabled, run, shortcut, writes });
-  const groups: SoundAction[][] = [
+  const groups: TabAction[][] = [
     [
       action(strings.copy, target !== undefined, () => { if (target) operate({ type: 'copyArt', target }); }, 'copy'),
       action(clipboard ? format(strings.pasteWhat, clipWords(clipboard, strings), clipboard.file) : strings.paste, clipboard !== null,

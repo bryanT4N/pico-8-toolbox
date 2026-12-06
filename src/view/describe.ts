@@ -24,7 +24,7 @@ export interface ListItem { text: string; target?: InfoTarget; template?: string
 
 // A list holds its items, joined by listSeparator, at {0} of its template. A highlight part is the map's toggle for the
 // cells that use the same sprite. A code part of a result is a link that lists the places in code that operation id
-// changed or that play what it replaced, a fix part of a refused result the button that makes room and then does
+// changed or that play what it replaced, a fix part of a refused result a button that answers the refusal and then does
 // operation id (design 2.7), with option naming which of the buttons of one result it is, and an install part the link
 // that installs PICO-8-LS (design 5).
 export type InfoPart =

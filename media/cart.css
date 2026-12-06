@@ -383,7 +383,7 @@ svg {
 
 /* Line 1 of an item or a result with a call: the words before the call give way first and end in an ellipsis, and the
    call keeps its width up to the room that fitInfo leaves it, past which its code ends in an ellipsis inside the button
-   (design 7.1). */
+   (m4 design 7.1). */
 .ileft.call {
   display: flex;
   align-items: flex-start;
@@ -549,8 +549,8 @@ svg {
   background: var(--hover);
 }
 
-/* The button of a refused result that makes room and does the operation: the one action the result offers, in the
-   colours of a primary button (design 2.7). */
+/* A button of a refused result that answers the refusal and does the operation, in the colours of a primary button
+   (design 2.7). */
 .lbtn.fixbtn {
   border-color: var(--button-border);
   background: var(--button);
