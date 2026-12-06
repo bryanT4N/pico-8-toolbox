@@ -262,6 +262,17 @@ describe('writing sound rows', () => {
     assert.deepEqual(read(apply(one, result)), pattern);
   });
 
+  it('gives a cart of one line one blank second line before both of its new sections', () => {
+    const one = HEAD[0];
+    const next = read(one);
+    setNote(next, 1, 0, 0x0a18);
+    next[MUSIC] = 0x01;
+    const written = apply(one, edits(writeSound(one, next)));
+    // A blank line after the last sfx row would be one more sfx row.
+    assert.deepEqual(written.split('\n'), [one, '', '__sfx__', SFX_ZERO, sfxRow(next, 1), '__music__', '00 01424344']);
+    assert.deepEqual(read(written), next);
+  });
+
   it('rewrites the sfx rows that hold slides of silent notes when the change turns the slide removal of an old cart off', () => {
     const text = cart([...OLD, '__sfx__', ROW, sfxLine('00100000', ['18001']), ROW]);
     const before = read(text);
