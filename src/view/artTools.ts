@@ -23,14 +23,17 @@ import { artTarget, isVersion } from './protocol';
 import type { ArtTarget, EditTab, SoundTarget, ViewMessage } from './protocol';
 import { placesCount } from './results';
 import { resultStrings } from './strings';
+import { spriteBound } from './viewState';
 
 // A stop of an operation, with the use it ran under, which its words name sprites under.
 type Stopped = Extract<ArtOutcome, { kind: 'stopped' }> & { shared: SharedRegion };
 type Cleared = Extract<ArtDone, { kind: 'spritesCleared' }>;
 
-// A map target lies in the rows that the view shows under a use: 0–63 under the map use, else 0–31. The view selects only
-// what it shows, and makeArtClip and clearRegion take the rectangle as given.
-const inShownRows = (target: ArtTarget, use: SharedRegion) => target.tab !== 'map' || target.rect.y + target.rect.h <= (use === 'map' ? 64 : 32);
+// A target lies in the rows that the view shows under a use: a map target in rows 0–63 under the map use, else 0–31, and
+// a sprites target in the rows of the sheet that the view selects in, those of sprites 0–127 under the map use. The view
+// selects only what it shows, and makeArtClip and clearRegion take the rectangle as given.
+const inShownRows = (target: ArtTarget, use: SharedRegion) =>
+  target.rect.y + target.rect.h <= (target.tab === 'map' ? (use === 'map' ? 64 : 32) : spriteBound(use).rows);
 
 // The sprites that a replace or a clear of sprites changed, whose uses its result names (Call 20); the other operations
 // name none.
@@ -94,8 +97,8 @@ export class ArtTools {
   }
 
   // The copy of a target from the cart as the view shows it, or its refusal on the target's tab. A cart whose __gfx__,
-  // __gff__ or __map__ cannot be read gives no copy (design 6), and a map target past the rows the view shows gives
-  // nothing.
+  // __gff__ or __map__ cannot be read gives no copy (design 6), and a target past the rows the view shows gives nothing,
+  // so that no map cells are copied as sprites 128–255.
   private async made(target: ArtTarget): Promise<{ clip: ArtClip; use: Use } | undefined> {
     const use = this.shownUse();
     if (!inShownRows(target, use)) return undefined;
@@ -159,14 +162,16 @@ export class ArtTools {
   }
 
   // The operation under the use it runs under (Call 14), which its words name sprites under; a map target past the rows
-  // of that use does nothing. A clear of sprites in use asks first. The result names the calls that use a sprite the
-  // operation changed, and counts the sprite calls whose needed arguments have no value as not checked (Calls 19, 20);
-  // that of a clear of a region says nothing about code.
+  // of that use does nothing. A sprites target in sprites 128–255 under the map use goes on, since the operation answers
+  // it: a replace or a clear that would change those sprites stops, and a paste stops or places its sprites in 1–127. A
+  // clear of sprites in use asks first. The result names the calls that use a sprite the operation changed, and counts
+  // the sprite calls whose needed arguments have no value as not checked (Calls 19, 20); that of a clear of a region says
+  // nothing about code.
   private async plan(op: ArtOp, answers: Answers, memory: Uint8Array, answer: FreshAnswer): Promise<Plan | { refusal: Stopped } | undefined> {
     const code = codeOf(answer);
     const shared = answers.use ?? this.useFor(code);
     const target = op.kind === 'clear' ? op.target : op.at;
-    if (target !== undefined && !inShownRows(target, shared)) return undefined;
+    if (target?.tab === 'map' && !inShownRows(target, shared)) return undefined;
     const sprites = codeSprites(code);
     const outcome = runArt(op, memory, shared, sprites, answers);
     if (outcome.kind === 'nothing') return undefined;

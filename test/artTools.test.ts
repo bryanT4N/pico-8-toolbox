@@ -418,4 +418,23 @@ describe('the art tools in the host', () => {
     await b.act({ type: 'clearArt', target: reaching });
     assert.deepStrictEqual([host.workspaceEdits.length, lines(lastResult(b.posted)!)[0]], [1, 'Cleared the map region']);
   });
+
+  it('copies no sprites past those that the view shows under the map use, and refuses to clear them', async () => {
+    // Cells 0, 32 and 1, 32 hold 7: under the sprites use they are the first pixels of sprite 128.
+    const { deps } = world();
+    const text = target(withCells(blankMemory(), { x: 0, y: 32 }, [[7, 7]]));
+    const b = open(deps, B, text);
+    await deps.shared.set(uriOf(B), 'map');
+    await flush();
+    const shared: ArtTarget = { tab: 'sprites', rect: { x: 0, y: 8, w: 1, h: 1 } };
+    await b.act({ type: 'copyArt', target: shared });
+    await b.act({ type: 'copyToCart', target: shared });
+    assert.deepStrictEqual([results(b.posted), host.clipboardText, host.quickPicks], [[], '', []]);
+    await b.act({ type: 'clearArt', target: shared });
+    assert.deepStrictEqual([lines(lastResult(b.posted)!)[0], b.document.getText()], ['Can\'t clear: this cart uses sprites 128–255 as map rows', text]);
+    await deps.shared.set(uriOf(B), 'sprites');
+    await flush();
+    await b.act({ type: 'copyArt', target: shared });
+    assert.deepStrictEqual([lines(lastResult(b.posted)!)[0], host.clipboardText], ['Copied sprite 128', 'PICO-8 Toolbox: sprite 128 from b.p8']);
+  });
 });
