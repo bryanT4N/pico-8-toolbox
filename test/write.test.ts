@@ -1,9 +1,11 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
 import { Cart, P8Layout } from '../src/cart/cart';
-import { blankMemory, clearSilentSlides, MUSIC, SFX, SFX_SIZE } from '../src/cart/memory';
+import { blankMemory, clearSilentSlides, FLAGS, MAP, MUSIC, SFX, SFX_SIZE, SHARED } from '../src/cart/memory';
 import { readP8, sectionLines } from '../src/cart/p8';
-import { applyReplaces, musicRow, sfxRow, SoundWrite, TextReplace, writeSound } from '../src/cart/write';
+import {
+  applyReplaces, gffRow, gfxRow, mapRow, musicRow, sfxRow, SoundWrite, TextReplace, writeGraphics, writeSound,
+} from '../src/cart/write';
 import { fixture, sfxLine } from './helpers';
 
 const cart = (lines: string[], eol = '\n') => lines.join(eol) + eol;
@@ -366,5 +368,211 @@ describe('writing sound rows', () => {
     assert.throws(() => apply(text, [{ start: 8, end: 11, text: '' }]), /outside the text/);
     assert.throws(() => apply(text, [{ start: -1, end: 0, text: '' }]), /outside the text/);
     assert.throws(() => apply(text, [{ start: 5, end: 4, text: '' }]), /ends before it starts/);
+  });
+});
+
+// The row text of each graphics section, and the address and size in bytes of its rows.
+const GRAPHICS_ROWS = [['gfx', gfxRow, 0, 64], ['gff', gffRow, FLAGS, 128], ['map', mapRow, MAP, 128]] as const;
+
+type Read = { text: string; cart: Cart };
+const readOf = (text: string): Read => ({ text, cart: cartOf(text) });
+
+// The lines of a text outside the sprite, flag and map sections, their headers included.
+function outsideGraphics({ text, cart }: Read): string[] {
+  const layout = cart.layout!;
+  const inside = new Set(layout.sections.filter(s => ['gfx', 'gff', 'map'].includes(s.name))
+    .flatMap(s => [s.header, ...s.rows]));
+  return layout.lines.flatMap((line, i) => inside.has(i) ? [] : [text.slice(line.start, line.end)]);
+}
+
+// Each row line of the three sections in the written text is the original line where its row did not change, and
+// the row of next elsewhere.
+function checkGraphicsRows(where: string, from: Read, to: Read, next: Uint8Array): void {
+  for (const [name, row, start, size] of GRAPHICS_ROWS) {
+    const old = sectionLines(from.text, from.cart.layout!, name);
+    sectionLines(to.text, to.cart.layout!, name).forEach((line, r) => {
+      const base = start + r * size;
+      const kept = r < old.length && next.subarray(base, base + size).every((b, k) => b === from.cart.memory[base + k]);
+      assert.equal(line, kept ? old[r] : row(next, r), `${where}: ${name} row ${r}`);
+    });
+  }
+}
+
+describe('writing sprite, flag and map rows', () => {
+  const hex = (byte: number) => byte.toString(16).padStart(2, '0');
+  const gfx = (r: number) => r.toString(16).repeat(128);
+  const map = (r: number) => hex(r + 1).repeat(128);
+
+  it('writes each gfx, gff and map row of PICO-8\'s own file as PICO-8 does', () => {
+    const text = load('basic.pico8.p8');
+    const memory = read(text);
+    const layout = cartOf(text).layout!;
+    const lines = GRAPHICS_ROWS.map(([name]) => sectionLines(text, layout, name));
+    assert.deepEqual(lines.map(l => l.length), [128, 2, 32]);
+    GRAPHICS_ROWS.forEach(([name, row], i) => lines[i].forEach((line, r) => assert.equal(row(memory, r), line, `${name} ${r}`)));
+  });
+
+  it('replaces only the rows that change and keeps every other byte', () => {
+    const text = load('basic.p8');
+    const next = read(text);
+    // Pixel (5, 9) is the high four bits of byte 9 * 64 + 2.
+    next[9 * 64 + 2] = (next[9 * 64 + 2] & 0x0f) | 0xc0;
+    next[FLAGS + 130] = 0x81;
+    next[MAP + 2 * 128 + 3] = 0xab;
+    const result = writeGraphics(text, next);
+    const layout = cartOf(text).layout!;
+    const rowLine = (name: string, r: number) => layout.sections.find(s => s.name === name)!.rows[r];
+    const [gfxLine9, gffLine1, mapLine2] = [rowLine('gfx', 9), rowLine('gff', 1), rowLine('map', 2)];
+    const before = text.split('\n');
+    const put = (line: number, at: number, digits: string) =>
+      before[line].slice(0, at) + digits + before[line].slice(at + digits.length);
+    assert.deepEqual(result, [
+      { ...lineAt(text, gfxLine9), text: put(gfxLine9, 5, 'c') },
+      { ...lineAt(text, gffLine1), text: put(gffLine1, 4, '81') },
+      { ...lineAt(text, mapLine2), text: put(mapLine2, 6, 'ab') },
+    ]);
+    const after = apply(text, result).split('\n');
+    assert.equal(after.length, before.length);
+    assert.deepEqual(before.flatMap((line, i) => line === after[i] ? [] : [i]), [gfxLine9, gffLine1, mapLine2]);
+    assert.deepEqual(read(apply(text, result)), next);
+  });
+
+  it('writes map rows 32–63 and sprites 128–255 into the lower rows of __gfx__', () => {
+    const text = load('basic.p8');
+    const next = read(text);
+    // mset(0,32,0x21) makes pixel (0,64) colour 1 and pixel (1,64) colour 2 (m4 §3).
+    next[SHARED] = 0x21;
+    const result = writeGraphics(text, next);
+    const line = cartOf(text).layout!.sections.find(s => s.name === 'gfx')!.rows[64];
+    const { start, end } = lineAt(text, line);
+    assert.deepEqual(result, [{ start, end, text: '12' + text.slice(start + 2, end) }]);
+    assert.deepEqual(read(apply(text, result)), next);
+  });
+
+  it('writes the missing rows before a changed one as they are in memory', () => {
+    const text = cart([...HEAD, '__gfx__', ...Array.from({ length: 8 }, (_, r) => gfx(r)), '__map__', map(0)]);
+    const next = read(text);
+    next[70 * 64 + 10] = 0x5a;
+    const result = writeGraphics(text, next);
+    const rows = [...Array<string>(62).fill('0'.repeat(128)), '0'.repeat(20) + 'a5' + '0'.repeat(106)];
+    assert.deepEqual(result, [{ ...at(text.indexOf('__map__')), text: rows.map(r => r + '\n').join('') }]);
+    assert.deepEqual(read(apply(text, result)), next);
+  });
+
+  it('fills a blank row line in place', () => {
+    const text = cart([...HEAD, '__map__', map(0), map(1), '', map(3)]);
+    const next = read(text);
+    next[MAP + 2 * 128 + 5] = 0x3c;
+    const result = writeGraphics(text, next);
+    assert.deepEqual(result, [{ ...at(text.indexOf('\n\n') + 1), text: '00'.repeat(5) + '3c' + '00'.repeat(122) }]);
+    assert.deepEqual(read(apply(text, result)), next);
+  });
+
+  it('adds a missing section before the next one in PICO-8\'s order', () => {
+    const lines = (...l: string[]) => l.map(line => line + '\n').join('');
+    const cases: [string, string, (next: Uint8Array) => void, string][] = [
+      [cart([...HEAD, '__gfx__', gfx(1), '__map__', map(0)]), '__map__', next => { next[FLAGS + 3] = 0x12; },
+        lines('__gff__', '00'.repeat(3) + '12' + '00'.repeat(124))],
+      [cart([...HEAD, '__gfx__', gfx(1), '__sfx__', ROW]), '__sfx__', next => { next[MAP + 128 + 1] = 0x34; },
+        lines('__map__', '0'.repeat(256), '0034' + '00'.repeat(126))],
+      [cart([...HEAD, '__lua__', 'x=1']), '', next => { next[64 + 3] = 0x56; },
+        lines('__gfx__', '0'.repeat(128), '0'.repeat(6) + '65' + '0'.repeat(120))],
+      // A row added to __gfx__ at the same place comes before the new section.
+      [cart([...HEAD, '__gfx__', gfx(1), '__map__', map(0)]), '__map__',
+        next => { next[64 + 3] = 0x56; next[FLAGS + 3] = 0x12; },
+        lines('0'.repeat(6) + '65' + '0'.repeat(120), '__gff__', '00'.repeat(3) + '12' + '00'.repeat(124))],
+      // Section names count from the third line on (M1 fact 4), so a cart of one line gets one blank second line,
+      // before all of its new sections.
+      [HEAD[0], '', next => { next[0] = 0x21; next[FLAGS] = 0x01; },
+        '\n\n__gfx__\n12' + '0'.repeat(126) + '\n__gff__\n01' + '0'.repeat(254)],
+    ];
+    cases.forEach(([text, before, change, expected], i) => {
+      const next = read(text);
+      change(next);
+      const result = writeGraphics(text, next);
+      assert.deepEqual(result, [{ ...at(before === '' ? text.length : text.indexOf(before)), text: expected }], `cart ${i}`);
+      assert.deepEqual(read(apply(text, result)), next, `cart ${i}`);
+    });
+  });
+
+  it('counts the rows of repeated sections together', () => {
+    const text = cart([...HEAD, '__map__', map(0), map(1), '__sfx__', ROW, '__map__', map(2)]);
+    const next = read(text);
+    next[MAP + 2 * 128 + 7] = 0x9f;
+    const result = writeGraphics(text, next);
+    const line = cartOf(text).layout!.sections.filter(s => s.name === 'map')[1].rows[0];
+    assert.deepEqual(result, [{ ...lineAt(text, line), text: '03'.repeat(7) + '9f' + '03'.repeat(120) }]);
+    assert.deepEqual(read(apply(text, result)), next);
+  });
+
+  it('keeps CRLF and a BOM', () => {
+    // PICO-8 writes gfx rows only up to the last one that is not zero (M1 fact 7), so this copy of basic.p8 keeps
+    // only the first 64.
+    const lines = load('basic.p8').split('\n');
+    const header = lines.indexOf('__gfx__');
+    const text = '\ufeff' + [...lines.slice(0, header + 65), ...lines.slice(header + 129)].join('\r\n');
+    const next = read(text);
+    // Cell (5, 40) is byte 0x1000 + 8 * 128 + 5, in gfx row 80 (m4 §3).
+    next[SHARED + 8 * 128 + 5] = 0x21;
+    const result = writeGraphics(text, next);
+    const rows = [...Array<string>(16).fill('0'.repeat(128)), '0'.repeat(10) + '12' + '0'.repeat(116)];
+    assert.deepEqual(result, [{ ...at(text.indexOf('__gff__')), text: rows.map(r => r + '\r\n').join('') }]);
+    const written = apply(text, result);
+    assert.equal(written[0], '\ufeff');
+    assert.equal(written.replace(/\r\n/g, '').includes('\n'), false);
+    assert.deepEqual(read(written), next);
+  });
+
+  it('leaves __label__, the sound rows and the code as they are', () => {
+    // PICO-8's own file has __label__ between __gfx__ and __gff__, ending with a blank line (M1 fact 7); sparse.p8
+    // has 3 gfx rows and neither __gff__ nor __map__.
+    for (const name of ['basic.pico8.p8', 'sparse.p8']) {
+      const original = readOf(load(name));
+      const next = original.cart.memory.slice();
+      next[3 * 64 + 1] ^= 0x35;
+      next[100 * 64 + 7] ^= 0x9c;
+      next[FLAGS + 200] ^= 0x44;
+      next[MAP + 31 * 128 + 127] ^= 0xee;
+      const written = readOf(apply(original.text, writeGraphics(original.text, next)));
+      assert.deepEqual(outsideGraphics(written), outsideGraphics(original), name);
+      checkGraphicsRows(name, original, written, next);
+      assert.deepEqual(written.cart.memory, next, name);
+    }
+  });
+
+  it('reads back to the memory it was given for 400 random changes', function () {
+    this.timeout(30000);
+    const basic = load('basic.p8');
+    const carts: [string, string][] = [
+      ['basic.p8', basic], ['sparse.p8', load('sparse.p8')], ['basic.p8 in CRLF', basic.replace(/\n/g, '\r\n')],
+    ];
+    const random = mulberry32(4);
+    const int = (n: number) => Math.floor(random() * n);
+    for (const [name, text] of carts) {
+      const original = readOf(text);
+      const outside = outsideGraphics(original);
+      for (let i = 0; i < 400; i++) {
+        const next = original.cart.memory.slice();
+        // Bytes 0x0000–0x30ff: the sheet, the map and the flags.
+        for (let n = 1 + int(6); n > 0; n--) next[int(MUSIC)] = int(256);
+        const where = `${name}, change ${i}`;
+        const written = readOf(apply(text, writeGraphics(text, next)));
+        const diff = firstDiff(written.cart.memory, next);
+        assert.equal(diff, undefined, `${where}: ${diff}`);
+        assert.deepEqual(outsideGraphics(written), outside, where);
+        checkGraphicsRows(where, original, written, next);
+      }
+    }
+  });
+
+  it('refuses misuse', () => {
+    assert.throws(() => writeGraphics('hello\n', blankMemory()), /not a \.p8 cart/);
+    const unreadable = cart([...HEAD, '__gfx__', '0'.repeat(127)]);
+    assert.throws(() => writeGraphics(unreadable, read(unreadable)), /graphics of the cart cannot be read/);
+    const text = load('basic.p8');
+    const next = read(text);
+    assert.throws(() => writeGraphics(text, next.slice(0, 100)), /holds 100 bytes instead of 17152/);
+    next[MUSIC] ^= 1;
+    assert.throws(() => writeGraphics(text, next), /differs outside the graphics/);
   });
 });
