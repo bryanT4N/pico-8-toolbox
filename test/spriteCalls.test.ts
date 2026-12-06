@@ -42,7 +42,8 @@ const MEASURED: [string, Call, number[]][] = [
   ['mset(1,1,1.9)', call('mset', 1, 1, 1.9), [1]],
   ['mset(1,1,-1)', call('mset', 1, 1, -1), [255]],
   ['mset(1,1,300.7)', call('mset', 1, 1, 300.7), [44]],
-  ['mset(1,1,256)', call('mset', 1, 1, 256), [0]],
+  ['mset(1,1,256)', call('mset', 1, 1, 256), []],
+  ['mset(1,1,0)', call('mset', 1, 1, 0), []],
 ];
 
 describe('the sprites that calls use', () => {
@@ -50,7 +51,7 @@ describe('the sprites that calls use', () => {
     assert.deepEqual(MEASURED.map(([text, c]) => [text, spritesOfCall(c)]), MEASURED.map(([text, , sprites]) => [text, sprites]));
   });
 
-  it('knows no sprites of a call whose needed argument has no value', () => {
+  it('counts a call whose needed argument has no value as not checked, and knows of it only the sprite of a spr', () => {
     const unknown = [call('spr', n), { ...call('sspr', sx, 8, 8, 8), certain: false }, call('fget', n), call('mset', 1, 1, v)];
     const ownSprite = [call('spr', 1, x, y, w, 1), call('spr', 1, x, y, 1, h)];
     const offSheet = call('spr', 300, x, y, w);

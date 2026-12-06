@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { Cart } from '../src/cart/cart';
-import { blankMemory, FLAGS, MAP, MUSIC, SFX, SFX_SIZE } from '../src/cart/memory';
+import { blankMemory, FLAGS, MAP, MUSIC, SFX, SFX_SIZE, spriteRowAddress } from '../src/cart/memory';
 import { readP8 } from '../src/cart/p8';
 import type { Call, CartCode, Incomplete } from '../src/code/ls';
 import type { PlayListener } from '../src/pico8/player';
@@ -130,7 +130,7 @@ export function sfxLine(header: string, notes: string[]): string {
 // The sprites, map cells, sfx and patterns of the demo cart that the design of the cart view shows.
 export function designCart(): Cart {
   const m = blankMemory();
-  for (const sprite of [3, 18, 32, 33, 48, 49]) m[(sprite >> 4) * 512 + (sprite & 15) * 4] = 7;
+  for (const sprite of [3, 18, 32, 33, 48, 49]) m[spriteRowAddress(sprite, 0)] = 7;
   m[FLAGS + 3] = 4;
   m[FLAGS + 18] = 1;
   m[MAP + 8 * 128 + 10] = 3;

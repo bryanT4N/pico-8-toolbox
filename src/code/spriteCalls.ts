@@ -32,14 +32,15 @@ interface Known { sprites: number[]; all: boolean }
 
 // spr draws the rectangle that starts at the corner of sprite n, flr(w * 8) by flr(h * 8) pixels, and sspr the rectangle
 // of its first four arguments, each floored (m4 §1, §2). fget and fset name sprite n. mset stores the low 8 bits of its
-// floored value, a sprite that the cell then names (m4 §3). Undefined for any other call.
+// floored value in the cell (m4 §3): that value names its sprite there, but 0 leaves the cell empty and names none
+// (design 3.4). Undefined for any other call.
 function knownSprites(call: Call): Known | undefined {
   switch (call.name) {
     case 'spr': {
       const n = call.args[0]?.value;
       if (n === undefined) return { sprites: [], all: false };
       const first = spriteNumber(n);
-      // A sprite outside 0–255 draws nothing at any size.
+      // A sprite outside 0–255 draws nothing (m2 §2) and uses no sprite at any size (design 3.3).
       if (first === undefined) return { sprites: [], all: true };
       // w and h are 1 when left out (m4 §1). Written without a value, they leave the rectangle unknown, but whatever it
       // draws starts at the corner of sprite n (Call 5).
@@ -63,7 +64,9 @@ function knownSprites(call: Call): Known | undefined {
     }
     case 'mset': {
       const value = call.args[2]?.value;
-      return value === undefined ? { sprites: [], all: false } : { sprites: [Math.floor(value) & 255], all: true };
+      if (value === undefined) return { sprites: [], all: false };
+      const named = Math.floor(value) & 255;
+      return { sprites: named === 0 ? [] : [named], all: true };
     }
     default:
       return undefined;
@@ -71,8 +74,8 @@ function knownSprites(call: Call): Known | undefined {
 }
 
 // The sprites that a call is known to draw or name, in ascending order (Call 5, design 3.3). Undefined for a call that
-// is not a sprite call, and for one of which no sprite is known; a spr whose sprite has a value is known to use that
-// sprite even when its width or height has none.
+// is not a sprite call, and for one of which no sprite is known; a spr whose sprite is one of 0–255 while its width or
+// height has no value is known to use that sprite.
 export function spritesOfCall(call: Call): number[] | undefined {
   const known = knownSprites(call);
   return known === undefined || (!known.all && known.sprites.length === 0) ? undefined : known.sprites;
