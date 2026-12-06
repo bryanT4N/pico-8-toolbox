@@ -81,9 +81,10 @@ export function mulberry32(seed: number): () => number {
   };
 }
 
-// A whole number from 0 below n, and true with the chance p, both drawn from mulberry32 with this seed.
+// below gives a whole number from 0 up to n - 1, and chance gives true with the chance p.
 export type Random = { below: (n: number) => number; chance: (p: number) => boolean };
 
+// A Random whose below and chance are both drawn from mulberry32 with this seed.
 export function randomOf(seed: number): Random {
   const next = mulberry32(seed);
   return { below: n => Math.floor(next() * n), chance: p => next() < p };

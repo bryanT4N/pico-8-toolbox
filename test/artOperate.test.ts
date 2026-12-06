@@ -69,7 +69,7 @@ const notSet = (reason: Exclude<NotSet['reason'], 'rowsShared'>, uses: Use[]): A
 const rowsShared = (rows: [number, number], uses: Use[]): ArtStop => ({ kind: 'sharedNotSet', reason: 'rowsShared', rows, uses });
 const NOTHING: ArtOutcome = { kind: 'nothing' };
 
-// A move that is done, with its memory and its counts.
+// The outcome of a move that is done, with every field of the move written out.
 const moved = (fields: Omit<Moved, 'kind'>): ArtOutcome => ({ kind: 'done', action: 'move', done: { kind: 'spritesMoved', ...fields } });
 // S after the tree moved to 36, whose empty sprites went to 32, 33, 48 and 49.
 const treeAt36 = () => sheet({ 36: 1, 37: 2, 52: 3, 53: 4 });
