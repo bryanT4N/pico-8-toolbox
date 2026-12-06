@@ -108,6 +108,10 @@ describe('the words of the results of sprites and map', () => {
       ['已粘贴 spr(32, x, y, 2, 2)', '新增精灵 32–33、48–49', '编号变更：精灵 34 → 32（各编号减 2）']);
     says(done(block(40, 1, 1, same([40]), [40])), ['Pasted spr(40, x, y)', 'added sprite 40', 'same numbers as in the source cart'],
       ['已粘贴 spr(40, x, y)', '新增精灵 40', '编号与来源卡带一致']);
+    // Sprite 9 of the target is taken, and the copy of sprite 9 went to sprite 1: one number moved, which line 3 names
+    // without a shift.
+    says(done(block(1, 1, 1, [[9, 1]], [1])), ['Pasted spr(1, x, y)', 'added sprite 1', 'renumbered: sprite 9 → 1'],
+      ['已粘贴 spr(1, x, y)', '新增精灵 1', '编号变更：精灵 9 → 1']);
     // Sprite 33 of the target is equal to the copy's.
     says(done(block(32, 2, 2, same([32, 33, 48, 49]), [32, 48, 49], [33])),
       ['Pasted spr(32, x, y, 2, 2)', 'added sprites 32, 48–49 · reused sprite 33', 'same numbers as in the source cart'],
@@ -158,6 +162,11 @@ describe('the words of the results of sprites and map', () => {
     says(done(region(AT_16_0, moved, ADDED.map(v => v + 32), REUSED)),
       ['Pasted map(16, 0, x, y, 16, 16)', 'added sprites 35, 57, 64–67, 80–81 · reused sprites 1, 16–18, 26', 'renumbered: sprite 3 → 35 (each number plus 32)'],
       ['已粘贴 map(16, 0, x, y, 16, 16)', '新增精灵 35、57、64–67、80–81 · 复用精灵 1、16–18、26', '编号变更：精灵 3 → 35（各编号加 32）']);
+    // Sprites 32 and 33 of the target are equal to the copy's and sprite 3 is taken, so that only 3 moved: a shift would
+    // read as if 32 and 33 had moved too.
+    says(done(region({ x: 4, y: 6, w: 3, h: 1 }, [[3, 1], [32, 32], [33, 33]], [1], [32, 33])),
+      ['Pasted map(4, 6, x, y, 3, 1)', 'added sprite 1 · reused sprites 32–33', 'renumbered: sprite 3 → 1'],
+      ['已粘贴 map(4, 6, x, y, 3, 1)', '新增精灵 1 · 复用精灵 32–33', '编号变更：精灵 3 → 1']);
     // One by one lists each sprite that it renumbered, even where they moved by one amount.
     says(done(region(AT_16_0, [[1, 1], [3, 9], [25, 31]], [9, 31], [1], 0, true)),
       ['Pasted map(16, 0, x, y, 16, 16)', 'added sprites 9, 31 · reused sprite 1', 'renumbered: sprite 3 → 9 · 25 → 31'],

@@ -58,16 +58,17 @@ function placedParts(done: Placed, shared: SharedRegion, strings: ResultStrings)
   ];
 }
 
-// Line 3 of a paste (Call 18): the same numbers; one shift of the lowest number where every changed number moved by one
-// amount and the sprites did not go one by one; or else one part for each run of numbers that moved together, "sprite"
-// or "sprites" written before the first as it holds one number or more. One by one lists every sprite of a block (design
-// 2.4), and a region leaves out the sprites that kept their numbers.
+// Line 3 of a paste (Call 18): the same numbers; one shift of the lowest number where more than one number changed, all
+// by one amount, and the sprites did not go one by one; or else one part for each run of numbers that moved together,
+// "sprite" or "sprites" written before the first as it holds one number or more. A single number that changed has no
+// shift, since its pair says all that the shift would. One by one lists every sprite of a block (design 2.4), and a
+// region leaves out the sprites that kept their numbers.
 function numbering(done: Placed, strings: ResultStrings): InfoPart[] {
   const moved = done.mapping.filter(([from, to]) => from !== to);
   if (moved.length === 0) return [text(strings.sameNumbers)];
   const [from, to] = moved[0];
   const oneByOne = done.kind === 'sprites' ? done.at === undefined : done.scattered;
-  if (!oneByOne && moved.every(([f, t]) => t - f === to - from)) {
+  if (!oneByOne && moved.length > 1 && moved.every(([f, t]) => t - f === to - from)) {
     const shift = format(to > from ? strings.spriteShiftUp : strings.spriteShiftDown, from, to, Math.abs(to - from));
     return [text(format(strings.renumbered, shift))];
   }
