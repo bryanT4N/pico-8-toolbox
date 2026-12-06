@@ -171,17 +171,17 @@ export function spriteSelectable(sprite: number, shared: SharedRegion): boolean 
   return shared !== 'map' || sprite < FIRST_SHARED_SPRITE;
 }
 
-// A sprite as a block of one, whether a block of sprites holds a sprite, and whether the map's highlight is one sprite
-// alone.
-export const spriteRect = (sprite: number): Rect => ({ x: sprite & 15, y: sprite >> 4, w: 1, h: 1 });
+// A sprite as its column and row on the sheet and as a block of one, whether a rectangle holds a cell, of sprites on the
+// sheet or of the map, and whether the map's highlight is one sprite alone.
+export const spriteCell = (sprite: number): Cell => ({ x: sprite & 15, y: sprite >> 4 });
+export const spriteRect = (sprite: number): Rect => ({ ...spriteCell(sprite), w: 1, h: 1 });
 
-export function blockHolds({ x, y, w, h }: Rect, sprite: number): boolean {
-  const column = sprite & 15, row = sprite >> 4;
-  return column >= x && column < x + w && row >= y && row < y + h;
+export function rectHolds({ x, y, w, h }: Rect, cell: Cell): boolean {
+  return cell.x >= x && cell.x < x + w && cell.y >= y && cell.y < y + h;
 }
 
 export function highlightsOnly(highlight: Rect | null, sprite: number): boolean {
-  return highlight !== null && highlight.w === 1 && highlight.h === 1 && blockHolds(highlight, sprite);
+  return highlight !== null && highlight.w === 1 && highlight.h === 1 && rectHolds(highlight, spriteCell(sprite));
 }
 
 // A column and a row: of sprites on the sheet, or of cells on the map.

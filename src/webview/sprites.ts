@@ -3,7 +3,7 @@ import type { Rect, WebviewStrings } from '../view/protocol';
 import type { Cell, Corners, ViewState, ZoomSetting } from '../view/viewState';
 import { FIRST_SHARED_SPRITE, spriteFlags, spritePixel } from '../cart/memory';
 import {
-  ARROW_STEPS, clampCell, cornersRect, growSelection, moveSelection, rectCorners, selectionCorners, spriteBound, spriteSelectable,
+  ARROW_STEPS, clampCell, cornersRect, growSelection, moveSelection, rectCorners, rectHolds, selectionCorners, spriteBound, spriteSelectable,
 } from '../view/viewState';
 import { zoomPercent } from '../view/zoom';
 import { clamp, element, px } from './dom';
@@ -29,8 +29,6 @@ export interface SpriteTabEvents {
   scroll(scroll: { x: number; y: number }): void;
   menu(at: { x: number; y: number }): void;
 }
-
-const holds = (r: Rect, c: Cell) => c.x >= r.x && c.x < r.x + r.w && c.y >= r.y && c.y < r.y + r.h;
 
 const SHEET = { width: 128, height: 128 };
 const BOUNDARY_ROW = FIRST_SHARED_SPRITE >> 4;
@@ -295,10 +293,10 @@ export class SpriteTab {
   // A right-click outside the selection selects the sprite under it first; then the menu opens at the pointer.
   private rightClick(event: MouseEvent): void {
     event.preventDefault();
-    if (!this.input) return;
+    if (!this.input || this.dragging) return;
     const cell = this.cellAt(event.clientX, event.clientY), selection = this.input.state.selection;
     const inside = cell.x >= 0 && cell.x < 16 && cell.y >= 0 && cell.y < 16;
-    if (inside && spriteSelectable(cell.y * 16 + cell.x, this.input.shared) && !(selection && holds(selection, cell))) this.select({ anchor: cell, end: cell });
+    if (inside && spriteSelectable(cell.y * 16 + cell.x, this.input.shared) && !(selection && rectHolds(selection, cell))) this.select({ anchor: cell, end: cell });
     this.events.menu({ x: event.clientX, y: event.clientY });
   }
 

@@ -2,7 +2,7 @@ import type { Rect, WebviewStrings } from '../view/protocol';
 import type { Cell, Corners, ViewState } from '../view/viewState';
 import { mapTile } from '../cart/memory';
 import { format } from '../view/describe';
-import { ARROW_STEPS, blockHolds, clampCell, cornersRect, growSelection, moveSelection, rectCorners, selectionCorners } from '../view/viewState';
+import { ARROW_STEPS, clampCell, cornersRect, growSelection, moveSelection, rectCorners, rectHolds, selectionCorners, spriteCell } from '../view/viewState';
 import { MAP_LEVELS, mapFitLevel, nearestLevel, zoomPercent } from '../view/zoom';
 import { clamp, element, px } from './dom';
 import { devicePixels, ringWidth, scrollBoxIntoView, ScrollSaver, scrollToOffset, themeColour } from './draw';
@@ -39,7 +39,7 @@ export interface MapTabEvents {
 const NOTICE_GAP = 8;
 
 // The sprites whose cells the highlight marks: those of its block but sprite 0, whose cells map() leaves empty.
-const highlighted = (block: Rect) => (sprite: number) => sprite !== 0 && blockHolds(block, sprite);
+const highlighted = (block: Rect) => (sprite: number) => sprite !== 0 && rectHolds(block, spriteCell(sprite));
 
 // A notch of a mouse wheel comes as one Ctrl+wheel event of about 100 px, a trackpad pinch as many of a few px.
 const WHEEL_STEP = 50;
@@ -378,8 +378,7 @@ export class MapTab {
     event.preventDefault();
     if (!this.input || this.drag) return;
     const cell = this.cellAt(event.clientX, event.clientY), selection = this.input.state.selection;
-    const held = selection && cell.x >= selection.x && cell.x < selection.x + selection.w && cell.y >= selection.y && cell.y < selection.y + selection.h;
-    if (this.onMap(cell) && !held) this.select({ anchor: cell, end: cell });
+    if (this.onMap(cell) && !(selection && rectHolds(selection, cell))) this.select({ anchor: cell, end: cell });
     this.events.menu({ x: event.clientX, y: event.clientY });
   }
 
