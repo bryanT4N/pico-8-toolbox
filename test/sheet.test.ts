@@ -50,7 +50,7 @@ describe('sprites, map cells and free sprites', () => {
     setCell(memory, 0, 40, 7);
     const code = new Set([12]);
     const sprites = worldOf(memory, 'sprites', code);
-    assert.deepEqual([1, 7].map(s => isFree(sprites, s)), [true, true]);
+    assert.deepEqual([1, 7, 200].map(s => isFree(sprites, s)), [true, true, true]);
     // The cell at 0, 40 is the first pixels of sprite 160.
     assert.deepEqual([0, 5, 9, 12, 160].map(s => isFree(sprites, s)), [false, false, false, false, false]);
     const map = worldOf(memory, 'map', code);

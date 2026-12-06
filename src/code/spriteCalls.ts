@@ -27,19 +27,19 @@ function spriteNumber(value: number): number | undefined {
 }
 
 // What a sprite call is known to use: sprites, in ascending order, and whether they are all it uses. They are not when
-// a needed argument has no value; such a call counts as not checked (Call 5). Undefined for any other call.
+// a needed argument has no value; such a call counts as not checked (Call 5).
 interface Known { sprites: number[]; all: boolean }
 
 // spr draws the rectangle that starts at the corner of sprite n, flr(w * 8) by flr(h * 8) pixels, and sspr the rectangle
 // of its first four arguments, each floored (m4 §1, §2). fget and fset name sprite n. mset stores the low 8 bits of its
-// floored value, a sprite that the cell then names (m4 §3).
+// floored value, a sprite that the cell then names (m4 §3). Undefined for any other call.
 function knownSprites(call: Call): Known | undefined {
   switch (call.name) {
     case 'spr': {
       const n = call.args[0]?.value;
       if (n === undefined) return { sprites: [], all: false };
       const first = spriteNumber(n);
-      // No size makes it draw.
+      // A sprite outside 0–255 draws nothing at any size.
       if (first === undefined) return { sprites: [], all: true };
       // w and h are 1 when left out (m4 §1). Written without a value, they leave the rectangle unknown, but whatever it
       // draws starts at the corner of sprite n (Call 5).

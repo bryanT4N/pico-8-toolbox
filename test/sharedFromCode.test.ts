@@ -24,9 +24,9 @@ describe('the shared memory from the code', () => {
       call('sspr', [undefined, 70, 8, 8]), call('spr', [200, undefined, undefined, undefined]), call('spr', [100, undefined, undefined, undefined])]
       .map(c => sharedFromCode([c])), ['sprites', 'sprites', 'sprites', undefined, 'sprites', 'sprites', undefined]);
   });
-  it('takes map from a map whose row and height have values and reach row 32', () => {
-    assert.deepEqual([call('map', [0, 30, 0, 0, 16, 4]), call('map', [0, 0, 0, 0, 128, 32]), call('map', [0, 0])].map(c => sharedFromCode([c])),
-      ['map', undefined, undefined]);
+  it('takes map from a map whose row and height have values and reach row 32, and nothing from a map whose row is off the map', () => {
+    assert.deepEqual([call('map', [0, 30, 0, 0, 16, 4]), call('map', [0, 0, 0, 0, 128, 32]), call('map', [0, 0]), call('map', [0, -1, 0, 0, 16, 40]),
+      call('map', [0, 64, 0, 0, 16, 4])].map(c => sharedFromCode([c])), ['map', undefined, undefined, undefined, undefined]);
   });
   it('decides from certain calls and arguments with a value only, and decides nothing when the code shows both or neither', () => {
     assert.deepEqual([sharedFromCode([call('spr', [200], false)]), sharedFromCode([call('spr', [undefined])]), sharedFromCode([]),

@@ -41,8 +41,8 @@ export function setCell(memory: Uint8Array, x: number, y: number, value: number)
 }
 
 // A cart's sprites and map under one use (design 3.5). top: the last sprite of the use. rows: its map rows. referenced:
-// the sprites that cells of those rows name; a cell of 0 is an empty cell and names none (m4 §3). code: the sprites that
-// calls use (Call 5).
+// the sprites that cells of those rows name, read once when worldOf runs; a cell of 0 is an empty cell and names none
+// (m4 §3). code: the sprites that calls use (Call 5). unused, isFree and cellsUsing read memory each time.
 export interface World { memory: Uint8Array; use: Use; top: 127 | 255; rows: 32 | 64; referenced: ReadonlySet<number>; code: ReadonlySet<number> }
 
 // The values of the cells of the first rows of the map, row by row.
@@ -52,6 +52,8 @@ function cellValues(memory: Uint8Array, rows: number): number[] {
   return values;
 }
 
+// The world of a memory that is not written afterwards, since referenced would then no longer match it: an operation
+// writes a copy of the memory, and builds a new world from the copy when it needs one.
 export function worldOf(memory: Uint8Array, use: Use, code: ReadonlySet<number>): World {
   const rows = use === 'map' ? 64 : 32;
   const referenced = new Set(cellValues(memory, rows).filter(value => value !== 0));
@@ -69,7 +71,8 @@ export function isFree(world: World, sprite: number): boolean {
   return sprite <= world.top && unused(world, sprite);
 }
 
-// The cells of the use's rows whose value is one of these sprites; a cell of 0 is empty and never counts (Call 20).
+// The count of the cells of the use's rows whose value is one of these sprites; a cell of 0 is empty and never counts
+// (Call 20).
 export function cellsUsing(world: World, sprites: ReadonlySet<number>): number {
   return cellValues(world.memory, world.rows).filter(value => value !== 0 && sprites.has(value)).length;
 }
