@@ -45,8 +45,19 @@ export function clearSilentSlides(memory: Uint8Array, version: number | undefine
   }
 }
 
+// The first of the four bytes of pixel row y of a sprite. A pixel row of the sheet is 64 bytes, two pixels to a byte, so
+// a sprite is 4 bytes across, and a row of 16 sprites is 8 pixel rows.
+export function spriteRowAddress(sprite: number, y: number): number {
+  return (sprite >> 4) * 512 + y * 64 + (sprite & 15) * 4;
+}
+
+// A map cell of rows 0–63; rows 32–63 are the shared memory.
+export function cellAddress(column: number, row: number): number {
+  return row < 32 ? MAP + row * 128 + column : SHARED + (row - 32) * 128 + column;
+}
+
 export function spritePixel(memory: Uint8Array, sprite: number, x: number, y: number): number {
-  const byte = (sprite >> 4) * 512 + y * 64 + (sprite & 15) * 4 + (x >> 1);
+  const byte = spriteRowAddress(sprite, y) + (x >> 1);
   return (x & 1) === 0 ? memory[byte] & 0xf : (memory[byte] >> 4) & 0xf;
 }
 
@@ -60,9 +71,7 @@ export function blankSprite(memory: Uint8Array, sprite: number): boolean {
 }
 
 export function mapTile(memory: Uint8Array, column: number, row: number): number {
-  return row < 32
-    ? memory[MAP + row * 128 + column]
-    : memory[SHARED + (row - 32) * 128 + column];
+  return memory[cellAddress(column, row)];
 }
 
 export const PALETTE: readonly number[] = [

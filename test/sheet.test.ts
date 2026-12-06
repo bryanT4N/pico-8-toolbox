@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import { cellsUsing, clearSprite, copySprite, isEmptySprite, isFree, setCell, spriteKey, unused, worldOf } from '../src/art/sheet';
-import { blankMemory, FLAGS, MAP, mapTile, spritePixel } from '../src/cart/memory';
+import { blankMemory, FLAGS, mapTile, spritePixel, spriteRowAddress } from '../src/cart/memory';
 import { paint, sheet } from './artHelpers';
 
 const keys = (memory: Uint8Array) => Array.from({ length: 256 }, (_, sprite) => spriteKey(memory, sprite));
@@ -14,7 +14,7 @@ describe('sprites, map cells and free sprites', () => {
     paint(other, 200, 4, 2);
     paint(other, 201, 4, 3);
     paint(other, 202, 4, 2);
-    other[(202 >> 4) * 512 + 7 * 64 + (202 & 15) * 4 + 3] ^= 0x10; // pixel (7, 7) of sprite 202
+    other[spriteRowAddress(202, 7) + 3] ^= 0x10; // pixel (7, 7) of sprite 202
     assert.equal(spriteKey(other, 200), spriteKey(source, 1));
     assert.notEqual(spriteKey(other, 201), spriteKey(source, 1));
     assert.notEqual(spriteKey(other, 202), spriteKey(source, 1));
@@ -41,7 +41,7 @@ describe('sprites, map cells and free sprites', () => {
     // The cell is two pixels of sprite 128, the left one in the low four bits (m4 §3).
     assert.deepEqual([spritePixel(memory, 128, 0, 0), spritePixel(memory, 128, 1, 0)], [1, 2]);
     setCell(memory, 127, 31, 9);
-    assert.deepEqual([memory[MAP + 31 * 128 + 127], mapTile(memory, 127, 31)], [9, 9]);
+    assert.deepEqual([memory[0x2fff], mapTile(memory, 127, 31)], [9, 9]);
   });
 
   it('a free sprite is empty, not 0, within the use, in no map cell and in no call', () => {

@@ -1,4 +1,4 @@
-import { blankMemory, FLAGS } from '../src/cart/memory';
+import { blankMemory, FLAGS, spriteRowAddress } from '../src/cart/memory';
 import type { Call, CallName } from '../src/code/ls';
 
 // Pixel (x, y) of the sprite becomes 1 + (seed + x + 3 * y) % 15 and its flag byte flags: no painted sprite is empty, and
@@ -6,7 +6,7 @@ import type { Call, CallName } from '../src/code/ls';
 export function paint(memory: Uint8Array, sprite: number, seed: number, flags = 0): void {
   for (let y = 0; y < 8; y++) {
     for (let x = 0; x < 8; x++) {
-      const byte = (sprite >> 4) * 512 + y * 64 + (sprite & 15) * 4 + (x >> 1);
+      const byte = spriteRowAddress(sprite, y) + (x >> 1);
       const colour = 1 + (seed + x + 3 * y) % 15;
       memory[byte] = (x & 1) === 0 ? (memory[byte] & 0xf0) | colour : (memory[byte] & 0x0f) | (colour << 4);
     }

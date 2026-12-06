@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { blankMemory, spritePixel, spriteFlags, mapTile, PALETTE, FIRST_SHARED_SPRITE, SHARED, MAP } from '../src/cart/memory';
+import { blankMemory, spritePixel, spriteFlags, mapTile, PALETTE, FIRST_SHARED_SPRITE, SHARED, MAP, spriteRowAddress, cellAddress } from '../src/cart/memory';
 import { hex } from './helpers';
 
 describe('memory', () => {
@@ -29,6 +29,10 @@ describe('memory', () => {
     assert.equal(mapTile(m, 127, 31), 9);
     assert.equal(mapTile(m, 5, 32), 7);
     assert.equal(spriteFlags(m, 200), 0x85);
+  });
+  it('gives the address of a pixel row of a sprite, 64 bytes a pixel row and 4 bytes a sprite across, and of a map cell of rows 0 to 63', () => {
+    assert.deepEqual([spriteRowAddress(0, 0), spriteRowAddress(17, 0), spriteRowAddress(202, 7), spriteRowAddress(255, 7)], [0x0000, 0x0204, 0x19e8, 0x1ffc]);
+    assert.deepEqual([cellAddress(5, 3), cellAddress(127, 31), cellAddress(0, 32), cellAddress(0, 40), cellAddress(127, 63)], [0x2185, 0x2fff, 0x1000, 0x1400, 0x1fff]);
   });
   it('places the sprites from the first shared sprite on, and only those, in the memory of map rows 32 to 63', () => {
     const m = blankMemory(); m.fill(0x11, SHARED, MAP);

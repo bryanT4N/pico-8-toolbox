@@ -1,5 +1,5 @@
 import type { SharedRegion } from '../cart/cart';
-import { FLAGS, MAP, mapTile, SHARED } from '../cart/memory';
+import { cellAddress, FLAGS, mapTile, spriteRowAddress } from '../cart/memory';
 
 // The use of the shared memory that an operation on sprites or map runs under: sprites 128–255, or map rows 32–63.
 export type Use = Exclude<SharedRegion, 'undecided'>;
@@ -9,7 +9,7 @@ export type Use = Exclude<SharedRegion, 'undecided'>;
 const SPRITE_BYTES: readonly (readonly number[])[] = Array.from({ length: 256 }, (_, sprite) => {
   const bytes: number[] = [];
   for (let y = 0; y < 8; y++) {
-    const row = (sprite >> 4) * 512 + y * 64 + (sprite & 15) * 4;
+    const row = spriteRowAddress(sprite, y);
     bytes.push(row, row + 1, row + 2, row + 3);
   }
   bytes.push(FLAGS + sprite);
@@ -37,7 +37,7 @@ export function clearSprite(memory: Uint8Array, sprite: number): void {
 
 // Rows 32–63 are the shared memory, as mapTile reads them (m4 §3).
 export function setCell(memory: Uint8Array, x: number, y: number, value: number): void {
-  memory[y < 32 ? MAP + y * 128 + x : SHARED + (y - 32) * 128 + x] = value;
+  memory[cellAddress(x, y)] = value;
 }
 
 // A cart's sprites and map under one use (design 3.5). top: the last sprite of the use. rows: its map rows. referenced:
