@@ -148,7 +148,6 @@ function sharedReason(stop: NotSet, strings: ResultStrings): string {
     case 'noRoomLow': return strings.noRoomLow;
     case 'spritesShared': return strings.sharedSpritesIn;
     case 'rowsShared': {
-      if (stop.rows === undefined) throw new Error('rowsShared names its rows');
       const [first, last] = stop.rows;
       return first === last ? format(strings.sharedRowIn, first) : format(strings.sharedRowsIn, first, last);
     }

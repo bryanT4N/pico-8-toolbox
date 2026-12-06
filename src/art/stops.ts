@@ -12,7 +12,8 @@ export type ArtStop =
   | { kind: 'pastSheet'; at: number; w: number; h: number }                                  // Call 10, design 2.7
   | { kind: 'sharedIsMap' }                                                                  // design 3.5
   | { kind: 'replaceNeedsSprites' } | { kind: 'replaceNeedsCells' }                          // no selection on the copy's tab; design 2.8
-  | { kind: 'sharedNotSet'; reason: 'noRoomLow' | 'spritesShared' | 'rowsShared' | 'differ'; rows?: [number, number]; uses: Use[] };   // item 4
+  | { kind: 'sharedNotSet'; reason: 'noRoomLow' | 'spritesShared' | 'differ'; uses: Use[] }  // item 4
+  | { kind: 'sharedNotSet'; reason: 'rowsShared'; rows: [number, number]; uses: Use[] };     // item 4, with the rows in the shared memory
 
 // What an operation did. Numbers are the target's unless said. mapping: source to target, ascending by source, for every
 // non-empty sprite of a block or every value of a region. A paste of sprites with added empty found an equal block.

@@ -47,8 +47,8 @@ function underUse(op: ArtOp, world: World, answers: Answers): Step | undefined {
   return cell === undefined ? stopped({ kind: 'replaceNeedsCells' }) : pasteRegion(clip, world, { at: cell, replace: true, scatter: answers.scatter });
 }
 
-const notSet = (reason: NotSet['reason'], uses: Use[], rows?: [number, number]): Step =>
-  stopped({ kind: 'sharedNotSet', reason, ...(rows === undefined ? {} : { rows }), uses });
+// The stop that asks for the use for a reason that names no rows; that of the shared rows is made where it is found.
+const notSet = (reason: Exclude<NotSet['reason'], 'rowsShared'>, uses: Use[]): Step => stopped({ kind: 'sharedNotSet', reason, uses });
 
 // No room in the sheet for what a paste brings: too few free sprites, or no free place that keeps the arrangement
 // (Call 14, design 2.8 item 4).
@@ -75,7 +75,8 @@ function underBoth(sprites: Step | undefined, map: Step | undefined): Step | und
   // first (design 2.8).
   if (sprites.kind === 'stopped' && sprites.stop.kind === 'pastMapEdge' && !(map.kind === 'stopped' && map.stop.kind === 'pastMapEdge')) {
     const { rect, last } = sprites.stop;
-    return notSet('rowsShared', map.kind === 'done' ? ['map'] : [], [Math.max(last + 1, rect.y), rect.y + rect.h - 1]);
+    const rows: [number, number] = [Math.max(last + 1, rect.y), rect.y + rect.h - 1];
+    return stopped({ kind: 'sharedNotSet', reason: 'rowsShared', rows, uses: map.kind === 'done' ? ['map'] : [] });
   }
   if (sprites.kind === 'done' && map.kind === 'stopped') {
     if (forWantOfPlace(map.stop) && reachesShared(sprites.done)) return notSet('noRoomLow', ['sprites']);

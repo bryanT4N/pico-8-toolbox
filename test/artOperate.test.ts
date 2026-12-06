@@ -63,8 +63,8 @@ function done(action: ArtAction, step: Step | undefined): ArtOutcome {
   return step?.kind === 'done' ? { kind: 'done', action, done: step.done } : assert.fail('the expected step is not done');
 }
 const stopped = (action: ArtAction, stop: ArtStop, options: Answers[] = []): ArtOutcome => ({ kind: 'stopped', action, stop, options });
-const notSet = (reason: NotSet['reason'], uses: Use[], rows?: [number, number]): ArtStop =>
-  ({ kind: 'sharedNotSet', reason, ...(rows === undefined ? {} : { rows }), uses });
+const notSet = (reason: Exclude<NotSet['reason'], 'rowsShared'>, uses: Use[]): ArtStop => ({ kind: 'sharedNotSet', reason, uses });
+const rowsShared = (rows: [number, number], uses: Use[]): ArtStop => ({ kind: 'sharedNotSet', reason: 'rowsShared', rows, uses });
 const NOTHING: ArtOutcome = { kind: 'nothing' };
 
 // What an outcome did, without its memory.
@@ -117,16 +117,16 @@ describe('running an operation on sprites or map under the use of the shared mem
 
   it('not set: asks when the region reaches rows 32–63', () => {
     assert.deepEqual(run(paste(R, cell(0, 31)), blankMemory(), 'undecided'),
-      stopped('paste', notSet('rowsShared', ['map'], [32, 32]), [{ use: 'map' }]));
+      stopped('paste', rowsShared([32, 32], ['map']), [{ use: 'map' }]));
     assert.deepEqual(run(replace(R, cell(0, 31)), blankMemory(), 'undecided'),
-      stopped('replace', notSet('rowsShared', ['map'], [32, 32]), [{ use: 'map' }]));
+      stopped('replace', rowsShared([32, 32], ['map']), [{ use: 'map' }]));
     // Under the map use cell 0, 31 has content, a question of its own: no use completes without it, so no button.
     const content = withCells(blankMemory(), { x: 0, y: 31 }, [[7]]);
-    assert.deepEqual(run(paste(R, cell(0, 31)), content, 'undecided'), stopped('paste', notSet('rowsShared', [], [32, 32])));
+    assert.deepEqual(run(paste(R, cell(0, 31)), content, 'undecided'), stopped('paste', rowsShared([32, 32], [])));
     // A region copied from rows 40–41 of a cart that uses the shared memory as map goes to its own rows.
     const low = region(withCells(sheet({ 3: 1, 5: 2 }), { x: 4, y: 40 }, [[3, 5], [5, 3]]), { x: 4, y: 40, w: 2, h: 2 }, 'map');
     assert.deepEqual(run(paste(low), blankMemory(), 'undecided'),
-      stopped('paste', notSet('rowsShared', ['map'], [40, 41]), [{ use: 'map' }]));
+      stopped('paste', rowsShared([40, 41], ['map']), [{ use: 'map' }]));
   });
 
   it('not set: asks when both uses complete with different results', () => {
