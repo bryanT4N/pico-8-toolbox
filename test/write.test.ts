@@ -492,6 +492,10 @@ describe('writing sprite, flag and map rows', () => {
       [cart([...HEAD, '__gfx__', gfx(1), '__map__', map(0)]), '__map__',
         next => { next[64 + 3] = 0x56; next[FLAGS + 3] = 0x12; },
         lines('0'.repeat(6) + '65' + '0'.repeat(120), '__gff__', '00'.repeat(3) + '12' + '00'.repeat(124))],
+      // In a cart whose last line has no break, the rows added to __gfx__ and the new section both go at the end,
+      // each after a break, and make one edit.
+      [cart([...HEAD, '__gfx__', gfx(1)]).slice(0, -1), '', next => { next[64 + 3] = 0x56; next[FLAGS + 3] = 0x12; },
+        '\n' + '0'.repeat(6) + '65' + '0'.repeat(120) + '\n__gff__\n' + '00'.repeat(3) + '12' + '00'.repeat(124)],
       // Section names count from the third line on (M1 fact 4), so a cart of one line gets one blank second line,
       // before all of its new sections.
       [HEAD[0], '', next => { next[0] = 0x21; next[FLAGS] = 0x01; },
@@ -517,8 +521,8 @@ describe('writing sprite, flag and map rows', () => {
   });
 
   it('keeps CRLF and a BOM', () => {
-    // PICO-8 writes gfx rows only up to the last one that is not zero (M1 fact 7), so this copy of basic.p8 keeps
-    // only the first 64.
+    // A cart can hold fewer than 128 gfx rows, as PICO-8 writes them only up to the last one that is not zero
+    // (M1 fact 7). This copy of basic.p8 keeps only its first 64, so that the changed row is past the last one.
     const lines = load('basic.p8').split('\n');
     const header = lines.indexOf('__gfx__');
     const text = '\ufeff' + [...lines.slice(0, header + 65), ...lines.slice(header + 129)].join('\r\n');

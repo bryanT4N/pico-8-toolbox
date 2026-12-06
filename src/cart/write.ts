@@ -97,8 +97,9 @@ function differingRows(a: Uint8Array, b: Uint8Array, section: RowSection): numbe
 const differingFamilyRows = (a: Uint8Array, b: Uint8Array, family: Family): Rows =>
   new Map(family.sections.filter(inMemory).map(section => [section, differingRows(a, b, section)]));
 
-const differsOutside = (a: Uint8Array, b: Uint8Array, family: Family) =>
-  a.some((byte, i) => (i < family.start || i >= family.end) && byte !== b[i]);
+// The address of the first byte outside the family's bytes where two memories differ, or -1.
+const firstOutside = (a: Uint8Array, b: Uint8Array, family: Family) =>
+  a.findIndex((byte, i) => (i < family.start || i >= family.end) && byte !== b[i]);
 
 function insertBefore(layout: P8Layout, index: number, lines: string[]): TextReplace {
   const start = layout.lines[index].start;
@@ -175,21 +176,32 @@ function cartToWrite(text: string, next: Uint8Array, family: Family): { memory: 
   if (read.kind !== 'cart') throw new Error('The text is not a .p8 cart.');
   if (firstUnreadable(read.cart, family.sections)) throw new Error(`The ${family.name} of the cart cannot be read.`);
   if (next.length !== MEMORY_SIZE) throw new Error(`The new memory holds ${next.length} bytes instead of ${MEMORY_SIZE}.`);
-  if (differsOutside(read.cart.memory, next, family)) throw new Error(`The new memory differs outside the ${family.name}.`);
+  if (firstOutside(read.cart.memory, next, family) >= 0) throw new Error(`The new memory differs outside the ${family.name}.`);
   return { memory: read.cart.memory, layout: read.cart.layout! };
 }
 
-// The rows of the family that the edited text reads differently from next.
+// The rows of the family that the edited text reads differently from next. Its errors say where, so that a report
+// of one is enough to find the cause.
 function misread(text: string, edits: TextReplace[], next: Uint8Array, family: Family): Rows {
   const read = readP8(applyReplaces(text, edits));
   if (read.kind !== 'cart') throw new Error('The written text is not a .p8 cart.');
-  if (firstUnreadable(read.cart, family.sections)) throw new Error(`The ${family.name} of the written cart cannot be read.`);
-  if (differsOutside(read.cart.memory, next, family))
-    throw new Error(`The written cart reads differently outside its ${family.name}.`);
+  const unreadable = firstUnreadable(read.cart, family.sections);
+  if (unreadable) {
+    throw new Error(`The ${family.name} of the written cart cannot be read at line ${unreadable.line} (${unreadable.reason}).`);
+  }
+  const outside = firstOutside(read.cart.memory, next, family);
+  if (outside >= 0) {
+    throw new Error(`The written cart reads differently outside its ${family.name}, at byte 0x${outside.toString(16)}.`);
+  }
   return differingFamilyRows(read.cart.memory, next, family);
 }
 
 const none = (rows: Rows) => [...rows.values()].every(r => r.length === 0);
+// The first row of rows, as "gfx row 70", or undefined when there is none.
+function firstRow(rows: Rows): string | undefined {
+  for (const [section, r] of rows) if (r.length > 0) return `${section} row ${r[0]}`;
+  return undefined;
+}
 const union = (a: Rows, b: Rows): Rows => new Map([...a].map(([section, rows]) =>
   [section, [...new Set([...rows, ...(b.get(section) ?? [])])].sort((x, y) => x - y)]));
 
@@ -214,7 +226,7 @@ export function writeSound(text: string, next: Uint8Array): SoundWrite {
 export function writeGraphics(text: string, next: Uint8Array): TextReplace[] {
   const { memory, layout } = cartToWrite(text, next, GRAPHICS);
   const edits = rowEdits(layout, next, differingFamilyRows(memory, next, GRAPHICS));
-  if (!none(misread(text, edits, next, GRAPHICS)))
-    throw new Error('The written cart reads its graphics differently from the new memory.');
+  const wrong = firstRow(misread(text, edits, next, GRAPHICS));
+  if (wrong) throw new Error(`The written cart reads its graphics differently from the new memory in ${wrong}.`);
   return edits;
 }
