@@ -2,11 +2,10 @@ import type { ArtClip, CopyRefusal } from '../art/clip';
 import type { Answers, ArtAction } from '../art/operate';
 import type { Use } from '../art/sheet';
 import type { ArtDone, ArtStop } from '../art/stops';
-import type { Rect } from '../art/target';
 import type { SharedRegion } from '../cart/cart';
 import { mappingRuns } from '../sound/moves';
 import type { Action } from '../sound/refusal';
-import { format, runText, spriteItems, text } from './describe';
+import { format, mapCall, runText, sprCall, spriteItems, text } from './describe';
 import type { InfoPart } from './describe';
 import type { ArtTarget, EditTab, OperationResult } from './protocol';
 import { codeNotes, placesInCode, refusalSummary } from './results';
@@ -29,11 +28,10 @@ type NotSet = Extract<ArtStop, { kind: 'sharedNotSet' }>;
 // The words of a result that is done, the tab it shows on and what it selects.
 interface Shown { tab: EditTab; words: Words; select: ArtTarget; undo: boolean }
 
-const sprCall = (sprite: number, w: number, h: number) => (w === 1 && h === 1 ? `spr(${sprite}, x, y)` : `spr(${sprite}, x, y, ${w}, ${h})`);
-const mapCall = ({ x, y, w, h }: Rect) => `map(${x}, ${y}, x, y, ${w}, ${h})`;
 const blockAt = (sprite: number, w: number, h: number): ArtTarget => ({ tab: 'sprites', rect: { ...spriteCell(sprite), w, h } });
 
-// Sprites named in a result, each run a link that selects it (design 2.6), or no part for none.
+// Sprites named in a result, each run a link that selects it (design 2.6), except a run in 128–255 while the shared
+// memory is the map, which is plain text; or no part for none.
 function spriteList(one: string, many: string, sprites: readonly number[], shared: SharedRegion): InfoPart[] {
   return sprites.length === 0 ? [] : [{ kind: 'list', template: sprites.length === 1 ? one : many, items: spriteItems(sprites, shared) }];
 }
@@ -52,10 +50,8 @@ function copiedWords(clip: ArtClip, shared: SharedRegion, strings: ResultStrings
   return { summary: strings.copiedMap, changed: [text(size)], notes: [] };
 }
 
-// Line 2 of a paste: what it added and what it reused, or the equal block that it found in place of adding any (design
-// 2.6).
+// Line 2 of a paste: what it added and what it reused (design 2.6).
 function placedParts(done: Placed, shared: SharedRegion, strings: ResultStrings): InfoPart[] {
-  if (done.kind === 'sprites' && done.added.length === 0) return spriteList(strings.sameAsCopyOne, strings.sameAsCopy, done.reused, shared);
   return [
     ...spriteList(format(strings.added, strings.spriteOne), format(strings.added, strings.spritesMany), done.added, shared),
     ...spriteList(strings.reusedSprite, strings.reusedSprites, done.reused, shared),
@@ -64,8 +60,8 @@ function placedParts(done: Placed, shared: SharedRegion, strings: ResultStrings)
 
 // Line 3 of a paste (Call 18): the same numbers; one shift of the lowest number where every changed number moved by one
 // amount and the sprites did not go one by one; or else one part for each run of numbers that moved together, "sprite"
-// written before the first. One by one lists every sprite of a block (design 2.4), and a region leaves out the sprites
-// that kept their numbers.
+// or "sprites" written before the first as it holds one number or more. One by one lists every sprite of a block (design
+// 2.4), and a region leaves out the sprites that kept their numbers.
 function numbering(done: Placed, strings: ResultStrings): InfoPart[] {
   const moved = done.mapping.filter(([from, to]) => from !== to);
   if (moved.length === 0) return [text(strings.sameNumbers)];
@@ -99,13 +95,15 @@ function doneWords(id: number, { action, done, uses, code }: Done, shared: Share
   switch (done.kind) {
     case 'sprites': {
       const { at, w, h, mapping } = done;
+      // A block that added nothing found its equal in place and changed nothing: line 2 names the sprites equal to the
+      // copy (design 2.6).
       const equal = done.added.length === 0;
-      const changed = placedParts(done, shared, strings), notes = [...numbering(done, strings), ...notChecked];
+      const changed = equal ? spriteList(strings.sameAsCopyOne, strings.sameAsCopy, done.reused, shared) : placedParts(done, shared, strings);
+      const notes = [...numbering(done, strings), ...notChecked];
       if (at === undefined) {
         const summary = format(mapping.length === 1 ? strings.pastedSprite : strings.pastedSprites, mapping.length);
         return { tab: 'sprites', words: { summary, changed, notes }, select: blockAt(Math.min(...mapping.map(([, sprite]) => sprite)), 1, 1), undo: true };
       }
-      // An equal block changed nothing (design 2.6).
       return { tab: 'sprites', words: { summary: equal ? strings.alreadyHere : verb, call: sprCall(at, w, h), changed, notes }, select: blockAt(at, w, h), undo: !equal };
     }
     case 'region': {
@@ -125,13 +123,14 @@ function doneWords(id: number, { action, done, uses, code }: Done, shared: Share
       const notes = [...affected(id, cells, uses, strings), ...notChecked];
       return { tab: 'sprites', words: { summary: strings.replaced, call: sprCall(at, w, h), changed, notes }, select: blockAt(at, w, h), undo: true };
     }
-    // A clear keeps the selection it was asked on, its empty sprites and cells included.
+    // A clear keeps the selection it was asked on, its empty sprites included.
     case 'spritesCleared': {
       const { rect, sprites, cells } = done;
       const summary = sprites.length === 1 ? format(strings.clearedSprite, sprites[0]) : format(strings.clearedSprites, sprites.length);
       const changed = spriteList(strings.pixelsOfSprite, strings.pixelsOfSprites, sprites, shared);
       return { tab: 'sprites', words: { summary, changed, notes: [...affected(id, cells, uses, strings), ...notChecked] }, select: { tab: 'sprites', rect }, undo: true };
     }
+    // A clear keeps the selection it was asked on, its empty cells included.
     case 'regionCleared': {
       const { rect, cells } = done;
       return { tab: 'map', words: { summary: strings.clearedMap, changed: [text(format(strings.clearedCells, rect.w, rect.h, cells))], notes: [] }, select: { tab: 'map', rect }, undo: true };

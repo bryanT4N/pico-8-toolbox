@@ -73,8 +73,8 @@ function listPart(part: InfoPart | undefined): Extract<InfoPart, { kind: 'list' 
 const targets = (part: InfoPart | undefined): (InfoTarget | undefined)[] => listPart(part).items.map(item => item.target);
 const run = (sprite: number, w: number): InfoTarget => ({ tab: 'sprites', sprite, w, h: 1 });
 
-// The sprites and the values of the region of design 2.5: its cells name 13 sprites, of which the target has 1, 16–18
-// and 26, equal, on the same numbers.
+// The sprites and the values of the region of design 2.6 and 7.6: its cells name 13 sprites, of which the target has 1,
+// 16–18 and 26, equal, on the same numbers.
 const VALUES = [1, 3, 16, 17, 18, 25, 26, 32, 33, 34, 35, 48, 49];
 const ADDED = [3, 25, 32, 33, 34, 35, 48, 49];
 const REUSED = [1, 16, 17, 18, 26];
@@ -370,6 +370,14 @@ describe('the words of the results of sprites and map', () => {
       if (words.kind !== 'stopped') assert.fail('not a stop');
       assert.deepStrictEqual([r.tab, r.outcome, r.undo, r.call, 'select' in r], [words.tab, 'refused', false, undefined, false], JSON.stringify(words.stop));
     }
+    // The option's own use names its button, in the order of the options, whatever the order of the stop's uses.
+    const swapped = says(stopped({ kind: 'sharedNotSet', reason: 'differ', uses: ['sprites', 'map'] }, { options: [{ use: 'map' }, { use: 'sprites' }] }),
+      ['Can\'t paste: the use of the shared memory is not set', 'the two uses give different results', 'Use as Map and Paste · Use as Sprites and Paste'],
+      ['无法粘贴：共享内存的用途未设置', '两种用途下的结果不同', '用作地图并粘贴 · 用作精灵并粘贴']);
+    assert.deepStrictEqual(swapped.notes, [
+      { kind: 'fix', text: 'Use as Map and Paste', id: 7, option: 0 },
+      { kind: 'fix', text: 'Use as Sprites and Paste', id: 7, option: 1 },
+    ]);
   });
 
   it('links the cells and the largest free place', () => {

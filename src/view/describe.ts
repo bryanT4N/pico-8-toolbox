@@ -70,6 +70,11 @@ function runs(numbers: readonly number[]): [number, number][] {
 
 export const runText = ([first, last]: [number, number]) => (first === last ? String(first) : `${first}–${last}`);
 
+// The call that draws a sprite, or a block of w × h sprites, and the one that draws a region of the map, as the code of
+// a selection and as the call of a result that placed or replaced it, which read alike.
+export const sprCall = (sprite: number, w = 1, h = 1) => (w === 1 && h === 1 ? `spr(${sprite}, x, y)` : `spr(${sprite}, x, y, ${w}, ${h})`);
+export const mapCall = ({ x, y, w, h }: Rect) => `map(${x}, ${y}, x, y, ${w}, ${h})`;
+
 export function ranges(numbers: readonly number[], separator: string): string {
   return runs(numbers).map(runText).join(separator);
 }
@@ -157,7 +162,7 @@ function describeSprite(sprite: number, graphics: GraphicsAnalysis, { memory, sh
     const row = 32 + ((sprite - FIRST_SHARED_SPRITE) >> 4) * 4;
     relations.push(text(format(strings.sharedRows, row, row + 3)));
   }
-  return { kind: 'item', title: format(strings.sprite, sprite), code: `spr(${sprite}, x, y)`, properties, relations };
+  return { kind: 'item', title: format(strings.sprite, sprite), code: sprCall(sprite), properties, relations };
 }
 
 export function describeSprites(selection: Rect | undefined, input: DescribeInput): Info {
@@ -173,7 +178,7 @@ export function describeSprites(selection: Rect | undefined, input: DescribeInpu
   return {
     kind: 'item',
     title: format(strings.spriteBlock, first, (y + h - 1) * 16 + x + w - 1),
-    code: `spr(${first}, x, y, ${w}, ${h})`,
+    code: sprCall(first, w, h),
     properties: [text(format(strings.position, x * 8, y * 8)), text(format(strings.pixelSize, w * 8, h * 8)), text(format(strings.size, w, h))],
     relations: [cells === 0 ? text(strings.notOnMap) : link(format(cells === 1 ? strings.mapCellsOne : strings.mapCellsMany, cells), { tab: 'map', highlight: { x, y, w, h } })],
   };
@@ -225,7 +230,7 @@ export function describeCells(selection: Rect | undefined, highlight: Rect | nul
   return {
     kind: 'item',
     title: format(strings.cells, x, y, x + w - 1, y + h - 1),
-    code: `map(${x}, ${y}, x, y, ${w}, ${h})`,
+    code: mapCall(selection),
     properties: [text(format(strings.cellsSize, w, h))],
     relations: sprites.length === 0 ? [text(strings.allCellsEmpty)] : [{ kind: 'list', template, items: spriteItems(sprites, input.shared) }],
   };
