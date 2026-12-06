@@ -6,7 +6,7 @@ import {
   ARROW_STEPS, clampCell, cornersRect, growSelection, moveSelection, rectCorners, rectHolds, selectionCorners, spriteBound, spriteSelectable,
 } from '../view/viewState';
 import { zoomPercent } from '../view/zoom';
-import { clamp, element, px } from './dom';
+import { clamp, element, MAC, px } from './dom';
 import { DIM, GRID, PixelImage, ringWidth, scrollBoxIntoView, selectionRing, themeColour } from './draw';
 import { PixelScroller } from './pixelScroller';
 import { artTools, ArtTools } from './tools';
@@ -279,8 +279,10 @@ export class SpriteTab {
   }
 
   // A press selects the sprite under it, and a drag from there selects a block. Shift+click selects the block from where
-  // the selection started.
+  // the selection started. On macOS a press of the main button with Ctrl held is the secondary click, which starts
+  // nothing here: the menu event that follows it opens the menu, as a right-click does.
   private press(event: PointerEvent): void {
+    if (MAC && event.ctrlKey && event.button === 0) return;
     const cell = this.cellAt(event.clientX, event.clientY);
     const inside = cell.x >= 0 && cell.x < 16 && cell.y >= 0 && cell.y < 16;
     if (event.button !== 0 || !this.input || !inside || !spriteSelectable(cell.y * 16 + cell.x, this.input.shared)) return;

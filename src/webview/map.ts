@@ -4,7 +4,7 @@ import { mapTile } from '../cart/memory';
 import { format } from '../view/describe';
 import { ARROW_STEPS, clampCell, cornersRect, growSelection, moveSelection, rectCorners, rectHolds, selectionCorners, spriteCell } from '../view/viewState';
 import { MAP_LEVELS, mapFitLevel, nearestLevel, zoomPercent } from '../view/zoom';
-import { clamp, element, px } from './dom';
+import { clamp, element, MAC, px } from './dom';
 import { devicePixels, ringWidth, scrollBoxIntoView, ScrollSaver, scrollToOffset, themeColour } from './draw';
 import {
   cellsInView, dimCells, drawCells, drawGrid, drawHover, drawRulers, drawSelection, highlightCells, mapImage, RulerStyle,
@@ -352,9 +352,11 @@ export class MapTab {
     };
   }
 
-  // A left press selects, and a press of the middle button, or of the left one with Space held, pans.
+  // A left press selects, and a press of the middle button, or of the left one with Space held, pans. On macOS a press
+  // of the main button with Ctrl held is the secondary click, which starts nothing here: the menu event that follows it
+  // opens the menu, as a right-click does.
   private press(event: PointerEvent): void {
-    if (!this.input || this.drag) return;
+    if (!this.input || this.drag || (MAC && event.ctrlKey && event.button === 0)) return;
     const viewport = this.viewport;
     if (event.button === 1 || (event.button === 0 && this.spaceHeld)) {
       viewport.setPointerCapture(event.pointerId);
