@@ -134,7 +134,7 @@ export class SoundTools implements vscode.Disposable {
   private readonly key: string;
   private queue: Promise<unknown> = Promise.resolve();
   // The last edit, with the id and the tab of its result.
-  private last: { id: number; tab: 'sfx' | 'music'; edit: AppliedEdit } | undefined;
+  private last: { id: number; tab: EditTab; edit: AppliedEdit } | undefined;
   // The last paste refused for want of room for an instrument, whose result offers the fix (design 2.7).
   private refused: { id: number; clip: SoundClip; tab: 'sfx' | 'music'; at?: SoundTarget } | undefined;
   // The places of each result that the view can still show, the last of each tab, by id.
@@ -235,7 +235,7 @@ export class SoundTools implements vscode.Disposable {
   }
 
   // tab: where the failure of the operation shows, and action: what it was, a copy or a change of the cart.
-  private queued(run: () => Promise<void>, tab?: 'sfx' | 'music', action: 'copy' | 'change' = 'change'): Promise<void> {
+  private queued(run: () => Promise<void>, tab?: EditTab, action: 'copy' | 'change' = 'change'): Promise<void> {
     const done = this.queue.then(run).then(undefined, error => {
       this.report(error);
       if (tab !== undefined && !this.disposed) this.refuse(tab, action, { kind: 'unexpected' });
@@ -263,7 +263,7 @@ export class SoundTools implements vscode.Disposable {
     this.post({ type: 'result', result });
   }
 
-  private refuse(tab: 'sfx' | 'music', action: Action, refusal: Refusal): { id: number; refusal: Refusal } {
+  private refuse(tab: EditTab, action: Action, refusal: Refusal): { id: number; refusal: Refusal } {
     const id = nextId();
     this.show(wordResult(id, { kind: 'refused', tab, action, refusal }, resultStrings()));
     return { id, refusal };
@@ -372,9 +372,8 @@ export class SoundTools implements vscode.Disposable {
         }
         // As for a file that cannot be written; the result says so, and Undo keeps the edit before.
         if (applied === undefined) return this.refuse(tab, 'change', { kind: 'notApplied' });
-        // Undo's result shows where this one does, as a song pasted on the SFX tab shows on Music. The sound tools word
-        // results of the sound tabs only.
-        this.last = { id, tab: result.tab as 'sfx' | 'music', edit: applied };
+        // Undo's result shows where this one does, as a song pasted on the SFX tab shows on Music.
+        this.last = { id, tab: result.tab, edit: applied };
         changed = applied.inverse.slice(write.edits.length).map(({ uri, range }) => ({ uri, range }));
         this.deps.notice.afterWrite();
       }

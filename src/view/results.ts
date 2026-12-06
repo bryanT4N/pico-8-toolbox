@@ -10,7 +10,7 @@ import type { Action, Refusal } from '../sound/refusal';
 import { ascending, span } from '../sound/slots';
 import { format, list, listItems, ranges, runText, songsTarget, text } from './describe';
 import type { InfoPart, InfoTarget, ListItem } from './describe';
-import type { OperationResult, SoundTarget } from './protocol';
+import type { EditTab, OperationResult, SoundTarget } from './protocol';
 import type { resultStrings } from './strings';
 
 export type ResultStrings = ReturnType<typeof resultStrings>;
@@ -38,8 +38,8 @@ export type Outcome =
   | { kind: 'movedSong' | 'swappedSongs'; songs: number[]; arranged: Arranged; code: CodeNote }
   | { kind: 'cleared'; sfx: number[]; selected: number[]; code: CodeNote }
   | { kind: 'deletedSong'; song: number; cleared: number[]; silenced: Call[]; code: CodeNote }
-  | { kind: 'undone'; tab: 'sfx' | 'music' }
-  | { kind: 'refused'; tab: 'sfx' | 'music'; action: Action; refusal: Refusal };
+  | { kind: 'undone'; tab: EditTab }
+  | { kind: 'refused'; tab: EditTab; action: Action; refusal: Refusal };
 
 export interface Affected { songs: number[]; sfx: number[]; calls: number }
 
@@ -373,7 +373,7 @@ function songTarget(memory: Uint8Array, first: number): SoundTarget {
 // The three lines of the info bar after an operation (design 7.6, Call 25). Every operation that is done can be undone
 // but a copy, which changes nothing, and an Undo; the selection follows what an operation placed or moved (Call 27).
 export function wordResult(id: number, outcome: Outcome, strings: ResultStrings): OperationResult {
-  const done = (tab: 'sfx' | 'music', words: Words, select: SoundTarget | null | undefined, undo = true): OperationResult =>
+  const done = (tab: EditTab, words: Words, select: SoundTarget | null | undefined, undo = true): OperationResult =>
     ({ id, tab, outcome: 'done', ...words, undo, ...(select === undefined ? {} : { select }) });
   switch (outcome.kind) {
     case 'copied':
