@@ -182,7 +182,7 @@ function open(deps: CartViewDeps, uri: StubUri, text: string, options: ViewOptio
     : { uri: uri as unknown as vscode.Uri, format, load, onDidChange: changed.event };
   showCartView(panel as unknown as vscode.WebviewPanel, source, deps);
   receive.fire({ type: 'ready' });
-  const tools = () => deps.panels.tools(uri.toString()) ?? assert.fail('no sound tools for ' + uri.path);
+  const tools = () => deps.panels.tools(uri.toString()) ?? assert.fail('no tools for ' + uri.path);
   // Runs one message of the sound tools to its end.
   const act = (message: Sent) => tools().handle(('version' in message || !WRITING.has(message.type) ? message : { ...message, version: document.version }) as ViewMessage);
   const activate = () => { panel.active = true; viewState.fire(); };
@@ -207,7 +207,7 @@ function soundRowLines(text: string): Set<number> {
 describe('the sound tools in the host', () => {
   afterEach(resetHost);
   // An operation that fails unexpectedly is logged and changes nothing, so every test that sees nothing happen must also
-  // see nothing logged; the one test that makes an operation fail empties the log itself.
+  // see nothing logged; each test that makes an operation fail empties the log itself.
   beforeEach(() => { logged = []; });
   afterEach(() => { assert.deepStrictEqual(logged.map(args => args.map(String).join(' ')), []); });
 
@@ -949,6 +949,31 @@ describe('the sound tools in the host', () => {
     assert.deepStrictEqual([lines(refused), refused.outcome, refused.tab], [['Can\'t change the cart: an unexpected error occurred', '', ''], 'refused', 'sfx']);
     assert.deepStrictEqual([logged.map(args => args.map(String)), host.workspaceEdits.length, b.document.getText()],
       [[['A sound operation failed:', 'Error: no dialog']], 0, text]);
+    logged = [];
+  });
+
+  it('says that an Undo failed unexpectedly, on the tab of its edit', async () => {
+    const { deps } = world();
+    await copySong(deps);
+    const b = open(deps, B, GUARDED);
+    await flush();
+    await b.act({ type: 'paste', tab: 'music', replace: false });
+    const pasted = lastResult(b.posted)!;
+    assert.deepStrictEqual([pasted.summary, pasted.tab, pasted.undo], ['Pasted the song', 'music', true]);
+    // The edit of the Undo fails, once the Undo has its turn.
+    const text = b.document.getText();
+    const workspace = vscode.workspace as { applyEdit: typeof vscode.workspace.applyEdit };
+    const applyEdit = workspace.applyEdit;
+    workspace.applyEdit = async () => { throw new Error('edit failed'); };
+    try {
+      await b.act({ type: 'undo', id: pasted.id });
+    } finally {
+      workspace.applyEdit = applyEdit;
+    }
+    const refused = lastResult(b.posted)!;
+    assert.deepStrictEqual([lines(refused), refused.outcome, refused.tab], [['Can\'t change the cart: an unexpected error occurred', '', ''], 'refused', 'music']);
+    assert.deepStrictEqual([logged.map(args => args.map(String)), host.workspaceEdits.length, b.document.getText()],
+      [[['A sound operation failed:', 'Error: edit failed']], 1, text]);
     logged = [];
   });
 

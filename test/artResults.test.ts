@@ -8,7 +8,7 @@ import type { ArtDone, ArtStop } from '../src/art/stops';
 import type { Rect } from '../src/art/target';
 import type { SharedRegion } from '../src/cart/cart';
 import { blankMemory } from '../src/cart/memory';
-import type { Action } from '../src/sound/refusal';
+import type { Action } from '../src/cart/refusal';
 import { wordArtResult } from '../src/view/artResults';
 import type { ArtWords } from '../src/view/artResults';
 import { partText } from '../src/view/describe';
