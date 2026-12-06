@@ -6,7 +6,8 @@ import { CartHoverProvider, HOVER_SELECTOR } from './hover/hoverProvider';
 import { Pico8Actions } from './pico8/actions';
 import { Player } from './pico8/player';
 import { CartClipboard } from './view/cartClipboard';
-import { CartViewDeps } from './view/cartView';
+import { CartViewDeps, refreshOnSettings } from './view/cartView';
+import { MapFollowsStore } from './view/mapFollows';
 import { CartPanels } from './view/panels';
 import { CART_IMAGE_VIEW, CART_VIEW, CartImageEditorProvider, CartTextEditorProvider } from './view/providers';
 import { RecentCarts } from './view/recent';
@@ -20,6 +21,7 @@ let player: Player | undefined;
 export function activate(context: vscode.ExtensionContext): void {
   const panels = new CartPanels();
   const shared = new SharedRegionStore(context.workspaceState);
+  const mapFollows = new MapFollowsStore(context.workspaceState);
   const recent = new RecentCarts();
   const actions = new Pico8Actions();
   const clipboard = new CartClipboard();
@@ -34,13 +36,14 @@ export function activate(context: vscode.ExtensionContext): void {
     // names neither (Call 6).
     onVisible: reason => log.warn(`PICO-8 could not be started on a hidden desktop, so it is started directly: ${reason}`),
   });
-  const deps: CartViewDeps = { extensionUri: context.extensionUri, panels, shared, recent, actions, clipboard, notice, player, log };
+  const deps: CartViewDeps = { extensionUri: context.extensionUri, panels, shared, mapFollows, recent, actions, clipboard, notice, player, log };
   context.subscriptions.push(
     log,
     panels,
     shared,
+    mapFollows,
     clipboard,
-    shared.onDidChange(uri => panels.refresh(uri.toString())),
+    refreshOnSettings(deps),
     vscode.window.registerCustomEditorProvider(CART_VIEW, new CartTextEditorProvider(deps)),
     vscode.window.registerCustomEditorProvider(CART_IMAGE_VIEW, new CartImageEditorProvider(deps), { supportsMultipleEditorsPerDocument: true }),
     vscode.commands.registerCommand('pico-8-toolbox.openCartView', (uri?: vscode.Uri) => openCartView(uri, recent)),

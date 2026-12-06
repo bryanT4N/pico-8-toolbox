@@ -9,6 +9,7 @@ import { Pico8Actions } from '../src/pico8/actions';
 import type { PlayerFailure } from '../src/pico8/player';
 import { CartClipboard } from '../src/view/cartClipboard';
 import { CartSource, CartViewDeps, LoadedCart, showCartView } from '../src/view/cartView';
+import { MapFollowsStore } from '../src/view/mapFollows';
 import { CartPanels } from '../src/view/panels';
 import type { HostMessage, Playback, SoundTarget, ViewMessage } from '../src/view/protocol';
 import { loadP8 } from '../src/view/providers';
@@ -65,6 +66,7 @@ function world() {
     extensionUri: stubUri('/extension') as unknown as vscode.Uri,
     panels: new CartPanels(),
     shared: new SharedRegionStore(memento().state),
+    mapFollows: new MapFollowsStore(memento().state),
     recent: new RecentCarts(),
     actions: new Pico8Actions({ isFile: file => file === PICO8 }),
     clipboard: new CartClipboard(),

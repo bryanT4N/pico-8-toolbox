@@ -11,7 +11,8 @@ import type { Call, CallName, CartCode, Incomplete } from '../src/code/ls';
 import { exportCommand, showCodeCommand } from '../src/commands/cartCommands';
 import type { ExportFormat } from '../src/pico8/export';
 import { CartClipboard } from '../src/view/cartClipboard';
-import { CartSource, CartViewDeps, LoadedCart, showCartView } from '../src/view/cartView';
+import { CartSource, CartViewDeps, LoadedCart, refreshOnSettings, showCartView } from '../src/view/cartView';
+import { MapFollowsStore } from '../src/view/mapFollows';
 import { CartPanels } from '../src/view/panels';
 import { HostMessage, RevealTarget, ViewMessage } from '../src/view/protocol';
 import { loadCart, loadP8 } from '../src/view/providers';
@@ -23,6 +24,7 @@ import { basicCart, cartText, codeOf, delay, FakePlayer, fixture, lsApi } from '
 const uri = stubUri('/carts/basic.p8') as unknown as vscode.Uri;
 const imageUri = stubUri('/carts/basic.p8.png') as unknown as vscode.Uri;
 const KEY = 'pico-8-toolbox.sharedRegion:' + uri.toString();
+const FOLLOWS_KEY = 'pico-8-toolbox.mapFollows:' + uri.toString();
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const cartLoad = async () => ({ kind: 'cart' as const, cart: basicCart() });
 const noActions: CartViewDeps['actions'] = { run: async () => undefined, locate: async () => undefined };
@@ -30,8 +32,12 @@ const noActions: CartViewDeps['actions'] = { run: async () => undefined, locate:
 const noLog: CartViewDeps['log'] = { error: (...args: unknown[]) => assert.fail(`logged: ${args.map(String).join(' ')}`) };
 
 // Opens a cart view on a panel that records what the host posts and how often it is revealed, and sends ready from the
-// webview unless told not to. The view is of basic.p8, or of basic.p8.png when the format says so.
-interface OpenOptions { panels?: CartPanels; visible?: boolean; ready?: boolean; actions?: CartViewDeps['actions']; format?: CartSource['format'] }
+// webview unless told not to. The view is of basic.p8, or of basic.p8.png when the format says so. Its settings are kept
+// by new stores on state, or by the stores given, which views share as the views of one window do.
+interface OpenOptions {
+  panels?: CartPanels; shared?: SharedRegionStore; mapFollows?: MapFollowsStore; visible?: boolean; ready?: boolean; actions?: CartViewDeps['actions'];
+  format?: CartSource['format'];
+}
 function open(load: CartSource['load'], state: vscode.Memento, options: OpenOptions = {}) {
   const receive = new EventEmitter<ViewMessage>();
   const viewState = new EventEmitter<void>();
@@ -57,7 +63,8 @@ function open(load: CartSource['load'], state: vscode.Memento, options: OpenOpti
   const deps: CartViewDeps = {
     extensionUri: stubUri('/extension') as unknown as vscode.Uri,
     panels: options.panels ?? new CartPanels(),
-    shared: new SharedRegionStore(state),
+    shared: options.shared ?? new SharedRegionStore(state),
+    mapFollows: options.mapFollows ?? new MapFollowsStore(state),
     recent: new RecentCarts(),
     actions: options.actions ?? noActions,
     clipboard: new CartClipboard(),
@@ -187,6 +194,44 @@ describe('cart view host', () => {
     receive.fire({ type: 'setShared', shared: 'map' });
     await flush();
     assert.deepEqual(views(posted).map(m => m.type === 'show' ? m.data.shared : m.type), ['undecided', 'undecided']);
+  });
+  it('sends the cart\'s switch with its data, on until off is stored', async () => {
+    const opened = [{}, { [FOLLOWS_KEY]: 'no' }, { [FOLLOWS_KEY]: 0 }, { [FOLLOWS_KEY]: true }, { [FOLLOWS_KEY]: false }]
+      .map(values => open(cartLoad, memento(values).state));
+    await flush();
+    assert.deepEqual(opened.map(({ posted }) => views(posted).map(m => (m.type === 'show' ? m.data.mapFollows : m.type))),
+      [[true], [true], [true], [true], [false]]);
+  });
+  it('stores the switch that a view sets', async () => {
+    const { stored, state } = memento();
+    const { receive } = open(cartLoad, state);
+    for (const on of ['false', 0, null, undefined]) receive.fire({ type: 'setMapFollows', on } as unknown as ViewMessage);
+    await flush();
+    assert.deepEqual([...stored], []);
+    receive.fire({ type: 'setMapFollows', on: false });
+    await flush();
+    assert.deepEqual([...stored], [[FOLLOWS_KEY, false]]);
+    const failing = open(cartLoad, memento({}, { failUpdate: true }).state);
+    await flush();
+    failing.receive.fire({ type: 'setMapFollows', on: false });
+    await flush();
+    assert.deepEqual(views(failing.posted).map(m => (m.type === 'show' ? m.data.mapFollows : m.type)), [true, true]);
+  });
+  it('shows a setting that one view changes in every view of the cart', async () => {
+    const { state } = memento();
+    const settings = { panels: new CartPanels(), shared: new SharedRegionStore(state), mapFollows: new MapFollowsStore(state) };
+    refreshOnSettings(settings);
+    const both = [open(cartLoad, state, settings), open(cartLoad, state, settings)];
+    await flush();
+    const shows = () => both.map(({ posted }) => views(posted).map(m => (m.type === 'show' ? [m.data.mapFollows, m.data.shared] : [m.type])));
+    both.forEach(({ posted }) => { posted.length = 0; });
+    both[0].receive.fire({ type: 'setMapFollows', on: false });
+    await flush();
+    assert.deepEqual(shows(), [[[false, 'undecided']], [[false, 'undecided']]]);
+    both.forEach(({ posted }) => { posted.length = 0; });
+    both[1].receive.fire({ type: 'setShared', shared: 'map' });
+    await flush();
+    assert.deepEqual(shows(), [[[false, 'map']], [[false, 'map']]]);
   });
 });
 

@@ -1,4 +1,4 @@
-import type { ArtTarget } from '../art/target';
+import type { ArtTarget, Rect } from '../art/target';
 import type { CodeRegion, SharedRegion } from '../cart/cart';
 import type { CartAnalysis } from '../analysis/usage';
 import type { MusicSelection, SoundTarget } from '../sound/target';
@@ -91,7 +91,8 @@ export type LabelData = { kind: 'indexes'; data: string } | { kind: 'image'; dat
 export type Notice = { text: string; line: number };
 
 // memory and the indexes of a label are base64. shared is the region that the view draws: the setting, or while the
-// setting is Not set, the region that the code shows, if any.
+// setting is Not set, the region that the code shows, if any. mapFollows is the cart's switch Update the Map When
+// Sprites Move, which the view shows as the host sends it and never keeps (move Call 6).
 export interface ViewData {
   fileName: string;
   format: 'p8' | 'p8png';
@@ -101,6 +102,7 @@ export interface ViewData {
   shared: SharedRegion;
   sharedSetting: SharedRegion;
   sharedFromCode?: CodeRegion;
+  mapFollows: boolean;
   analysis: CartAnalysis;
 }
 
@@ -325,6 +327,7 @@ export type HostMessage =
 export type ViewMessage =
   | { type: 'ready' }
   | { type: 'setShared'; shared: SharedRegion }
+  | { type: 'setMapFollows'; on: boolean }
   | { type: 'copy'; text: string }
   | { type: 'run' }
   | { type: 'goToLine'; line: number }
@@ -332,9 +335,11 @@ export type ViewMessage =
   | { type: 'copySound'; target: SoundTarget }
   | { type: 'paste'; tab: EditTab; at?: SoundTarget | ArtTarget; replace: boolean; version: number }
   | { type: 'copyToCart'; target: SoundTarget | ArtTarget }
-  // The operations of the Sprites and Map tabs: a copy of a rectangle of sprites or of cells, and its clearing.
+  // The operations of the Sprites and Map tabs: a copy of a rectangle of sprites or of cells, its clearing, and the move
+  // of a rectangle of sprites whose top left sprite becomes sprite to.
   | { type: 'copyArt'; target: ArtTarget }
   | { type: 'clearArt'; target: ArtTarget; version: number }
+  | { type: 'moveSprites'; rect: Rect; to: number; version: number }
   | { type: 'moveSfx'; sfx: number[]; to: number; version: number }
   | { type: 'moveSong'; song: number; to: number; version: number }
   | { type: 'swapSong'; song: number; with: 'earlier' | 'later'; version: number }

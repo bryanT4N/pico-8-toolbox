@@ -6,8 +6,9 @@ import type { SectionName } from '../src/cart/cart';
 import { readP8 } from '../src/cart/p8';
 import type { Call, CallName, CartCode, Incomplete } from '../src/code/ls';
 import { CartClipboard } from '../src/view/cartClipboard';
-import { CartSource, CartViewDeps, showCartView } from '../src/view/cartView';
+import { CartSource, CartViewDeps, refreshOnSettings, showCartView } from '../src/view/cartView';
 import { partText } from '../src/view/describe';
+import { MapFollowsStore } from '../src/view/mapFollows';
 import { CartPanels } from '../src/view/panels';
 import type { HostMessage, OperationResult, ViewMessage } from '../src/view/protocol';
 import { loadP8 } from '../src/view/providers';
@@ -106,13 +107,15 @@ export function hostHooks(): void {
   afterEach(() => { assert.deepStrictEqual(logged.map(args => args.map(String).join(' ')), []); });
 }
 
-// The views of one window, which share the panels, the clipboard and the reload notice.
+// The views of one window, which share the panels, the clipboard, the reload notice and the settings of the carts. As in
+// the extension, a change of a cart's setting shows every view of the cart again.
 export function world() {
   const { stored, state } = memento();
   const deps: CartViewDeps = {
     extensionUri: stubUri('/extension') as unknown as vscode.Uri,
     panels: new CartPanels(),
     shared: new SharedRegionStore(memento().state),
+    mapFollows: new MapFollowsStore(memento().state),
     recent: new RecentCarts(),
     actions: { run: async () => undefined, locate: async () => undefined },
     clipboard: new CartClipboard(),
@@ -120,6 +123,7 @@ export function world() {
     player: new FakePlayer(),
     log: { error: (...args: unknown[]) => { logged.push(args); } },
   };
+  refreshOnSettings(deps);
   return { deps, stored, state };
 }
 

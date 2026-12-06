@@ -10,6 +10,7 @@ import type { AuditionPlayer } from './audition';
 import type { CartClipboard } from './cartClipboard';
 import { CartTools } from './cartTools';
 import { cartViewHtml } from './html';
+import type { MapFollowsStore } from './mapFollows';
 import { CartPanels } from './panels';
 import { HostMessage, ViewMessage, WebviewStrings } from './protocol';
 import { RecentCarts } from './recent';
@@ -53,6 +54,7 @@ export interface CartViewDeps {
   extensionUri: vscode.Uri;
   panels: CartPanels;
   shared: SharedRegionStore;
+  mapFollows: MapFollowsStore;
   recent: RecentCarts;
   actions: Pick<Pico8Actions, 'run' | 'locate'>;
   clipboard: CartClipboard;
@@ -60,6 +62,13 @@ export interface CartViewDeps {
   player: AuditionPlayer;
   // The PICO-8 Toolbox channel of the Output panel, where a failure that no operation expects is written.
   log: Pick<vscode.LogOutputChannel, 'error'>;
+}
+
+// Every view of a cart shows a change of one of the cart's settings, whichever view or button made it (move Call 17).
+export function refreshOnSettings({ panels, shared, mapFollows }: Pick<CartViewDeps, 'panels' | 'shared' | 'mapFollows'>): vscode.Disposable {
+  const refresh = (uri: vscode.Uri) => panels.refresh(uri.toString());
+  const subscriptions = [shared.onDidChange(refresh), mapFollows.onDidChange(refresh)];
+  return new vscode.Disposable(() => subscriptions.forEach(s => s.dispose()));
 }
 
 // Shows the text of a .p8 in the group that has it open, else beside, with the selection in the middle of the view. A
@@ -120,6 +129,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
       cart: loaded.cart,
       shared: deps.shared.get(source.uri),
       fromCode,
+      mapFollows: deps.mapFollows.get(source.uri),
       png: loaded.png,
       notice: unreadableNotice,
     });
@@ -213,6 +223,11 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
           if (!isSharedRegion(message.shared)) break;
           // The options of the shared memory already show the new value, so a failed store sends back the stored one.
           void deps.shared.set(source.uri, message.shared).then(undefined, () => send());
+          break;
+        case 'setMapFollows':
+          if (typeof message.on !== 'boolean') break;
+          // The view shows the switch as the host sends it (move Call 6), so a failed store sends the stored one again.
+          void deps.mapFollows.set(source.uri, message.on).then(undefined, () => send());
           break;
         case 'copy':
           if (typeof message.text === 'string' && message.text.length <= MAX_COPY) void vscode.env.clipboard.writeText(message.text);
