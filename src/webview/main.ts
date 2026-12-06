@@ -367,8 +367,9 @@ function altArrow(event: KeyboardEvent, tab: 'sprites' | 'sfx' | 'music'): boole
 }
 
 // Alt with an arrow is taken on Sprites, SFX and Music whenever something is selected there: also where its step does
-// nothing, on a .p8.png and while a menu is open, so that the same key never moves in one press and leaves the cart
-// view in the next (move Call 10).
+// nothing, on a .p8.png and while the menu of the tab is open, so that the same key never moves in one press and leaves
+// the cart view in the next (move Call 10). The options of the shared memory and the menu of +N take every arrow
+// themselves, with Alt or without, before it comes here (PopupMenu of menu.ts).
 function takesAltArrow(event: KeyboardEvent): boolean {
   const tab = artTab() === 'sprites' ? 'sprites' : soundTab();
   if (tab === undefined || !altArrow(event, tab)) return false;
