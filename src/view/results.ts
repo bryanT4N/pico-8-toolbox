@@ -95,7 +95,8 @@ export function placesInCode(id: number, count: number, strings: ResultStrings, 
   return count > 0 ? [{ kind: 'code', text: format(template, placesCount(count, strings)), id }] : [];
 }
 
-const editCount = (code: CodeNote) => (code.kind === 'checked' ? code.edits.length : 0);
+// The literals that an operation rewrote in code, which its places in code count.
+export const editCount = (code: CodeNote) => (code.kind === 'checked' ? code.edits.length : 0);
 
 // The words for count patterns, with their numbers at {0}, as any list of patterns in a result or in a dialog names them.
 export const patternsTemplate = (count: number, strings: ResultStrings) => (count === 1 ? strings.pattern : strings.patterns);

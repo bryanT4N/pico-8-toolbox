@@ -327,8 +327,20 @@ export function resultStrings() {
     clearedSprites: vscode.l10n.t('Cleared {0} sprites'),
     clearedMap: vscode.l10n.t('Cleared the map region'),
     clearedCells: vscode.l10n.t('{0} × {1} cells, {2} of them had content'),
-    // Why a copy, a paste, a replace or a clear of sprites or map cells was refused, and the buttons that answer it. A
-    // reason that a replace can give as well comes without its "Can't paste:", which the result puts before it.
+    // A move of sprites inside a cart, with the map cells and the mset calls that it left while the map does not follow
+    // and the link to the calls that draw only part of what moved.
+    movedSprite: vscode.l10n.t('Moved sprite {0} to {1}'),
+    movedSprites: vscode.l10n.t('Moved {0} sprites to sprite {1}'),
+    swappedSprite: vscode.l10n.t('Swapped sprites {0} and {1}'),
+    swappedSprites: vscode.l10n.t('Swapped the {2} sprites at {0} and at {1}'),
+    mapCellNotUpdated: vscode.l10n.t('{0} map cell not updated'),
+    mapCellsNotUpdated: vscode.l10n.t('{0} map cells not updated'),
+    msetNotUpdatedOne: vscode.l10n.t('{0} mset call not updated'),
+    msetNotUpdated: vscode.l10n.t('{0} mset calls not updated'),
+    partlyMovedOne: vscode.l10n.t('{0} call draws only part of what moved'),
+    partlyMoved: vscode.l10n.t('{0} calls draw only part of what moved'),
+    // Why a copy, a paste, a replace, a clear or a move of sprites or map cells was refused, and the buttons that answer
+    // it. A reason that a replace can give as well comes without its "Can't paste:", which the result puts before it.
     emptySprites: vscode.l10n.t('the selected sprites are empty'),
     emptyCells: vscode.l10n.t('the selected cells are empty'),
     cellsNameMapRows: vscode.l10n.t('the cells name sprites 128–255, which this cart uses as map rows'),
@@ -367,10 +379,13 @@ export function resultStrings() {
     useMapReplace: vscode.l10n.t('Use as Map and Replace'),
     useSpritesClear: vscode.l10n.t('Use as Sprites and Clear'),
     useMapClear: vscode.l10n.t('Use as Map and Clear'),
+    useSpritesMove: vscode.l10n.t('Use as Sprites and Move'),
+    useMapMove: vscode.l10n.t('Use as Map and Move'),
     replaceNeedsSprites: vscode.l10n.t('To replace sprites, select the place on the Sprites tab first'),
     replaceNeedsCells: vscode.l10n.t('To replace map cells, select the place on the Map tab first'),
     pastSheet: vscode.l10n.t('{1} × {2} sprites from sprite {0} reach past the sprite sheet'),
     sharedIsMap: vscode.l10n.t('this cart uses sprites 128–255 as map rows'),
+    spriteZeroStays: vscode.l10n.t('sprite 0 stands for an empty map cell'),
   };
 }
 

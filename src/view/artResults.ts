@@ -1,5 +1,6 @@
 import type { ArtClip, CopyRefusal } from '../art/clip';
 import type { Answers, ArtAction } from '../art/operate';
+import { topLeft } from '../art/sheet';
 import type { Use } from '../art/sheet';
 import type { ArtDone, ArtStop } from '../art/stops';
 import type { SharedRegion } from '../cart/cart';
@@ -8,17 +9,18 @@ import { mappingRuns } from '../sound/moves';
 import { format, mapCall, runText, sprCall, spriteItems, text } from './describe';
 import type { InfoPart } from './describe';
 import type { ArtTarget, EditTab, OperationResult } from './protocol';
-import { codeNotes, placesInCode, refusalSummary, tabOf } from './results';
+import { codeNotes, editCount, placesInCode, refusalSummary, tabOf } from './results';
 import type { CodeNote, ResultStrings, Words } from './results';
 import { spriteCell } from './viewState';
 
 // What an operation of the Sprites or Map tab did or why it did not, for wordArtResult. A copy; an operation done, with
-// the use that the button it answered set, the count of places in code that use a sprite it changed (Call 20) and what
-// it found in code; or a stop, or a copy refused, with the tab it was asked on and the answers that its buttons carry
-// (Call 15).
+// the use that the button it answered set, the count of the calls that its result's own list names, which use what a
+// replace or a clear changed (Call 20) or draw only part of what a move moved (move Call 8), for a move the count of the
+// mset calls that it left while the map does not follow, none where absent (move Call 6), and what it found in code; or
+// a stop, or a copy refused, with the tab it was asked on and the answers that its buttons carry (Call 15).
 export type ArtWords =
   | { kind: 'copied'; clip: ArtClip }
-  | { kind: 'done'; action: ArtAction; done: ArtDone; setUse?: Use; uses: number; code: CodeNote }
+  | { kind: 'done'; action: ArtAction; done: ArtDone; setUse?: Use; uses: number; msetLeft?: number; code: CodeNote }
   | { kind: 'stopped'; tab: EditTab; action: Action; stop: ArtStop | CopyRefusal; options: Answers[] };
 
 type Done = Extract<ArtWords, { kind: 'done' }>;
@@ -93,7 +95,7 @@ function affected(id: number, cells: number, uses: number, strings: ResultString
 // Line 1 has the call that draws what was placed or replaced, after its verb alone (design 2.6, 7.1); after one by one
 // there is no call. Line 3 ends with what was not checked in code, which every operation but a clear of a region read
 // (Call 19).
-function doneWords(id: number, { action, done, uses, code }: Done, shared: SharedRegion, strings: ResultStrings): Shown {
+function doneWords(id: number, { action, done, uses, msetLeft, code }: Done, shared: SharedRegion, strings: ResultStrings): Shown {
   const verb = action === 'replace' ? strings.replaced : strings.pasted;
   const notChecked = codeNotes(code, strings);
   switch (done.kind) {
@@ -139,7 +141,25 @@ function doneWords(id: number, { action, done, uses, code }: Done, shared: Share
       const { rect, cells } = done;
       return { tab: 'map', words: { summary: strings.clearedMap, changed: [text(format(strings.clearedCells, rect.w, rect.h, cells))], notes: [] }, select: { tab: 'map', rect }, undo: true };
     }
-    case 'spritesMoved': throw new Error('a move has no words yet');
+    // Line 1 has no call. Line 2 has the map cells that followed, or while the map does not follow the cells and then the
+    // mset calls that were left, and last the literals that changed, with no "affected:"; line 3 has the link to the
+    // calls that draw only part of what moved before the notes about code. The block is selected at its new place (move
+    // Call 12).
+    case 'spritesMoved': {
+      const { rect, to, swapped, cells, followed } = done;
+      const from = topLeft(rect), count = rect.w * rect.h, left = msetLeft ?? 0;
+      const summary = swapped
+        ? (count === 1 ? format(strings.swappedSprite, from, to) : format(strings.swappedSprites, from, to, count))
+        : count === 1 ? format(strings.movedSprite, from, to) : format(strings.movedSprites, count, to);
+      const cellsLeft = format(cells === 1 ? strings.mapCellNotUpdated : strings.mapCellsNotUpdated, cells);
+      const changed = [
+        ...(cells === 0 ? [] : [text(followed ? mapCellsCount(cells, strings) : cellsLeft)]),
+        ...(left === 0 ? [] : [text(format(left === 1 ? strings.msetNotUpdatedOne : strings.msetNotUpdated, left))]),
+        ...placesInCode(id, editCount(code), strings),
+      ];
+      const partly: InfoPart[] = uses === 0 ? [] : [{ kind: 'code', text: format(uses === 1 ? strings.partlyMovedOne : strings.partlyMoved, uses), id }];
+      return { tab: 'sprites', words: { summary, changed, notes: [...partly, ...notChecked] }, select: blockAt(to, rect.w, rect.h), undo: true };
+    }
   }
 }
 
@@ -163,6 +183,7 @@ function useButton(use: Use | undefined, action: Action, strings: ResultStrings)
     case 'paste': return use === 'sprites' ? strings.useSpritesPaste : strings.useMapPaste;
     case 'replace': return use === 'sprites' ? strings.useSpritesReplace : strings.useMapReplace;
     case 'clear': return use === 'sprites' ? strings.useSpritesClear : strings.useMapClear;
+    case 'move': return use === 'sprites' ? strings.useSpritesMove : strings.useMapMove;
     default: throw new Error(`no use is set to go on with ${action}`);
   }
 }
@@ -222,7 +243,7 @@ function stopWords(id: number, action: Action, stop: ArtStop | CopyRefusal, opti
     }
     case 'pastSheet': return only(why(format(strings.pastSheet, stop.at, stop.w, stop.h)));
     case 'sharedIsMap': return only(why(strings.sharedIsMap));
-    case 'spriteZero': throw new Error('a move has no words yet');
+    case 'spriteZero': return only(why(strings.spriteZeroStays));
     case 'replaceNeedsSprites': return only(strings.replaceNeedsSprites);
     case 'replaceNeedsCells': return only(strings.replaceNeedsCells);
     // Each option names the use that its button sets (design 2.8 item 4).

@@ -16,7 +16,7 @@ import type { InfoPart, InfoTarget } from '../src/view/describe';
 import type { EditTab, OperationResult } from '../src/view/protocol';
 import type { CodeNote, ResultStrings } from '../src/view/results';
 import { resultStrings } from '../src/view/strings';
-import { repoFile } from './helpers';
+import { range, repoFile } from './helpers';
 
 const en = resultStrings();
 const zh = translated(JSON.parse(fs.readFileSync(repoFile('l10n', 'bundle.l10n.zh-cn.json'), 'utf8')), resultStrings);
@@ -62,6 +62,26 @@ function replacedSprites(at: number, w: number, h: number, changed: Pick<Extract
 
 const done = (what: ArtDone, more: Partial<Extract<ArtWords, { kind: 'done' }>> = {}): ArtWords =>
   ({ kind: 'done', action: 'paste', done: what, uses: 0, code: CHECKED, ...more });
+
+type Moved = Extract<ArtDone, { kind: 'spritesMoved' }>;
+
+// A move of the block rect to sprite to, which is no swap and found no map cell unless more says.
+const moved = (rect: Rect, to: number, more: Partial<Pick<Moved, 'swapped' | 'cells' | 'followed'>> = {}): ArtDone =>
+  ({ kind: 'spritesMoved', memory: MEMORY, rect, to, swapped: false, cells: 0, followed: true, ...more });
+const move = (what: ArtDone, more: Partial<Extract<ArtWords, { kind: 'done' }>> = {}): ArtWords => done(what, { action: 'move', ...more });
+
+// Sprites 32, 33, 48 and 49, and sprite 5 alone.
+const BLOCK_32: Rect = { x: 0, y: 2, w: 2, h: 2 };
+const SPRITE_5: Rect = { x: 5, y: 0, w: 1, h: 1 };
+
+// The code was read in full, and the move rewrote two literals in it.
+const GAME = 'file:///carts/game.p8';
+const TWO_EDITS: CodeNote = {
+  kind: 'checked',
+  edits: [{ file: GAME, range: range(3, 4, 6), text: '36' }, { file: GAME, range: range(5, 5, 7), text: '37' }],
+  unnumbered: 0,
+  partial: false,
+};
 
 const stopped = (stop: ArtStop | CopyRefusal, more: { action?: Action; tab?: EditTab; options?: Answers[] } = {}): ArtWords =>
   ({ kind: 'stopped', tab: more.tab ?? 'sprites', action: more.action ?? 'paste', stop, options: more.options ?? [] });
@@ -228,6 +248,50 @@ describe('the words of the results of sprites and map', () => {
     assert.deepStrictEqual([map.tab, map.outcome, map.undo, map.select], ['map', 'done', true, { tab: 'map', rect: AT_16_0 }]);
   });
 
+  // Line 1 has no call, and line 2 has no "affected:" (move Call 12).
+  it('words a move', () => {
+    const r = says(move(moved(BLOCK_32, 36, { cells: 8 }), { code: TWO_EDITS }),
+      ['Moved 4 sprites to sprite 36', '8 map cells · 2 places in code', ''], ['已将 4 个精灵移至精灵 36', '地图中 8 格 · 代码中 2 处', '']);
+    // The block is selected at its new place.
+    assert.deepStrictEqual([r.tab, r.outcome, r.undo, r.call, r.select], ['sprites', 'done', true, undefined, { tab: 'sprites', rect: { x: 4, y: 2, w: 2, h: 2 } }]);
+    says(move(moved(SPRITE_5, 9)), ['Moved sprite 5 to 9', '', ''], ['已将精灵 5 移至 9', '', '']);
+    says(move(moved(BLOCK_32, 36, { cells: 1 })), ['Moved 4 sprites to sprite 36', '1 map cell', ''], ['已将 4 个精灵移至精灵 36', '地图中 1 格', '']);
+    // The two places are apart and the new one held sprites that are not empty (move Call 2).
+    says(move(moved(BLOCK_32, 40, { swapped: true, cells: 24 }), { code: { ...TWO_EDITS, unnumbered: 1 } }),
+      ['Swapped the 4 sprites at 32 and at 40', '24 map cells · 2 places in code', 'Not checked: 1 call with an argument that is not a number'],
+      ['已交换精灵 32 与 40 起的各 4 个精灵', '地图中 24 格 · 代码中 2 处', '未检查：1 处调用的参数不是字面量']);
+    says(move(moved(SPRITE_5, 9, { swapped: true })), ['Swapped sprites 5 and 9', '', ''], ['已交换精灵 5 与 9', '', '']);
+
+    // While the map does not follow, line 2 names the cells and then the mset calls that were left (move Call 6).
+    says(move(moved(BLOCK_32, 40, { swapped: true, cells: 24, followed: false }), { code: TWO_EDITS }),
+      ['Swapped the 4 sprites at 32 and at 40', '24 map cells not updated · 2 places in code', ''],
+      ['已交换精灵 32 与 40 起的各 4 个精灵', '地图中 24 格未更新 · 代码中 2 处', '']);
+    says(move(moved(BLOCK_32, 36, { cells: 1, followed: false })), ['Moved 4 sprites to sprite 36', '1 map cell not updated', ''],
+      ['已将 4 个精灵移至精灵 36', '地图中 1 格未更新', '']);
+    says(move(moved(BLOCK_32, 36, { followed: false })), ['Moved 4 sprites to sprite 36', '', ''], ['已将 4 个精灵移至精灵 36', '', '']);
+    says(move(moved(BLOCK_32, 40, { swapped: true, cells: 24, followed: false }), { msetLeft: 1, code: TWO_EDITS }),
+      ['Swapped the 4 sprites at 32 and at 40', '24 map cells not updated · 1 mset call not updated · 2 places in code', ''],
+      ['已交换精灵 32 与 40 起的各 4 个精灵', '地图中 24 格未更新 · 1 处 mset 调用未更新 · 代码中 2 处', '']);
+    says(move(moved(BLOCK_32, 36, { followed: false }), { msetLeft: 2, code: TWO_EDITS }),
+      ['Moved 4 sprites to sprite 36', '2 mset calls not updated · 2 places in code', ''], ['已将 4 个精灵移至精灵 36', '2 处 mset 调用未更新 · 代码中 2 处', '']);
+
+    // A use set by a button comes first.
+    says(move(moved(BLOCK_32, 36, { cells: 8 }), { setUse: 'map' }), ['Moved 4 sprites to sprite 36', 'shared memory set to Map · 8 map cells', ''],
+      ['已将 4 个精灵移至精灵 36', '共享内存已设为“地图” · 地图中 8 格', ''], 'map');
+  });
+
+  // The places in code of line 2 list the literals that changed, and the link of line 3 the calls that draw only part of
+  // what moved, which come before the notes about code (move Calls 8 and 12).
+  it('links the calls that draw only part of what moved', () => {
+    const r = says(move(moved(BLOCK_32, 36, { cells: 8 }), { uses: 2, code: { ...TWO_EDITS, unnumbered: 1 } }),
+      ['Moved 4 sprites to sprite 36', '8 map cells · 2 places in code', '2 calls draw only part of what moved · Not checked: 1 call with an argument that is not a number'],
+      ['已将 4 个精灵移至精灵 36', '地图中 8 格 · 代码中 2 处', '2 处调用绘制的范围只有一部分被移动 · 未检查：1 处调用的参数不是字面量']);
+    assert.deepStrictEqual([r.changed[1], r.notes[0]], [{ kind: 'code', text: '2 places in code', id: 7 }, { kind: 'code', text: '2 calls draw only part of what moved', id: 7 }]);
+    says(move(moved(BLOCK_32, 36, { cells: 8 }), { uses: 1, code: TWO_EDITS }),
+      ['Moved 4 sprites to sprite 36', '8 map cells · 2 places in code', '1 call draws only part of what moved'],
+      ['已将 4 个精灵移至精灵 36', '地图中 8 格 · 代码中 2 处', '1 处调用绘制的范围只有一部分被移动']);
+  });
+
   it('words each stop', () => {
     const alone = (line: string) => [line, '', ''];
     const rows: { words: ArtWords; en: string[]; zh: string[] }[] = [
@@ -387,6 +451,26 @@ describe('the words of the results of sprites and map', () => {
       { kind: 'fix', text: 'Use as Map and Paste', id: 7, option: 0 },
       { kind: 'fix', text: 'Use as Sprites and Paste', id: 7, option: 1 },
     ]);
+  });
+
+  it('words the stops of a move', () => {
+    const zero = says(stopped({ kind: 'spriteZero' }, { action: 'move' }),
+      ['Can\'t move: sprite 0 stands for an empty map cell', '', ''], ['无法移动：精灵 0 表示地图中的空单元格', '', '']);
+    assert.deepStrictEqual([zero.tab, zero.outcome, zero.undo, zero.notes], ['sprites', 'refused', false, []]);
+    says(stopped({ kind: 'sharedIsMap' }, { action: 'move' }),
+      ['Can\'t move: this cart uses sprites 128–255 as map rows', '', ''], ['无法移动：此卡带将精灵 128–255 用作地图', '', '']);
+    // The buttons set the use and go on with the move (move Call 5).
+    const differ = says(stopped({ kind: 'sharedNotSet', reason: 'differ', uses: ['sprites', 'map'] }, { action: 'move', options: [{ use: 'sprites' }, { use: 'map' }] }),
+      ['Can\'t move: the use of the shared memory is not set', 'the two uses give different results', 'Use as Sprites and Move · Use as Map and Move'],
+      ['无法移动：共享内存的用途未设置', '两种用途下的结果不同', '用作精灵并移动 · 用作地图并移动']);
+    assert.deepStrictEqual(differ.notes, [
+      { kind: 'fix', text: 'Use as Sprites and Move', id: 7, option: 0 },
+      { kind: 'fix', text: 'Use as Map and Move', id: 7, option: 1 },
+    ]);
+    const shared = says(stopped({ kind: 'sharedNotSet', reason: 'spritesShared', uses: ['sprites'] }, { action: 'move', options: [{ use: 'sprites' }] }),
+      ['Can\'t move: the use of the shared memory is not set', 'sprites 128–255 are in the shared memory', 'Use as Sprites and Move'],
+      ['无法移动：共享内存的用途未设置', '精灵 128–255 位于共享内存中', '用作精灵并移动']);
+    assert.deepStrictEqual(shared.notes, [{ kind: 'fix', text: 'Use as Sprites and Move', id: 7 }]);
   });
 
   it('links the cells and the largest free place', () => {
