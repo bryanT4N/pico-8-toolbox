@@ -399,5 +399,6 @@
   "To replace sprites, select the place on the Sprites tab first": "请先在“精灵”页选择要替换的位置",
   "To replace map cells, select the place on the Map tab first": "请先在“地图”页选择要替换的位置",
   "{1} × {2} sprites from sprite {0} reach past the sprite sheet": "自精灵 {0} 起的 {1} × {2} 个精灵超出精灵表",
-  "this cart uses sprites 128–255 as map rows": "此卡带将精灵 128–255 用作地图"
+  "this cart uses sprites 128–255 as map rows": "此卡带将精灵 128–255 用作地图",
+  "row {0} is in the shared memory": "第 {0} 行位于共享内存中"
 }

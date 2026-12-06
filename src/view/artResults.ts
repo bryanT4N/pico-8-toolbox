@@ -146,14 +146,16 @@ function sharedReason(stop: NotSet, strings: ResultStrings): string {
     case 'spritesShared': return strings.sharedSpritesIn;
     case 'rowsShared': {
       if (stop.rows === undefined) throw new Error('rowsShared names its rows');
-      return format(strings.sharedRowsIn, ...stop.rows);
+      const [first, last] = stop.rows;
+      return first === last ? format(strings.sharedRowIn, first) : format(strings.sharedRowsIn, first, last);
     }
     case 'differ': return strings.usesDiffer;
   }
 }
 
 // A button that sets the use goes on with the operation that stopped, and says so (design 2.8 item 4).
-function useButton(use: Use, action: Action, strings: ResultStrings): string {
+function useButton(use: Use | undefined, action: Action, strings: ResultStrings): string {
+  if (use === undefined) throw new Error('an option of sharedNotSet names its use');
   switch (action) {
     case 'paste': return use === 'sprites' ? strings.useSpritesPaste : strings.useMapPaste;
     case 'replace': return use === 'sprites' ? strings.useSpritesReplace : strings.useMapReplace;
@@ -163,12 +165,14 @@ function useButton(use: Use, action: Action, strings: ResultStrings): string {
 }
 
 // Line 1 says why, line 2 gives the numbers and the places involved, and line 3 holds a button for each way to go on
-// (design 2.8). Each button stands for the option in the same place of the stop's options, whose answers the host runs
-// the operation again with, and option names the button only where there are two (Call 15).
-function stopWords(id: number, action: Action, stop: ArtStop | CopyRefusal, shared: SharedRegion, strings: ResultStrings): Words {
+// (design 2.8). The buttons are the stop's options, one for each in their order, since the host runs the operation again
+// with the answers of the option clicked; the stop's kind says what its button adds, and option names a button only
+// where there are two (Call 15). A stop of a kind without a button has none.
+function stopWords(id: number, action: Action, stop: ArtStop | CopyRefusal, options: readonly Answers[], shared: SharedRegion, strings: ResultStrings): Words {
   const why = (reason: string) => refusalSummary(action, reason, strings);
   const only = (summary: string): Words => ({ summary, changed: [], notes: [] });
-  const button = (label: string): InfoPart => ({ kind: 'fix', text: label, id });
+  const buttons = (label: (answers: Answers) => string): InfoPart[] =>
+    options.map((answers, i) => ({ kind: 'fix', text: label(answers), id, ...(options.length > 1 ? { option: i } : {}) }));
   switch (stop.kind) {
     case 'pastMapEdge': {
       const { rect: { x, y, w, h }, edge, last } = stop;
@@ -183,12 +187,12 @@ function stopWords(id: number, action: Action, stop: ArtStop | CopyRefusal, shar
       return {
         summary: why(strings.cellsHaveContent),
         changed: [{ kind: 'list', template, items: [{ text: range, target: { tab: 'map', region: rect } }] }],
-        notes: [button(strings.replaceCells)],
+        notes: buttons(() => strings.replaceCells),
       };
     }
     // The sprite of the largest free place selects that place.
     case 'noPlace': {
-      const { w, h, free, largest, scatter } = stop;
+      const { w, h, free, largest } = stop;
       const place: InfoPart[] = largest === undefined ? [] : [{
         kind: 'list',
         template: format(strings.largestPlace, largest.w, largest.h, '{0}'),
@@ -197,15 +201,15 @@ function stopWords(id: number, action: Action, stop: ArtStop | CopyRefusal, shar
       return {
         summary: format(strings.noFreePlace, w, h),
         changed: [text(format(free === 1 ? strings.freeSprite : strings.freeSprites, free)), ...place],
-        notes: scatter ? [button(strings.placeOneByOne)] : [],
+        notes: buttons(() => strings.placeOneByOne),
       };
     }
     case 'noGroupPlace': {
-      const { need, free, scatter } = stop;
+      const { need, free } = stop;
       return {
         summary: why(strings.cannotKeepArrangement),
         changed: [text(format(need === 1 ? strings.spriteToPlace : strings.spritesToPlace, need, free))],
-        notes: scatter ? [button(strings.placeSpritesOneByOne)] : [],
+        notes: buttons(() => strings.placeSpritesOneByOne),
       };
     }
     case 'noFreeSprite': return only(strings.noFreeSprite);
@@ -217,15 +221,13 @@ function stopWords(id: number, action: Action, stop: ArtStop | CopyRefusal, shar
     case 'sharedIsMap': return only(why(strings.sharedIsMap));
     case 'replaceNeedsSprites': return only(strings.replaceNeedsSprites);
     case 'replaceNeedsCells': return only(strings.replaceNeedsCells);
-    // A use with nothing more to ask has a button; the stop offers none where neither has (design 2.8 item 4).
-    case 'sharedNotSet': {
-      const { uses } = stop;
+    // Each option names the use that its button sets (design 2.8 item 4).
+    case 'sharedNotSet':
       return {
         summary: why(strings.sharedNotSet),
         changed: [text(sharedReason(stop, strings))],
-        notes: uses.map((use, i): InfoPart => ({ ...button(useButton(use, action, strings)), ...(uses.length > 1 ? { option: i } : {}) })),
+        notes: buttons(answers => useButton(answers.use, action, strings)),
       };
-    }
     case 'emptySprites': return only(why(strings.emptySprites));
     case 'emptyCells': return only(why(strings.emptyCells));
     case 'cellsNameMapRows': return only(why(strings.cellsNameMapRows));
@@ -245,6 +247,6 @@ export function wordArtResult(id: number, words: ArtWords, shared: SharedRegion,
       return { id, tab, outcome: 'done', ...lines, changed: [...set, ...lines.changed], undo, select };
     }
     case 'stopped':
-      return { id, tab: words.tab, outcome: 'refused', ...stopWords(id, words.action, words.stop, shared, strings), undo: false };
+      return { id, tab: words.tab, outcome: 'refused', ...stopWords(id, words.action, words.stop, words.options, shared, strings), undo: false };
   }
 }

@@ -357,6 +357,7 @@ export function resultStrings() {
     sharedNotSet: vscode.l10n.t('the use of the shared memory is not set'),
     noRoomLow: vscode.l10n.t('no room in sprites 1–127; the sprites would go into sprites 128–255, in the shared memory'),
     sharedSpritesIn: vscode.l10n.t('sprites 128–255 are in the shared memory'),
+    sharedRowIn: vscode.l10n.t('row {0} is in the shared memory'),
     sharedRowsIn: vscode.l10n.t('rows {0}–{1} are in the shared memory'),
     usesDiffer: vscode.l10n.t('the two uses give different results'),
     useSpritesPaste: vscode.l10n.t('Use as Sprites and Paste'),

@@ -327,6 +327,11 @@ describe('the words of the results of sprites and map', () => {
         en: ['Can\'t paste: the use of the shared memory is not set', 'rows 32–35 are in the shared memory', 'Use as Map and Paste'],
         zh: ['无法粘贴：共享内存的用途未设置', '第 32–35 行位于共享内存中', '用作地图并粘贴'],
       },
+      {
+        words: stopped({ kind: 'sharedNotSet', reason: 'rowsShared', rows: [32, 32], uses: ['map'] }, { tab: 'map', options: [{ use: 'map' }] }),
+        en: ['Can\'t paste: the use of the shared memory is not set', 'row 32 is in the shared memory', 'Use as Map and Paste'],
+        zh: ['无法粘贴：共享内存的用途未设置', '第 32 行位于共享内存中', '用作地图并粘贴'],
+      },
       // The map use has a question of its own, so no use completes.
       {
         words: stopped({ kind: 'sharedNotSet', reason: 'rowsShared', rows: [40, 41], uses: [] }, { tab: 'map' }),
@@ -367,25 +372,47 @@ describe('the words of the results of sprites and map', () => {
     }
   });
 
-  it('links the cells and the largest free place, and gives each button its option only where there are two', () => {
+  it('links the cells and the largest free place', () => {
     const parts = (words: ArtWords) => wordArtResult(7, words, 'sprites', en);
     // The cells are one link, which selects them.
     const cellsStop = parts(stopped({ kind: 'cellsHaveContent', rect: AT_4_6, cells: 66 }, { tab: 'map', options: [{ replace: true }] }));
     assert.deepStrictEqual([cellsStop.changed.length, listPart(cellsStop.changed[0]).items], [1, [{ text: '4, 6 to 19, 21', target: { tab: 'map', region: AT_4_6 } }]]);
-    assert.deepStrictEqual(cellsStop.notes, [{ kind: 'fix', text: 'Replace These Cells', id: 7 }]);
     // The sprite of the largest free place selects that place.
     const noPlace = parts(stopped({ kind: 'noPlace', w: 2, h: 2, free: 16, largest: { w: 2, h: 1, at: 100 }, scatter: true }, { options: [{ scatter: true }] }));
     assert.deepStrictEqual(targets(noPlace.changed[1]), [{ tab: 'sprites', sprite: 100, w: 2, h: 1 }]);
-    assert.deepStrictEqual(noPlace.notes, [{ kind: 'fix', text: 'Place One by One', id: 7 }]);
-    const group = parts(stopped({ kind: 'noGroupPlace', need: 13, free: 16, scatter: true }, { tab: 'map', options: [{ scatter: true }] }));
-    assert.deepStrictEqual(group.notes, [{ kind: 'fix', text: 'Place the Sprites One by One', id: 7 }]);
-    const one = parts(stopped({ kind: 'sharedNotSet', reason: 'rowsShared', rows: [32, 35], uses: ['map'] }, { tab: 'map', options: [{ use: 'map' }] }));
-    assert.deepStrictEqual(one.notes, [{ kind: 'fix', text: 'Use as Map and Paste', id: 7 }]);
-    const two = parts(stopped({ kind: 'sharedNotSet', reason: 'differ', uses: ['sprites', 'map'] }, { options: [{ use: 'sprites' }, { use: 'map' }] }));
-    assert.deepStrictEqual(two.notes, [
+  });
+
+  // The options are what the host runs the operation again with when a button is clicked (Call 15), so the buttons are
+  // the options, whatever the stop says.
+  it('gives a stop one button for each of its options, with option only where there are two', () => {
+    const notes = (words: ArtWords) => wordArtResult(7, words, 'sprites', en).notes;
+    assert.deepStrictEqual(notes(stopped({ kind: 'cellsHaveContent', rect: AT_4_6, cells: 66 }, { tab: 'map', options: [{ replace: true }] })),
+      [{ kind: 'fix', text: 'Replace These Cells', id: 7 }]);
+    assert.deepStrictEqual(notes(stopped({ kind: 'noPlace', w: 2, h: 2, free: 16, scatter: true }, { options: [{ scatter: true }] })),
+      [{ kind: 'fix', text: 'Place One by One', id: 7 }]);
+    assert.deepStrictEqual(notes(stopped({ kind: 'noGroupPlace', need: 13, free: 16, scatter: true }, { tab: 'map', action: 'replace', options: [{ replace: true, scatter: true }] })),
+      [{ kind: 'fix', text: 'Place the Sprites One by One', id: 7 }]);
+    assert.deepStrictEqual(notes(stopped({ kind: 'sharedNotSet', reason: 'rowsShared', rows: [32, 35], uses: ['map'] }, { tab: 'map', options: [{ use: 'map' }] })),
+      [{ kind: 'fix', text: 'Use as Map and Paste', id: 7 }]);
+    // The option's own use names its button, in the order of the options.
+    assert.deepStrictEqual(notes(stopped({ kind: 'sharedNotSet', reason: 'differ', uses: ['sprites', 'map'] }, { options: [{ use: 'sprites' }, { use: 'map' }] })), [
       { kind: 'fix', text: 'Use as Sprites and Paste', id: 7, option: 0 },
       { kind: 'fix', text: 'Use as Map and Paste', id: 7, option: 1 },
     ]);
+    assert.deepStrictEqual(notes(stopped({ kind: 'sharedNotSet', reason: 'differ', uses: ['sprites', 'map'] },
+      { tab: 'map', action: 'replace', options: [{ replace: true, use: 'sprites' }, { replace: true, use: 'map' }] })), [
+      { kind: 'fix', text: 'Use as Sprites and Replace', id: 7, option: 0 },
+      { kind: 'fix', text: 'Use as Map and Replace', id: 7, option: 1 },
+    ]);
+
+    // No option, no button, though the stop could scatter or offer uses.
+    assert.deepStrictEqual(notes(stopped({ kind: 'noPlace', w: 2, h: 2, free: 16, scatter: true })), []);
+    assert.deepStrictEqual(notes(stopped({ kind: 'noGroupPlace', need: 13, free: 16, scatter: true }, { tab: 'map' })), []);
+    assert.deepStrictEqual(notes(stopped({ kind: 'sharedNotSet', reason: 'differ', uses: ['sprites', 'map'] })), []);
+    assert.deepStrictEqual(notes(stopped({ kind: 'sharedNotSet', reason: 'rowsShared', rows: [40, 41], uses: ['map'] }, { tab: 'map' })), []);
+    // A stop of a kind without a button, and a copy refused, have none whatever options holds.
+    assert.deepStrictEqual(notes(stopped({ kind: 'anchorTaken', at: 100, w: 2, h: 2, taken: [101] }, { options: [{ scatter: true }] })), []);
+    assert.deepStrictEqual(notes(stopped({ kind: 'emptyCells' }, { tab: 'map', action: 'copy', options: [{ use: 'map' }] })), []);
   });
 
   it('notes what was not checked in code after the numbers', () => {
