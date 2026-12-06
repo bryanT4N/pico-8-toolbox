@@ -18,7 +18,7 @@ import type { OperationResult, SoundTarget } from '../src/view/protocol';
 import { wordEditRefusal, wordResult } from '../src/view/results';
 import type { CodeNote, Outcome, ResultStrings } from '../src/view/results';
 import { resultStrings } from '../src/view/strings';
-import { codeOf, memoryOf, musicRows, repoFile, sfxLine, sfxRows } from './helpers';
+import { codeOf, memoryOf, musicRows, repoFile, sfxLine, sfxRows, span } from './helpers';
 
 const en = resultStrings();
 const zh = translated(JSON.parse(fs.readFileSync(repoFile('l10n', 'bundle.l10n.zh-cn.json'), 'utf8')), resultStrings);
@@ -43,7 +43,6 @@ function says(outcome: Outcome, english: string[], chinese: string[]): Operation
 
 const SRC = 'file:///carts/source.p8', DST = 'file:///carts/target.p8', MAIN = 'file:///carts/main.lua';
 
-const span = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, i) => first + i);
 const rowsOf = (slots: readonly number[], line: string): Record<number, string> => Object.fromEntries(slots.map(s => [s, line]));
 const note = (pitch: string) => sfxLine('00100000', [pitch + '050']);
 

@@ -60,6 +60,9 @@ export function lsApi(overrides: object = {}) {
 
 export const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
+// The whole numbers from first to last.
+export const span = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, i) => first + i);
+
 // The value check gives once it gives one, looked at every 5 ms, or an error naming what was waited for after ms.
 export async function until<T>(what: string, check: () => T | undefined, ms = 3000): Promise<T> {
   const end = performance.now() + ms;

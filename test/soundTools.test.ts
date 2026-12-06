@@ -8,9 +8,9 @@ import type { CartViewDeps } from '../src/view/cartView';
 import type { SoundTarget, ViewMessage } from '../src/view/protocol';
 import { makeClip } from '../src/sound/paste';
 import { ReloadNotice } from '../src/view/reloadNotice';
-import { cartText, delay, lsApi, musicRows, sfxLine, sfxRows } from './helpers';
+import { cartText, delay, lsApi, musicRows, sfxLine, sfxRows, span } from './helpers';
 import {
-  A, answer, B, C, callsIn, clipboards, D, flush, hostHooks, lastResult, LIB, lines, logged, MAIN, NOTICE, open, results, rowLines, span,
+  A, answer, B, C, callsIn, clipboards, D, flush, hostHooks, lastResult, LIB, lines, logged, MAIN, NOTICE, open, results, rowLines,
   textOf, undoables, View, waitFor, world,
 } from './hostHarness';
 

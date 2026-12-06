@@ -2,19 +2,15 @@ import * as assert from 'assert';
 import { makeArtClip } from '../src/art/clip';
 import type { MapClip } from '../src/art/clip';
 import { clearRegion, pasteRegion } from '../src/art/region';
-import { copySprite, setCell, spriteKey, worldOf } from '../src/art/sheet';
+import { copySprite, setCell, spriteKey } from '../src/art/sheet';
 import type { Use, World } from '../src/art/sheet';
-import type { ArtDone, ArtStop, Step } from '../src/art/stops';
+import type { ArtDone, Step } from '../src/art/stops';
 import type { Rect } from '../src/art/target';
 import { blankMemory, mapTile } from '../src/cart/memory';
-import { OTHER, others, paint, sheet, withCells } from './artHelpers';
+import { crowded, doneOf, keeping, OTHER, others, paint, sheet, SPRITES, stopped, W, withCells } from './artHelpers';
 
 type Region = Extract<ArtDone, { kind: 'region' }>;
 type Mapping = [number, number][];
-
-const SPRITES = Array.from({ length: 256 }, (_, sprite) => sprite);
-
-const W = (memory: Uint8Array, use: Use = 'sprites', code: number[] = []) => worldOf(memory, use, new Set(code));
 
 // The MapClip of makeArtClip.
 function region(memory: Uint8Array, rect: Rect, use: Use = 'sprites'): MapClip {
@@ -38,16 +34,7 @@ const SAME: Mapping = [[3, 3], [32, 32], [33, 33], [48, 48], [49, 49]];
 // The values 5 and 9: one row, four columns apart.
 const PAIR = row({ 5: 6, 9: 7 }, 5, 9);
 
-// A target with every sprite painted as another sprite but these.
-const crowded = (...free: number[]) => others(...SPRITES.filter(sprite => !free.includes(sprite)));
-
 // Each runs an operation and checks that it left the memory of its world, and of the copy, as it was.
-function keeping<T>(world: World, run: (world: World) => T): T {
-  const before = world.memory.slice();
-  const result = run(world);
-  assert.deepEqual(world.memory, before, 'the operation wrote the memory it was given');
-  return result;
-}
 function paste(clip: MapClip, world: World, into: { at?: { x: number; y: number }; replace?: boolean; scatter?: boolean } = {}): Step {
   const copied = clip.memory.slice();
   const step = keeping(world, w => pasteRegion(clip, w, into));
@@ -55,13 +42,6 @@ function paste(clip: MapClip, world: World, into: { at?: { x: number; y: number 
   return step;
 }
 const clear = (world: World, rect: Rect) => keeping(world, w => clearRegion(w, rect));
-
-const stopped = (stop: ArtStop): Step => ({ kind: 'stopped', stop });
-
-function doneOf(step: Step | undefined): ArtDone {
-  if (step === undefined) return assert.fail('nothing done');
-  return step.kind === 'done' ? step.done : assert.fail('stopped: ' + JSON.stringify(step.stop));
-}
 
 // The paste gave these fields, and its memory is the target with each added sprite copied from its source sprite and
 // every cell of the region written from the copy's cell by the mapping, a cell of 0 as 0, and nothing else changed. Each

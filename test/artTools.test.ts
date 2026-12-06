@@ -7,9 +7,9 @@ import { blankMemory, SHARED } from '../src/cart/memory';
 import type { CartViewDeps } from '../src/view/cartView';
 import type { ArtTarget, Rect, ViewMessage } from '../src/view/protocol';
 import { others, sheet, withCells } from './artHelpers';
-import { cartText, gffRows, gfxRows, lsApi, mapRows, sfxLine, sfxRows } from './helpers';
+import { cartText, gffRows, gfxRows, lsApi, mapRows, sfxLine, sfxRows, span } from './helpers';
 import {
-  A, answer, B, C, callsIn, clipboards, D, flush, hostHooks, lastResult, lines, logged, NOTICE, open, results, rowLines, span, textOf,
+  A, answer, B, C, callsIn, clipboards, D, flush, hostHooks, lastResult, lines, logged, NOTICE, open, results, rowLines, textOf,
   undoables, View, waitFor, world,
 } from './hostHarness';
 

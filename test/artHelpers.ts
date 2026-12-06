@@ -1,6 +1,12 @@
-import { setCell } from '../src/art/sheet';
+import * as assert from 'assert';
+import { setCell, worldOf } from '../src/art/sheet';
+import type { Use, World } from '../src/art/sheet';
+import type { ArtDone, ArtStop, Step } from '../src/art/stops';
 import { blankMemory, FLAGS, spriteRowAddress } from '../src/cart/memory';
 import type { Call, CallName } from '../src/code/ls';
+
+// Every sprite number.
+export const SPRITES = Array.from({ length: 256 }, (_, sprite) => sprite);
 
 // Pixel (x, y) of the sprite becomes 1 + (seed + x + 3 * y) % 15 and its flag byte flags: no painted sprite is empty, and
 // equal seeds and flags give equal sprites. Of the two pixels in a byte, the left one is in the low four bits.
@@ -32,10 +38,34 @@ export function others(...sprites: number[]): Uint8Array {
   return memory;
 }
 
+// A target with every sprite painted as another sprite but these.
+export const crowded = (...free: number[]) => others(...SPRITES.filter(sprite => !free.includes(sprite)));
+
 // Writes rows of cells from the cell at.
 export function withCells(memory: Uint8Array, at: { x: number; y: number }, rows: number[][]): Uint8Array {
   rows.forEach((cells, dy) => cells.forEach((value, dx) => setCell(memory, at.x + dx, at.y + dy, value)));
   return memory;
+}
+
+// The world of a memory under a use, the sprites use unless given, where calls in code use the sprites of code, none
+// unless given.
+export const W = (memory: Uint8Array, use: Use = 'sprites', code: number[] = []) => worldOf(memory, use, new Set(code));
+
+// Runs an operation and checks that it left the memory of its world as it was.
+export function keeping<T>(world: World, run: (world: World) => T): T {
+  const before = world.memory.slice();
+  const result = run(world);
+  assert.deepEqual(world.memory, before, 'the operation wrote the memory it was given');
+  return result;
+}
+
+// The step of an operation that stopped.
+export const stopped = (stop: ArtStop): Step => ({ kind: 'stopped', stop });
+
+// What a step did, which fails the test where it stopped or did nothing.
+export function doneOf(step: Step | undefined): ArtDone {
+  if (step === undefined) return assert.fail('nothing done');
+  return step.kind === 'done' ? step.done : assert.fail('stopped: ' + JSON.stringify(step.stop));
 }
 
 const RANGE = { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };

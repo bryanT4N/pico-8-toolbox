@@ -9,14 +9,13 @@ import type { PasteInto, PasteResult, Pasted, SoundClip } from '../src/sound/pas
 import { changedEntry, entriesOf, playFrom } from '../src/sound/playback';
 import type { Refusal } from '../src/sound/refusal';
 import type { SoundTarget } from '../src/view/protocol';
-import { codeOf, hex, memoryOf, musicRows, sfxLine, sfxRows } from './helpers';
+import { codeOf, hex, memoryOf, musicRows, sfxLine, sfxRows, span } from './helpers';
 
 const SRC = 'file:///carts/source.p8', DST = 'file:///carts/target.p8';
 
 const row = (m: Uint8Array, p: number) => hex(m.subarray(MUSIC + p * 4, MUSIC + p * 4 + 4));
 const sfxBytes = (m: Uint8Array, s: number) => hex(m.subarray(SFX + s * SFX_SIZE, SFX + (s + 1) * SFX_SIZE));
 const pairs = (map: Map<number, number>) => [...map].sort((a, b) => a[0] - b[0]);
-const span = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, i) => first + i);
 const rowsOf = (slots: readonly number[], line: string): Record<number, string> => Object.fromEntries(slots.map(s => [s, line]));
 const refused = (refusal: Refusal): PasteResult => ({ kind: 'refused', refusal });
 

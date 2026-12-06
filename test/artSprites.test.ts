@@ -1,20 +1,17 @@
 import * as assert from 'assert';
 import { makeArtClip } from '../src/art/clip';
 import type { SpriteClip } from '../src/art/clip';
-import { clearSprite, copySprite, isEmptySprite, setCell, spriteKey, worldOf } from '../src/art/sheet';
-import type { Use, World } from '../src/art/sheet';
+import { clearSprite, copySprite, isEmptySprite, setCell, spriteKey } from '../src/art/sheet';
+import type { World } from '../src/art/sheet';
 import { clearSprites, pasteSprites, replaceSprites } from '../src/art/sprites';
-import type { ArtDone, ArtStop, Step } from '../src/art/stops';
+import type { ArtDone, Step } from '../src/art/stops';
 import type { Rect } from '../src/art/target';
 import { blankMemory } from '../src/cart/memory';
-import { OTHER, others, paint, sheet } from './artHelpers';
+import { crowded, doneOf, keeping, OTHER, others, paint, sheet, stopped, W } from './artHelpers';
 
 type Pasted = Extract<ArtDone, { kind: 'sprites' }>;
 
-const SPRITES = Array.from({ length: 256 }, (_, sprite) => sprite);
 const TREE: Rect = { x: 0, y: 2, w: 2, h: 2 };
-
-const W = (memory: Uint8Array, use: Use = 'sprites', code: number[] = []) => worldOf(memory, use, new Set(code));
 
 function clipOf(memory: Uint8Array, rect: Rect): SpriteClip {
   const made = makeArtClip('file:///carts/source.p8', 'source.p8', memory, 'sprites', { tab: 'sprites', rect });
@@ -27,27 +24,11 @@ const treeWithout49 = clipOf(sheet({ 32: 1, 33: 2, 48: 3 }), TREE);
 // Sprites 120 and 136, one above the other across the start of the shared memory.
 const tall = clipOf(sheet({ 120: 5, 136: 6 }), { x: 8, y: 7, w: 1, h: 2 });
 
-// A target with every sprite painted as another sprite but these.
-const crowded = (...free: number[]) => others(...SPRITES.filter(sprite => !free.includes(sprite)));
-
 // Each runs an operation and checks that it left the memory of its world as it was.
-function keeping<T>(world: World, run: (world: World) => T): T {
-  const before = world.memory.slice();
-  const result = run(world);
-  assert.deepEqual(world.memory, before, 'the operation wrote the memory it was given');
-  return result;
-}
 const paste = (clip: SpriteClip, world: World, into: { anchor?: number; sameCart?: boolean; scatter?: boolean } = {}) =>
   keeping(world, w => pasteSprites(clip, w, { sameCart: false, ...into }));
 const replace = (clip: SpriteClip, world: World, at: number) => keeping(world, w => replaceSprites(clip, w, at));
 const clear = (world: World, rect: Rect) => keeping(world, w => clearSprites(w, rect));
-
-const stopped = (stop: ArtStop): Step => ({ kind: 'stopped', stop });
-
-function doneOf(step: Step | undefined): ArtDone {
-  if (step === undefined) return assert.fail('nothing done');
-  return step.kind === 'done' ? step.done : assert.fail('stopped: ' + JSON.stringify(step.stop));
-}
 
 // The paste gave these fields, and its memory is the target with each added sprite copied from its source sprite and
 // nothing else changed, while each reused sprite already equalled its source sprite.

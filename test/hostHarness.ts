@@ -28,9 +28,6 @@ export function positionIn(text: string, offset: number): { line: number; charac
   return { line: before.length - 1, character: before[before.length - 1].length };
 }
 
-// The whole numbers from first to last.
-export const span = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, i) => first + i);
-
 // The calls of these names in the text of file, as PICO-8-LS gives them: each argument with its range, and with its value
 // where it is a whole number written in digits.
 export function callsIn(file: StubUri, text: string, names: readonly CallName[]): Call[] {

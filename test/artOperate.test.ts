@@ -11,13 +11,9 @@ import type { ArtStop, Step } from '../src/art/stops';
 import type { ArtTarget, Rect } from '../src/art/target';
 import type { SharedRegion } from '../src/cart/cart';
 import { blankMemory, SHARED } from '../src/cart/memory';
-import { others, sheet, withCells } from './artHelpers';
+import { others, sheet, SPRITES, W, withCells } from './artHelpers';
 
 type NotSet = Extract<ArtStop, { kind: 'sharedNotSet' }>;
-
-const SPRITES = Array.from({ length: 256 }, (_, sprite) => sprite);
-
-const W = (memory: Uint8Array, use: Use = 'sprites') => worldOf(memory, use, new Set());
 
 // The SpriteClip and the MapClip of makeArtClip.
 function spriteClip(memory: Uint8Array, rect: Rect): SpriteClip {
