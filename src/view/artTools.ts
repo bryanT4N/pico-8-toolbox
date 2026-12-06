@@ -171,7 +171,7 @@ export class ArtTools {
   private async plan(op: ArtOp, answers: Answers, memory: Uint8Array, answer: FreshAnswer): Promise<Plan | { refusal: Stopped } | undefined> {
     const code = codeOf(answer);
     const shared = answers.use ?? this.useFor(code);
-    const target = op.kind === 'clear' ? op.target : op.at;
+    const target = op.kind === 'clear' ? op.target : op.kind === 'move' ? undefined : op.at;
     if (target?.tab === 'map' && !inShownRows(target, shared)) return undefined;
     const sprites = codeSprites(code);
     const outcome = runArt(op, memory, shared, sprites, answers);

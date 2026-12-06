@@ -139,6 +139,7 @@ function doneWords(id: number, { action, done, uses, code }: Done, shared: Share
       const { rect, cells } = done;
       return { tab: 'map', words: { summary: strings.clearedMap, changed: [text(format(strings.clearedCells, rect.w, rect.h, cells))], notes: [] }, select: { tab: 'map', rect }, undo: true };
     }
+    case 'spritesMoved': throw new Error('a move has no words yet');
   }
 }
 
@@ -221,6 +222,7 @@ function stopWords(id: number, action: Action, stop: ArtStop | CopyRefusal, opti
     }
     case 'pastSheet': return only(why(format(strings.pastSheet, stop.at, stop.w, stop.h)));
     case 'sharedIsMap': return only(why(strings.sharedIsMap));
+    case 'spriteZero': throw new Error('a move has no words yet');
     case 'replaceNeedsSprites': return only(strings.replaceNeedsSprites);
     case 'replaceNeedsCells': return only(strings.replaceNeedsCells);
     // Each option names the use that its button sets (design 2.8 item 4).

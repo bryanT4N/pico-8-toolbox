@@ -2,23 +2,27 @@ import { isDeepStrictEqual } from 'util';
 import type { SharedRegion } from '../cart/cart';
 import { FIRST_SHARED_SPRITE } from '../cart/memory';
 import type { ArtClip } from './clip';
+import { moveSprites } from './move';
 import { clearRegion, pasteRegion } from './region';
 import { topLeft, worldOf } from './sheet';
 import type { Use, World } from './sheet';
 import { clearSprites, pasteSprites, replaceSprites } from './sprites';
 import { stopped } from './stops';
 import type { ArtDone, ArtStop, Step } from './stops';
-import type { ArtTarget } from './target';
+import type { ArtTarget, Rect } from './target';
 
-// An operation of the Sprites or Map tab as a view asks for it. at: the selection of the tab it was asked on.
+// An operation of the Sprites or Map tab as a view asks for it. at: the selection of the tab it was asked on. A move
+// takes the block rect so that its top left lands on sprite to; mapFollows: the cart's switch as the host read it when
+// the move runs (Call 6).
 export type ArtOp =
   | { kind: 'paste' | 'replace'; clip: ArtClip; at?: ArtTarget; sameCart: boolean }
-  | { kind: 'clear'; target: ArtTarget };
+  | { kind: 'clear'; target: ArtTarget }
+  | { kind: 'move'; rect: Rect; to: number; mapFollows: boolean };
 
 // What the buttons of earlier stops agreed to: replace the cells that have content, place one by one, run under a use.
 export interface Answers { replace?: true; scatter?: true; use?: Use }
 
-export type ArtAction = 'paste' | 'replace' | 'clear';
+export type ArtAction = 'paste' | 'replace' | 'clear' | 'move';
 
 // options: the answers that each button of the stop carries. nothing: a clear with nothing to clear (Call 13).
 export type ArtOutcome =
@@ -32,6 +36,7 @@ type NotSet = Extract<ArtStop, { kind: 'sharedNotSet' }>;
 // selection by its top left sprite, a map selection by its top left cell. A replace needs one (design 2.7, 2.8).
 // undefined: nothing to clear.
 function underUse(op: ArtOp, world: World, answers: Answers): Step | undefined {
+  if (op.kind === 'move') return moveSprites(world, op.rect, op.to, op.mapFollows);
   if (op.kind === 'clear') {
     const { tab, rect } = op.target;
     return tab === 'sprites' ? clearSprites(world, rect) : clearRegion(world, rect);
