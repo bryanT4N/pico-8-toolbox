@@ -142,7 +142,7 @@ function addedPart(pasted: Pasted, strings: ResultStrings): InfoPart[] {
 }
 
 function reusedParts({ instruments, sfx }: Pasted['reused'], strings: ResultStrings): InfoPart[] {
-  return [...sfxList(instruments.length === 1 ? strings.sharedInstrument : strings.sharedInstruments, instruments), ...sfxList(strings.sharedSfx, sfx)];
+  return [...sfxList(instruments.length === 1 ? strings.reusedInstrument : strings.reusedInstruments, instruments), ...sfxList(strings.reusedSfx, sfx)];
 }
 
 // The two sides of moves of sfx, run by run, so that each source lines up with its target: '3, 5' to '40, 41' (design
