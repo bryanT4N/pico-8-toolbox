@@ -250,7 +250,8 @@ describe('the words of the results of sprites and map', () => {
 
   // Line 1 has no call, and line 2 has no "affected:" (move Call 12).
   it('words a move', () => {
-    const r = says(move(moved(BLOCK_32, 36, { cells: 8 }), { code: TWO_EDITS }),
+    // No mset call was left, which reads as when the count is not given.
+    const r = says(move(moved(BLOCK_32, 36, { cells: 8 }), { msetLeft: 0, code: TWO_EDITS }),
       ['Moved 4 sprites to sprite 36', '8 map cells · 2 places in code', ''], ['已将 4 个精灵移至精灵 36', '地图中 8 格 · 代码中 2 处', '']);
     // The block is selected at its new place.
     assert.deepStrictEqual([r.tab, r.outcome, r.undo, r.call, r.select], ['sprites', 'done', true, undefined, { tab: 'sprites', rect: { x: 4, y: 2, w: 2, h: 2 } }]);

@@ -339,8 +339,9 @@ export function resultStrings() {
     msetNotUpdated: vscode.l10n.t('{0} mset calls not updated'),
     partlyMovedOne: vscode.l10n.t('{0} call draws only part of what moved'),
     partlyMoved: vscode.l10n.t('{0} calls draw only part of what moved'),
-    // Why a copy, a paste, a replace, a clear or a move of sprites or map cells was refused, and the buttons that answer
-    // it. A reason that a replace can give as well comes without its "Can't paste:", which the result puts before it.
+    // Why a copy, a paste, a replace or a clear of sprites or map cells, or a move of sprites, was refused, and the
+    // buttons that answer it. A reason that a replace can give as well comes without its "Can't paste:", which the
+    // result puts before it.
     emptySprites: vscode.l10n.t('the selected sprites are empty'),
     emptyCells: vscode.l10n.t('the selected cells are empty'),
     cellsNameMapRows: vscode.l10n.t('the cells name sprites 128–255, which this cart uses as map rows'),

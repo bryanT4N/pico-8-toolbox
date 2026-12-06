@@ -95,7 +95,7 @@ function affected(id: number, cells: number, uses: number, strings: ResultString
 // Line 1 has the call that draws what was placed or replaced, after its verb alone (design 2.6, 7.1); after one by one
 // there is no call. Line 3 ends with what was not checked in code, which every operation but a clear of a region read
 // (Call 19).
-function doneWords(id: number, { action, done, uses, msetLeft, code }: Done, shared: SharedRegion, strings: ResultStrings): Shown {
+function doneWords(id: number, { action, done, uses, msetLeft = 0, code }: Done, shared: SharedRegion, strings: ResultStrings): Shown {
   const verb = action === 'replace' ? strings.replaced : strings.pasted;
   const notChecked = codeNotes(code, strings);
   switch (done.kind) {
@@ -147,14 +147,13 @@ function doneWords(id: number, { action, done, uses, msetLeft, code }: Done, sha
     // Call 12).
     case 'spritesMoved': {
       const { rect, to, swapped, cells, followed } = done;
-      const from = topLeft(rect), count = rect.w * rect.h, left = msetLeft ?? 0;
+      const from = topLeft(rect), count = rect.w * rect.h;
       const summary = swapped
         ? (count === 1 ? format(strings.swappedSprite, from, to) : format(strings.swappedSprites, from, to, count))
         : count === 1 ? format(strings.movedSprite, from, to) : format(strings.movedSprites, count, to);
-      const cellsLeft = format(cells === 1 ? strings.mapCellNotUpdated : strings.mapCellsNotUpdated, cells);
       const changed = [
-        ...(cells === 0 ? [] : [text(followed ? mapCellsCount(cells, strings) : cellsLeft)]),
-        ...(left === 0 ? [] : [text(format(left === 1 ? strings.msetNotUpdatedOne : strings.msetNotUpdated, left))]),
+        ...(cells === 0 ? [] : [text(followed ? mapCellsCount(cells, strings) : format(cells === 1 ? strings.mapCellNotUpdated : strings.mapCellsNotUpdated, cells))]),
+        ...(msetLeft === 0 ? [] : [text(format(msetLeft === 1 ? strings.msetNotUpdatedOne : strings.msetNotUpdated, msetLeft))]),
         ...placesInCode(id, editCount(code), strings),
       ];
       const partly: InfoPart[] = uses === 0 ? [] : [{ kind: 'code', text: format(uses === 1 ? strings.partlyMovedOne : strings.partlyMoved, uses), id }];
