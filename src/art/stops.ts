@@ -16,6 +16,7 @@ export type ArtStop =
 
 // What an operation did. Numbers are the target's unless said. mapping: source to target, ascending by source, for every
 // non-empty sprite of a block or every value of a region. A paste of sprites with added empty found an equal block.
+// w and h of sprites are the copy's rectangle, also after one by one, which has no at.
 export type ArtDone =
   | { kind: 'sprites'; memory: Uint8Array; at?: number; w: number; h: number; mapping: [number, number][]; added: number[]; reused: number[] }
   | { kind: 'region'; memory: Uint8Array; rect: Rect; mapping: [number, number][]; added: number[]; reused: number[];

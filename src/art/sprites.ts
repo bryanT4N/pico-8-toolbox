@@ -100,7 +100,7 @@ function selectedPlace(p: Placing, anchor: number): Step {
   return stopped({ kind: 'anchorTaken', at: anchor, w, h, taken: place.landed.filter(({ offer }) => offer === 'taken').map(({ target }) => target) });
 }
 
-// The count of free sprites from this one rightwards to the end of its row.
+// The run of free sprites from this one rightwards, stopping at the first that is not free or at the end of its row.
 function freeRun(free: readonly boolean[], sprite: number): number {
   let run = 0;
   while (sprite % 16 + run < 16 && free[sprite + run]) run++;
@@ -149,8 +149,9 @@ export function pasteSprites(clip: SpriteClip, world: World, into: { anchor?: nu
 
 // Makes the rectangle from sprite at equal to the copy's, empty sprites too, and writes only the sprites that differ
 // (Call 12, design 2.7). It stops where the rectangle passes the sheet, and under the map use where a sprite that differs
-// lies in 128–255. A replace that changes nothing answers as a paste that found an equal block. cells and flags count
-// the cleared and the changed sprites; cells are those of the use's rows that name one (Call 20).
+// lies in 128–255. A replace that changes nothing answers as a paste that found an equal block. Of the cleared and the
+// changed sprites, flags counts those whose flag byte differs, and cells counts the cells of the use's rows that name
+// one (Call 20).
 export function replaceSprites(clip: SpriteClip, world: World, at: number): Step {
   const { rect } = clip, { w, h } = rect;
   if (!insideSheet(at, w, h)) return stopped({ kind: 'pastSheet', at, w, h });
