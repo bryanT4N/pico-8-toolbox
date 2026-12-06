@@ -226,7 +226,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
           break;
         case 'setMapFollows':
           if (typeof message.on !== 'boolean') break;
-          // A store that fails changes nothing. The stored value is then sent again, so that the view shows it whatever
+          // After a store that fails, the value that the store gives is sent again, so that the view shows it whatever
           // it drew at the click (move Call 6).
           void deps.mapFollows.set(source.uri, message.on).then(undefined, () => send());
           break;

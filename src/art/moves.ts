@@ -14,7 +14,7 @@ export interface MovedPiece { rect: Rect; dx: number; dy: number }
 // the sprites between the block's far edge and its new far edge go to its other end, by its width or height. []: to is
 // the block's own place. undefined: the block would pass the sheet, or overlap its own place in both directions, where
 // what it pushes aside is not one block (move Call 3). rect lies inside the sheet; to is a whole number from 0 on, and
-// one past 255 lies past the sheet.
+// any past 255 lies past the sheet.
 export function movedPieces(rect: Rect, to: number): MovedPiece[] | undefined {
   const x = to % SIDE, y = Math.floor(to / SIDE), dx = x - rect.x, dy = y - rect.y;
   if (dx === 0 && dy === 0) return [];
