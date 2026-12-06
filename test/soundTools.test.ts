@@ -774,13 +774,16 @@ describe('the sound tools in the host', () => {
     const before = undoables(b.posted);
     await b.act({ type: 'paste', tab: 'music', replace: true });
     await b.act({ type: 'paste', tab: 'music', at: { tab: 'music', selection: { kind: 'songs', songs: [0, 1] } }, replace: true });
+    await b.act({ type: 'paste', tab: 'sprites', replace: true });
     await a.act({ type: 'copySound', target: { tab: 'sfx', sfx: [8] } });
     await b.act({ type: 'paste', tab: 'sfx', replace: true });
     await b.act({ type: 'paste', tab: 'music', replace: true });
+    await b.act({ type: 'paste', tab: 'map', replace: true });
     const song = ['To replace a song, select it on the Music tab first', '', ''];
     const sfx = ['To replace SFX, select them on the SFX tab first', '', ''];
     assert.deepStrictEqual(results(b.posted).map(r => [r.tab, r.outcome, r.undo, lines(r)]), [
-      ['music', 'refused', false, song], ['music', 'refused', false, song], ['sfx', 'refused', false, sfx], ['music', 'refused', false, sfx]]);
+      ['music', 'refused', false, song], ['music', 'refused', false, song], ['sprites', 'refused', false, song],
+      ['sfx', 'refused', false, sfx], ['music', 'refused', false, sfx], ['map', 'refused', false, sfx]]);
     assert.deepStrictEqual([host.workspaceEdits.length, b.document.getText(), undoables(b.posted)], [0, text, before]);
   });
 
