@@ -10,8 +10,8 @@ import { makeClip } from '../src/sound/paste';
 import { ReloadNotice } from '../src/view/reloadNotice';
 import { cartText, delay, lsApi, musicRows, sfxLine, sfxRows } from './helpers';
 import {
-  A, answer, B, C, clipboards, D, flush, hostHooks, lastResult, LIB, lines, logged, MAIN, open, positionIn, results, textOf, undoables, View,
-  waitFor, world,
+  A, answer, B, C, clipboards, D, flush, hostHooks, lastResult, LIB, lines, logged, MAIN, open, positionIn, results, rowLines, textOf, undoables,
+  View, waitFor, world,
 } from './hostHarness';
 
 const span = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, i) => first + i);
@@ -74,11 +74,7 @@ async function copySong(deps: CartViewDeps): Promise<View> {
 }
 
 // The row lines of the __sfx__ and __music__ sections of a text.
-function soundRowLines(text: string): Set<number> {
-  const read = readP8(text);
-  if (read.kind !== 'cart') assert.fail('not a cart');
-  return new Set(read.cart.layout!.sections.filter(s => s.name === 'sfx' || s.name === 'music').flatMap(s => s.rows));
-}
+const soundRowLines = (text: string) => rowLines(text, ['sfx', 'music']);
 
 describe('the sound tools in the host', () => {
   hostHooks();

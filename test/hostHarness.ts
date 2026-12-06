@@ -2,6 +2,8 @@
 import { EventEmitter, host, memento, resetHost, StubUri, stubUri, textDocument } from './vscodeStub';
 import * as assert from 'assert';
 import type * as vscode from 'vscode';
+import type { SectionName } from '../src/cart/cart';
+import { readP8 } from '../src/cart/p8';
 import type { Call, CartCode, Incomplete } from '../src/code/ls';
 import { CartSource, CartViewDeps, showCartView } from '../src/view/cartView';
 import { partText } from '../src/view/describe';
@@ -24,6 +26,13 @@ const en = resultStrings();
 export function positionIn(text: string, offset: number): { line: number; character: number } {
   const before = text.slice(0, offset).split(/\r\n|\r|\n/);
   return { line: before.length - 1, character: before[before.length - 1].length };
+}
+
+// The row lines of the sections of a text that names gives.
+export function rowLines(text: string, names: readonly SectionName[]): Set<number> {
+  const read = readP8(text);
+  if (read.kind !== 'cart') assert.fail('not a cart');
+  return new Set(read.cart.layout!.sections.filter(s => names.includes(s.name)).flatMap(s => s.rows));
 }
 
 // The text of an open document, which PICO-8-LS reads.
