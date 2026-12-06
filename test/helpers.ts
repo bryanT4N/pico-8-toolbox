@@ -4,7 +4,7 @@ import { Cart } from '../src/cart/cart';
 import { blankMemory, FLAGS, MAP, MUSIC, SFX, SFX_SIZE, spriteRowAddress } from '../src/cart/memory';
 import { readP8 } from '../src/cart/p8';
 import { gffRow, gfxRow, mapRow } from '../src/cart/write';
-import type { Call, CartCode, Incomplete } from '../src/code/ls';
+import type { Call, CartCode, Incomplete, LsRange } from '../src/code/ls';
 import type { PlayListener } from '../src/pico8/player';
 import type { PlayItem } from '../src/sound/playable';
 import type { AuditionPlayer } from '../src/view/audition';
@@ -140,6 +140,10 @@ export class FakePlayer implements AuditionPlayer {
 export function codeOf(uris: string[], calls: Call[] = [], incomplete: Incomplete[] = []): CartCode {
   return { complete: incomplete.length === 0, incomplete, files: uris.map(uri => ({ uri, version: null, carts: [uris[0]] })), calls };
 }
+
+// The range of a line from character start to character end.
+export const range = (line: number, start: number, end: number): LsRange =>
+  ({ start: { line, character: start }, end: { line, character: end } });
 
 function rowsUpTo(rows: Record<number, string>, missing: string): string[] {
   const count = Math.max(-1, ...Object.keys(rows).map(Number)) + 1;

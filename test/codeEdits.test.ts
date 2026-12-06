@@ -1,12 +1,9 @@
 import * as assert from 'assert';
-import { codeOf } from './helpers';
+import { codeOf, range } from './helpers';
 import { callsTo, renumberCalls, unnumberedCalls } from '../src/sound/codeEdits';
-import type { Call, CallName, LsRange } from '../src/code/ls';
+import type { Call, CallName } from '../src/code/ls';
 
 const FILE = 'file:///c%3A/game/main.lua';
-
-const range = (line: number, start: number, end: number): LsRange =>
-  ({ start: { line, character: start }, end: { line, character: end } });
 
 // Each call sits on a line of its own, with argument 0 at characters 4–8, so that an edit shows whose range it took.
 function call(name: CallName, line: number, value?: number, certain = true): Call {
