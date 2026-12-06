@@ -27,3 +27,11 @@ export type ArtDone =
   | { kind: 'regionCleared'; memory: Uint8Array; rect: Rect; cells: number };
 
 export type Step = { kind: 'done'; done: ArtDone } | { kind: 'stopped'; stop: ArtStop };
+
+export function done(result: ArtDone): Step {
+  return { kind: 'done', done: result };
+}
+
+export function stopped(stop: ArtStop): Step {
+  return { kind: 'stopped', stop };
+}

@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { cellsUsing, clearSprite, copySprite, isEmptySprite, isFree, setCell, spriteKey, spritesOfRect, unused, worldOf } from '../src/art/sheet';
+import { cellsUsing, clearSprite, copySprite, isEmptySprite, isFree, setCell, spriteKey, spritesOfRect, topLeft, unused, worldOf } from '../src/art/sheet';
 import { blankMemory, FLAGS, mapTile, spritePixel, spriteRowAddress } from '../src/cart/memory';
 import { paint, sheet } from './artHelpers';
 
@@ -36,6 +36,10 @@ describe('sprites, map cells and free sprites', () => {
   it('lists the sprites of a rectangle of the sheet row by row', () => {
     assert.deepEqual(spritesOfRect({ x: 14, y: 2, w: 2, h: 3 }), [46, 47, 62, 63, 78, 79]);
     assert.deepEqual(spritesOfRect({ x: 0, y: 15, w: 1, h: 1 }), [240]);
+  });
+
+  it('gives the sprite at the top left of a rectangle of the sheet', () => {
+    assert.equal(topLeft({ x: 14, y: 2, w: 2, h: 3 }), 46);
   });
 
   it('writes a cell of rows 32–63 into the shared memory', () => {

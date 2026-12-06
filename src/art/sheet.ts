@@ -43,6 +43,11 @@ export function spritesOfRect(rect: Rect): number[] {
   return sprites;
 }
 
+// The sprite at the top left of a rectangle of the sheet.
+export function topLeft(rect: Rect): number {
+  return rect.y * 16 + rect.x;
+}
+
 // Rows 32–63 are the shared memory, as mapTile reads them (m4 §3).
 export function setCell(memory: Uint8Array, x: number, y: number, value: number): void {
   memory[cellAddress(x, y)] = value;

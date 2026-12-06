@@ -1,16 +1,12 @@
 import { spriteFlags } from '../cart/memory';
 import type { SpriteClip } from './clip';
-import { cellsUsing, clearSprite, copySprite, isEmptySprite, isFree, spriteKey, spritesOfRect, unused } from './sheet';
+import { cellsUsing, clearSprite, copySprite, isEmptySprite, isFree, spriteKey, spritesOfRect, topLeft, unused } from './sheet';
 import type { World } from './sheet';
-import type { ArtDone, ArtStop, Step } from './stops';
+import { done, stopped } from './stops';
+import type { Step } from './stops';
 import type { Rect } from './target';
 
 const SPRITES = Array.from({ length: 256 }, (_, sprite) => sprite);
-
-const done = (result: ArtDone): Step => ({ kind: 'done', done: result });
-const stopped = (stop: ArtStop): Step => ({ kind: 'stopped', stop });
-
-const topLeft = (rect: Rect) => rect.y * 16 + rect.x;
 
 // The rectangle of w × h sprites from sprite at lies inside the 16 × 16 sheet: nothing wraps from the last column into
 // the next row (design 2.4).

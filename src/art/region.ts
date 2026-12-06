@@ -2,6 +2,7 @@ import { mapTile } from '../cart/memory';
 import type { MapClip } from './clip';
 import { copySprite, isEmptySprite, isFree, setCell, spriteKey } from './sheet';
 import type { World } from './sheet';
+import { done, stopped } from './stops';
 import type { ArtDone, ArtStop, Step } from './stops';
 import type { Rect } from './target';
 
@@ -9,9 +10,6 @@ type RegionDone = Extract<ArtDone, { kind: 'region' }>;
 
 const SPRITES = Array.from({ length: 256 }, (_, sprite) => sprite);
 const NONE: ReadonlySet<number> = new Set();
-
-const done = (result: ArtDone): Step => ({ kind: 'done', done: result });
-const stopped = (stop: ArtStop): Step => ({ kind: 'stopped', stop });
 
 // The offsets of the cells of a rectangle of the map from its top left, row by row.
 function offsetsOf(rect: Rect): { dx: number; dy: number }[] {

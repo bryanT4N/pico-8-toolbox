@@ -3,9 +3,10 @@ import type { SharedRegion } from '../cart/cart';
 import { FIRST_SHARED_SPRITE } from '../cart/memory';
 import type { ArtClip } from './clip';
 import { clearRegion, pasteRegion } from './region';
-import { worldOf } from './sheet';
+import { topLeft, worldOf } from './sheet';
 import type { Use, World } from './sheet';
 import { clearSprites, pasteSprites, replaceSprites } from './sprites';
+import { stopped } from './stops';
 import type { ArtDone, ArtStop, Step } from './stops';
 import type { ArtTarget } from './target';
 
@@ -27,8 +28,6 @@ export type ArtOutcome =
 
 type NotSet = Extract<ArtStop, { kind: 'sharedNotSet' }>;
 
-const stopped = (stop: ArtStop): Step => ({ kind: 'stopped', stop });
-
 // The operation under one use. A selection is a place only on the tab of the copy (design 2.4, 2.5): a sprites
 // selection by its top left sprite, a map selection by its top left cell. A replace needs one (design 2.7, 2.8).
 // undefined: nothing to clear.
@@ -39,7 +38,7 @@ function underUse(op: ArtOp, world: World, answers: Answers): Step | undefined {
   }
   const { clip, at } = op;
   if (clip.kind === 'sprites') {
-    const anchor = at?.tab === 'sprites' ? at.rect.y * 16 + at.rect.x : undefined;
+    const anchor = at?.tab === 'sprites' ? topLeft(at.rect) : undefined;
     if (op.kind === 'paste') return pasteSprites(clip, world, { anchor, sameCart: op.sameCart, scatter: answers.scatter });
     return anchor === undefined ? stopped({ kind: 'replaceNeedsSprites' }) : replaceSprites(clip, world, anchor);
   }
