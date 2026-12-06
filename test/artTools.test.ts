@@ -271,7 +271,7 @@ describe('the art tools in the host', () => {
     const d = open(deps, D, target(blankMemory(), ['spr(n, x, y)']));
     await flush();
     await d.act({ type: 'paste', tab: 'sprites', replace: false });
-    assert.equal(lines(lastResult(d.posted)!)[2], 'same numbers as in the source cart · Not checked: 1 call without a number');
+    assert.equal(lines(lastResult(d.posted)!)[2], 'same numbers as in the source cart · Not checked: 1 call with an argument that is not a number');
   });
 
   it('copies to another cart through the pick', async () => {

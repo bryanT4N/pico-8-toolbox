@@ -178,8 +178,8 @@ export function resultStrings() {
     instrumentsIn: vscode.l10n.t('instruments in SFX {0}'),
     placeInCode: vscode.l10n.t('{0} place in code'),
     placesInCode: vscode.l10n.t('{0} places in code'),
-    notCheckedOne: vscode.l10n.t('Not checked: {0} call without a number'),
-    notCheckedMany: vscode.l10n.t('Not checked: {0} calls without a number'),
+    notCheckedOne: vscode.l10n.t('Not checked: {0} call with an argument that is not a number'),
+    notCheckedMany: vscode.l10n.t('Not checked: {0} calls with an argument that is not a number'),
     sfx: vscode.l10n.t('SFX {0}'),
     // A song named inside a line; the title of a song is the view's Song at pattern {0}.
     theSongAt: vscode.l10n.t('the song at pattern {0}'),

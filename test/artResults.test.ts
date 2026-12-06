@@ -38,7 +38,7 @@ function says(words: ArtWords, english: string[], chinese: string[], shared: Sha
 const MEMORY = blankMemory();
 const SRC = 'file:///carts/source.p8';
 
-// The code was read in full and has no sprite call without a number.
+// The code was read in full and has no sprite call with an argument that is not a number.
 const CHECKED: CodeNote = { kind: 'checked', edits: [], unnumbered: 0, partial: false };
 
 const same = (numbers: number[]): [number, number][] => numbers.map(n => [n, n]);
@@ -430,7 +430,7 @@ describe('the words of the results of sprites and map', () => {
       ['已粘贴 spr(32, x, y, 2, 2)', '新增精灵 32–33、48–49', '编号与来源卡带一致 · 未检查代码中的编号 · 安装 PICO-8-LS']);
     assert.deepStrictEqual(absent.notes[2], { kind: 'install', text: 'Install PICO-8-LS' });
     says(done(block4, { code: { ...CHECKED, unnumbered: 2 } }),
-      ['Pasted spr(32, x, y, 2, 2)', 'added sprites 32–33, 48–49', 'same numbers as in the source cart · Not checked: 2 calls without a number'],
+      ['Pasted spr(32, x, y, 2, 2)', 'added sprites 32–33, 48–49', 'same numbers as in the source cart · Not checked: 2 calls with an argument that is not a number'],
       ['已粘贴 spr(32, x, y, 2, 2)', '新增精灵 32–33、48–49', '编号与来源卡带一致 · 未检查：2 处调用的参数不是字面量']);
     says(done(region(AT_4_6, same(VALUES), ADDED, REUSED, 66), { action: 'replace', code: { ...CHECKED, partial: true } }),
       ['Replaced map(4, 6, x, y, 16, 16)', 'added sprites 3, 25, 32–35, 48–49 · reused sprites 1, 16–18, 26',
