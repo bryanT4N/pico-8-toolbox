@@ -2,7 +2,7 @@ import * as assert from 'assert';
 import { moveSprites } from '../src/art/move';
 import { movedPieces, movesSpriteZero, spriteMoveAllowed, spriteMoves } from '../src/art/moves';
 import type { MovedPiece } from '../src/art/moves';
-import { copySprite, spriteKey } from '../src/art/sheet';
+import { spriteKey } from '../src/art/sheet';
 import type { Use } from '../src/art/sheet';
 import type { ArtDone, Step } from '../src/art/stops';
 import type { Rect } from '../src/art/target';
@@ -86,6 +86,9 @@ describe('moving a block of sprites under one use', () => {
     // Side by side and corner to corner the two places are apart, and the block swaps with the one that stood there.
     assert.deepEqual(movedPieces(T, 34), [{ rect: T, dx: 2, dy: 0 }, { rect: { x: 2, y: 2, w: 2, h: 2 }, dx: -2, dy: 0 }]);
     assert.deepEqual(movedPieces(T, 66), [{ rect: T, dx: 2, dy: 2 }, { rect: { x: 2, y: 4, w: 2, h: 2 }, dx: -2, dy: -2 }]);
+    // From 46 the block ends on column 15, and from 224 on row 15.
+    assert.deepEqual(movedPieces(T, 46), [{ rect: T, dx: 14, dy: 0 }, { rect: { x: 14, y: 2, w: 2, h: 2 }, dx: -14, dy: 0 }]);
+    assert.deepEqual(movedPieces(T, 224), [{ rect: T, dx: 0, dy: 12 }, { rect: { x: 0, y: 14, w: 2, h: 2 }, dx: 0, dy: -12 }]);
     // Where the places overlap, the sprites between the far edges go to the block's other end.
     const pair = { x: 0, y: 2, w: 2, h: 1 };
     assert.deepEqual(movedPieces(pair, 33), [{ rect: pair, dx: 1, dy: 0 }, { rect: { x: 2, y: 2, w: 1, h: 1 }, dx: -2, dy: 0 }]);
@@ -102,8 +105,7 @@ describe('moving a block of sprites under one use', () => {
   });
 
   it('allows a move only where sprite 0 stays', () => {
-    assert.equal(spriteMoveAllowed(T, 36), true);
-    assert.equal(spriteMoveAllowed(T, 32), true);
+    for (const to of [36, 46, 224, 32]) assert.equal(spriteMoveAllowed(T, to), true, `T to ${to}`);
     const refused: [Rect, number][] = [[T, 49], [T, 47], [ZERO_PAIR, 5], [ZERO_PAIR, 0], [LANDS_ON_ZERO, 0], [PUSHES_ZERO, 0]];
     for (const [rect, to] of refused) assert.equal(spriteMoveAllowed(rect, to), false, `${JSON.stringify(rect)} to ${to}`);
     for (const [rect, to] of ZERO_MOVES) assert.equal(movesSpriteZero(piecesOf(rect, to)), true, `${JSON.stringify(rect)} to ${to}`);
@@ -112,15 +114,24 @@ describe('moving a block of sprites under one use', () => {
 
   it('moves pixels and flags and loses no sprite', () => {
     const memory = blankMemory();
-    [32, 33, 48, 49].forEach((number, i) => paint(memory, number, i + 1, 1 << i));
+    paint(memory, 32, 1, 1);
+    paint(memory, 33, 2, 2);
+    paint(memory, 48, 3, 4);
+    paint(memory, 49, 4, 8);
     paint(memory, 36, 5, 0x80);
     const step = move(memory, 'sprites', T, 36);
     const after = movedOf(step).memory;
     const moves: [number, number][] = [[32, 36], [33, 37], [48, 52], [49, 53], [36, 32], [37, 33], [52, 48], [53, 49]];
     for (const [from, to] of moves) assert.equal(spriteKey(after, to), spriteKey(memory, from), `sprite ${from} at ${to}`);
-    const expected = memory.slice();
-    for (const [from, to] of moves) copySprite(memory, from, expected, to);
-    assert.deepEqual(after, expected);
+    // T lands on 36 and the sprite of 36 on 32; 37, 52 and 53 were empty, and so are 33, 48 and 49 now.
+    const expected = blankMemory();
+    paint(expected, 36, 1, 1);
+    paint(expected, 37, 2, 2);
+    paint(expected, 52, 3, 4);
+    paint(expected, 53, 4, 8);
+    paint(expected, 32, 5, 0x80);
+    const diff = firstDiff(after, expected);
+    assert.equal(diff, undefined, diff);
     assert.deepEqual(fieldsOf(step), { kind: 'spritesMoved', rect: T, to: 36, swapped: true, cells: 0, followed: true });
   });
 
