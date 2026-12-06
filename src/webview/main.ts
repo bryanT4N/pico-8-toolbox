@@ -265,8 +265,8 @@ function posting(message: ViewMessage): () => void {
 // The key of an item of a tab's menu acts where its item would. That of Paste and Replace acts also where its item is
 // grey for want of a selection that the copy could replace, whenever the clipboard holds a copy: the host then says on
 // which tab to select first (design 2.8, last item). A .p8.png has no such item.
-function keyActs(action: TabAction | undefined): action is TabAction {
-  return action !== undefined && (action.enabled || (action.shortcut === 'replace' && clipboard !== null));
+function keyActs(action: TabAction): boolean {
+  return action.enabled || (action.shortcut === 'replace' && clipboard !== null);
 }
 
 // The menu of a sound tab, in the groups of design 7.3, for the selection, or for none while the clipboard holds
@@ -686,7 +686,7 @@ document.addEventListener('keydown', event => {
     const shortcut = shortcutOf(event);
     if (shortcut === 'copy' && getSelection()?.isCollapsed === false) return;
     const action = shortcut && artActions(art, shown.strings, shown.data.format === 'p8png').flat().find(item => item.shortcut === shortcut);
-    if (!keyActs(action)) return;
+    if (action === undefined || !keyActs(action)) return;
     take();
     if (!event.repeat) action.run();
     return;
@@ -706,7 +706,7 @@ document.addEventListener('keydown', event => {
   const shortcut = moved ? undefined : shortcutOf(event);
   if (shortcut === 'copy' && getSelection()?.isCollapsed === false) return;
   const action = shortcut && soundActions(soundTarget(), shown.strings, png).flat().find(item => item.shortcut === shortcut);
-  const acts = keyActs(action);
+  const acts = action !== undefined && keyActs(action);
   if (!moved && !acts && !(altArrow(event, tab) && soundTarget() !== undefined)) return;
   take();
   if (event.repeat) return;
