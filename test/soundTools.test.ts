@@ -10,11 +10,10 @@ import { makeClip } from '../src/sound/paste';
 import { ReloadNotice } from '../src/view/reloadNotice';
 import { cartText, delay, lsApi, musicRows, sfxLine, sfxRows } from './helpers';
 import {
-  A, answer, B, C, callsIn, clipboards, D, flush, hostHooks, lastResult, LIB, lines, logged, MAIN, NOTICE, open, results, rowLines, textOf,
-  undoables, View, waitFor, world,
+  A, answer, B, C, callsIn, clipboards, D, flush, hostHooks, lastResult, LIB, lines, logged, MAIN, NOTICE, open, results, rowLines, span,
+  textOf, undoables, View, waitFor, world,
 } from './hostHarness';
 
-const span = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, i) => first + i);
 const rowsOf = (slots: readonly number[], line: string): Record<number, string> => Object.fromEntries(slots.map(s => [s, line]));
 const note = (pitch: string) => sfxLine('00100000', [pitch + '050']);
 const EMPTY = '00100000' + '0'.repeat(160);

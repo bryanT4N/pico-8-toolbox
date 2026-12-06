@@ -186,8 +186,8 @@ export class ArtTools {
   }
 
   // Sprites that map cells or calls still use are cleared only once the person has seen how many uses (Call 20). The
-  // question names the sprites in use under the use the clear ran under; where none is set, both uses gave the same
-  // cells, so the rows of the sprites use name them.
+  // question names the sprites in use under the use the clear ran under; where it ran under both uses (undecided), both
+  // gave the same cells, so the rows of the sprites use name them.
   private async confirmClear(done: Cleared, memory: Uint8Array, shared: SharedRegion, sprites: ReadonlySet<number>,
     code: CartCode | undefined, uses: number): Promise<boolean> {
     if (done.cells === 0 && uses === 0) return true;

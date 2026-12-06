@@ -7,14 +7,12 @@ import { clearSprites, pasteSprites, replaceSprites } from '../src/art/sprites';
 import type { ArtDone, ArtStop, Step } from '../src/art/stops';
 import type { Rect } from '../src/art/target';
 import { blankMemory } from '../src/cart/memory';
-import { paint, sheet } from './artHelpers';
+import { OTHER, others, paint, sheet } from './artHelpers';
 
 type Pasted = Extract<ArtDone, { kind: 'sprites' }>;
 
 const SPRITES = Array.from({ length: 256 }, (_, sprite) => sprite);
 const TREE: Rect = { x: 0, y: 2, w: 2, h: 2 };
-// A seed that paints a sprite equal to no sprite of the copies here.
-const OTHER = 9;
 
 const W = (memory: Uint8Array, use: Use = 'sprites', code: number[] = []) => worldOf(memory, use, new Set(code));
 
@@ -29,12 +27,6 @@ const treeWithout49 = clipOf(sheet({ 32: 1, 33: 2, 48: 3 }), TREE);
 // Sprites 120 and 136, one above the other across the start of the shared memory.
 const tall = clipOf(sheet({ 120: 5, 136: 6 }), { x: 8, y: 7, w: 1, h: 2 });
 
-// A blank target with each of these sprites painted as another sprite.
-function others(...sprites: number[]): Uint8Array {
-  const memory = blankMemory();
-  for (const sprite of sprites) paint(memory, sprite, OTHER);
-  return memory;
-}
 // A target with every sprite painted as another sprite but these.
 const crowded = (...free: number[]) => others(...SPRITES.filter(sprite => !free.includes(sprite)));
 

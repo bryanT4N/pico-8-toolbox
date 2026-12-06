@@ -1,22 +1,17 @@
 // The stub goes first, so that the glue below finds it in place of the vscode module.
 import { host, installLs, stubUri } from './vscodeStub';
 import * as assert from 'assert';
-import type * as vscode from 'vscode';
+import * as vscode from 'vscode';
 import type { SharedRegion } from '../src/cart/cart';
 import { blankMemory, SHARED } from '../src/cart/memory';
 import type { CartViewDeps } from '../src/view/cartView';
 import type { ArtTarget, Rect, ViewMessage } from '../src/view/protocol';
-import { sheet, withCells } from './artHelpers';
+import { others, sheet, withCells } from './artHelpers';
 import { cartText, gffRows, gfxRows, lsApi, mapRows, sfxLine, sfxRows } from './helpers';
 import {
-  A, answer, B, C, callsIn, clipboards, D, flush, hostHooks, lastResult, lines, logged, NOTICE, open, results, rowLines, textOf, undoables,
-  View, waitFor, world,
+  A, answer, B, C, callsIn, clipboards, D, flush, hostHooks, lastResult, lines, logged, NOTICE, open, results, rowLines, span, textOf,
+  undoables, View, waitFor, world,
 } from './hostHarness';
-
-// A seed that paints a sprite equal to no sprite of the source.
-const OTHER = 9;
-
-const span = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, i) => first + i);
 
 // A cart that holds the sprites, flags and map of the memory, after the code given.
 const cartOf = (memory: Uint8Array, lua: string[] = []) =>
@@ -33,10 +28,8 @@ const REGION: ArtTarget = { tab: 'map', rect: R };
 const TREE: ArtTarget = { tab: 'sprites', rect: { x: 0, y: 2, w: 2, h: 2 } };
 const BLANK = target(blankMemory());
 
-// A memory with each of these sprites painted as another sprite.
-const others = (sprites: number[]) => sheet(Object.fromEntries(sprites.map(sprite => [sprite, OTHER])));
 // Sprites 1–127 painted and 128–255 empty: a block finds room only where the shared memory holds sprites (Task 6).
-const LOW_FULL = others(span(1, 127));
+const LOW_FULL = others(...span(1, 127));
 
 const uriOf = (uri: typeof B) => uri as unknown as vscode.Uri;
 
@@ -144,7 +137,7 @@ describe('the art tools in the host', () => {
     // Cell 4, 6, in R's own place, names sprite 10, and the only free sprites, 1, 2, 4, 5 and 6, cannot keep the
     // arrangement of R's sprites.
     const free = [1, 2, 4, 5, 6];
-    const b = open(deps, B, target(withCells(others(span(1, 255).filter(sprite => !free.includes(sprite))), R, [[10]])));
+    const b = open(deps, B, target(withCells(others(...span(1, 255).filter(sprite => !free.includes(sprite))), R, [[10]])));
     await deps.shared.set(uriOf(B), 'sprites');
     await flush();
     await b.act({ type: 'paste', tab: 'map', replace: false });
@@ -215,7 +208,7 @@ describe('the art tools in the host', () => {
     installLs(lsApi({ cartCode: async () => answer([B], callsIn(B, textOf(B), ['spr'])) }));
     const { deps } = world();
     // The tree's own place is taken, and the call draws sprites 1, 2, 17 and 18.
-    const b = open(deps, B, target(others([32]), ['spr(1, 0, 0, 2, 2)']));
+    const b = open(deps, B, target(others(32), ['spr(1, 0, 0, 2, 2)']));
     await copyFrom(deps, TREE);
     await b.act({ type: 'paste', tab: 'sprites', replace: false });
     const pasted = lastResult(b.posted)!;
@@ -224,7 +217,7 @@ describe('the art tools in the host', () => {
 
   it('asks before clearing sprites that are in use, and lists their uses', async () => {
     // Sprites 32, 33 and 34 have content; cells 0, 0 and 1, 0 name 32, cell 2, 0 names 33, and code draws 33.
-    const text = target(withCells(others([32, 33, 34]), { x: 0, y: 0 }, [[32, 32, 33]]), ['spr(33, 0, 0)']);
+    const text = target(withCells(others(32, 33, 34), { x: 0, y: 0 }, [[32, 32, 33]]), ['spr(33, 0, 0)']);
     installLs(lsApi({ cartCode: async () => answer([B], callsIn(B, textOf(B), ['spr'])) }));
     const { deps } = world();
     const b = open(deps, B, text);
@@ -250,7 +243,7 @@ describe('the art tools in the host', () => {
 
   it('lists the places in code that use replaced sprites', async () => {
     // The tree's sprites hold other pixels, and code draws 32 and 49.
-    const text = target(others([32, 33, 48, 49]), ['spr(32, 0, 0)', 'spr(49, 8, 8)']);
+    const text = target(others(32, 33, 48, 49), ['spr(32, 0, 0)', 'spr(49, 8, 8)']);
     installLs(lsApi({ cartCode: async () => answer([B], callsIn(B, textOf(B), ['spr'])) }));
     const { deps } = world();
     const b = open(deps, B, text);
@@ -334,16 +327,43 @@ describe('the art tools in the host', () => {
 
   it('says that an operation failed unexpectedly, on its tab, and logs the error', async () => {
     // Cell 0, 0 names sprite 32, so that its clear asks first, and the question fails.
-    const text = target(withCells(others([32]), { x: 0, y: 0 }, [[32]]));
+    const text = target(withCells(others(32), { x: 0, y: 0 }, [[32]]));
     const { deps } = world();
     const b = open(deps, B, text);
     await flush();
     host.answer = () => { throw new Error('no dialog'); };
     await b.act({ type: 'clearArt', target: { tab: 'sprites', rect: { x: 0, y: 2, w: 1, h: 1 } } });
+    assert.deepStrictEqual(host.notifications.filter(n => n.modal).map(n => n.message), ['Sprite 32 is still in use. Clear it?']);
     const refused = lastResult(b.posted)!;
     assert.deepStrictEqual([lines(refused), refused.outcome, refused.tab], [['Can\'t change the cart: an unexpected error occurred', '', ''], 'refused', 'sprites']);
     assert.deepStrictEqual([logged.map(args => args.map(String)), host.workspaceEdits.length, b.document.getText()],
       [[['An operation failed:', 'Error: no dialog']], 0, text]);
+    logged.length = 0;
+  });
+
+  it('says that a button\'s operation failed unexpectedly, on the tab of its stop', async () => {
+    const { deps } = world();
+    await copyFrom(deps, REGION);
+    // Cell 5, 6, in R's own place, names sprite 10, so that the paste asked on the SFX tab stops there with a button.
+    const text = target(withCells(blankMemory(), { x: 5, y: 6 }, [[10]]));
+    const b = open(deps, B, text);
+    await flush();
+    await b.act({ type: 'paste', tab: 'sfx', replace: false });
+    const stopped = lastResult(b.posted)!;
+    assert.deepStrictEqual([stopped.outcome, stopped.tab, stopped.notes.map(part => part.kind)], ['refused', 'sfx', ['fix']]);
+    // The edit of the button's operation fails.
+    const workspace = vscode.workspace as { applyEdit: typeof vscode.workspace.applyEdit };
+    const applyEdit = workspace.applyEdit;
+    workspace.applyEdit = async () => { throw new Error('edit failed'); };
+    try {
+      await b.act({ type: 'fix', id: stopped.id });
+    } finally {
+      workspace.applyEdit = applyEdit;
+    }
+    const refused = lastResult(b.posted)!;
+    assert.deepStrictEqual([lines(refused), refused.outcome, refused.tab], [['Can\'t change the cart: an unexpected error occurred', '', ''], 'refused', 'sfx']);
+    assert.deepStrictEqual([logged.map(args => args.map(String)), host.workspaceEdits.length, b.document.getText()],
+      [[['An operation failed:', 'Error: edit failed']], 0, text]);
     logged.length = 0;
   });
 

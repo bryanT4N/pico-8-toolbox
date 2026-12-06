@@ -7,14 +7,12 @@ import type { Use, World } from '../src/art/sheet';
 import type { ArtDone, ArtStop, Step } from '../src/art/stops';
 import type { Rect } from '../src/art/target';
 import { blankMemory, mapTile } from '../src/cart/memory';
-import { paint, sheet, withCells } from './artHelpers';
+import { OTHER, others, paint, sheet, withCells } from './artHelpers';
 
 type Region = Extract<ArtDone, { kind: 'region' }>;
 type Mapping = [number, number][];
 
 const SPRITES = Array.from({ length: 256 }, (_, sprite) => sprite);
-// A seed that paints a sprite equal to no sprite of the copies here.
-const OTHER = 9;
 
 const W = (memory: Uint8Array, use: Use = 'sprites', code: number[] = []) => worldOf(memory, use, new Set(code));
 
@@ -40,12 +38,6 @@ const SAME: Mapping = [[3, 3], [32, 32], [33, 33], [48, 48], [49, 49]];
 // The values 5 and 9: one row, four columns apart.
 const PAIR = row({ 5: 6, 9: 7 }, 5, 9);
 
-// A blank target with each of these sprites painted as another sprite.
-function others(...sprites: number[]): Uint8Array {
-  const memory = blankMemory();
-  for (const sprite of sprites) paint(memory, sprite, OTHER);
-  return memory;
-}
 // A target with every sprite painted as another sprite but these.
 const crowded = (...free: number[]) => others(...SPRITES.filter(sprite => !free.includes(sprite)));
 

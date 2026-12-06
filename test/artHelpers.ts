@@ -22,6 +22,16 @@ export function sheet(painted: Record<number, number>): Uint8Array {
   return memory;
 }
 
+// A seed that paints a sprite equal to no sprite that the tests copy.
+export const OTHER = 9;
+
+// A blank target with each of these sprites painted as another sprite.
+export function others(...sprites: number[]): Uint8Array {
+  const memory = blankMemory();
+  for (const sprite of sprites) paint(memory, sprite, OTHER);
+  return memory;
+}
+
 // Writes rows of cells from the cell at.
 export function withCells(memory: Uint8Array, at: { x: number; y: number }, rows: number[][]): Uint8Array {
   rows.forEach((cells, dy) => cells.forEach((value, dx) => setCell(memory, at.x + dx, at.y + dy, value)));

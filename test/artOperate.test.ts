@@ -11,13 +11,11 @@ import type { ArtStop, Step } from '../src/art/stops';
 import type { ArtTarget, Rect } from '../src/art/target';
 import type { SharedRegion } from '../src/cart/cart';
 import { blankMemory, SHARED } from '../src/cart/memory';
-import { paint, sheet, withCells } from './artHelpers';
+import { others, sheet, withCells } from './artHelpers';
 
 type NotSet = Extract<ArtStop, { kind: 'sharedNotSet' }>;
 
 const SPRITES = Array.from({ length: 256 }, (_, sprite) => sprite);
-// A seed that paints a sprite equal to no sprite of the copies here.
-const OTHER = 9;
 
 const W = (memory: Uint8Array, use: Use = 'sprites') => worldOf(memory, use, new Set());
 
@@ -40,12 +38,6 @@ const one = spriteClip(S, { x: 0, y: 2, w: 1, h: 1 });
 const RECT: Rect = { x: 4, y: 6, w: 4, h: 2 };
 const R = region(withCells(sheet({ 3: 1, 32: 2, 33: 3, 48: 4, 49: 5 }), RECT, [[3, 32, 33, 0], [0, 48, 49, 3]]), RECT);
 
-// A blank target with each of these sprites painted as another sprite.
-function others(...sprites: number[]): Uint8Array {
-  const memory = blankMemory();
-  for (const sprite of sprites) paint(memory, sprite, OTHER);
-  return memory;
-}
 // A target with every sprite of 1–255 painted as another sprite but these.
 const fullBut = (...free: number[]) => others(...SPRITES.slice(1).filter(number => !free.includes(number)));
 // Every sprite of 1–127 painted and 128–255 zero: room only under the sprites use.

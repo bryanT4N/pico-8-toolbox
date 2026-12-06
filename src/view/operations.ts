@@ -39,7 +39,7 @@ export type FreshAnswer = Exclude<CodeAnswer, { kind: 'stale' }>;
 
 export const codeOf = (answer: FreshAnswer) => (answer.kind === 'read' ? answer.code : undefined);
 
-// What the result of an operation that read the code says about it (design 5, Call 19): the literals rewritten, the
+// What the result of an operation that read the code says about it (design 5, m4 Call 19): the literals rewritten, the
 // count of calls that unnumbered finds, whose arguments have no value and so may reach what the operation changed, and
 // whether PICO-8-LS read the code in part.
 export function codeNote(answer: FreshAnswer, edits: CodeEdit[], unnumbered: (code: CartCode) => number): CodeNote {
