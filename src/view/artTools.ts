@@ -31,7 +31,9 @@ type Cleared = Extract<ArtDone, { kind: 'spritesCleared' }>;
 
 // A target lies in the rows that the view shows under a use: a map target in the rows of the map, and a sprites target in
 // the rows of the sheet that the view selects in, those of sprites 0–127 under the map use. The view selects only what it
-// shows, and makeArtClip and clearRegion take the rectangle as given.
+// shows, and makeArtClip and clearRegion take the rectangle as given, so a target past those rows, which only a stale or
+// forged message names, would take the shared memory against the use: sprites 128–255 as map cells under the sprites use
+// or while it is not set, and map cells as sprites 128–255 under the map use.
 const inShownRows = (target: ArtTarget, use: SharedRegion) =>
   target.rect.y + target.rect.h <= (target.tab === 'map' ? mapRowsUnder(use) : spriteBound(use).rows);
 
@@ -97,8 +99,7 @@ export class ArtTools {
   }
 
   // The copy of a target from the cart as the view shows it, or its refusal on the target's tab. A cart whose __gfx__,
-  // __gff__ or __map__ cannot be read gives no copy (design 6), and a target past the rows the view shows gives nothing,
-  // so that no map cells are copied as sprites 128–255.
+  // __gff__ or __map__ cannot be read gives no copy (design 6), and a target past the rows the view shows gives nothing.
   private async made(target: ArtTarget): Promise<{ clip: ArtClip; use: Use } | undefined> {
     const use = this.shownUse();
     if (!inShownRows(target, use)) return undefined;
