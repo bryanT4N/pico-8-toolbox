@@ -26,8 +26,8 @@ function spriteClip(memory: Uint8Array, rect: Rect): SpriteClip {
   const made = makeArtClip('file:///carts/source.p8', 'source.p8', memory, 'sprites', { tab: 'sprites', rect });
   return made.kind === 'clip' && made.clip.kind === 'sprites' ? made.clip : assert.fail('no copy of sprites');
 }
-function region(memory: Uint8Array, rect: Rect): MapClip {
-  const made = makeArtClip('file:///carts/source.p8', 'source.p8', memory, 'sprites', { tab: 'map', rect });
+function region(memory: Uint8Array, rect: Rect, use: Use = 'sprites'): MapClip {
+  const made = makeArtClip('file:///carts/source.p8', 'source.p8', memory, use, { tab: 'map', rect });
   return made.kind === 'clip' && made.clip.kind === 'map' ? made.clip : assert.fail('no copy of a region');
 }
 
@@ -127,6 +127,13 @@ describe('running an operation on sprites or map under the use of the shared mem
   it('not set: asks when the region reaches rows 32–63', () => {
     assert.deepEqual(run(paste(R, cell(0, 31)), blankMemory(), 'undecided'),
       stopped('paste', notSet('rowsShared', ['map'], [32, 32]), [{ use: 'map' }]));
+    // Under the map use cell 0, 31 has content, a question of its own: no use completes without it, so no button.
+    const content = withCells(blankMemory(), { x: 0, y: 31 }, [[7]]);
+    assert.deepEqual(run(paste(R, cell(0, 31)), content, 'undecided'), stopped('paste', notSet('rowsShared', [], [32, 32])));
+    // A region copied from rows 40–41 of a cart that uses the shared memory as map goes to its own rows.
+    const low = region(withCells(sheet({ 3: 1, 5: 2 }), { x: 4, y: 40 }, [[3, 5], [5, 3]]), { x: 4, y: 40, w: 2, h: 2 }, 'map');
+    assert.deepEqual(run(paste(low), blankMemory(), 'undecided'),
+      stopped('paste', notSet('rowsShared', ['map'], [40, 41]), [{ use: 'map' }]));
   });
 
   it('not set: asks when both uses complete with different results', () => {

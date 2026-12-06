@@ -60,27 +60,29 @@ const reachesShared = (done: ArtDone) =>
   (done.kind === 'sprites' || done.kind === 'region') && done.mapping.some(([, sprite]) => sprite >= FIRST_SHARED_SPRITE);
 
 // While the use is not set the operation is worked out under both uses. It goes through only when both give the same
-// cart and the same report; otherwise it asks for the use and offers only a use that completes, and where neither
-// completes it stops as the sprites use does, as the view shows the cart (Call 14, design 2.8 item 4, 3.5). What a
-// clear empties is read from the bytes alone, so it has nothing to clear under both uses or under neither.
+// cart and the same report; otherwise it asks for the use and offers only a use that completes without a further
+// question (Call 14, design 2.8 item 4, 3.5). What a clear empties is read from the bytes alone, so it has nothing to
+// clear under both uses or under neither.
 function underBoth(sprites: Step | undefined, map: Step | undefined): Step | undefined {
   if (sprites === undefined || map === undefined) return undefined;
-  if (sprites.kind === 'done') {
-    if (map.kind === 'done') return isDeepStrictEqual(sprites.done, map.done) ? sprites : notSet('differ', ['sprites', 'map']);
+  if (sprites.kind === 'done' && map.kind === 'done') {
+    return isDeepStrictEqual(sprites.done, map.done) ? sprites : notSet('differ', ['sprites', 'map']);
+  }
+  // Past the map's edge under the sprites use only, the edge is row 31, since a column edge stops both uses, and the
+  // region can go on only as map. rows: those of the region in the shared memory, map rows 32–63 (design 3.5). Where
+  // the map use has a question of its own there is no button: the person sets the use first (design 2.8).
+  if (sprites.kind === 'stopped' && sprites.stop.kind === 'pastMapEdge' && !(map.kind === 'stopped' && map.stop.kind === 'pastMapEdge')) {
+    const { rect } = sprites.stop;
+    return notSet('rowsShared', map.kind === 'done' ? ['map'] : [], [Math.max(32, rect.y), rect.y + rect.h - 1]);
+  }
+  if (sprites.kind === 'done' && map.kind === 'stopped') {
     if (forWantOfPlace(map.stop) && reachesShared(sprites.done)) return notSet('noRoomLow', ['sprites']);
     return notSet(map.stop.kind === 'sharedIsMap' ? 'spritesShared' : 'differ', ['sprites']);
   }
-  const { stop } = sprites;
-  if (map.kind === 'done') {
-    // Map rows 32–63 are the shared memory (design 3.5).
-    if (stop.kind === 'pastMapEdge' && stop.edge === 'row') return notSet('rowsShared', ['map'], [32, stop.rect.y + stop.rect.h - 1]);
-    return notSet('differ', ['map']);
-  }
-  // Where both stop for want of a place the arrangement is asked before the use, with one by one offered when either
-  // use offers it; the use is asked after that answer (design 2.8 item 4).
-  if (forWantOfPlace(stop) && forWantOfPlace(map.stop) && 'scatter' in stop) {
-    return stopped({ ...stop, scatter: stop.scatter || ('scatter' in map.stop && map.stop.scatter) });
-  }
+  if (map.kind === 'done') return notSet('differ', ['map']);
+  // Both stopped: as the sprites use stops, as the view shows the cart (design 3.5). Where both stop for want of a
+  // place, that stop is asked before the use, and it offers one by one wherever the map use would: every sprite that is
+  // free under the map use is free under the sprites use (design 2.8).
   return sprites;
 }
 
