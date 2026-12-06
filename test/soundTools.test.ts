@@ -564,7 +564,7 @@ describe('the sound tools in the host', () => {
     await a.act({ type: 'copyToCart', target: SONG_0 });
     assert.deepStrictEqual(host.dialogs.map(({ kind, options }) => [kind, options.openLabel, options.canSelectMany]), [['open', 'Copy to This Cart', false]]);
     const own = lastResult(a.posted)!;
-    assert.deepStrictEqual(lines(own).slice(0, 2), ['Pasted the song music(4)', 'added patterns 4–7, SFX 15–18 · shared instrument: SFX 6']);
+    assert.deepStrictEqual(lines(own).slice(0, 2), ['Pasted the song music(4)', 'added patterns 4–7, SFX 15–18 · reused instrument: SFX 6']);
     // The source has no rows past SFX 14, so the paste inserted rows 15–18, which Undo takes out.
     await a.act({ type: 'undo', id: own.id });
     assert.equal(a.document.getText(), SOURCE);
@@ -715,7 +715,7 @@ describe('the sound tools in the host', () => {
     const pasted = lastResult(b.posted)!;
     assert.deepStrictEqual([host.workspaceEdits.length, b.document.getText()], [0, text]);
     assert.deepStrictEqual([lines(pasted), pasted.outcome, pasted.undo, pasted.select],
-      [['Pasted the SFX sfx(30)', 'shared SFX 30', 'renumbered: SFX 12 → 30 · numbers in code not checked · Install PICO-8-LS'], 'done', false, { tab: 'sfx', sfx: [30] }]);
+      [['Pasted the SFX sfx(30)', 'reused SFX 30', 'renumbered: SFX 12 → 30 · numbers in code not checked · Install PICO-8-LS'], 'done', false, { tab: 'sfx', sfx: [30] }]);
     assert.deepStrictEqual(undoables(b.posted).slice(undoablesBefore.length), [null]);
   });
 

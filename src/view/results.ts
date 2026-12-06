@@ -43,7 +43,7 @@ export type Outcome =
 
 export interface Affected { songs: number[]; sfx: number[]; calls: number }
 
-type Words = Pick<OperationResult, 'summary' | 'call' | 'changed' | 'notes'>;
+export type Words = Pick<OperationResult, 'summary' | 'call' | 'changed' | 'notes'>;
 
 const isRun = (numbers: readonly number[]) => numbers.every((n, i) => n === numbers[0] + i);
 // A map of a move holds only the slots that moved.
@@ -86,7 +86,7 @@ const callPlace = (call: Call, slot: number): [number, string, number] =>
   [call.args[0]?.value ?? slot, fileName(call.file), call.range.start.line + 1];
 
 // The link that lists the places in code, with words around it at {0} of template.
-function placesInCode(id: number, count: number, strings: ResultStrings, template = '{0}'): InfoPart[] {
+export function placesInCode(id: number, count: number, strings: ResultStrings, template = '{0}'): InfoPart[] {
   const places = format(count === 1 ? strings.placeInCode : strings.placesInCode, count);
   return count > 0 ? [{ kind: 'code', text: format(template, places), id }] : [];
 }
@@ -97,7 +97,7 @@ const editCount = (code: CodeNote) => (code.kind === 'checked' ? code.edits.leng
 export const patternsTemplate = (count: number, strings: ResultStrings) => (count === 1 ? strings.pattern : strings.patterns);
 
 // Line 3 says what was not checked in code, with the link that installs PICO-8-LS where it is missing (design 5).
-function codeNotes(code: CodeNote, strings: ResultStrings): InfoPart[] {
+export function codeNotes(code: CodeNote, strings: ResultStrings): InfoPart[] {
   switch (code.kind) {
     case 'none': return [];
     case 'absent': return [text(strings.codeNotChecked), { kind: 'install', text: strings.installLs }];
@@ -297,10 +297,15 @@ function playsDifferently({ action, cause, entry, at }: Extract<Refusal, { kind:
   return at === undefined ? strings.anotherSongChanges : format(strings.anotherSongChangesAt, at);
 }
 
+// Line 1 of a refusal: what was asked, with the reason after it.
+export function refusalSummary(action: Action, reason: string, strings: ResultStrings): string {
+  const asked = { move: strings.cantMove, paste: strings.cantPaste, replace: strings.cantReplace, change: strings.cantChange, copy: strings.cantCopy, clear: strings.cantClear };
+  return format(asked[action], reason);
+}
+
 // Line 1 says why, line 2 gives the numbers involved, and line 3 holds the button that makes room (design 2.7, 7.6).
 function refusedWords(id: number, action: Action, refusal: Refusal, strings: ResultStrings): Words {
-  const cant = (reason: string) =>
-    format({ move: strings.cantMove, paste: strings.cantPaste, replace: strings.cantReplace, change: strings.cantChange, copy: strings.cantCopy }[action], reason);
+  const cant = (reason: string) => refusalSummary(action, reason, strings);
   const only = (summary: string): Words => ({ summary, changed: [], notes: [] });
   const sep = strings.listSeparator;
   // A replace places instruments and sfx as a paste does, and a refusal for want of sfx slots names the replace; a selected

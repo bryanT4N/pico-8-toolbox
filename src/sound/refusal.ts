@@ -1,7 +1,7 @@
 import type { Entry } from './playback';
 
 // What the user asked for when an operation was refused; the result opens with it ("Can't move: …").
-export type Action = 'move' | 'paste' | 'replace' | 'change' | 'copy';
+export type Action = 'move' | 'paste' | 'replace' | 'change' | 'copy' | 'clear';
 
 // Why an operation on sound was not done, with the numbers that its result names.
 export type Refusal =

@@ -1,5 +1,5 @@
 // The stub goes first, so that the strings below find it in place of the vscode module.
-import './vscodeStub';
+import { translated } from './vscodeStub';
 import * as assert from 'assert';
 import * as fs from 'fs';
 import { detectSongs } from '../src/analysis/music';
@@ -21,9 +21,7 @@ import { resultStrings } from '../src/view/strings';
 import { codeOf, memoryOf, musicRows, repoFile, sfxLine, sfxRows } from './helpers';
 
 const en = resultStrings();
-const bundleZh: Record<string, string> = JSON.parse(fs.readFileSync(repoFile('l10n', 'bundle.l10n.zh-cn.json'), 'utf8'));
-const zh = Object.fromEntries(Object.entries(en).map(([key, value]) =>
-  [key, bundleZh[value] ?? assert.fail(`no Chinese for ${value}`)])) as ResultStrings;
+const zh = translated(JSON.parse(fs.readFileSync(repoFile('l10n', 'bundle.l10n.zh-cn.json'), 'utf8')), resultStrings);
 
 const lines = (r: OperationResult, strings: ResultStrings) => [
   r.summary + (r.call ? ' ' + r.call : ''),
@@ -182,7 +180,7 @@ describe('the words of results', () => {
     ]);
     const done = pasted(paste(song0(), into(crowded)));
     const r = says({ kind: 'pasted', clip: song0(), pasted: done, code: CHECKED },
-      ['Pasted the song music(16)', 'added patterns 16–19, SFX 20–23 · shared instrument: SFX 6', 'renumbered: patterns 0–3 → 16–19 · SFX 8–11 → 20–23'],
+      ['Pasted the song music(16)', 'added patterns 16–19, SFX 20–23 · reused instrument: SFX 6', 'renumbered: patterns 0–3 → 16–19 · SFX 8–11 → 20–23'],
       ['已粘贴歌曲 music(16)', '新增模式 16–19、音效 20–23 · 复用乐器音效 6', '编号变更：模式 0–3 → 16–19 · 音效 8–11 → 20–23']);
     assert.deepStrictEqual([r.tab, r.outcome, r.undo], ['music', 'done', true]);
     assert.deepStrictEqual(r.select, songAt(0));
@@ -195,6 +193,17 @@ describe('the words of results', () => {
     says({ kind: 'pasted', clip: song0(), pasted: pasted(paste(song0(), into(memoryOf([])))), code: CHECKED },
       ['Pasted the song music(0)', 'added patterns 0–3, SFX 6, 8–11', 'same numbers as in the source cart'],
       ['已粘贴歌曲 music(0)', '新增模式 0–3、音效 6、8–11', '编号与来源卡带一致']);
+  });
+
+  it('names the instruments and the sfx that a paste reused', () => {
+    // The target holds both instruments of the copied song, and an sfx with the sound of the source's sfx 12 at 30.
+    const instruments = memoryOf([['__sfx__', sfxRows({ 6: INSTRUMENT, 7: sfxLine('00020000', ['20470', '20460']) })]]);
+    says({ kind: 'pasted', clip: twoInstruments(), pasted: pasted(paste(twoInstruments(), into(instruments))), code: CHECKED },
+      ['Pasted the song music(0)', 'added patterns 0–3, SFX 8–11 · reused instruments: SFX 6–7', 'same numbers as in the source cart'],
+      ['已粘贴歌曲 music(0)', '新增模式 0–3、音效 8–11 · 复用乐器音效 6–7', '编号与来源卡带一致']);
+    const sound = memoryOf([['__sfx__', sfxRows({ 30: sfxLine('00140000', ['20350']) })]]);
+    says({ kind: 'pasted', clip: sfxCopy([12]), pasted: pasted(paste(sfxCopy([12]), into(sound))), code: CHECKED },
+      ['Pasted the SFX sfx(30)', 'reused SFX 30', 'renumbered: SFX 12 → 30'], ['已粘贴音效 sfx(30)', '复用音效 30', '编号变更：音效 12 → 30']);
   });
 
   it('words a paste of scattered sfx', () => {

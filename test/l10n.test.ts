@@ -21,10 +21,22 @@ describe('runtime strings', () => {
     const keys = new Set<string>();
     for (const file of sourceFiles('src')) {
       const text = fs.readFileSync(file, 'utf8');
-      assert.equal(/l10n\.t\(\s*[^'\s]/.test(text), false, `${file}: l10n.t takes a single-quoted literal`);
+      // An English message that needs two translations takes a comment, and VS Code looks it up as message/comment.
+      assert.equal(/l10n\.t\(\s*(?!\s|'|\{ message: ')/.test(text), false, `${file}: l10n.t takes a single-quoted literal`);
       for (const m of text.matchAll(/l10n\.t\(\s*'((?:[^'\\]|\\.)*)'/g)) keys.add(m[1].replace(/\\(.)/g, '$1'));
+      for (const m of text.matchAll(/l10n\.t\(\{ message: '((?:[^'\\]|\\.)*)', comment: '((?:[^'\\]|\\.)*)' \}/g)) {
+        keys.add(`${m[1]}/${m[2]}`.replace(/\\(.)/g, '$1'));
+      }
     }
     assert.deepEqual(Object.keys(bundleZh).sort(), [...keys].sort());
+  });
+  it('keys a message with a comment apart from the same message without one', () => {
+    assert.deepEqual(['{0} map cell', '{0} map cells', '{0} map cell/result', '{0} map cells/result'].map(key => bundleZh[key]),
+      ['用于地图中的 {0} 格', '用于地图中的 {0} 格', '地图中 {0} 格', '地图中 {0} 格']);
+  });
+  it('names the sound that a paste reused as reused, in the Chinese it had', () => {
+    assert.deepEqual(['reused instrument: SFX {0}', 'reused instruments: SFX {0}', 'reused SFX {0}'].map(key => bundleZh[key]),
+      ['复用乐器音效 {0}', '复用乐器音效 {0}', '复用音效 {0}']);
   });
   it('separates list items with the Chinese enumeration comma', () => {
     assert.equal(bundleZh[', '], '、');

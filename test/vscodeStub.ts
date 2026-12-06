@@ -274,6 +274,28 @@ export function resetHost(): void {
   host.changed.dispose();
 }
 
+// The bundle that vscode.l10n.t looks its messages up in while translated runs, as VS Code does in another language.
+let bundle: Record<string, string> | undefined;
+
+// What make gives in the language of a bundle. VS Code looks a message up by its text, and a message with a comment as
+// message/comment; a message the bundle lacks is an error here.
+export function translated<T>(language: Record<string, string>, make: () => T): T {
+  bundle = language;
+  try {
+    return make();
+  } finally {
+    bundle = undefined;
+  }
+}
+
+function lookUp(message: string | { message: string; comment: string }): string {
+  if (bundle === undefined) return typeof message === 'string' ? message : message.message;
+  const key = typeof message === 'string' ? message : `${message.message}/${message.comment}`;
+  const text = bundle[key];
+  if (text === undefined) throw new Error(`no translation for ${key}`);
+  return text;
+}
+
 export interface StubOutputChannel { name: string; options: unknown; lines: unknown[][]; disposed: boolean }
 
 // A log output channel, which writes each call of its levels to its lines.
@@ -361,7 +383,11 @@ const vscode = {
       return { scheme, path, fsPath: path, toString: () => value };
     },
   },
-  l10n: { t: (message: string, ...values: unknown[]) => message.replace(/\{(\d+)\}/g, (match, i: string) => String(values[Number(i)] ?? match)) },
+  // A message with a comment comes as an object.
+  l10n: {
+    t: (message: string | { message: string; comment: string }, ...values: unknown[]) =>
+      lookUp(message).replace(/\{(\d+)\}/g, (match, i: string) => String(values[Number(i)] ?? match)),
+  },
   env: {
     clipboard: {
       writeText: async (text: string) => {
