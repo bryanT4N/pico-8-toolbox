@@ -1,42 +1,49 @@
 import type { CodeRegion } from '../cart/cart';
-import type { Call, CallName, CartCode } from './ls';
+import { FIRST_SHARED_SPRITE } from '../cart/memory';
+import type { Call, CartCode } from './ls';
+import { spritesOfCall } from './spriteCalls';
 
-// The calls that reach the shared memory, each with the argument, counted from 0, that says where: the sprite of spr,
-// fget and fset, the y of sspr on the sprite sheet, and the row of map, mget and mset. PICO-8 0.2.7 floors these
-// arguments, so -0.5 is -1 and 127.9 is 127. Off the 128 × 64 map, mget gives 0 and mset changes nothing (m2 findings
-// §2), so their column, argument 0, must also be on the map when it has a value. Whether map and sspr reach the memory
-// with their other arguments out of range is unmeasured, so those arguments do not count.
-const REACHES: Partial<Record<CallName, { arg: number; low: number; high: number; region: CodeRegion; column?: true }>> = {
-  spr: { arg: 0, low: 128, high: 255, region: 'sprites' },
-  fget: { arg: 0, low: 128, high: 255, region: 'sprites' },
-  fset: { arg: 0, low: 128, high: 255, region: 'sprites' },
-  sspr: { arg: 1, low: 64, high: 127, region: 'sprites' },
-  map: { arg: 1, low: 32, high: 63, region: 'map' },
-  mget: { arg: 1, low: 32, high: 63, region: 'map', column: true },
-  mset: { arg: 1, low: 32, high: 63, region: 'map', column: true },
-};
-
+// PICO-8 0.2.7 floors the arguments of map, mget and mset and the y of sspr, so -0.5 is -1 and 127.9 is 127 (m2 §2,
+// m4 §2).
 function floorsInto(value: number, low: number, high: number): boolean {
   const at = Math.floor(value);
   return at >= low && at <= high;
 }
 
-function regionOf(call: Call): CodeRegion | undefined {
-  const reach = REACHES[call.name];
-  if (reach === undefined) return undefined;
-  const value = call.args[reach.arg]?.value;
-  if (value === undefined || !floorsInto(value, reach.low, reach.high)) return undefined;
-  const column = reach.column ? call.args[0]?.value : undefined;
-  return column === undefined || floorsInto(column, 0, 127) ? reach.region : undefined;
+// A call shows sprites 128–255 when the sprites it draws or names hold one (design 3.5). An sspr whose rectangle is not
+// known shows them by its y alone, in their rows 64–127 of the sheet (Call 5).
+function showsSprites(call: Call): boolean {
+  const sprites = spritesOfCall(call);
+  if (sprites !== undefined) return sprites.some(sprite => sprite >= FIRST_SHARED_SPRITE);
+  const y = call.name === 'sspr' ? call.args[1]?.value : undefined;
+  return y !== undefined && floorsInto(y, 64, 127);
 }
 
-// Only a certain call with a value shows a use: an uncertain one may not be PICO-8's function, and an argument without a
-// value may be anywhere. Code that shows both uses, or neither, decides nothing.
+// map, mget and mset reach map rows 32–63 by their row, argument 1. Off the 128 × 64 map, mget gives 0 and mset changes
+// nothing (m2 findings §2), so their column, argument 0, must also be on the map when it has a value. Whether map reads
+// cells off the map is unmeasured, so its column does not count, and a row off the map shows nothing. A map from a row
+// of 0–31 reaches row 32 when its height, argument 5, takes it there (design 3.5).
+function showsMap(call: Call): boolean {
+  if (call.name !== 'map' && call.name !== 'mget' && call.name !== 'mset') return false;
+  const row = call.args[1]?.value;
+  if (row === undefined) return false;
+  if (floorsInto(row, 32, 63)) {
+    const column = call.name === 'map' ? undefined : call.args[0]?.value;
+    return column === undefined || floorsInto(column, 0, 127);
+  }
+  const height = call.name === 'map' ? call.args[5]?.value : undefined;
+  return height !== undefined && floorsInto(row, 0, 31) && Math.floor(row) + Math.floor(height) > 32;
+}
+
+// Only a certain call shows a use, by arguments with a value: an uncertain one may not be PICO-8's function, and an
+// argument without a value may be anywhere. Code that shows both uses, or neither, decides nothing, and so does one call
+// that shows both.
 export function sharedFromCode(calls: readonly Call[]): CodeRegion | undefined {
   const regions = new Set<CodeRegion>();
   for (const call of calls) {
-    const region = call.certain ? regionOf(call) : undefined;
-    if (region !== undefined) regions.add(region);
+    if (!call.certain) continue;
+    if (showsSprites(call)) regions.add('sprites');
+    if (showsMap(call)) regions.add('map');
   }
   return regions.size === 1 ? [...regions][0] : undefined;
 }
