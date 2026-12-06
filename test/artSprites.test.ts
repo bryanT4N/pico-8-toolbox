@@ -92,6 +92,11 @@ describe('pasting, replacing and clearing sprites under one use', () => {
     const belowOwn = sheet({ 1: 1, 2: 2, 17: 3, 18: 4, 32: 1, 33: 2, 48: 3, 49: 4 });
     assertPasted(paste(tree, W(belowOwn)), tree, belowOwn,
       { at: 32, w: 2, h: 2, mapping: [[32, 32], [33, 33], [48, 48], [49, 49]], added: [], reused: [32, 33, 48, 49] });
+    // A cell names 40 and code holds 41: sprites in use that are equal are still an equal block.
+    const used = sheet({ 40: 1, 41: 2, 56: 3, 57: 4 });
+    setCell(used, 5, 5, 40);
+    assertPasted(paste(tree, W(used, 'sprites', [41])), tree, used,
+      { at: 40, w: 2, h: 2, mapping: [[32, 40], [33, 41], [48, 56], [49, 57]], added: [], reused: [40, 41, 56, 57] });
   });
 
   it('goes to the lowest place that fits when its own place is taken', () => {
@@ -119,6 +124,15 @@ describe('pasting, replacing and clearing sprites under one use', () => {
       stopped({ kind: 'noPlace', w: 2, h: 2, free: 4, largest: { w: 1, h: 2, at: 15 }, scatter: true }));
     assert.deepEqual(paste(tree, W(crowded(254, 255))),
       stopped({ kind: 'noPlace', w: 2, h: 2, free: 2, largest: { w: 2, h: 1, at: 254 }, scatter: false }));
+    const none = paste(tree, W(crowded()));
+    assert.deepEqual(none, stopped({ kind: 'noPlace', w: 2, h: 2, free: 0, scatter: false }));
+    assert.ok(none.kind === 'stopped' && !('largest' in none.stop), 'a stop with no free sprite has no largest');
+
+    // From sprite 240, in the last row, a 2 × 2 block passes the bottom of the sheet, also where its lower row is empty.
+    const blank = blankMemory();
+    assert.deepEqual(paste(tree, W(blank), { anchor: 240 }), stopped({ kind: 'pastSheet', at: 240, w: 2, h: 2 }));
+    const topRowOnly = clipOf(sheet({ 32: 1, 33: 2 }), TREE);
+    assert.deepEqual(paste(topRowOnly, W(blank), { anchor: 240 }), stopped({ kind: 'pastSheet', at: 240, w: 2, h: 2 }));
   });
 
   it('takes a selected free sprite as the top left', () => {
@@ -150,6 +164,13 @@ describe('pasting, replacing and clearing sprites under one use', () => {
     setCell(content, 8, 32, 7);
     assertPasted(paste(tree, W(content, 'map'), { anchor: 130 }), tree, content,
       { at: 32, w: 2, h: 2, mapping: [[32, 32], [33, 33], [48, 48], [49, 49]], added: [32, 33, 48, 49], reused: [] });
+    // An equal block in 128–255 is map rows under the map use and is not reused there (design 3.5).
+    const high = sheet({ 160: 1, 161: 2, 176: 3, 177: 4 });
+    paint(high, 32, OTHER);
+    assertPasted(paste(tree, W(high, 'map')), tree, high,
+      { at: 1, w: 2, h: 2, mapping: [[32, 1], [33, 2], [48, 17], [49, 18]], added: [1, 2, 17, 18], reused: [] });
+    assertPasted(paste(tree, W(high)), tree, high,
+      { at: 160, w: 2, h: 2, mapping: [[32, 160], [33, 161], [48, 176], [49, 177]], added: [], reused: [160, 161, 176, 177] });
   });
 
   it('places one by one into the lowest free sprites once agreed', () => {
@@ -197,7 +218,8 @@ describe('pasting, replacing and clearing sprites under one use', () => {
   });
 
   it('replaces the rectangle with the copy, empty sprites too', () => {
-    // The flags differ at 32 and 49 only. Of the cells, two hold 32 and every other one is 0, which names no sprite.
+    // The flags differ at 32 and 49 only. Of the cells, two hold 32, one holds the cleared 49, and every other one is 0,
+    // which names no sprite.
     const target = blankMemory();
     paint(target, 32, OTHER, 1);
     paint(target, 33, OTHER);
@@ -205,14 +227,21 @@ describe('pasting, replacing and clearing sprites under one use', () => {
     paint(target, 49, OTHER, 4);
     setCell(target, 1, 1, 32);
     setCell(target, 2, 31, 32);
+    setCell(target, 3, 3, 49);
     const done = doneOf(replace(treeWithout49, W(target), 32));
     const { memory, ...fields } = done;
-    assert.deepEqual(fields, { kind: 'spritesReplaced', at: 32, w: 2, h: 2, cleared: [49], changed: [32, 33, 48], flags: 2, cells: 2 });
+    assert.deepEqual(fields, { kind: 'spritesReplaced', at: 32, w: 2, h: 2, cleared: [49], changed: [32, 33, 48], flags: 2, cells: 3 });
     const after = target.slice();
     for (const sprite of [32, 33, 48]) copySprite(treeWithout49.memory, sprite, after, sprite);
     clearSprite(after, 49);
     assert.deepEqual(memory, after);
     assert.equal(isEmptySprite(memory, 49), true);
+
+    // Every cell of a blank map is 0, which names no sprite, not even a changed sprite 0 (Call 20).
+    const zero = clipOf(sheet({ 0: 5 }), { x: 0, y: 0, w: 1, h: 1 });
+    const { memory: overZero, ...zeroFields } = doneOf(replace(zero, W(blankMemory()), 0));
+    assert.deepEqual(zeroFields, { kind: 'spritesReplaced', at: 0, w: 1, h: 1, cleared: [], changed: [0], flags: 0, cells: 0 });
+    assert.deepEqual(overZero, sheet({ 0: 5 }));
   });
 
   it('answers a replace that changes nothing as an equal block', () => {
@@ -223,6 +252,9 @@ describe('pasting, replacing and clearing sprites under one use', () => {
 
   it('refuses a replace past the sheet, or into sprites 128–255 under the map use', () => {
     assert.deepEqual(replace(tree, W(blankMemory()), 47), stopped({ kind: 'pastSheet', at: 47, w: 2, h: 2 }));
+    // From 127, in the last column, the block passes the sheet and its lower row lies in 128–255: the sheet comes first.
+    assert.deepEqual(replace(tree, W(blankMemory(), 'map'), 127), stopped({ kind: 'pastSheet', at: 127, w: 2, h: 2 }));
+    assert.deepEqual(replace(tree, W(blankMemory()), 240), stopped({ kind: 'pastSheet', at: 240, w: 2, h: 2 }));
     assert.deepEqual(replace(tall, W(blankMemory(), 'map'), 120), stopped({ kind: 'sharedIsMap' }));
     const lowerEqual = sheet({ 136: 6 });
     const { memory, ...fields } = doneOf(replace(tall, W(lowerEqual, 'map'), 120));
