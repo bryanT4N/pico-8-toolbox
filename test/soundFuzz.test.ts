@@ -9,21 +9,10 @@ import { makeClip, paste } from '../src/sound/paste';
 import type { SoundClip } from '../src/sound/paste';
 import { codeSlots, freePatterns, freeSfx } from '../src/sound/slots';
 import type { SoundTarget } from '../src/sound/target';
+import { mulberry32 } from './helpers';
 
 const SRC = 'file:///carts/source.p8', DST = 'file:///carts/target.p8';
 const SEED = 0x5f3759df;
-
-// mulberry32: a small generator whose seed makes every case of a failure come again.
-function mulberry32(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = state;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 type Random = { below: (n: number) => number; chance: (p: number) => boolean };
 

@@ -6,19 +6,10 @@ import { musicRow, sfxRow } from '../src/cart/write';
 import { PLAYER_CART } from '../src/pico8/playerCart';
 import { LineSplitter, nextSeq, parseLine, REQUEST_FILE, requestCart } from '../src/pico8/playerProtocol';
 import type { PlayItem } from '../src/sound/playable';
-import { designCart } from './helpers';
+import { designCart, mulberry32 } from './helpers';
 
 const memory = designCart().memory;
 const sfx = (n: number): PlayItem => ({ kind: 'sfx', sfx: n });
-
-function mulberry32(seed: number): () => number {
-  return () => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 describe("the player's requests and lines", () => {
   it('writes a request as a cart with the number, the kind and the items at the start of __gfx__, and every sound row', () => {

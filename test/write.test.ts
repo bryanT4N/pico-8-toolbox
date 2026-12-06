@@ -6,7 +6,7 @@ import { readP8, sectionLines } from '../src/cart/p8';
 import {
   applyReplaces, gffRow, gfxRow, mapRow, musicRow, sfxRow, SoundWrite, TextReplace, writeGraphics, writeSound,
 } from '../src/cart/write';
-import { fixture, sfxLine } from './helpers';
+import { fixture, mulberry32, sfxLine } from './helpers';
 
 const cart = (lines: string[], eol = '\n') => lines.join(eol) + eol;
 const apply = applyReplaces;
@@ -32,15 +32,6 @@ function setNote(m: Uint8Array, sfx: number, k: number, note: number): void {
 function firstDiff(actual: Uint8Array, expected: Uint8Array): string | undefined {
   const i = expected.findIndex((b, k) => actual[k] !== b);
   return i < 0 ? undefined : `byte 0x${i.toString(16)} reads 0x${actual[i].toString(16)}, expected 0x${expected[i].toString(16)}`;
-}
-
-function mulberry32(seed: number): () => number {
-  return () => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 const ROW_OF = { sfx: sfxRow, music: musicRow };
