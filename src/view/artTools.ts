@@ -7,7 +7,7 @@ import type { Answers, ArtOp, ArtOutcome } from '../art/operate';
 import { cellsUsing, worldOf } from '../art/sheet';
 import type { Use } from '../art/sheet';
 import type { ArtDone } from '../art/stops';
-import { firstUnreadable, GRAPHICS_SECTIONS } from '../cart/cart';
+import { firstUnreadable, GRAPHICS_SECTIONS, mapRowsUnder } from '../cart/cart';
 import type { CodeRegion, SharedRegion } from '../cart/cart';
 import { writeGraphics } from '../cart/write';
 import type { CartCode } from '../code/ls';
@@ -29,11 +29,11 @@ import { spriteBound } from './viewState';
 type Stopped = Extract<ArtOutcome, { kind: 'stopped' }> & { shared: SharedRegion };
 type Cleared = Extract<ArtDone, { kind: 'spritesCleared' }>;
 
-// A target lies in the rows that the view shows under a use: a map target in rows 0–63 under the map use, else 0–31, and
-// a sprites target in the rows of the sheet that the view selects in, those of sprites 0–127 under the map use. The view
-// selects only what it shows, and makeArtClip and clearRegion take the rectangle as given.
+// A target lies in the rows that the view shows under a use: a map target in the rows of the map, and a sprites target in
+// the rows of the sheet that the view selects in, those of sprites 0–127 under the map use. The view selects only what it
+// shows, and makeArtClip and clearRegion take the rectangle as given.
 const inShownRows = (target: ArtTarget, use: SharedRegion) =>
-  target.rect.y + target.rect.h <= (target.tab === 'map' ? (use === 'map' ? 64 : 32) : spriteBound(use).rows);
+  target.rect.y + target.rect.h <= (target.tab === 'map' ? mapRowsUnder(use) : spriteBound(use).rows);
 
 // The sprites that a replace or a clear of sprites changed, whose uses its result names (Call 20); the other operations
 // name none.

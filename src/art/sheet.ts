@@ -1,3 +1,4 @@
+import { mapRowsUnder } from '../cart/cart';
 import type { SharedRegion } from '../cart/cart';
 import { cellAddress, FLAGS, mapTile, spriteRowAddress } from '../cart/memory';
 import type { Rect } from './target';
@@ -68,7 +69,7 @@ function cellValues(memory: Uint8Array, rows: number): number[] {
 // The world of a memory that is not written afterwards, since referenced would then no longer match it: an operation
 // writes a copy of the memory, and builds a new world from the copy when it needs one.
 export function worldOf(memory: Uint8Array, use: Use, code: ReadonlySet<number>): World {
-  const rows = use === 'map' ? 64 : 32;
+  const rows = mapRowsUnder(use);
   const referenced = new Set(cellValues(memory, rows).filter(value => value !== 0));
   return { memory, use, top: use === 'map' ? 127 : 255, rows, referenced, code };
 }

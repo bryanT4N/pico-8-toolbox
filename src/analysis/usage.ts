@@ -1,4 +1,4 @@
-import { Cart, SharedRegion, firstUnreadable, GRAPHICS_SECTIONS, SOUND_SECTIONS } from '../cart/cart';
+import { Cart, SharedRegion, firstUnreadable, GRAPHICS_SECTIONS, mapRowsUnder, SOUND_SECTIONS } from '../cart/cart';
 import { mapTile } from '../cart/memory';
 import { isEmptySfx, instrumentsOf, instrumentClosure } from './sfx';
 import { detectSongs, channelOn, channelSfx, patternAt, Song } from './music';
@@ -77,11 +77,10 @@ export function analyzeSound(memory: Uint8Array): SoundAnalysis {
   return { songs, sfx, songSfx, songInstruments };
 }
 
-// Map rows 32–63 share their memory with sprites 128–255, so they count as map only when the region it is given says
-// map: the cart's setting, or in the cart view, while the setting is Not set, the region taken from the code. The
-// analysis does not guess the region from the data.
+// The map has the rows that mapRowsUnder gives for the region it is given: the cart's setting, or in the cart view, while
+// the setting is Not set, the region taken from the code. The analysis does not guess the region from the data.
 function analyzeGraphics(memory: Uint8Array, shared: SharedRegion): GraphicsAnalysis {
-  const mapRows = shared === 'map' ? 64 : 32;
+  const mapRows = mapRowsUnder(shared);
   const mapCells: number[] = Array(256).fill(0);
   for (let r = 0; r < mapRows; r++) for (let c = 0; c < 128; c++) mapCells[mapTile(memory, c, r)]++;
   return { mapRows, mapCells };
