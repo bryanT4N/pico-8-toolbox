@@ -51,7 +51,8 @@ function underUse(op: ArtOp, world: World, answers: Answers): Step | undefined {
 const notSet = (reason: NotSet['reason'], uses: Use[], rows?: [number, number]): Step =>
   stopped({ kind: 'sharedNotSet', reason, ...(rows === undefined ? {} : { rows }), uses });
 
-// No place in the sheet for what a paste brings (design 2.8 item 3).
+// No room in the sheet for what a paste brings: too few free sprites, or no free place that keeps the arrangement
+// (Call 14, design 2.8 item 4).
 const forWantOfPlace = (stop: ArtStop) => stop.kind === 'noPlace' || stop.kind === 'noGroupPlace' || stop.kind === 'noFreeSprite';
 
 // What was done put or found a sprite in 128–255. Only a paste of a block or of a region's sprites stops for want of a
@@ -60,20 +61,22 @@ const reachesShared = (done: ArtDone) =>
   (done.kind === 'sprites' || done.kind === 'region') && done.mapping.some(([, sprite]) => sprite >= FIRST_SHARED_SPRITE);
 
 // While the use is not set the operation is worked out under both uses. It goes through only when both give the same
-// cart and the same report; otherwise it asks for the use and offers only a use that completes without a further
-// question (Call 14, design 2.8 item 4, 3.5). What a clear empties is read from the bytes alone, so it has nothing to
-// clear under both uses or under neither.
+// cart and the same report. Where a use completes, or the region reaches the shared rows, it asks for the use and
+// offers only a use that completes without a further question; where both stop, it gives the stop of the sprites use
+// (Call 14, design 2.8 item 4, 3.5). What a clear empties is read from the bytes alone, so it has nothing to clear
+// under both uses or under neither.
 function underBoth(sprites: Step | undefined, map: Step | undefined): Step | undefined {
   if (sprites === undefined || map === undefined) return undefined;
   if (sprites.kind === 'done' && map.kind === 'done') {
     return isDeepStrictEqual(sprites.done, map.done) ? sprites : notSet('differ', ['sprites', 'map']);
   }
   // Past the map's edge under the sprites use only, the edge is row 31, since a column edge stops both uses, and the
-  // region can go on only as map. rows: those of the region in the shared memory, map rows 32–63 (design 3.5). Where
-  // the map use has a question of its own there is no button: the person sets the use first (design 2.8).
+  // region can go on only as map. rows: those of the region in the shared memory, which begins on the row after the
+  // last of the sprites use's map (design 3.5). Where the map use stops there is no button: the person sets the use
+  // first (design 2.8).
   if (sprites.kind === 'stopped' && sprites.stop.kind === 'pastMapEdge' && !(map.kind === 'stopped' && map.stop.kind === 'pastMapEdge')) {
-    const { rect } = sprites.stop;
-    return notSet('rowsShared', map.kind === 'done' ? ['map'] : [], [Math.max(32, rect.y), rect.y + rect.h - 1]);
+    const { rect, last } = sprites.stop;
+    return notSet('rowsShared', map.kind === 'done' ? ['map'] : [], [Math.max(last + 1, rect.y), rect.y + rect.h - 1]);
   }
   if (sprites.kind === 'done' && map.kind === 'stopped') {
     if (forWantOfPlace(map.stop) && reachesShared(sprites.done)) return notSet('noRoomLow', ['sprites']);
@@ -82,7 +85,8 @@ function underBoth(sprites: Step | undefined, map: Step | undefined): Step | und
   if (map.kind === 'done') return notSet('differ', ['map']);
   // Both stopped: as the sprites use stops, as the view shows the cart (design 3.5). Where both stop for want of a
   // place, that stop is asked before the use, and it offers one by one wherever the map use would: every sprite that is
-  // free under the map use is free under the sprites use (design 2.8).
+  // free under the map use is free under the sprites use, and a region's group needs no more free sprites there, as
+  // more of its values keep their numbers or find equal sprites (design 2.8).
   return sprites;
 }
 
