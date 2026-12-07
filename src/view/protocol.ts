@@ -282,7 +282,14 @@ export type StringKey =
   | 'mapCellsClip'
   | 'usesSprite'
   | 'usesSprites'
-  | 'allCellsEmpty';
+  | 'allCellsEmpty'
+  | 'palette'
+  | 'currentPalette'
+  | 'standardColours'
+  | 'hiddenColours'
+  | 'colour'
+  | 'colourShown'
+  | 'noRoomForSheet';
 
 export type WebviewStrings = Record<StringKey, string>;
 

@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { fitZoom, MAP_LEVELS, mapFitLevel, MAX_ZOOM, nearestLevel, zoomPercent } from '../src/view/zoom';
+import { fitZoom, MAP_LEVELS, mapFitLevel, MAX_ZOOM, nearestLevel, sheetLayout, zoomPercent } from '../src/view/zoom';
 
 describe('zoom levels', () => {
   it('fits the largest whole number of device pixels per PICO-8 pixel, and 1 when even 1 does not fit', () => {
@@ -29,5 +29,32 @@ describe('zoom levels', () => {
     assert.equal(nearestLevel(MAP_LEVELS, 3), 3);
     assert.equal(nearestLevel(MAP_LEVELS, 20), 8);
     assert.equal(nearestLevel(MAP_LEVELS, 2.5), 2);
+  });
+});
+
+// The panes are the content of windows of 1280 × 800, 880 × 1300, 380 × 1460 and 360 × 400, which the header and the
+// info bar leave 154 px lower; the panels are the header row of Palette, 22 px, and with its body under it 196 px. The
+// padding is that of the sheet's box.
+describe('the sheet in the room the panels leave', () => {
+  const padding = { width: 64, height: 44 };
+
+  it('gives the sheet the largest whole zoom that fits the room the panels leave', () => {
+    assert.deepEqual(sheetLayout({ width: 1280, height: 646 }, 22, padding, 'fit', 1), { shows: true, zoom: 4, height: 556 });
+    assert.deepEqual(sheetLayout({ width: 1280, height: 646 }, 196, padding, 'fit', 1), { shows: true, zoom: 3, height: 428 });
+    assert.deepEqual(sheetLayout({ width: 880, height: 1146 }, 22, padding, 'fit', 1.5), { shows: true, zoom: 9, height: 812 });
+    assert.equal(sheetLayout({ width: 380, height: 1306 }, 22, padding, 'fit', 1).zoom, 2);
+    assert.equal(sheetLayout({ width: 380, height: 1306 }, 196, padding, 'fit', 1).zoom, 2);
+  });
+
+  it('shows no sheet where zoom 1 does not fit', () => {
+    assert.equal(sheetLayout({ width: 360, height: 246 }, 196, padding, 'fit', 1).shows, false);
+    assert.deepEqual(sheetLayout({ width: 360, height: 246 }, 22, padding, 'fit', 1), { shows: true, zoom: 1, height: 172 });
+    assert.equal(sheetLayout({ width: 360, height: 194 }, 22, padding, 'fit', 1).shows, true);
+    assert.equal(sheetLayout({ width: 360, height: 193 }, 22, padding, 'fit', 1).shows, false);
+    for (const height of [246, 646, 1306]) assert.equal(sheetLayout({ width: 191, height }, 22, padding, 'fit', 1).shows, false);
+  });
+
+  it('a zoom past Fit takes the room and no more', () => {
+    for (const dpr of [1, 1.5]) assert.deepEqual(sheetLayout({ width: 360, height: 246 }, 22, padding, 8, dpr), { shows: true, zoom: 8, height: 224 });
   });
 });

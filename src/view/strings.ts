@@ -156,6 +156,16 @@ export function webviewStrings(): WebviewStrings {
     usesSprite: vscode.l10n.t('uses sprite {0}'),
     usesSprites: vscode.l10n.t('uses {0} sprites: {1}'),
     allCellsEmpty: vscode.l10n.t('all cells are empty'),
+    // The panels under the sprite sheet: the title of Palette and the labels of its three grids; the label of a cell,
+    // with its number and the #rrggbb of the colour that it shows, and that colour's number where it is another; and the
+    // row in the sheet's place where the room that the panels leave does not hold it (m5 palette Calls 11 and 16).
+    palette: vscode.l10n.t('Palette'),
+    currentPalette: vscode.l10n.t('Current Palette'),
+    standardColours: vscode.l10n.t('Standard Colours'),
+    hiddenColours: vscode.l10n.t('Hidden Colours'),
+    colour: vscode.l10n.t('Colour {0} ({1})'),
+    colourShown: vscode.l10n.t('Colour {0} shown as colour {1} ({2})'),
+    noRoomForSheet: vscode.l10n.t('Sprite sheet: no room to show it'),
   };
 }
 

@@ -963,8 +963,9 @@ canvas {
 }
 
 /* The paddings hold the numbers of the columns and the rows, and the margin of the canvas of the ring; sprites.ts fits
-   the sheet in what the content leaves. The sheet sits at the top, in the middle across. Its box keeps the height of
-   the sheet: stretched to the height of the view, it would let a sheet zoomed past Fit overflow it. */
+   the sheet in the room that the panels leave, less these paddings. The sheet sits at the top, in the middle across.
+   Its box keeps the height of the sheet: stretched to the height of its area, it would let a sheet zoomed past Fit
+   overflow it. */
 .sheetbox {
   align-self: flex-start;
   margin: 0 auto;
@@ -1069,6 +1070,134 @@ canvas {
   outline: 1px solid #ffffffc8;
   outline-offset: -1px;
   pointer-events: none;
+}
+
+/* The Sprites tab is one column: the sheet's area, or the row in its place, then the panels (m5 palette Call 11).
+   sprites.ts gives the area its height and keeps the hover outline and its tag inside it. */
+.sheetarea {
+  position: relative;
+  flex: none;
+}
+
+.noroom {
+  flex: none;
+  height: 24px;
+  padding: 0 12px;
+  color: var(--fg2);
+  font-size: 12px;
+  line-height: 24px;
+  white-space: nowrap;
+}
+
+/* A panel under the sheet lies on the editor's background. Its header row is in the manner of VS Code's pane headers,
+   22 px with a line above it, the chevron and the title in small bold capitals. The line is a shadow inside the row, so
+   that the toggle fills the row's free width and its whole height, and a click anywhere on the row but on its controls
+   toggles the panel. */
+.spanel {
+  flex: none;
+  background: var(--bg);
+}
+
+.phead {
+  display: flex;
+  height: 22px;
+  box-shadow: inset 0 1px 0 var(--line);
+}
+
+.ptoggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  padding: 0 8px 0 2px;
+  color: var(--fg);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.pchev {
+  display: inline-flex;
+  flex: none;
+}
+
+.ptitle {
+  flex: none;
+  margin-left: 2px;
+  text-transform: uppercase;
+}
+
+.pcontrols {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+/* The sixteen colours of the current palette, each with the hairline of a cell. */
+.swatches {
+  display: flex;
+  flex: none;
+  gap: 1px;
+  margin-left: 8px;
+}
+
+.swatches .sw {
+  width: 8px;
+  height: 8px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg2) 30%, transparent);
+}
+
+/* The body of Palette: 6 px above and under and 7 px at each side, and three blocks 6 px apart, the current palette,
+   the standard and the hidden colours side by side 10 px apart, and the last line, 174 px high in all and 358 px wide
+   with the padding, whatever they hold (m5 palette Call 11). */
+.palette .pbody {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 7px;
+}
+
+.prow {
+  display: flex;
+  gap: 10px;
+}
+
+/* A block of colours is a label row of 20 px, 3 px, and a grid of 8 × 2 cells. The label row takes no width of its own,
+   so that it is as wide as its grid and no wider. */
+.pblock {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.plabel {
+  width: 0;
+  min-width: 100%;
+  height: 20px;
+  color: var(--fg2);
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.pgrid {
+  display: grid;
+  grid-template-columns: repeat(8, 20px);
+  grid-auto-rows: 20px;
+  gap: 1px;
+}
+
+.pline {
+  align-self: stretch;
+  height: 22px;
+}
+
+/* A cell has a hairline inside its edge, so that #fff1e8 shows as a cell on a white panel and #000000 on a black one
+   (m5 palette Call 16). */
+.pcell {
+  outline: 1px solid color-mix(in srgb, var(--fg2) 30%, transparent);
+  outline-offset: -1px;
 }
 
 /* A drag on the map selects cells, pans or moves the view by the minimap, and selects no text: Chromium would carry a

@@ -77,6 +77,9 @@ let sharedScope: number[] = Array.from({ length: PART_COUNT }, (_, part) => part
 // What this view starts or plays, which only the host tells: a view never sets it when it asks to play or stop, so the
 // button shows what the host has made of the last request (Call 10).
 let playback: Playback = { state: 'stopped' };
+// Whether the Sprites tab shows the sheet, as its room event last said: where the panels leave the sheet no room, its
+// tools have nothing to act on (m5 palette Call 11).
+let sheetShows = true;
 
 function change(update: () => void): void {
   update();
@@ -488,6 +491,19 @@ function buildUi(strings: WebviewStrings): Ui {
     },
     menu: openArtMenu,
     move: (rect, to, version) => operate({ type: 'moveSprites', rect, to, version }),
+    // A click on the header row asks the host for the opposite of what it shows, and closes no result, as the switch of
+    // the menu does; the panel expands or collapses with the show that follows (m5 palette Call 10).
+    palette: {
+      toggle: () => {
+        if (shown) vscode.postMessage({ type: 'setPanel', panel: 'palette', expanded: !shown.data.expanded.includes('palette') });
+      },
+    },
+    // The tab says this while it lays itself out, inside a render or at a new size, and the tools follow it without a
+    // render of their own.
+    room: shows => {
+      sheetShows = shows;
+      shell.tools.classList.toggle('idle', !shows);
+    },
   });
   const map = new MapTab(strings, shell.content, {
     zoom: zoom => change(() => { state.map.zoom = zoom; }),
@@ -549,7 +565,9 @@ function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: 
       if (data.notices.graphics || !graphics) return unreadable(strings.graphicsUnreadable, data.notices.graphics, shown);
       return () => {
         ui.sprites.element.hidden = false;
-        ui.sprites.render({ memory, uses: data.uses, palette: data.palette, state: state.sprites, flag: state.flag, dpr: devicePixelRatio, version, writable });
+        ui.sprites.render({
+          memory, uses: data.uses, palette: data.palette, expanded: data.expanded, state: state.sprites, flag: state.flag, dpr: devicePixelRatio, version, writable,
+        });
         if (scroll.selection) ui.sprites.scrollToSelected();
       };
     case 'map':
@@ -613,9 +631,11 @@ function render(): void {
   const view = tabView(ui, shown, scroll);
   const notice = typeof view === 'function' ? undefined : view;
   shell.showNotice(notice);
-  // A tab whose section cannot be read, and the Label tab of a cart without a label, have nothing for the tools to act on;
-  // the tools keep their row, so that the content keeps its size.
-  shell.tools.classList.toggle('idle', notice !== undefined || (state.tab === 'label' && shown.data.label.kind === 'none'));
+  // A tab whose section cannot be read, the Label tab of a cart without a label, and the Sprites tab where the sheet has
+  // no room have nothing for the tools to act on; the tools keep their row, so that the content keeps its size. The
+  // Sprites tab says again whether its sheet shows when it lays itself out below.
+  shell.tools.classList.toggle('idle', notice !== undefined || (state.tab === 'label' && shown.data.label.kind === 'none')
+    || (state.tab === 'sprites' && !sheetShows));
   shell.showInfo(notice === undefined ? infoOf(shown) : undefined, infoEvents);
   shell.showShared(sharedShown(shown));
   // Undo shows with a result that can be undone, grey once the host no longer offers to undo its operation.
@@ -706,6 +726,8 @@ function showInstead(notice: NoticeView): void {
   ui = undefined;
   shown = undefined;
   toolsOf = undefined;
+  // The Sprites tab of the view built next starts with its sheet shown.
+  sheetShows = true;
   document.body.replaceChildren(noticePanel(notice));
 }
 

@@ -47,6 +47,18 @@ describe('runtime strings', () => {
     const used = (key: string) => texts.some(text => new RegExp(`\\bstrings\\.${key}\\b`).test(text));
     assert.deepEqual(Object.keys(webviewStrings()).filter(key => !used(key)), []);
   });
+  it('gives the Chinese of the palette\'s strings as the String table has it', () => {
+    const rows: [string, string][] = [
+      ['Palette', '调色板'],
+      ['Current Palette', '当前调色板'],
+      ['Standard Colours', '标准颜色'],
+      ['Hidden Colours', '隐藏颜色'],
+      ['Colour {0} ({1})', '颜色 {0}（{1}）'],
+      ['Colour {0} shown as colour {1} ({2})', '颜色 {0} 显示为颜色 {1}（{2}）'],
+      ['Sprite sheet: no room to show it', '精灵表：空间不足，未显示'],
+    ];
+    assert.deepEqual(rows.map(([english]) => bundleZh[english]), rows.map(([, chinese]) => chinese));
+  });
   it('gives formal Chinese for the words the user named', () => {
     assert.equal(bundleZh['Song at pattern {0}'], '起始于模式 {0} 的歌曲');
     assert.equal(bundleZh['Songs'], '歌曲');
