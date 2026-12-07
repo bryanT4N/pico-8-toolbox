@@ -1291,7 +1291,9 @@ canvas {
 
 /* A selected tile keeps its own frame and has the ring outside it, three shadows of 1, 2 and 1 px: a black edge, a white
    band and a black edge, the same in every theme (m5 Call 18). A selected tile and a landing lie above the tiles around
-   them, as the ring of an item does (m5 design 2.1). */
+   them. Two of them side by side are 6 px apart, less than their two rings of 4 px, so the rings overlap by 2 px in the
+   gap, and the later tile's, which comes later in the tree at the same z-index, lies over the other's; the gap stays,
+   since the layout of the tiles rests on it, and every other side of each ring is whole (m5 design 2.1). */
 .tile[aria-selected="true"], .tile[data-landing] {
   z-index: 1;
 }
@@ -1312,7 +1314,8 @@ canvas {
    These rules set only colours, shadows, the style of the frame's border, whose width is that of every tile, and the
    radius of the pill, so that the number stays where it is and nothing in the grid moves or changes size (design 7.8,
    Call 13). They come before those of a drag, and :where keeps the selected tile that plays no more specific than a
-   landing, so that the ring of a landing takes the place of these shadows. */
+   landing, so that the ring of a landing takes the place of the selection's; a landing that plays has rules of its own
+   after those of a drag. */
 .tile[data-playing]::before {
   border-style: solid;
   border-color: var(--accent);
@@ -1334,7 +1337,9 @@ canvas {
 /* A drag fades the tiles it moves, and a tile that a filter dims as much again, and rings the tiles it would land on
    as a selection is ringed, with the middle band in the accent colour where they can land and in the error colour where
    they cannot (design 7.5, m5 Call 18). slots.ts marks them with data-dragged and data-landing. These rules come after
-   those of a selected and a playing tile, so that the ring of a landing takes the place of their shadows. */
+   those of a selected and a playing tile, so that the ring of a landing takes the place of the selection's. A landing
+   that plays shows both marks, as a selected tile that plays does: the landing's ring and then the inset shadow of the
+   playing mark; its rules set only the shadow, as every rule of a tile that plays (Call 13). */
 .tile[data-dragged] {
   opacity: 0.4;
 }
@@ -1349,6 +1354,14 @@ canvas {
 
 .tile[data-landing="no"]::before {
   box-shadow: 0 0 0 1px #000000, 0 0 0 3px var(--error), 0 0 0 4px #000000;
+}
+
+.tile[data-playing]:where([data-landing])::before {
+  box-shadow: 0 0 0 1px #000000, 0 0 0 3px var(--accent), 0 0 0 4px #000000, inset 0 0 0 1px var(--accent);
+}
+
+.tile[data-playing]:where([data-landing="no"])::before {
+  box-shadow: 0 0 0 1px #000000, 0 0 0 3px var(--error), 0 0 0 4px #000000, inset 0 0 0 1px var(--accent);
 }
 
 /* A drag that moves sprites, sfx or a song shows the closed hand, or no entry where it cannot land, wherever the pointer

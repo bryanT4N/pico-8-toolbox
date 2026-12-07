@@ -276,8 +276,8 @@ export class SpriteTab {
   }
 
   // The ring's canvas is drawn from the art's top left, ringMargin device pixels in. The block that a move holds fades
-  // with its ring, and a frame shows where it would land: in the accent colour where it can, in the error colour where
-  // it cannot (m4 design 7.5).
+  // with its ring, and a frame shows where it would land, the ring of a selection with its middle band in the accent
+  // colour where it can land and in the error colour where it cannot (m4 design 7.5, m5 Call 18).
   private drawRing(selection: Rect | undefined, cell: number, dpr: number): void {
     const ring = this.ring, margin = ringMargin(dpr), size = 16 * cell + 2 * margin;
     if (ring.width !== size || ring.height !== size) {
