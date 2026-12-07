@@ -252,10 +252,13 @@ describe('selections the cart no longer has', () => {
     assert.deepStrictEqual([highlight(ALL_SPRITES, one(8, 12)), highlight(ALL_SPRITES, { x: 0, y: 7, w: 2, h: 2 })], [one(8, 12), { x: 0, y: 7, w: 2, h: 2 }]);
   });
 
-  it('keeps the song and the map selection while their section cannot be read, since there is nothing to check them against', () => {
+  // Under all sprites map row 40 is not map and row 20 is.
+  it('keeps a song while the music cannot be read, and checks a map selection by the uses alone while the map cannot be read', () => {
     const unreadable: Unreadable[] = [{ section: 'map', line: 40, reason: 'length' }, { section: 'music', line: 50, reason: 'character' }];
-    const state = after(ALL_SPRITES, s => { s.music.selection = { kind: 'song', song: 7 }; s.map.selection = one(0, 40); }, { ...designCart(), unreadable });
-    assert.deepStrictEqual([state.music.selection, state.map.selection], [{ kind: 'song', song: 7 }, one(0, 40)]);
+    const state = (cell: Rect) => after(ALL_SPRITES, s => { s.music.selection = { kind: 'song', song: 7 }; s.map.selection = cell; }, { ...designCart(), unreadable });
+    const dimmed = state(one(0, 40));
+    assert.deepStrictEqual([dimmed.music.selection, dimmed.map.selection], [{ kind: 'song', song: 7 }, undefined]);
+    assert.deepStrictEqual(state(one(0, 20)).map.selection, one(0, 20));
   });
 });
 

@@ -308,9 +308,9 @@ export function openTarget(state: ViewState, target: InfoTarget | RevealTarget):
 // shows, and describe would read past the end of the analysis. The sfx are checked by the same rule: of a selection of
 // several, those the analysis has stay selected. A selection of sprites, and the map's highlight, which is a block of
 // the sheet, go where they hold a row whose part is not sprites, and a selection of cells where it holds a row that is
-// not map (m5 Call 12). A section that cannot be read keeps the selections of its tabs, the sfx, the songs and the
-// cells, which the show of the cart checks again once it can be read.
-export function dropStaleSelections(state: ViewState, { graphics, sound }: CartAnalysis, uses: PartUses): void {
+// not map (m5 Call 12); these read the uses alone. Only the sfx and the songs are checked against the analysis, so only
+// they wait, while their section cannot be read, for a show in which it can.
+export function dropStaleSelections(state: ViewState, { sound }: CartAnalysis, uses: PartUses): void {
   const { sprites, map, sfx, music } = state;
   const selected = selectedSfx(sfx);
   if (sound && selected.some(n => n >= sound.sfx.length)) {
@@ -320,7 +320,7 @@ export function dropStaleSelections(state: ViewState, { graphics, sound }: CartA
   }
   if (music.selection?.kind === 'song' && sound && music.selection.song >= sound.songs.length) music.selection = undefined;
   if (music.selection?.kind === 'songs' && sound && music.selection.songs.some(song => song >= sound.songs.length)) music.selection = undefined;
-  if (map.selection && graphics && holdsRowNotMap(uses, map.selection.y, map.selection.y + map.selection.h - 1)) map.selection = undefined;
+  if (map.selection && holdsRowNotMap(uses, map.selection.y, map.selection.y + map.selection.h - 1)) map.selection = undefined;
   const dimmed = ({ y, h }: Rect) => holdsDimmedRow(uses, y, y + h - 1);
   if (sprites.selection && dimmed(sprites.selection)) sprites.selection = undefined;
   if (map.highlight && dimmed(map.highlight)) map.highlight = null;

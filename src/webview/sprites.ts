@@ -184,10 +184,14 @@ export class SpriteTab {
     this.scroller.dispose();
   }
 
-  // Ends a drag of either kind, one that moves and one that selects, for a show of either kind, of another version or of
-  // other uses (main.ts). A move ends as Escape ends it, dropping nothing: its drop would name a version that the host
-  // ignores, or a landing in a run of rows that may be one no longer (m5 Call 12). A selection drag keeps what it has
-  // selected so far.
+  // Ends a move as Escape ends it, dropping nothing, for a show of another version, whose host would ignore the drop
+  // (main.ts). A drag that selects posts nothing and names no version, and goes on.
+  cancelMove(): void {
+    this.endMove(false);
+  }
+
+  // Ends a drag of either kind for a show of other uses, whose runs of rows may differ (m5 Call 12): a move drops nothing,
+  // and a drag that selects keeps what it has selected so far.
   cancelDrag(): void {
     this.dragging = false;
     this.endMove(false);
