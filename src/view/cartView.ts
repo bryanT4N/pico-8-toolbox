@@ -210,7 +210,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
     if (!samePalette(next, current)) storePalette(samePalette(next, given) ? undefined : next);
   };
   // Where the code sets the colour, or without a colour its first setting call; nothing where the code read sets no
-  // palette or not that colour (m5 palette Call 13).
+  // palette or not that colour (m5 palette Calls 13 and 14).
   const showPaletteCode = async (colour: number | undefined) => {
     const code = reading();
     const place = code?.kind !== 'set' ? undefined : colour === undefined ? code.first : code.places[colour];

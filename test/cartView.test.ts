@@ -433,7 +433,9 @@ describe('the palette of a cart view', () => {
       view.document.setText(view.document.getText().replace(from, to));
       host.changed.fire({ document: view.document, contentChanges: [] });
     };
-    const entry1 = () => palettes(view.posted).map(palette => palette.current[1]);
+    // Entry 1 of each show, with the kind of the reading that it shows: entry 1 alone would read 1 under the standard
+    // palette as well.
+    const entry1 = () => palettes(view.posted).map(palette => [palette.current[1], palette.code.kind]);
     type('pal(1,1,1)', 'pal(1,13,1)');
     await flush();
     const first = entry1();
@@ -441,10 +443,11 @@ describe('the palette of a cart view', () => {
     type('pal(1,13,1)', 'pal(1,139,1)');
     await flush();
     const second = entry1();
-    await harness.waitFor(() => entry1().includes(139) || undefined);
+    await harness.waitFor(() => palettes(view.posted).some(palette => palette.current[1] === 139) || undefined);
     // Long enough for a second read, had the second change not started the wait of the first anew.
     await delay(150);
-    assert.deepStrictEqual([first, second, entry1(), asked], [[1], [1, 1], [1, 1, 139], 1]);
+    assert.deepStrictEqual([first, second, entry1(), asked],
+      [[[1, 'set']], [[1, 'set'], [1, 'set']], [[1, 'set'], [1, 'set'], [139, 'set']], 1]);
   });
   it('tries a colour, a whole row and a revert for the cart, in every view of it', async () => {
     const { deps } = harness.world();
@@ -460,6 +463,14 @@ describe('the palette of a cart view', () => {
     assert.deepStrictEqual(await after({ type: 'tryColour', entry: 11, colour: 139 }), [eleven, [[[eleven, true]], [[eleven, true]]]]);
     assert.deepStrictEqual(await after({ type: 'tryAll', hidden: true }), [HIDDEN_COLOURS, [[[HIDDEN_COLOURS, true]], [[HIDDEN_COLOURS, true]]]]);
     assert.deepStrictEqual(await after({ type: 'revertPalette' }), [undefined, [[[STANDARD_PALETTE, false]], [[STANDARD_PALETTE, false]]]]);
+    // A second try sent before the show of the first comes back keeps the first, since each is applied to the palette
+    // that the host has, not to the one last shown (m5 palette Call 8).
+    views.forEach(view => { view.posted.length = 0; });
+    views[1].receive.fire({ type: 'tryColour', entry: 1, colour: 129 });
+    views[1].receive.fire({ type: 'tryColour', entry: 2, colour: 130 });
+    await flush();
+    const both = STANDARD_PALETTE.map((value, entry) => (entry === 1 ? 129 : entry === 2 ? 130 : value));
+    assert.deepStrictEqual([deps.palette.get(cart), views.map(view => palettes(view.posted).at(-1)?.current)], [both, [both, both]]);
   });
   it('starts a try from the palette that the code sets', async () => {
     setting(GARDEN);
@@ -510,14 +521,18 @@ describe('the palette of a cart view', () => {
     assert.deepStrictEqual(palettes(view.posted).map(shown => [shown.current, shown.tried]), [[tried, true], [tried, true], [tried, true]]);
   });
   it('stores which panels a view expands, for the cart, and shows it in every view of it', async () => {
-    const { deps } = harness.world();
+    const { deps, settings } = harness.world();
     const views = await viewsOfA(deps, 2);
-    // What the store holds after the message that the second view posts, and the panels that each view shows then.
+    // What the workspace state holds under the key of the cart's panels after the message that the second view posts,
+    // and the panels that each view shows then (m5 palette Call 10).
     const after = async (message: ViewMessage) => {
       views.forEach(view => { view.posted.length = 0; });
       views[1].receive.fire(message);
       await flush();
-      return [deps.sheetPanels.get(cart), views.map(view => view.posted.flatMap(m => (m.type === 'show' ? [m.data.expanded] : [])))];
+      return [
+        settings.get('pico-8-toolbox.sheetPanels:' + harness.A.toString()),
+        views.map(view => view.posted.flatMap(m => (m.type === 'show' ? [m.data.expanded] : []))),
+      ];
     };
     assert.deepStrictEqual(await after({ type: 'setPanel', panel: 'palette', expanded: true }), [['palette'], [[['palette']], [['palette']]]]);
     for (const bad of [{ panel: 'x', expanded: false }, { panel: 'palette', expanded: 'yes' }]) {

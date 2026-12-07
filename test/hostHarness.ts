@@ -117,19 +117,22 @@ export function hostHooks(): void {
 
 // The views of one window, which share the panels, the clipboard, the reload notice, the settings of the carts, among
 // them the palette tried and the panels expanded, and the readings of their code. As in the extension, a change of a
-// cart's setting or of the reading of its code shows every view of the cart again.
+// cart's setting or of the reading of its code shows every view of the cart again. stored is what the global state
+// holds, where the notice keeps its answer, and settings what the workspace state holds, where the stores keep the
+// settings of the carts under their keys.
 export function world() {
   const { stored, state } = memento();
+  const workspace = memento();
   const codePalettes = new CodePalettes();
   readers.push(codePalettes);
   const deps: CartViewDeps = {
     extensionUri: stubUri('/extension') as unknown as vscode.Uri,
     panels: new CartPanels(),
-    shared: new PartUsesStore(memento().state),
-    mapFollows: new MapFollowsStore(memento().state),
-    palette: new PaletteStore(memento().state),
+    shared: new PartUsesStore(workspace.state),
+    mapFollows: new MapFollowsStore(workspace.state),
+    palette: new PaletteStore(workspace.state),
     codePalettes,
-    sheetPanels: new SheetPanelsStore(memento().state),
+    sheetPanels: new SheetPanelsStore(workspace.state),
     recent: new RecentCarts(),
     actions: { run: async () => undefined, locate: async () => undefined },
     clipboard: new CartClipboard(),
@@ -138,7 +141,7 @@ export function world() {
     log: { error: (...args: unknown[]) => { logged.push(args); } },
   };
   refreshOnSettings(deps);
-  return { deps, stored, state };
+  return { deps, stored, state, settings: workspace.stored };
 }
 
 export type View = ReturnType<typeof open>;
