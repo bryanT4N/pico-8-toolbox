@@ -3,6 +3,7 @@ import { noteAt, pitchColour, SFX_GRAPH_COLOURS, sfxHeader } from '../analysis/s
 import { analyzeCart } from '../analysis/usage';
 import { Cart, DataSection, firstUnreadable, GRAPHICS_SECTIONS, SharedRegion, SOUND_SECTIONS } from '../cart/cart';
 import { FIRST_SHARED_SPRITE, PALETTE, spritePixel } from '../cart/memory';
+import { usesFrom } from '../cart/parts';
 import { CallAt } from '../code/calls';
 import { DescribeInput, describeMusic, describeSfx, describeSprites, Info, partText } from '../view/describe';
 import { MusicSelection, RevealTarget, WebviewStrings } from '../view/protocol';
@@ -70,7 +71,7 @@ export function previewFor(cart: Cart, call: CallAt, shared: SharedRegion, strin
   const n = call.value;
   if (call.kind === 'spr' && n >= FIRST_SHARED_SPRITE && shared === 'map') return { kind: 'spriteShared', sprite: n };
   const { memory } = cart;
-  const input: DescribeInput = { memory, analysis: analyzeCart(cart, shared), shared, strings };
+  const input: DescribeInput = { memory, analysis: analyzeCart(cart, usesFrom(shared)), shared, strings };
   switch (call.kind) {
     case 'spr':
       return itemPreview(describeSprites({ x: n & 15, y: n >> 4, w: 1, h: 1 }, input), spritePng(memory, n), { tab: 'sprites', sprite: n }, strings);

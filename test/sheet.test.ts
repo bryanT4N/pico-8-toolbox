@@ -1,7 +1,8 @@
 import * as assert from 'assert';
 import { cellsUsing, clearSprite, copySprite, isEmptySprite, isFree, setCell, spriteKey, spritesOfRect, topLeft, unused, worldOf } from '../src/art/sheet';
 import { blankMemory, FLAGS, mapTile, spritePixel, spriteRowAddress } from '../src/cart/memory';
-import { paint, sheet } from './artHelpers';
+import { ALL_MAP, ALL_SPRITES } from '../src/cart/parts';
+import { paint, sheet, SPLIT } from './artHelpers';
 
 const keys = (memory: Uint8Array) => Array.from({ length: 256 }, (_, sprite) => spriteKey(memory, sprite));
 const othersThan = (sprite: number, all: string[]) => all.filter((_, s) => s !== sprite);
@@ -58,21 +59,30 @@ describe('sprites, map cells and free sprites', () => {
     setCell(memory, 3, 3, 9);
     setCell(memory, 0, 40, 7);
     const code = new Set([12]);
-    const sprites = worldOf(memory, 'sprites', code);
+    const sprites = worldOf(memory, ALL_SPRITES, code);
     assert.deepEqual([1, 7, 200].map(s => isFree(sprites, s)), [true, true, true]);
     // The cell at 0, 40 is the first pixels of sprite 160.
     assert.deepEqual([0, 5, 9, 12, 160].map(s => isFree(sprites, s)), [false, false, false, false, false]);
-    const map = worldOf(memory, 'map', code);
+    const map = worldOf(memory, ALL_MAP, code);
     assert.deepEqual([7, 200, 1].map(s => isFree(map, s)), [false, false, true]);
     assert.equal(unused(map, 200), true);
 
     // Cell 127, 63 lies in the bytes of sprite 255, not of sprite 200.
     setCell(memory, 127, 63, 200);
-    assert.deepEqual([unused(worldOf(memory, 'map', code), 200), unused(worldOf(memory, 'sprites', code), 200)], [false, true]);
+    assert.deepEqual([unused(worldOf(memory, ALL_MAP, code), 200), unused(worldOf(memory, ALL_SPRITES, code), 200)], [false, true]);
     // Cell 32, 48 is the first pixels of sprite 200.
     const named = blankMemory();
     setCell(named, 32, 48, 1);
-    assert.equal(unused(worldOf(named, 'map', new Set()), 200), false);
+    assert.equal(unused(worldOf(named, ALL_MAP, new Set()), 200), false);
+
+    // Under SPLIT row 40 is map, and cell 0, 50 is the first pixels of sprite 192, which is a place for sprites.
+    const split = blankMemory();
+    setCell(split, 0, 40, 5);
+    setCell(split, 0, 50, 6);
+    const world = worldOf(split, SPLIT, new Set());
+    assert.deepEqual([world.referenced.has(5), world.referenced.has(6)], [true, false]);
+    assert.deepEqual([200, 130, 250].map(s => isFree(world, s)), [true, false, false]);
+    assert.deepEqual([130, 250].map(s => unused(world, s)), [true, true]);
   });
 
   it('counts the cells of the use\'s rows that hold a sprite, but not value 0', () => {
@@ -82,6 +92,10 @@ describe('sprites, map cells and free sprites', () => {
     setCell(memory, 3, 3, 6);
     setCell(memory, 0, 40, 5);
     const sprites = new Set([0, 5]);
-    assert.deepEqual([cellsUsing(worldOf(memory, 'sprites', new Set()), sprites), cellsUsing(worldOf(memory, 'map', new Set()), sprites)], [2, 3]);
+    assert.deepEqual([cellsUsing(worldOf(memory, ALL_SPRITES, new Set()), sprites), cellsUsing(worldOf(memory, ALL_MAP, new Set()), sprites)], [2, 3]);
+    // Under SPLIT the cell of row 40 counts, and the byte of row 50 does not.
+    setCell(memory, 0, 50, 6);
+    const split = worldOf(memory, SPLIT, new Set());
+    assert.deepEqual([cellsUsing(split, new Set([5])), cellsUsing(split, new Set([6]))], [3, 1]);
   });
 });

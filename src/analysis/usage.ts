@@ -1,5 +1,7 @@
-import { Cart, SharedRegion, firstUnreadable, GRAPHICS_SECTIONS, mapRowsUnder, SOUND_SECTIONS } from '../cart/cart';
+import { Cart, firstUnreadable, GRAPHICS_SECTIONS, SOUND_SECTIONS } from '../cart/cart';
 import { mapTile } from '../cart/memory';
+import { mapRowRuns } from '../cart/parts';
+import type { PartUses } from '../cart/parts';
 import { isEmptySfx, instrumentsOf, instrumentClosure } from './sfx';
 import { detectSongs, channelOn, channelSfx, patternAt, Song } from './music';
 
@@ -19,10 +21,10 @@ export interface GraphicsAnalysis { mapRows: 32 | 64; mapCells: number[] }
 
 export interface CartAnalysis { sound: SoundAnalysis | undefined; graphics: GraphicsAnalysis | undefined }
 
-export function analyzeCart(cart: Cart, shared: SharedRegion): CartAnalysis {
+export function analyzeCart(cart: Cart, uses: PartUses): CartAnalysis {
   return {
     sound: firstUnreadable(cart, SOUND_SECTIONS) === undefined ? analyzeSound(cart.memory) : undefined,
-    graphics: firstUnreadable(cart, GRAPHICS_SECTIONS) === undefined ? analyzeGraphics(cart.memory, shared) : undefined,
+    graphics: firstUnreadable(cart, GRAPHICS_SECTIONS) === undefined ? analyzeGraphics(cart.memory, uses) : undefined,
   };
 }
 
@@ -77,11 +79,13 @@ export function analyzeSound(memory: Uint8Array): SoundAnalysis {
   return { songs, sfx, songSfx, songInstruments };
 }
 
-// The map has the rows that mapRowsUnder gives for the cart's use of the shared memory. The analysis does not guess the
-// use from the data (m5 design 3.1).
-function analyzeGraphics(memory: Uint8Array, shared: SharedRegion): GraphicsAnalysis {
-  const mapRows = mapRowsUnder(shared);
+// mapCells counts the cells of the rows that are map (m5 Call 7). mapRows: the rows that the Map tab shows, 64 where
+// every part is map and else 32, until it shows all 64 under every use (m5 Calls 16 and 22). The analysis does not guess
+// the uses from the data (m5 design 3.1).
+function analyzeGraphics(memory: Uint8Array, uses: PartUses): GraphicsAnalysis {
   const mapCells: number[] = Array(256).fill(0);
-  for (let r = 0; r < mapRows; r++) for (let c = 0; c < 128; c++) mapCells[mapTile(memory, c, r)]++;
-  return { mapRows, mapCells };
+  for (const [first, last] of mapRowRuns(uses)) {
+    for (let r = first; r <= last; r++) for (let c = 0; c < 128; c++) mapCells[mapTile(memory, c, r)]++;
+  }
+  return { mapRows: uses.every(use => use === 'map') ? 64 : 32, mapCells };
 }

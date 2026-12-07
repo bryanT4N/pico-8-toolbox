@@ -387,7 +387,8 @@ describe('the art tools in the host', () => {
     assert.deepStrictEqual([host.workspaceEdits.length, lines(lastResult(b.posted)!)[0]], [1, 'Cleared the map region']);
   });
 
-  it('copies no sprites past those that the view shows under the map use, and refuses to clear them', async () => {
+  // Only a stale or forged message names a target that the view cannot select (m5 Call 8).
+  it('copies and clears no sprites of rows that the view cannot select', async () => {
     // Cells 0, 32 and 1, 32 hold 7: under the sprites use they are the first pixels of sprite 128.
     const { deps } = world();
     const text = target(withCells(blankMemory(), { x: 0, y: 32 }, [[7, 7]]));
@@ -397,9 +398,8 @@ describe('the art tools in the host', () => {
     const shared: ArtTarget = { tab: 'sprites', rect: { x: 0, y: 8, w: 1, h: 1 } };
     await b.act({ type: 'copyArt', target: shared });
     await b.act({ type: 'copyToCart', target: shared });
-    assert.deepStrictEqual([results(b.posted), host.clipboardText, host.quickPicks], [[], '', []]);
     await b.act({ type: 'clearArt', target: shared });
-    assert.deepStrictEqual([lines(lastResult(b.posted)!)[0], b.document.getText()], ['Can\'t clear: this cart uses sprites 128–255 as map rows', text]);
+    assert.deepStrictEqual([results(b.posted), host.clipboardText, host.quickPicks, host.workspaceEdits.length, b.document.getText()], [[], '', [], 0, text]);
     await deps.shared.set(uriOf(B), 'sprites');
     await flush();
     await b.act({ type: 'copyArt', target: shared });

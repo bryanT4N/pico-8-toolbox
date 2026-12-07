@@ -3,6 +3,7 @@ import { blankMemory, MUSIC, SFX, SFX_SIZE } from '../src/cart/memory';
 import { memoryOf, musicRows, sfxLine, sfxRows } from './helpers';
 import { sfxKey, hasWaveformFlag, songContents, sfxContents } from '../src/sound/content';
 import { analyzeCart } from '../src/analysis/usage';
+import { ALL_SPRITES } from '../src/cart/parts';
 
 // Set a note at position n in sfx s: 16-bit little-endian, bit-15 = custom, bits 6–8 = waveform.
 function setNote(m: Uint8Array, s: number, n: number, value: number): void {
@@ -80,7 +81,7 @@ describe('sfx content keys and copy contents', () => {
     // sfx 5: some non-empty content, no custom notes
     m[SFX + 5 * SFX_SIZE] = 0x05;
     m[SFX + 5 * SFX_SIZE + 65] = 16;
-    const sound = analyzeCart({ format: 'p8', memory: m, label: undefined, hasLabel: false, unreadable: [], layout: undefined }, 'sprites').sound!;
+    const sound = analyzeCart({ format: 'p8', memory: m, label: undefined, hasLabel: false, unreadable: [], layout: undefined }, ALL_SPRITES).sound!;
     const result = songContents(m, sound, [0]);
     assert.deepEqual(result.patterns, [0, 1]);
     assert.deepEqual(result.sfx, [9, 12]);           // sfx 5 moves to instruments because sfx 6 uses it
@@ -93,7 +94,7 @@ describe('sfx content keys and copy contents', () => {
       ['__sfx__', sfxRows({ 3: sfxLine('00100000', ['18350']), 20: sfxLine('00108000', ['18b50']) })],
       ['__music__', musicRows({ 0: '00 14424344' })],
     ]);
-    const sound = analyzeCart({ format: 'p8', memory: m, label: undefined, hasLabel: false, unreadable: [], layout: undefined }, 'sprites').sound!;
+    const sound = analyzeCart({ format: 'p8', memory: m, label: undefined, hasLabel: false, unreadable: [], layout: undefined }, ALL_SPRITES).sound!;
     assert.deepEqual(songContents(m, sound, [0]), { patterns: [0], sfx: [20], instruments: [] });
   });
 

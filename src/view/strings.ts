@@ -329,10 +329,11 @@ export function resultStrings() {
     partlyMoved: vscode.l10n.t('{0} calls draw rectangles that did not move as a whole'),
     // Why a copy, a paste, a replace or a clear of sprites or map cells, or a move of sprites, was refused, and the
     // buttons that answer it. A reason that a replace can give as well comes without its "Can't paste:", which the
-    // result puts before it.
+    // result puts before it. A copy refused for the parts that its cells name names their sprites at {0}.
     emptySprites: vscode.l10n.t('the selected sprites are empty'),
     emptyCells: vscode.l10n.t('the selected cells are empty'),
-    cellsNameMapRows: vscode.l10n.t('the cells name sprites 128–255, which this cart uses as map rows'),
+    cellsNameMapRows: vscode.l10n.t('the cells name sprites {0}, which this cart uses as map rows'),
+    cellsNameOtherData: vscode.l10n.t('the cells name sprites {0}, which this cart uses for other data'),
     noFreeSprite: vscode.l10n.t('No room: no free sprite'),
     noFreePlace: vscode.l10n.t('No room: no free place of {0} × {1}'),
     noFreePlaceFrom: vscode.l10n.t('No room: no free place of {1} × {2} from sprite {0}'),
@@ -357,7 +358,11 @@ export function resultStrings() {
     replaceNeedsSprites: vscode.l10n.t('To replace sprites, select the place on the Sprites tab first'),
     replaceNeedsCells: vscode.l10n.t('To replace map cells, select the place on the Map tab first'),
     pastSheet: vscode.l10n.t('{1} × {2} sprites from sprite {0} reach past the sprite sheet'),
-    sharedIsMap: vscode.l10n.t('this cart uses sprites 128–255 as map rows'),
+    // An operation that would cross into parts of another use, with their sprites or their map rows at {0} (m5 Call 4).
+    usesSpritesAsMap: vscode.l10n.t('this cart uses sprites {0} as map rows'),
+    usesSpritesForOther: vscode.l10n.t('this cart uses sprites {0} for other data'),
+    usesRowsAsSprites: vscode.l10n.t('this cart uses rows {0} as sprites'),
+    usesRowsForOther: vscode.l10n.t('this cart uses rows {0} for other data'),
     spriteZeroStays: vscode.l10n.t('sprite 0 stands for an empty map cell'),
   };
 }

@@ -3,6 +3,7 @@ import { blankMemory, MUSIC, SFX, SFX_SIZE } from '../src/cart/memory';
 import { codeOf, memoryOf, musicRows } from './helpers';
 import { slotOfValue, codeSlots, freeSfx, freePatterns } from '../src/sound/slots';
 import { analyzeCart } from '../src/analysis/usage';
+import { ALL_SPRITES } from '../src/cart/parts';
 import type { Call } from '../src/code/ls';
 
 function makeCall(name: 'sfx' | 'music' | 'spr', value?: number): Call {
@@ -41,7 +42,7 @@ describe('code slots and free slots', () => {
     // sfx 21: empty, muted in pattern 0 (channel 0 off, sfx=21, i+1=1, 21≠1 → muted ref; channel byte 0x40|21=0x55)
     // sfx 22: empty, nothing refers to it
     const m = memoryOf([['__music__', musicRows({ 0: '00 55424344' })]]);
-    const sound = analyzeCart({ format: 'p8', memory: m, label: undefined, hasLabel: false, unreadable: [], layout: undefined }, 'sprites').sound!;
+    const sound = analyzeCart({ format: 'p8', memory: m, label: undefined, hasLabel: false, unreadable: [], layout: undefined }, ALL_SPRITES).sound!;
     const slots = codeSlots(codeOf(['f'], [makeCall('sfx', 20)]));
     assert.deepEqual([20, 21, 22].map(s => freeSfx(sound, slots)[s]), [false, false, true]);
   });
@@ -54,7 +55,7 @@ describe('code slots and free slots', () => {
     // Pattern 12 is not in musicRows so memoryOf fills it with 41 42 43 44 (the default); reached by music(12) → not free.
     // Pattern 13: default, outside songs, no literal → free.
     const m = memoryOf([['__music__', musicRows({ 0: '01 08424344', 2: '02 08424344', 10: '01 41424344', 11: '00 4142434c' })]]);
-    const sound = analyzeCart({ format: 'p8', memory: m, label: undefined, hasLabel: false, unreadable: [], layout: undefined }, 'sprites').sound!;
+    const sound = analyzeCart({ format: 'p8', memory: m, label: undefined, hasLabel: false, unreadable: [], layout: undefined }, ALL_SPRITES).sound!;
     const slots = codeSlots(codeOf(['f'], [makeCall('music', 12)]));
     const free = freePatterns(m, sound, slots);
     assert.equal(free[1], false);

@@ -4,6 +4,7 @@ import { Cart, Unreadable } from '../src/cart/cart';
 import { readP8 } from '../src/cart/p8';
 import { readP8Png } from '../src/cart/p8png';
 import { analyzeCart } from '../src/analysis/usage';
+import { ALL_SPRITES } from '../src/cart/parts';
 import { buildViewData } from '../src/view/viewData';
 import { basicCart, cartText, fixture } from './helpers';
 
@@ -15,7 +16,7 @@ describe('view data', () => {
     const cart = basicCart();
     const data = buildViewData({ fileName: 'basic.p8', cart, shared: 'sprites', mapFollows: true, notice });
     assert.deepEqual(new Uint8Array(Buffer.from(data.memory, 'base64')), cart.memory);
-    assert.deepEqual(data.analysis, JSON.parse(JSON.stringify(analyzeCart(cart, 'sprites'))));
+    assert.deepEqual(data.analysis, JSON.parse(JSON.stringify(analyzeCart(cart, ALL_SPRITES))));
     // The cart's use is all that the data says of the shared memory.
     const map = buildViewData({ fileName: 'basic.p8', cart, shared: 'map', mapFollows: true, notice });
     assert.deepEqual([data, map].map(d => Object.entries(d).filter(([key]) => key.startsWith('shared'))), [[['shared', 'sprites']], [['shared', 'map']]]);

@@ -6,8 +6,9 @@ import type { ArtClip, CopyRefusal } from '../src/art/clip';
 import type { Answers } from '../src/art/operate';
 import type { ArtDone, ArtStop } from '../src/art/stops';
 import type { Rect } from '../src/art/target';
-import type { SharedRegion } from '../src/cart/cart';
 import { blankMemory } from '../src/cart/memory';
+import { ALL_MAP, ALL_SPRITES } from '../src/cart/parts';
+import type { PartUses } from '../src/cart/parts';
 import type { Action } from '../src/cart/refusal';
 import { wordArtResult } from '../src/view/artResults';
 import type { ArtWords } from '../src/view/artResults';
@@ -16,6 +17,7 @@ import type { InfoPart, InfoTarget } from '../src/view/describe';
 import type { EditTab, OperationResult } from '../src/view/protocol';
 import type { CodeNote, ResultStrings } from '../src/view/results';
 import { resultStrings } from '../src/view/strings';
+import { SPLIT } from './artHelpers';
 import { range, repoFile } from './helpers';
 
 const en = resultStrings();
@@ -28,8 +30,8 @@ const lines = (r: OperationResult, strings: ResultStrings) => [
 ];
 
 // The result in both languages, which differ only in their words.
-function says(words: ArtWords, english: string[], chinese: string[], shared: SharedRegion = 'sprites'): OperationResult {
-  const r = { en: wordArtResult(7, words, shared, en), zh: wordArtResult(7, words, shared, zh) };
+function says(words: ArtWords, english: string[], chinese: string[], uses: PartUses = ALL_SPRITES): OperationResult {
+  const r = { en: wordArtResult(7, words, uses, en), zh: wordArtResult(7, words, uses, zh) };
   assert.deepStrictEqual(lines(r.en, en), english);
   assert.deepStrictEqual(lines(r.zh, zh), chinese);
   return r.en;
@@ -286,17 +288,12 @@ describe('the words of the results of sprites and map', () => {
     const alone = (line: string) => [line, '', ''];
     const rows: { words: ArtWords; en: string[]; zh: string[] }[] = [
       {
-        words: stopped({ kind: 'pastMapEdge', rect: { x: 120, y: 0, w: 16, h: 16 }, edge: 'column', last: 31 }, { tab: 'map' }),
+        words: stopped({ kind: 'pastMapEdge', rect: { x: 120, y: 0, w: 16, h: 16 }, edge: 'column' }, { tab: 'map' }),
         en: ['Can\'t paste: past the edge of the map', '16 × 16 cells from cell 120, 0 reach past column 127', ''],
         zh: ['无法粘贴：超出地图范围', '自单元格 120，0 起的 16 × 16 格超出第 127 列', ''],
       },
       {
-        words: stopped({ kind: 'pastMapEdge', rect: { x: 0, y: 20, w: 16, h: 16 }, edge: 'row', last: 31 }, { tab: 'map' }),
-        en: ['Can\'t paste: past the edge of the map', '16 × 16 cells from cell 0, 20 reach past row 31', ''],
-        zh: ['无法粘贴：超出地图范围', '自单元格 0，20 起的 16 × 16 格超出第 31 行', ''],
-      },
-      {
-        words: stopped({ kind: 'pastMapEdge', rect: { x: 0, y: 50, w: 16, h: 16 }, edge: 'row', last: 63 }, { tab: 'map', action: 'replace' }),
+        words: stopped({ kind: 'pastMapEdge', rect: { x: 0, y: 50, w: 16, h: 16 }, edge: 'row' }, { tab: 'map', action: 'replace' }),
         en: ['Can\'t replace: past the edge of the map', '16 × 16 cells from cell 0, 50 reach past row 63', ''],
         zh: ['无法替换：超出地图范围', '自单元格 0，50 起的 16 × 16 格超出第 63 行', ''],
       },
@@ -360,14 +357,6 @@ describe('the words of the results of sprites and map', () => {
         en: alone('Can\'t replace: 2 × 2 sprites from sprite 47 reach past the sprite sheet'), zh: alone('无法替换：自精灵 47 起的 2 × 2 个精灵超出精灵表'),
       },
       {
-        words: stopped({ kind: 'sharedIsMap' }, { action: 'replace' }),
-        en: alone('Can\'t replace: this cart uses sprites 128–255 as map rows'), zh: alone('无法替换：此卡带将精灵 128–255 用作地图'),
-      },
-      {
-        words: stopped({ kind: 'sharedIsMap' }),
-        en: alone('Can\'t paste: this cart uses sprites 128–255 as map rows'), zh: alone('无法粘贴：此卡带将精灵 128–255 用作地图'),
-      },
-      {
         words: stopped({ kind: 'replaceNeedsSprites' }, { tab: 'map', action: 'replace' }),
         en: alone('To replace sprites, select the place on the Sprites tab first'), zh: alone('请先在“精灵”页选择要替换的位置'),
       },
@@ -377,10 +366,6 @@ describe('the words of the results of sprites and map', () => {
       },
       { words: stopped({ kind: 'emptySprites' }, { action: 'copy' }), en: alone('Can\'t copy: the selected sprites are empty'), zh: alone('无法复制：所选精灵均为空') },
       { words: stopped({ kind: 'emptyCells' }, { tab: 'map', action: 'copy' }), en: alone('Can\'t copy: the selected cells are empty'), zh: alone('无法复制：所选单元格均为空') },
-      {
-        words: stopped({ kind: 'cellsNameMapRows' }, { tab: 'map', action: 'copy' }),
-        en: alone('Can\'t copy: the cells name sprites 128–255, which this cart uses as map rows'), zh: alone('无法复制：所选区域引用了精灵 128–255，而此卡带将其用作地图'),
-      },
     ];
     for (const { words, en: english, zh: chinese } of rows) {
       const r = says(words, english, chinese);
@@ -393,12 +378,60 @@ describe('the words of the results of sprites and map', () => {
     const zero = says(stopped({ kind: 'spriteZero' }, { action: 'move' }),
       ['Can\'t move: sprite 0 stands for an empty map cell', '', ''], ['无法移动：精灵 0 表示地图中的空单元格', '', '']);
     assert.deepStrictEqual([zero.tab, zero.outcome, zero.undo, zero.notes], ['sprites', 'refused', false, []]);
-    says(stopped({ kind: 'sharedIsMap' }, { action: 'move' }),
-      ['Can\'t move: this cart uses sprites 128–255 as map rows', '', ''], ['无法移动：此卡带将精灵 128–255 用作地图', '', '']);
+  });
+
+  // The parts of the stop as sprites on the Sprites tab and as rows on the Map tab, adjacent parts as one range (m5 Call 4).
+  it('words the stop for a part of another use', () => {
+    const alone = (line: string) => [line, '', ''];
+    const rows: { words: ArtWords; en: string[]; zh: string[] }[] = [
+      {
+        words: stopped({ kind: 'otherUse', tab: 'sprites', use: 'map', parts: [0] }),
+        en: alone('Can\'t paste: this cart uses sprites 128–143 as map rows'), zh: alone('无法粘贴：此卡带将精灵 128–143 用作地图'),
+      },
+      {
+        words: stopped({ kind: 'otherUse', tab: 'sprites', use: 'map', parts: [0, 1, 3] }, { action: 'replace' }),
+        en: alone('Can\'t replace: this cart uses sprites 128–159, 176–191 as map rows'), zh: alone('无法替换：此卡带将精灵 128–159、176–191 用作地图'),
+      },
+      {
+        words: stopped({ kind: 'otherUse', tab: 'sprites', use: 'map', parts: [0, 1, 2, 3] }, { action: 'clear' }),
+        en: alone('Can\'t clear: this cart uses sprites 128–191 as map rows'), zh: alone('无法清空：此卡带将精灵 128–191 用作地图'),
+      },
+      {
+        words: stopped({ kind: 'otherUse', tab: 'sprites', use: 'other', parts: [7] }, { action: 'move' }),
+        en: alone('Can\'t move: this cart uses sprites 240–255 for other data'), zh: alone('无法移动：此卡带将精灵 240–255 用于其他数据'),
+      },
+      {
+        words: stopped({ kind: 'otherUse', tab: 'map', use: 'sprites', parts: [4, 5, 6, 7] }, { tab: 'map' }),
+        en: alone('Can\'t paste: this cart uses rows 48–63 as sprites'), zh: alone('无法粘贴：此卡带将第 48–63 行用作精灵'),
+      },
+      {
+        words: stopped({ kind: 'otherUse', tab: 'map', use: 'other', parts: [7] }, { tab: 'map', action: 'replace' }),
+        en: alone('Can\'t replace: this cart uses rows 60–63 for other data'), zh: alone('无法替换：此卡带将第 60–63 行用于其他数据'),
+      },
+      {
+        words: stopped({ kind: 'cellsNameOtherUse', use: 'map', parts: [0] }, { tab: 'map', action: 'copy' }),
+        en: alone('Can\'t copy: the cells name sprites 128–143, which this cart uses as map rows'), zh: alone('无法复制：所选区域引用了精灵 128–143，而此卡带将其用作地图'),
+      },
+      {
+        words: stopped({ kind: 'cellsNameOtherUse', use: 'other', parts: [7] }, { tab: 'map', action: 'copy' }),
+        en: alone('Can\'t copy: the cells name sprites 240–255, which this cart uses for other data'), zh: alone('无法复制：所选区域引用了精灵 240–255，而此卡带将其用于其他数据'),
+      },
+      // The edge of the map is row 63 under every use (m5 Call 5).
+      {
+        words: stopped({ kind: 'pastMapEdge', rect: { x: 0, y: 63, w: 2, h: 2 }, edge: 'row' }, { tab: 'map' }),
+        en: ['Can\'t paste: past the edge of the map', '2 × 2 cells from cell 0, 63 reach past row 63', ''],
+        zh: ['无法粘贴：超出地图范围', '自单元格 0，63 起的 2 × 2 格超出第 63 行', ''],
+      },
+    ];
+    for (const { words, en: english, zh: chinese } of rows) {
+      const r = says(words, english, chinese, SPLIT);
+      if (words.kind !== 'stopped') assert.fail('not a stop');
+      assert.deepStrictEqual([r.tab, r.outcome, r.undo, r.call, 'select' in r], [words.tab, 'refused', false, undefined, false], JSON.stringify(words.stop));
+    }
   });
 
   it('links the cells and the largest free place', () => {
-    const parts = (words: ArtWords) => wordArtResult(7, words, 'sprites', en);
+    const parts = (words: ArtWords) => wordArtResult(7, words, ALL_SPRITES, en);
     // The cells are one link, which selects them.
     const cellsStop = parts(stopped({ kind: 'cellsHaveContent', rect: AT_4_6, cells: 66 }, { tab: 'map', options: [{ replace: true }] }));
     assert.deepStrictEqual([cellsStop.changed.length, listPart(cellsStop.changed[0]).items], [1, [{ text: '4, 6 to 19, 21', target: { tab: 'map', region: AT_4_6 } }]]);
@@ -410,7 +443,7 @@ describe('the words of the results of sprites and map', () => {
   // The option is what the host runs the operation again with when the button is clicked (Call 15), so a stop has its
   // button where it has an option, whatever the stop says.
   it('gives a stop with an option its one button', () => {
-    const notes = (words: ArtWords) => wordArtResult(7, words, 'sprites', en).notes;
+    const notes = (words: ArtWords) => wordArtResult(7, words, ALL_SPRITES, en).notes;
     assert.deepStrictEqual(notes(stopped({ kind: 'cellsHaveContent', rect: AT_4_6, cells: 66 }, { tab: 'map', options: [{ replace: true }] })),
       [{ kind: 'fix', text: 'Replace These Cells', id: 7 }]);
     assert.deepStrictEqual(notes(stopped({ kind: 'noPlace', w: 2, h: 2, free: 16, scatter: true }, { options: [{ scatter: true }] })),
@@ -478,12 +511,12 @@ describe('the words of the results of sprites and map', () => {
       ['已清空 4 个精灵', '精灵 126–127、128–129 的像素和标志', '']);
     assert.deepStrictEqual(targets(asSprites.changed[0]), [run(126, 2), run(128, 2)]);
     const asMap = says(done(clear, { action: 'clear' }), ['Cleared 4 sprites', 'pixels and flags of sprites 126–127, 128–129', ''],
-      ['已清空 4 个精灵', '精灵 126–127、128–129 的像素和标志', ''], 'map');
+      ['已清空 4 个精灵', '精灵 126–127、128–129 的像素和标志', ''], ALL_MAP);
     assert.deepStrictEqual(listPart(asMap.changed[0]).items, [{ text: '126–127', target: run(126, 2) }, { text: '128–129' }]);
   });
 
   it('selects what it placed', () => {
-    const at = (words: ArtWords) => wordArtResult(7, words, 'sprites', en).select;
+    const at = (words: ArtWords) => wordArtResult(7, words, ALL_SPRITES, en).select;
     assert.deepStrictEqual(at(done(block(34, 2, 2, shifted([32, 33, 48, 49], 2), [34, 35, 50, 51]))), { tab: 'sprites', rect: { x: 2, y: 2, w: 2, h: 2 } });
     assert.deepStrictEqual(at(done(block(40, 1, 3, same([40, 72]), [40, 72]))), { tab: 'sprites', rect: { x: 8, y: 2, w: 1, h: 3 } });
     // After one by one, the lowest of the sprites it placed.

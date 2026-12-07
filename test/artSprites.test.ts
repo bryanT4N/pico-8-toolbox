@@ -7,14 +7,19 @@ import { clearSprites, pasteSprites, replaceSprites } from '../src/art/sprites';
 import type { ArtDone, Step } from '../src/art/stops';
 import type { Rect } from '../src/art/target';
 import { blankMemory } from '../src/cart/memory';
-import { crowded, doneOf, keeping, OTHER, others, paint, sheet, stopped, W } from './artHelpers';
+import { ALL_MAP, ALL_SPRITES } from '../src/cart/parts';
+import type { PartUse } from '../src/cart/parts';
+import { crowded, doneOf, keeping, OTHER, others, paint, sheet, SPLIT, stopped, W } from './artHelpers';
 
 type Pasted = Extract<ArtDone, { kind: 'sprites' }>;
 
 const TREE: Rect = { x: 0, y: 2, w: 2, h: 2 };
 
+// The stop of an operation of the Sprites tab on parts of another use (m5 Call 4).
+const otherUse = (use: PartUse, parts: number[]) => stopped({ kind: 'otherUse', tab: 'sprites', use, parts });
+
 function clipOf(memory: Uint8Array, rect: Rect): SpriteClip {
-  const made = makeArtClip('file:///carts/source.p8', 'source.p8', memory, 'sprites', { tab: 'sprites', rect });
+  const made = makeArtClip('file:///carts/source.p8', 'source.p8', memory, ALL_SPRITES, { tab: 'sprites', rect });
   return made.kind === 'clip' && made.clip.kind === 'sprites' ? made.clip : assert.fail('no copy of sprites');
 }
 
@@ -46,7 +51,7 @@ function assertPasted(step: Step, clip: SpriteClip, target: Uint8Array, fields: 
   return done;
 }
 
-describe('pasting, replacing and clearing sprites under one use', () => {
+describe('pasting, replacing and clearing sprites under the uses of the parts', () => {
   it('keeps its place where the place is free', () => {
     const target = blankMemory();
     const done = assertPasted(paste(tree, W(target)), tree, target,
@@ -68,7 +73,7 @@ describe('pasting, replacing and clearing sprites under one use', () => {
     // A cell names 40 and code holds 41: sprites in use that are equal are still an equal block.
     const used = sheet({ 40: 1, 41: 2, 56: 3, 57: 4 });
     setCell(used, 5, 5, 40);
-    assertPasted(paste(tree, W(used, 'sprites', [41])), tree, used,
+    assertPasted(paste(tree, W(used, ALL_SPRITES, [41])), tree, used,
       { at: 40, w: 2, h: 2, mapping: [[32, 40], [33, 41], [48, 56], [49, 57]], added: [], reused: [40, 41, 56, 57] });
   });
 
@@ -120,30 +125,50 @@ describe('pasting, replacing and clearing sprites under one use', () => {
     const named = blankMemory();
     setCell(named, 3, 3, 100);
     assertPasted(paste(tree, W(named), { anchor: 100 }), tree, named, kept);
-    assertPasted(paste(tree, W(blank, 'sprites', [100]), { anchor: 100 }), tree, blank, kept);
+    assertPasted(paste(tree, W(blank, ALL_SPRITES, [100]), { anchor: 100 }), tree, blank, kept);
   });
 
   it('under the map use keeps out of sprites 128–255', () => {
     const blank = blankMemory();
     assertPasted(paste(tall, W(blank)), tall, blank, { at: 120, w: 1, h: 2, mapping: [[120, 120], [136, 136]], added: [120, 136], reused: [] });
-    assertPasted(paste(tall, W(blank, 'map')), tall, blank, { at: 1, w: 1, h: 2, mapping: [[120, 1], [136, 17]], added: [1, 17], reused: [] });
-    assert.deepEqual(paste(tree, W(blank, 'map'), { anchor: 115 }), stopped({ kind: 'sharedIsMap' }));
-    assert.deepEqual(paste(tree, W(blank, 'map'), { anchor: 130 }), stopped({ kind: 'sharedIsMap' }));
-    for (const use of ['map', 'sprites'] as const) {
-      assert.deepEqual(paste(tree, W(blank, use), { anchor: 143 }), stopped({ kind: 'pastSheet', at: 143, w: 2, h: 2 }));
+    assertPasted(paste(tall, W(blank, ALL_MAP)), tall, blank, { at: 1, w: 1, h: 2, mapping: [[120, 1], [136, 17]], added: [1, 17], reused: [] });
+    // From 115 the tree lands on 131 and 132 of part 0, and from 130 on parts 0 and 1.
+    assert.deepEqual(paste(tree, W(blank, ALL_MAP), { anchor: 115 }), otherUse('map', [0]));
+    assert.deepEqual(paste(tree, W(blank, ALL_MAP), { anchor: 130 }), otherUse('map', [0, 1]));
+    for (const uses of [ALL_MAP, ALL_SPRITES]) {
+      assert.deepEqual(paste(tree, W(blank, uses), { anchor: 143 }), stopped({ kind: 'pastSheet', at: 143, w: 2, h: 2 }));
     }
     // Cell 8, 32 is the first pixels of sprite 130: with content there, 130 is no selected place (Call 10).
     const content = blankMemory();
     setCell(content, 8, 32, 7);
-    assertPasted(paste(tree, W(content, 'map'), { anchor: 130 }), tree, content,
+    assertPasted(paste(tree, W(content, ALL_MAP), { anchor: 130 }), tree, content,
       { at: 32, w: 2, h: 2, mapping: [[32, 32], [33, 33], [48, 48], [49, 49]], added: [32, 33, 48, 49], reused: [] });
     // An equal block in 128–255 is map rows under the map use and is not reused there (design 3.5).
     const high = sheet({ 160: 1, 161: 2, 176: 3, 177: 4 });
     paint(high, 32, OTHER);
-    assertPasted(paste(tree, W(high, 'map')), tree, high,
+    assertPasted(paste(tree, W(high, ALL_MAP)), tree, high,
       { at: 1, w: 2, h: 2, mapping: [[32, 1], [33, 2], [48, 17], [49, 18]], added: [1, 2, 17, 18], reused: [] });
     assertPasted(paste(tree, W(high)), tree, high,
       { at: 160, w: 2, h: 2, mapping: [[32, 160], [33, 161], [48, 176], [49, 177]], added: [], reused: [160, 161, 176, 177] });
+  });
+
+  it('stops where a block would land on a part that is not sprites', () => {
+    const blank = blankMemory();
+    // The tall block on the selected sprite 112 lands on 112 and on 128, and on 232 it lands on 232 and on 248.
+    assert.deepEqual(paste(tall, W(blank, SPLIT), { anchor: 112 }), otherUse('map', [0]));
+    assert.deepEqual(paste(tall, W(blank, SPLIT), { anchor: 232 }), otherUse('other', [7]));
+    // At 112 the copy differs from the target at 128.
+    assert.deepEqual(replace(tall, W(blank, SPLIT), 112), otherUse('map', [0]));
+    // Sprites 176–207 hold content in both rows: 180 in part 3, of the map, and 200 in part 4, of sprites.
+    const both = sheet({ 180: 1, 200: 2 });
+    assert.deepEqual(clear(W(both, SPLIT), { x: 0, y: 11, w: 16, h: 2 }), otherUse('map', [3]));
+  });
+
+  it('places a block only on places for sprites', () => {
+    // Of 130, 200 and 250, only 200 lies in a part of sprites.
+    const one = clipOf(S, { x: 0, y: 2, w: 1, h: 1 });
+    const target = crowded(130, 200, 250);
+    assertPasted(paste(one, W(target, SPLIT)), one, target, { at: 200, w: 1, h: 1, mapping: [[32, 200]], added: [200], reused: [] });
   });
 
   it('places one by one into the lowest free sprites once agreed', () => {
@@ -184,7 +209,7 @@ describe('pasting, replacing and clearing sprites under one use', () => {
   it('a sprite that a call or a map cell uses is no place', () => {
     const fields = { at: 3, w: 2, h: 2, mapping: [[32, 3], [33, 4], [48, 19], [49, 20]] as [number, number][], added: [3, 4, 19, 20], reused: [] };
     const target = others(32);
-    assertPasted(paste(tree, W(target, 'sprites', [2])), tree, target, fields);
+    assertPasted(paste(tree, W(target, ALL_SPRITES, [2])), tree, target, fields);
     const named = others(32);
     setCell(named, 10, 10, 2);
     assertPasted(paste(tree, W(named)), tree, named, fields);
@@ -226,11 +251,11 @@ describe('pasting, replacing and clearing sprites under one use', () => {
   it('refuses a replace past the sheet, or into sprites 128–255 under the map use', () => {
     assert.deepEqual(replace(tree, W(blankMemory()), 47), stopped({ kind: 'pastSheet', at: 47, w: 2, h: 2 }));
     // From 127, in the last column, the block passes the sheet and its lower row lies in 128–255: the sheet comes first.
-    assert.deepEqual(replace(tree, W(blankMemory(), 'map'), 127), stopped({ kind: 'pastSheet', at: 127, w: 2, h: 2 }));
+    assert.deepEqual(replace(tree, W(blankMemory(), ALL_MAP), 127), stopped({ kind: 'pastSheet', at: 127, w: 2, h: 2 }));
     assert.deepEqual(replace(tree, W(blankMemory()), 240), stopped({ kind: 'pastSheet', at: 240, w: 2, h: 2 }));
-    assert.deepEqual(replace(tall, W(blankMemory(), 'map'), 120), stopped({ kind: 'sharedIsMap' }));
+    assert.deepEqual(replace(tall, W(blankMemory(), ALL_MAP), 120), otherUse('map', [0]));
     const lowerEqual = sheet({ 136: 6 });
-    const { memory, ...fields } = doneOf(replace(tall, W(lowerEqual, 'map'), 120));
+    const { memory, ...fields } = doneOf(replace(tall, W(lowerEqual, ALL_MAP), 120));
     assert.deepEqual(fields, { kind: 'spritesReplaced', at: 120, w: 1, h: 2, cleared: [], changed: [120], flags: 0, cells: 0 });
     const after = lowerEqual.slice();
     copySprite(tall.memory, 120, after, 120);
@@ -252,7 +277,7 @@ describe('pasting, replacing and clearing sprites under one use', () => {
     const shared = sheet({ 112: 1 });
     setCell(shared, 0, 32, 5);
     const across = { x: 0, y: 7, w: 1, h: 2 };
-    assert.deepEqual(clear(W(shared, 'map'), across), stopped({ kind: 'sharedIsMap' }));
+    assert.deepEqual(clear(W(shared, ALL_MAP), across), otherUse('map', [0]));
     const { memory: cleared, ...asSprites } = doneOf(clear(W(shared), across));
     assert.deepEqual(asSprites, { kind: 'spritesCleared', rect: across, sprites: [112, 128], cells: 0 });
     assert.deepEqual(cleared, blankMemory());

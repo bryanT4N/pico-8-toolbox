@@ -1,16 +1,17 @@
 import * as assert from 'assert';
 import { makeArtClip } from '../src/art/clip';
 import { setCell } from '../src/art/sheet';
-import type { Use } from '../src/art/sheet';
 import type { ArtTarget, Rect } from '../src/art/target';
 import { blankMemory } from '../src/cart/memory';
-import { paint, sheet } from './artHelpers';
+import { ALL_MAP, ALL_SPRITES } from '../src/cart/parts';
+import type { PartUses } from '../src/cart/parts';
+import { paint, sheet, SPLIT } from './artHelpers';
 
 const SRC = 'file:///carts/source.p8';
 const TREE: Rect = { x: 0, y: 2, w: 2, h: 2 };
 const REGION: Rect = { x: 4, y: 6, w: 2, h: 2 };
 
-const copy = (memory: Uint8Array, target: ArtTarget, use: Use = 'sprites') => makeArtClip(SRC, 'source.p8', memory, use, target);
+const copy = (memory: Uint8Array, target: ArtTarget, uses: PartUses = ALL_SPRITES) => makeArtClip(SRC, 'source.p8', memory, uses, target);
 const spriteClip = (memory: Uint8Array, rect: Rect, sprites: number[]) =>
   ({ kind: 'clip', clip: { kind: 'sprites', uri: SRC, file: 'source.p8', memory, rect, sprites } });
 const mapClip = (memory: Uint8Array, rect: Rect, values: number[]) =>
@@ -47,11 +48,20 @@ describe('copying sprites and map regions', () => {
     assert.deepEqual(copy(memory, { tab: 'map', rect: REGION }), { kind: 'refused', refusal: { kind: 'emptyCells' } });
   });
 
-  it('refuses cells that name sprites 128–255 of a cart that uses them as map', () => {
-    const memory = blankMemory();
-    setCell(memory, 4, 6, 200);
+  it('refuses cells that name sprites of a part that is not sprites', () => {
     const region: ArtTarget = { tab: 'map', rect: REGION };
-    assert.deepEqual(copy(memory, region, 'map'), { kind: 'refused', refusal: { kind: 'cellsNameMapRows' } });
-    assert.deepEqual(copy(memory, region, 'sprites'), mapClip(memory.slice(), REGION, [200]));
+    const naming = (...values: number[]) => {
+      const memory = blankMemory();
+      values.forEach((value, i) => setCell(memory, 4 + i, 6, value));
+      return memory;
+    };
+    const refused = (use: 'map' | 'other', parts: number[]) => ({ kind: 'refused', refusal: { kind: 'cellsNameOtherUse', use, parts } });
+    assert.deepEqual(copy(naming(130), region, SPLIT), refused('map', [0]));
+    assert.deepEqual(copy(naming(250), region, SPLIT), refused('other', [7]));
+    assert.deepEqual(copy(naming(130, 250), region, SPLIT), refused('map', [0]));
+    const sprite200 = naming(200);
+    assert.deepEqual(copy(sprite200, region, SPLIT), mapClip(sprite200.slice(), REGION, [200]));
+    assert.deepEqual(copy(sprite200, region, ALL_MAP), refused('map', [4]));
+    assert.deepEqual(copy(sprite200, region, ALL_SPRITES), mapClip(sprite200.slice(), REGION, [200]));
   });
 });

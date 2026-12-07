@@ -1,8 +1,9 @@
+import type { PartUses } from '../cart/parts';
 import type { ArtClip } from './clip';
 import { moveSprites } from './move';
 import { clearRegion, pasteRegion } from './region';
 import { topLeft, worldOf } from './sheet';
-import type { Use, World } from './sheet';
+import type { World } from './sheet';
 import { clearSprites, pasteSprites, replaceSprites } from './sprites';
 import { stopped } from './stops';
 import type { ArtDone, ArtStop, Step } from './stops';
@@ -28,10 +29,10 @@ export type ArtOutcome =
   | { kind: 'stopped'; action: ArtAction; stop: ArtStop; options: Answers[] }
   | { kind: 'nothing' };
 
-// The operation under one use. A selection is a place only on the tab of the copy (design 2.4, 2.5): a sprites
-// selection by its top left sprite, a map selection by its top left cell. A replace needs one (design 2.7, 2.8).
-// undefined: nothing to clear.
-function underUse(op: ArtOp, world: World, answers: Answers): Step | undefined {
+// The operation in a world. A selection is a place only on the tab of the copy (design 2.4, 2.5): a sprites selection by
+// its top left sprite, a map selection by its top left cell. A replace needs one (design 2.7, 2.8). undefined: nothing to
+// clear.
+function stepOf(op: ArtOp, world: World, answers: Answers): Step | undefined {
   if (op.kind === 'move') return moveSprites(world, op.rect, op.to, op.mapFollows);
   if (op.kind === 'clear') {
     const { tab, rect } = op.target;
@@ -65,10 +66,10 @@ export function actionOf(op: Pick<ArtOp, 'kind'>, answers: Answers): ArtAction {
   return answers.replace === true ? 'replace' : op.kind;
 }
 
-// Runs an operation under the cart's use of the shared memory, which no stop asks about (m5 design 3.1). The memory is
-// never written: each operation writes a copy and returns it.
-export function runArt(op: ArtOp, memory: Uint8Array, use: Use, code: ReadonlySet<number>, answers: Answers): ArtOutcome {
-  const step = underUse(op, worldOf(memory, use, code), answers);
+// Runs an operation under the uses of the eight parts of the cart's shared memory, which no stop asks about (m5 design
+// 3.1). The memory is never written: each operation writes a copy and returns it.
+export function runArt(op: ArtOp, memory: Uint8Array, uses: PartUses, code: ReadonlySet<number>, answers: Answers): ArtOutcome {
+  const step = stepOf(op, worldOf(memory, uses, code), answers);
   if (step === undefined) return { kind: 'nothing' };
   const action = actionOf(op, answers);
   if (step.kind === 'done') return { kind: 'done', action, done: step.done };

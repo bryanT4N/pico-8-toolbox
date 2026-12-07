@@ -1,5 +1,6 @@
 import { Cart, DataSection, firstUnreadable, GRAPHICS_SECTIONS, SharedRegion, SOUND_SECTIONS, Unreadable } from '../cart/cart';
 import { analyzeCart } from '../analysis/usage';
+import { usesFrom } from '../cart/parts';
 import { LabelData, ViewData } from './protocol';
 
 const base64 = (bytes: Uint8Array) => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
@@ -39,6 +40,6 @@ export function buildViewData(input: {
     notices: noticesOf(cart, notice),
     shared,
     mapFollows,
-    analysis: analyzeCart(cart, shared),
+    analysis: analyzeCart(cart, usesFrom(shared)),
   };
 }

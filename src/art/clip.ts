@@ -1,6 +1,7 @@
-import { FIRST_SHARED_SPRITE, mapTile } from '../cart/memory';
-import { isEmptySprite, spritesOfRect } from './sheet';
-import type { Use } from './sheet';
+import { mapTile } from '../cart/memory';
+import type { PartUses } from '../cart/parts';
+import { isEmptySprite, partsOf, spritesOfRect } from './sheet';
+import { otherUse } from './stops';
 import type { ArtTarget, Rect } from './target';
 
 // A copy of sprites or of a map region (design 2.3). memory is the source's memory as it was when copied, so that a later
@@ -11,8 +12,9 @@ export interface SpriteClip { kind: 'sprites'; uri: string; file: string; memory
 export interface MapClip { kind: 'map'; uri: string; file: string; memory: Uint8Array; rect: Rect; values: number[] }
 export type ArtClip = SpriteClip | MapClip;
 
-// A copy is not made of nothing, nor of cells whose values name map rows rather than sprites (design 2.3).
-export type CopyRefusal = { kind: 'emptySprites' } | { kind: 'emptyCells' } | { kind: 'cellsNameMapRows' };
+// A copy is not made of nothing, nor of cells whose values name sprites of a part that is not sprites, which are map rows
+// or other data (design 2.3, m5 Call 6). use and parts name those parts by the rule of m5 Call 4.
+export type CopyRefusal = { kind: 'emptySprites' } | { kind: 'emptyCells' } | { kind: 'cellsNameOtherUse'; use: 'map' | 'other'; parts: number[] };
 
 function valuesIn(memory: Uint8Array, rect: Rect): number[] {
   const values = new Set<number>();
@@ -21,7 +23,7 @@ function valuesIn(memory: Uint8Array, rect: Rect): number[] {
   return [...values].sort((a, b) => a - b);
 }
 
-export function makeArtClip(uri: string, file: string, memory: Uint8Array, use: Use, target: ArtTarget):
+export function makeArtClip(uri: string, file: string, memory: Uint8Array, uses: PartUses, target: ArtTarget):
   { kind: 'clip'; clip: ArtClip } | { kind: 'refused'; refusal: CopyRefusal } {
   const copy = memory.slice();
   const { rect } = target;
@@ -32,7 +34,9 @@ export function makeArtClip(uri: string, file: string, memory: Uint8Array, use: 
   }
   const values = valuesIn(copy, rect);
   if (values.length === 0) return { kind: 'refused', refusal: { kind: 'emptyCells' } };
-  // Under the map use sprites 128–255 are map rows 32–63, so such a value names no sprite (design 2.3, 3.5).
-  if (use === 'map' && values.some(value => value >= FIRST_SHARED_SPRITE)) return { kind: 'refused', refusal: { kind: 'cellsNameMapRows' } };
+  // A value in a part that is not sprites names map rows or other data, not a sprite (m5 Call 6). The stop of the Sprites
+  // tab never names sprites as its use; the test of the use narrows its type.
+  const other = otherUse(uses, 'sprites', partsOf(values));
+  if (other !== undefined && other.use !== 'sprites') return { kind: 'refused', refusal: { kind: 'cellsNameOtherUse', use: other.use, parts: other.parts } };
   return { kind: 'clip', clip: { kind: 'map', uri, file, memory: copy, rect, values } };
 }

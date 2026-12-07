@@ -2,6 +2,7 @@ import * as assert from 'assert';
 import { Cart, DataSection, SharedRegion, Unreadable } from '../src/cart/cart';
 import { FLAGS, SHARED } from '../src/cart/memory';
 import { analyzeCart } from '../src/analysis/usage';
+import { ALL_SPRITES, usesFrom } from '../src/cart/parts';
 import type { InfoTarget } from '../src/view/describe';
 import type { Rect, RevealTarget } from '../src/view/protocol';
 import {
@@ -123,7 +124,7 @@ describe('a selection of sfx', () => {
   it('keeps the picked sfx and the run that the analysis has, and drops the numbers past it', () => {
     const kept = (sfx: ViewState['sfx']) => {
       const state = stateWith(s => { s.sfx = sfx; });
-      dropStaleSelections(state, analyzeCart(designCart(), 'sprites'), 'sprites');
+      dropStaleSelections(state, analyzeCart(designCart(), ALL_SPRITES), 'sprites');
       return state.sfx;
     };
     assert.deepStrictEqual(kept({ filter: 'all', selection: 9, picked: [3, 9, 40] }), { filter: 'all', selection: 9, picked: [3, 9, 40] });
@@ -139,7 +140,7 @@ describe('a selection of sfx', () => {
 describe('a selection of songs', () => {
   it('adds a song with Ctrl+click or takes it out, with a selected pattern standing for its song, down to one song and none', () => {
     // designCart has songs at patterns 0–3, 4 and 8–11.
-    const { songs } = analyzeCart(designCart(), 'sprites').sound!;
+    const { songs } = analyzeCart(designCart(), ALL_SPRITES).sound!;
     const music: ViewState['music'] = { selection: { kind: 'pattern', pattern: 9 } };
     const steps: [number, ViewState['music']['selection']][] = [
       [0, { kind: 'songs', songs: [0, 2] }],
@@ -213,7 +214,7 @@ describe('selections the cart no longer has', () => {
   // designCart has three songs.
   const after = (shared: SharedRegion, change: (state: ViewState) => void, cart: Cart = designCart()) => {
     const state = stateWith(change);
-    dropStaleSelections(state, analyzeCart(cart, shared), shared);
+    dropStaleSelections(state, analyzeCart(cart, usesFrom(shared)), shared);
     return state;
   };
 
@@ -295,7 +296,7 @@ describe('a selection of sprites or cells, moved and grown by the arrows', () =>
 });
 
 describe('the counts of the tabs', () => {
-  const counts = (cart: Cart, shared: SharedRegion) => tabCounts(cart.memory, analyzeCart(cart, shared), shared);
+  const counts = (cart: Cart, shared: SharedRegion) => tabCounts(cart.memory, analyzeCart(cart, usesFrom(shared)), shared);
 
   it('counts the sprites with a pixel or a flag, the sfx that are not empty and the songs', () => {
     // designCart draws sprites 3, 18, 32, 33, 48 and 49; sprite 5 gets a flag and no pixel.

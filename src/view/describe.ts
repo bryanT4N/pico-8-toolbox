@@ -3,6 +3,8 @@ import type { CartAnalysis, GraphicsAnalysis, SfxState, SfxUsage, SoundAnalysis 
 import { isPlaceholder } from '../analysis/usage';
 import type { MusicSelection, OperationResult, Rect, StringKey, WebviewStrings } from './protocol';
 import { blankSprite, FIRST_SHARED_SPRITE, mapTile, spriteFlags } from '../cart/memory';
+import { isSpritePlace, usesFrom } from '../cart/parts';
+import type { PartUses } from '../cart/parts';
 import { isEmptySfx, sfxHeader, sfxLoop } from '../analysis/sfx';
 import { channelOn, channelSfx, isDefaultPattern, patternAt, Song, songIndexOf } from '../analysis/music';
 import { highlightsOnly, spriteRect } from './viewState';
@@ -180,8 +182,9 @@ export function describeSprites(selection: Rect | undefined, input: DescribeInpu
 }
 
 // The runs of sprites as links that select them, a run split where a row of the sheet ends, so that each selects a
-// block. Sprites 128–255 are plain text while the shared region is the map, where they cannot be selected.
-export function spriteItems(sprites: readonly number[], shared: SharedRegion): ListItem[] {
+// block. A run so lies in one part, and one in a part that is not sprites is plain text, as the Sprites tab cannot
+// select it (m5 Call 3).
+export function spriteItems(sprites: readonly number[], uses: PartUses): ListItem[] {
   const rowRuns = runs(sprites).flatMap(([first, last]) => {
     const parts: [number, number][] = [];
     for (let start = first; start <= last; start = (start | 15) + 1) parts.push([start, Math.min(last, start | 15)]);
@@ -189,7 +192,7 @@ export function spriteItems(sprites: readonly number[], shared: SharedRegion): L
   });
   return rowRuns.map(run => ({
     text: runText(run),
-    ...(shared === 'map' && run[0] >= FIRST_SHARED_SPRITE ? {} : { target: { tab: 'sprites', sprite: run[0], w: run[1] - run[0] + 1, h: 1 } }),
+    ...(isSpritePlace(uses, run[0]) ? { target: { tab: 'sprites', sprite: run[0], w: run[1] - run[0] + 1, h: 1 } } : {}),
   }));
 }
 
@@ -227,7 +230,7 @@ export function describeCells(selection: Rect | undefined, highlight: Rect | nul
     title: format(strings.cells, x, y, x + w - 1, y + h - 1),
     code: mapCall(selection),
     properties: [text(format(strings.cellsSize, w, h))],
-    relations: sprites.length === 0 ? [text(strings.allCellsEmpty)] : [{ kind: 'list', template, items: spriteItems(sprites, input.shared) }],
+    relations: sprites.length === 0 ? [text(strings.allCellsEmpty)] : [{ kind: 'list', template, items: spriteItems(sprites, usesFrom(input.shared)) }],
   };
 }
 
