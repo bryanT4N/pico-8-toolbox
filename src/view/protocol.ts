@@ -111,6 +111,20 @@ export interface ViewData {
   analysis: CartAnalysis;
 }
 
+// A place where the code sets a colour, as a view shows it: the file's name, and the line counted from 1.
+export interface CodePlaceShown { file: string; line: number }
+
+// What the code says of the palette, as a view shows it: the reading of the code (m5 palette Call 5), with a colour that
+// no call sets at the place null, or notRead for a .p8.png and for a .p8 before its first reading.
+export type CodePaletteShown =
+  | { kind: 'set'; values: number[]; first: CodePlaceShown; places: (CodePlaceShown | null)[] }
+  | { kind: 'none' | 'unreadable' | 'needsLs' | 'notRead' };
+
+// The palette of a cart as a view draws it, which the view never keeps (m5 palette Call 1). current: the palette tried,
+// else the one the code sets, else the standard one. tried: a palette is tried and differs from what shows without it
+// (m5 palette Call 7). canWrite: Write to Code can make the code set the palette tried (m5 palette Call 17).
+export interface PaletteData { current: number[]; tried: boolean; canWrite: boolean; code: CodePaletteShown }
+
 // What the options of the shared memory show for the parts that they act on (m5 Call 11): the use that those parts have
 // in common, which is checked, or none where their uses differ, and the title that names them.
 export interface SharedSettingShown { use: PartUse | undefined; title: string }

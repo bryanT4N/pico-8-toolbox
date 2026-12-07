@@ -233,6 +233,8 @@ export const host = {
   workspaceEdits: [] as WorkspaceEdit[],
   // workspace.onDidChangeTextDocument, which workspace.applyEdit fires.
   changed: new EventEmitter<{ document: StubDocument; contentChanges: unknown[] }>(),
+  // extensions.onDidChange, which a test fires where VS Code's set of extensions would change.
+  extensionsChanged: new EventEmitter<void>(),
 };
 
 export function resetHost(): void {
@@ -272,6 +274,7 @@ export function resetHost(): void {
   host.applyResult = true;
   host.workspaceEdits = [];
   host.changed.dispose();
+  host.extensionsChanged.dispose();
 }
 
 // The bundle that vscode.l10n.t looks its messages up in while translated runs, as VS Code does in another language.
@@ -401,6 +404,7 @@ const vscode = {
   extensions: {
     // VS Code matches an extension id in any case.
     getExtension: (id: string) => (id.toLowerCase() === 'bryant4n.pico-8-ls' ? pico8Ls : undefined),
+    onDidChange: host.extensionsChanged.event,
   },
   workspace: {
     get textDocuments() { return host.documents; },

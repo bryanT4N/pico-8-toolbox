@@ -5,10 +5,14 @@ import { readP8 } from '../src/cart/p8';
 import { readP8Png } from '../src/cart/p8png';
 import { analyzeCart } from '../src/analysis/usage';
 import { blankMemory, cellAddress } from '../src/cart/memory';
+import { STANDARD_PALETTE } from '../src/cart/palette';
 import { ALL_MAP, ALL_SPRITES } from '../src/cart/parts';
-import { buildViewData } from '../src/view/viewData';
+import { readPalette } from '../src/code/palette';
+import type { CodePalette } from '../src/code/palette';
+import { buildViewData, paletteData } from '../src/view/viewData';
 import { SPLIT } from './artHelpers';
-import { basicCart, cartText, fixture } from './helpers';
+import { basicCart, cartText, fixture, span } from './helpers';
+import { codeWith, GARDEN, lit, pal, tbl } from './paletteHelpers';
 
 // The host words a notice in the language of VS Code; here it names what it is about.
 const notice = (u: Unreadable) => `${u.section} ${u.reason}`;
@@ -57,5 +61,40 @@ describe('view data', () => {
       label: { text: 'label character', line: 12 },
     });
     assert.deepEqual(buildViewData({ fileName: 'basic.p8', cart: basicCart(), uses: ALL_SPRITES, mapFollows: true, notice }).notices, {});
+  });
+  it('gives a view the current palette and what the code says of it', () => {
+    const standard = [...STANDARD_PALETTE];
+    // The palette with these entries changed.
+    const changed = (values: readonly number[], changes: Record<number, number>) => values.map((value, colour) => changes[colour] ?? value);
+    assert.deepStrictEqual(paletteData(undefined, undefined, true), { current: standard, tried: false, canWrite: false, code: { kind: 'notRead' } });
+
+    // pal({[0]=0,129,2,131,…},1) on line 5, counted from 0, of a.p8, and pal(1,129,1) and pal(11,139,1) on lines 5 and 7.
+    const byTable = readPalette(codeWith(pal(5, tbl([0, 0], ...GARDEN.slice(1)), lit(1))));
+    const byEntries = readPalette(codeWith(pal(5, lit(1), lit(129), lit(1)), pal(7, lit(11), lit(139), lit(1))));
+    const entryValues = changed(standard, { 1: 129, 11: 139 });
+    const line6 = { file: 'a.p8', line: 6 };
+    assert.deepStrictEqual(paletteData(undefined, byTable, true), {
+      current: [...GARDEN], tried: false, canWrite: false, code: { kind: 'set', values: [...GARDEN], first: line6, places: span(0, 15).map(() => line6) },
+    });
+    const entries = paletteData(undefined, byEntries, true).code;
+    assert.deepStrictEqual(entries.kind === 'set' ? [entries.values, entries.first, entries.places] : entries.kind,
+      [entryValues, line6, span(0, 15).map(colour => (colour === 1 ? line6 : colour === 11 ? { file: 'a.p8', line: 8 } : null))]);
+
+    // Each palette with entry 11 at 138, which its call sets; and the palette of the entry calls with entry 2 at 130 as
+    // well, which no call sets.
+    const tried = changed(GARDEN, { 11: 138 });
+    const entryTried = changed(entryValues, { 11: 138 }), noCall = changed(entryValues, { 2: 130, 11: 138 });
+    const shown = (data: ReturnType<typeof paletteData>) => [data.current, data.tried, data.canWrite];
+    assert.deepStrictEqual([
+      paletteData(tried, byTable, true), paletteData(tried, byTable, false), paletteData(entryTried, byEntries, true), paletteData(noCall, byEntries, true),
+    ].map(shown), [[tried, true, true], [tried, true, false], [entryTried, true, true], [noCall, true, false]]);
+    assert.deepStrictEqual(shown(paletteData([...GARDEN], byTable, true)), [[...GARDEN], false, false]);
+
+    // What shows without a try under each of the three is the standard palette (m5 palette Call 7).
+    const kinds: CodePalette[] = [{ kind: 'none' }, { kind: 'unreadable' }, { kind: 'needsLs' }];
+    assert.deepStrictEqual(kinds.map(code => [paletteData(tried, code, true), paletteData(standard, code, true)]), kinds.map(({ kind }) => [
+      { current: tried, tried: true, canWrite: false, code: { kind } },
+      { current: standard, tried: false, canWrite: false, code: { kind } },
+    ]));
   });
 });

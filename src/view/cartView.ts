@@ -1,14 +1,18 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { Cart, firstUnreadable, SOUND_SECTIONS } from '../cart/cart';
+import { samePalette } from '../cart/palette';
 import { isPartUse, withUse } from '../cart/parts';
+import { givenPalette } from '../code/palette';
 import type { Pico8Actions } from '../pico8/actions';
 import { Audition } from './audition';
 import type { AuditionPlayer } from './audition';
 import type { CartClipboard } from './cartClipboard';
 import { CartTools } from './cartTools';
+import type { CodePalettes } from './codePalettes';
 import { cartViewHtml } from './html';
 import type { MapFollowsStore } from './mapFollows';
+import type { PaletteStore } from './paletteStore';
 import { CartPanels } from './panels';
 import type { PartUsesStore } from './partUses';
 import { HostMessage, partList, ViewMessage, WebviewStrings } from './protocol';
@@ -41,6 +45,9 @@ export interface CartViewDeps {
   panels: CartPanels;
   shared: PartUsesStore;
   mapFollows: MapFollowsStore;
+  // The palette tried on each cart and the latest reading of the palette that its code sets (m5 palette Call 1).
+  palette: PaletteStore;
+  codePalettes: CodePalettes;
   recent: RecentCarts;
   actions: Pick<Pico8Actions, 'run' | 'locate'>;
   clipboard: CartClipboard;
@@ -51,10 +58,21 @@ export interface CartViewDeps {
 }
 
 // Every view of a cart shows a change of one of the cart's settings, whichever view or button made it (m4 move Call
-// 17).
-export function refreshOnSettings({ panels, shared, mapFollows }: Pick<CartViewDeps, 'panels' | 'shared' | 'mapFollows'>): vscode.Disposable {
+// 17), and a change of the reading of its code. A tried palette that a new reading makes equal to what shows without it
+// is dropped, under every kind of reading, and the cart shows again once the store has dropped it or has failed to
+// (m5 palette Call 7).
+export function refreshOnSettings(
+  { panels, shared, mapFollows, palette, codePalettes }: Pick<CartViewDeps, 'panels' | 'shared' | 'mapFollows' | 'palette' | 'codePalettes'>,
+): vscode.Disposable {
   const refresh = (uri: vscode.Uri) => panels.refresh(uri.toString());
-  const subscriptions = [shared.onDidChange(refresh), mapFollows.onDidChange(refresh)];
+  const readingChanged = (uri: vscode.Uri) => {
+    const tried = palette.get(uri);
+    if (tried === undefined || !samePalette(tried, givenPalette(codePalettes.last(uri)))) refresh(uri);
+    else void palette.set(uri, undefined).then(undefined, () => refresh(uri));
+  };
+  const subscriptions = [
+    shared.onDidChange(refresh), mapFollows.onDidChange(refresh), palette.onDidChange(refresh), codePalettes.onDidChange(readingChanged),
+  ];
   return new vscode.Disposable(() => subscriptions.forEach(s => s.dispose()));
 }
 

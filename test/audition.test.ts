@@ -9,7 +9,9 @@ import { Pico8Actions } from '../src/pico8/actions';
 import type { PlayerFailure } from '../src/pico8/player';
 import { CartClipboard } from '../src/view/cartClipboard';
 import { CartSource, CartViewDeps, LoadedCart, showCartView } from '../src/view/cartView';
+import { CodePalettes } from '../src/view/codePalettes';
 import { MapFollowsStore } from '../src/view/mapFollows';
+import { PaletteStore } from '../src/view/paletteStore';
 import { CartPanels } from '../src/view/panels';
 import { PartUsesStore } from '../src/view/partUses';
 import type { HostMessage, Playback, SoundTarget, ViewMessage } from '../src/view/protocol';
@@ -58,15 +60,23 @@ function cartOf(text: string): LoadedCart {
 
 const cartMemory = (text: string) => (cartOf(text) as { cart: { memory: Uint8Array } }).cart.memory;
 
+// The readings of the code that world made in a test, which the suite disposes after it, so that a wait that one test
+// starts asks nothing of the PICO-8-LS of the next.
+const readers: CodePalettes[] = [];
+
 // The views of one window, which share the player, and what they wrote to the log channel as errors.
 function world() {
   const player = new FakePlayer();
   const logged: unknown[][] = [];
+  const codePalettes = new CodePalettes();
+  readers.push(codePalettes);
   const deps: CartViewDeps = {
     extensionUri: stubUri('/extension') as unknown as vscode.Uri,
     panels: new CartPanels(),
     shared: new PartUsesStore(memento().state),
     mapFollows: new MapFollowsStore(memento().state),
+    palette: new PaletteStore(memento().state),
+    codePalettes,
     recent: new RecentCarts(),
     actions: new Pico8Actions({ isFile: file => file === PICO8 }),
     clipboard: new CartClipboard(),
@@ -146,6 +156,7 @@ function callsOf(player: FakePlayer, views: Record<string, View>): string[][] {
 
 describe('audition from the cart view', () => {
   beforeEach(() => { host.settings.set(SETTING, PICO8); });
+  afterEach(() => { readers.splice(0).forEach(made => made.dispose()); });
   afterEach(resetHost);
 
   it('plays the selection with the sound of the document as it is now, unsaved changes included', async () => {

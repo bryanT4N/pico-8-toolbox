@@ -7,8 +7,10 @@ import { readP8 } from '../src/cart/p8';
 import type { Call, CallName, CartCode, Incomplete } from '../src/code/ls';
 import { CartClipboard } from '../src/view/cartClipboard';
 import { CartSource, CartViewDeps, refreshOnSettings, showCartView } from '../src/view/cartView';
+import { CodePalettes } from '../src/view/codePalettes';
 import { partText } from '../src/view/describe';
 import { MapFollowsStore } from '../src/view/mapFollows';
+import { PaletteStore } from '../src/view/paletteStore';
 import { CartPanels } from '../src/view/panels';
 import { PartUsesStore } from '../src/view/partUses';
 import type { HostMessage, OperationResult, ViewMessage } from '../src/view/protocol';
@@ -98,24 +100,34 @@ export async function waitFor<T>(find: () => T | undefined, ms = 3000): Promise<
 // What the views wrote to the log channel as errors since the test began, each with its arguments.
 export const logged: unknown[][] = [];
 
-// The hooks of a describe of host tests. Each test ends with the stub reset. An operation that fails unexpectedly is
-// logged and changes nothing, so every test that sees nothing happen must also see nothing logged; each test that makes
-// an operation fail empties the log itself.
+// The readings of the code that world made in the test, which the hooks dispose, so that a wait that one test starts
+// asks nothing of the PICO-8-LS of the next.
+const readers: CodePalettes[] = [];
+
+// The hooks of a describe of host tests. Each test ends with the readings of the code disposed and the stub reset. An
+// operation that fails unexpectedly is logged and changes nothing, so every test that sees nothing happen must also see
+// nothing logged; each test that makes an operation fail empties the log itself.
 export function hostHooks(): void {
+  afterEach(() => { readers.splice(0).forEach(made => made.dispose()); });
   afterEach(resetHost);
   beforeEach(() => { logged.length = 0; });
   afterEach(() => { assert.deepStrictEqual(logged.map(args => args.map(String).join(' ')), []); });
 }
 
-// The views of one window, which share the panels, the clipboard, the reload notice and the settings of the carts. As in
-// the extension, a change of a cart's setting shows every view of the cart again.
+// The views of one window, which share the panels, the clipboard, the reload notice, the settings of the carts and the
+// readings of their code. As in the extension, a change of a cart's setting or of the reading of its code shows every
+// view of the cart again.
 export function world() {
   const { stored, state } = memento();
+  const codePalettes = new CodePalettes();
+  readers.push(codePalettes);
   const deps: CartViewDeps = {
     extensionUri: stubUri('/extension') as unknown as vscode.Uri,
     panels: new CartPanels(),
     shared: new PartUsesStore(memento().state),
     mapFollows: new MapFollowsStore(memento().state),
+    palette: new PaletteStore(memento().state),
+    codePalettes,
     recent: new RecentCarts(),
     actions: { run: async () => undefined, locate: async () => undefined },
     clipboard: new CartClipboard(),

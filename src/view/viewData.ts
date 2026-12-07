@@ -1,7 +1,11 @@
 import { Cart, DataSection, firstUnreadable, GRAPHICS_SECTIONS, SOUND_SECTIONS, Unreadable } from '../cart/cart';
 import { analyzeCart } from '../analysis/usage';
+import { samePalette } from '../cart/palette';
 import type { PartUses } from '../cart/parts';
-import { LabelData, ViewData } from './protocol';
+import { givenPalette, paletteEdits } from '../code/palette';
+import type { CodePalette, PalettePlace } from '../code/palette';
+import { CodePaletteShown, CodePlaceShown, LabelData, PaletteData, ViewData } from './protocol';
+import { fileName } from './results';
 
 const base64 = (bytes: Uint8Array) => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
 
@@ -41,5 +45,28 @@ export function buildViewData(input: {
     uses: [...uses],
     mapFollows,
     analysis: analyzeCart(cart, uses),
+  };
+}
+
+const placeShown = (place: PalettePlace): CodePlaceShown => ({ file: fileName(place.file), line: place.range.start.line + 1 });
+
+function codeShown(code: CodePalette | undefined): CodePaletteShown {
+  if (code === undefined) return { kind: 'notRead' };
+  if (code.kind !== 'set') return { kind: code.kind };
+  const places = code.places.map(place => (place === undefined ? null : placeShown(place)));
+  return { kind: 'set', values: [...code.values], first: placeShown(code.first), places };
+}
+
+// What a view draws of a cart's palette (m5 palette Call 1): tried is the palette stored for the cart, code the latest
+// reading of its code, undefined before the first, and writable says that Write to Code may change the cart's code, as
+// it may not for a .p8.png. A tried palette that equals what shows without it is no try (m5 palette Call 7).
+export function paletteData(tried: readonly number[] | undefined, code: CodePalette | undefined, writable: boolean): PaletteData {
+  const given = givenPalette(code);
+  const isTried = tried !== undefined && !samePalette(tried, given);
+  return {
+    current: [...(isTried ? tried : given)],
+    tried: isTried,
+    canWrite: isTried && writable && code !== undefined && paletteEdits(code, tried) !== undefined,
+    code: codeShown(code),
   };
 }
