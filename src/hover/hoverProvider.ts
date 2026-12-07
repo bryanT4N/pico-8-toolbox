@@ -2,9 +2,13 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { readP8 } from '../cart/p8';
 import { callAt } from '../code/calls';
+import type { CallAt } from '../code/calls';
 import { chooseCart } from '../code/includes';
+import { givenPalette } from '../code/palette';
 import { includerName, includersOf, readText } from '../commands/openCartView';
 import { SHOW_IN_CART_VIEW } from '../commands/showInCartView';
+import type { CodePalettes } from '../view/codePalettes';
+import type { PaletteStore } from '../view/paletteStore';
 import type { PartUsesStore } from '../view/partUses';
 import { RecentCarts } from '../view/recent';
 import { webviewStrings } from '../view/strings';
@@ -62,9 +66,15 @@ function hoverMarkdown(preview: HoverPreview, cart: HoverCart): vscode.MarkdownS
   return markdown;
 }
 
-// The uses of the parts are read from the store at each hover, so that a hover follows the last setting (m5 Call 9).
+// The uses of the parts and the palette tried are read from the stores at each hover, so that a hover follows the last
+// setting (m5 Call 9, m5 palette Call 1).
 export class CartHoverProvider implements vscode.HoverProvider {
-  constructor(private readonly shared: PartUsesStore, private readonly recent: RecentCarts) {}
+  constructor(
+    private readonly shared: PartUsesStore,
+    private readonly palette: PaletteStore,
+    private readonly codePalettes: CodePalettes,
+    private readonly recent: RecentCarts,
+  ) {}
 
   async provideHover(document: vscode.TextDocument, position: vscode.Position): Promise<vscode.Hover | undefined> {
     const call = callAt(document.lineAt(position.line).text, position.character);
@@ -73,8 +83,17 @@ export class CartHoverProvider implements vscode.HoverProvider {
     if (!cart) return undefined;
     const read = readP8(cart.text);
     if (read.kind !== 'cart') return undefined;
-    const preview = previewFor(read.cart, call, this.shared.get(cart.uri), webviewStrings());
+    const preview = previewFor(read.cart, call, this.shared.get(cart.uri), webviewStrings(), await this.paletteOf(cart.uri, call));
     return new vscode.Hover(hoverMarkdown(preview, cart), new vscode.Range(position.line, call.start, position.line, call.end));
+  }
+
+  // The cart's current palette: the one tried, else what its code sets (m5 palette Call 1). Only the picture of a sprite
+  // shows it, so only a spr call asks PICO-8-LS, and waits 300 ms at most for the answer; another call takes the latest
+  // reading as it is (m5 palette Call 6).
+  private async paletteOf(cart: vscode.Uri, call: CallAt): Promise<readonly number[]> {
+    const tried = this.palette.get(cart);
+    if (tried !== undefined) return tried;
+    return givenPalette(call.kind === 'spr' ? await this.codePalettes.soon(cart) : this.codePalettes.last(cart));
   }
 
   // A .lua file has no data of its own: its previews come from a cart that includes it, which is named with its folder

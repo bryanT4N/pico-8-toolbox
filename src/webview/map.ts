@@ -18,10 +18,11 @@ import { Minimap } from './minimap';
 import { artTools, ArtTools } from './tools';
 
 // uses are those of the parts of the shared memory, which say the rows that are map; the map has its 64 rows under
-// every use (m5 design 3.2).
+// every use (m5 design 3.2). palette is the cart's current palette, in which the map and the minimap show.
 export interface MapTabInput {
   memory: Uint8Array;
   uses: PartUses;
+  palette: readonly number[];
   state: ViewState['map'];
   flag: number | null;
   dpr: number;
@@ -218,10 +219,12 @@ export class MapTab {
   private layout(): void {
     const input = this.input;
     if (!input || this.element.hidden) return;
-    const { memory, uses, state, dpr } = input, viewport = this.viewport;
+    const { memory, uses, palette, state, dpr } = input, viewport = this.viewport;
     const anchor = this.anchor;
     this.anchor = undefined;
-    if (this.image?.memory !== memory) this.image = { memory, canvas: mapImage(memory) };
+    // The image is kept for the memory it was built from: every show brings a memory of its own with its palette, so a
+    // new palette comes with a new memory (m5 palette Call 20).
+    if (this.image?.memory !== memory) this.image = { memory, canvas: mapImage(memory, palette) };
     this.level = state.zoom ?? nearestLevel(MAP_LEVELS, 2 * dpr);
     const scale = this.level / dpr, before = this.scale, size = 8 * scale;
     // A new zoom or pixel ratio keeps the point of the map at the anchor, or else in the middle of the view, in place.

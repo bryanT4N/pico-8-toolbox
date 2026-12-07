@@ -1,8 +1,11 @@
 // The stub goes first, so that the glue below finds it in place of the vscode module.
-import { disk, EventEmitter, Hover, host, installLs, ProgressLocation, resetHost, stubUri, TabInputCustom, tabGroup } from './vscodeStub';
+import { disk, EventEmitter, Hover, host, installLs, ProgressLocation, resetHost, stubUri, TabInputCustom, tabGroup, uninstallLs } from './vscodeStub';
 import * as assert from 'assert';
 import * as fs from 'fs';
+import { PNG } from 'pngjs';
 import type * as vscode from 'vscode';
+import { STANDARD_PALETTE } from '../src/cart/palette';
+import type { CartCode } from '../src/code/ls';
 import { openCartView } from '../src/commands/openCartView';
 import { runCommand } from '../src/commands/cartCommands';
 import { showInCartView } from '../src/commands/showInCartView';
@@ -11,13 +14,16 @@ import { CartHoverProvider, HOVER_SELECTOR } from '../src/hover/hoverProvider';
 import { sfxPng, spritePng } from '../src/hover/preview';
 import type { PlayerOptions } from '../src/pico8/player';
 import type { CartViewDeps } from '../src/view/cartView';
+import { CodePalettes } from '../src/view/codePalettes';
+import { PaletteStore } from '../src/view/paletteStore';
 import { CartPanels } from '../src/view/panels';
 import { HostMessage, RevealTarget } from '../src/view/protocol';
 import { ALL_MAP } from '../src/cart/parts';
 import { PartUsesStore } from '../src/view/partUses';
 import { RecentCarts } from '../src/view/recent';
 import { SPLIT } from './artHelpers';
-import { basicCart, cartText, delay, fixture, lsApi, repoFile, sfxLine, sfxRows } from './helpers';
+import { basicCart, cartText, codeOf, delay, fixture, lsApi, repoFile, sfxLine, sfxRows } from './helpers';
+import { A, GARDEN, lit, pal, tbl } from './paletteHelpers';
 
 const BASIC = fs.readFileSync(fixture('basic.p8'), 'latin1');
 const BASIC_CODE = 'spr(1,0,0)\nsfx(8)\nmusic(0)';
@@ -52,11 +58,19 @@ function globMatches(pattern: string, file: string): boolean {
   return new RegExp(`^${source}$`).test(file);
 }
 
+// The provider gets the settings of the carts from the states given, or from empty ones, and reads the code with the
+// service given, or with one of its own that it disposes after the hover.
 async function hoverAt(document: ReturnType<typeof textDocument>, line: number, character: number,
-  options: { shared?: vscode.Memento; recent?: RecentCarts } = {}): Promise<Hover | undefined> {
-  const provider = new CartHoverProvider(new PartUsesStore(options.shared ?? memento()), options.recent ?? new RecentCarts());
-  const hover = await provider.provideHover(document as unknown as vscode.TextDocument, { line, character } as vscode.Position);
-  return hover as unknown as Hover | undefined;
+  options: { shared?: vscode.Memento; palette?: vscode.Memento; codePalettes?: CodePalettes; recent?: RecentCarts } = {}): Promise<Hover | undefined> {
+  const codePalettes = options.codePalettes ?? new CodePalettes();
+  const provider = new CartHoverProvider(new PartUsesStore(options.shared ?? memento()), new PaletteStore(options.palette ?? memento()),
+    codePalettes, options.recent ?? new RecentCarts());
+  try {
+    const hover = await provider.provideHover(document as unknown as vscode.TextDocument, { line, character } as vscode.Position);
+    return hover as unknown as Hover | undefined;
+  } finally {
+    if (!options.codePalettes) codePalettes.dispose();
+  }
 }
 
 describe('hover in the code', () => {
@@ -66,7 +80,7 @@ describe('hover in the code', () => {
     const document = textDocument('/carts/basic.p8', BASIC);
     const memory = basicCart().memory;
     const sprite = (await hoverAt(document, 4, 4))!;
-    assert.deepEqual(shown(sprite).slice(0, -1), ['**Sprite 1**', image(spritePng(memory, 1)), 'x 8, y 0 · flags 0 · 1 map cell']);
+    assert.deepEqual(shown(sprite).slice(0, -1), ['**Sprite 1**', image(spritePng(memory, 1, STANDARD_PALETTE)), 'x 8, y 0 · flags 0 · 1 map cell']);
     assert.deepEqual(linkArgs(shown(sprite).at(-1)!), ['file:///carts/basic.p8', { tab: 'sprites', sprite: 1 }]);
     assert.deepEqual(sprite.range, { startLine: 4, startCharacter: 4, endLine: 4, endCharacter: 5 });
     assert.deepEqual(sprite.contents.isTrusted, { enabledCommands: [SHOW] });
@@ -131,8 +145,49 @@ describe('hover in the code', () => {
       ['Sprite 130 is in the shared memory, which this cart uses as map.'],
       ['Sprite 250 is in the shared memory, which this cart uses for other data.']]);
     const sprite200 = await at(6);
-    assert.deepEqual(sprite200.slice(0, 2), ['**Sprite 200**', image(spritePng(basicCart().memory, 200))]);
+    assert.deepEqual(sprite200.slice(0, 2), ['**Sprite 200**', image(spritePng(basicCart().memory, 200, STANDARD_PALETTE))]);
     assert.deepEqual(linkArgs(sprite200.at(-1)!), ['file:///carts/basic.p8', { tab: 'sprites', sprite: 200 }]);
+  });
+  it('previews a sprite in the cart\'s current palette', async function () {
+    this.timeout(3000);
+    // The cart A, whose code holds spr(1) on line 3, counted from 0, and includes game.lua, and whose sprite 1 starts with
+    // a pixel of 11.
+    const text = cartText([['__lua__', ['spr(1)', '#include game.lua']], ['__gfx__', ['0'.repeat(8) + 'b'.repeat(8) + '0'.repeat(112)]]]);
+    const cart = textDocument('/carts/a.p8', text);
+    disk.set(A, Buffer.from(text));
+    const lua = textDocument('/carts/game.lua', 'spr(1)\n');
+    // The colour of the first pixel of the hover's picture.
+    const first = (hover: Hover | undefined) => {
+      const png = PNG.sync.read(Buffer.from(/\(data:image\/png;base64,([^)]*)\)/.exec(hover!.contents.value)![1], 'base64'));
+      return '#' + [...png.data.subarray(0, 3)].map(value => value.toString(16).padStart(2, '0')).join('');
+    };
+    // PICO-8-LS of version 2, whose answer for A, after the wait given, sets GARDEN by a table call.
+    let asked = 0;
+    const answers: Promise<CartCode>[] = [];
+    const answering = (ms: number) => installLs(lsApi({
+      apiVersion: 2,
+      cartCode: () => {
+        asked++;
+        const answer = delay(ms).then(() => codeOf([A], [pal(3, tbl([0, GARDEN[0]], ...GARDEN.slice(1)), lit(1))]));
+        answers.push(answer);
+        return answer;
+      },
+    }));
+    // GARDEN with entry 11 at 138, tried on A.
+    const palette = memento({ ['pico-8-toolbox.palette:' + A]: GARDEN.map((value, entry) => (entry === 11 ? 138 : value)) });
+    answering(0);
+    const tried = [first(await hoverAt(cart, 3, 4, { palette })), first(await hoverAt(lua, 0, 4, { palette }))];
+    const askedWhenTried = asked;
+    const read = first(await hoverAt(cart, 3, 4));
+    uninstallLs();
+    const withoutLs = first(await hoverAt(cart, 3, 4));
+    answering(1000);
+    const start = Date.now();
+    const slow = first(await hoverAt(cart, 3, 4));
+    const waited = Date.now() - start;
+    await Promise.all(answers);
+    assert.deepStrictEqual([tried, askedWhenTried, read, withoutLs, slow], [['#a8e72e', '#a8e72e'], 0, '#00b543', '#00e436', '#00e436']);
+    assert.ok(waited >= 290 && waited < 700, `the hover came ${waited} ms after it was asked for`);
   });
   it('passes the cart uri to the command as it is, whatever characters it holds', async () => {
     const link = shown((await hoverAt(textDocument('/carts/a (1) 100%25.p8', BASIC), 4, 4))!).at(-1)!;

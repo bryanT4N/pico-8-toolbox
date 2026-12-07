@@ -1,8 +1,9 @@
 import type { PartUses } from '../cart/parts';
-import type { Rect, WebviewStrings } from '../view/protocol';
+import type { PaletteData, Rect, WebviewStrings } from '../view/protocol';
 import type { Cell, Corners, ViewState, ZoomSetting } from '../view/viewState';
 import { spriteMoveAllowed } from '../art/moves';
 import { FIRST_SHARED_SPRITE, spriteFlags, spritePixel } from '../cart/memory';
+import { paletteIndex } from '../cart/palette';
 import { isSpritePlace, isSpriteRow, partOfSprite } from '../cart/parts';
 import { ringBands, ringMargin } from '../view/ring';
 import {
@@ -14,11 +15,13 @@ import { DIM, GRID, hatchTile, PixelImage, RING_MIDDLE, scrollBoxIntoView, selec
 import { PixelScroller } from './pixelScroller';
 import { artTools, ArtTools } from './tools';
 
-// uses are those of the parts of the shared memory; version is that of the show the sheet was drawn from, which a
-// move names; writable is false for a .p8.png, whose sprites do not move.
+// uses are those of the parts of the shared memory; palette is the cart's palette, whose current one the sheet shows;
+// version is that of the show the sheet was drawn from, which a move names; writable is false for a .p8.png, whose
+// sprites do not move.
 export interface SpriteTabInput {
   memory: Uint8Array;
   uses: PartUses;
+  palette: PaletteData;
   state: ViewState['sprites'];
   flag: number | null;
   dpr: number;
@@ -59,11 +62,12 @@ const BOUNDARY_ROW = FIRST_SHARED_SPRITE >> 4;
 const BOUNDARY = '#29adff';
 const BOUNDARY_EDGE = '#000000';
 
-function sheetImage(memory: Uint8Array): HTMLCanvasElement {
-  const image = new PixelImage(128, 128);
+// A pixel of value v shows what entry v of the palette shows (m5 palette Call 20).
+function sheetImage(memory: Uint8Array, palette: readonly number[]): HTMLCanvasElement {
+  const shown = palette.map(paletteIndex), image = new PixelImage(128, 128);
   for (let sprite = 0; sprite < 256; sprite++) {
     const left = (sprite & 15) * 8, top = (sprite >> 4) * 8;
-    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) image.set(left + x, top + y, spritePixel(memory, sprite, x, y));
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) image.set(left + x, top + y, shown[spritePixel(memory, sprite, x, y)]);
   }
   return image.done();
 }
@@ -254,7 +258,7 @@ export class SpriteTab {
 
   // Each row whose part is not sprites is dimmed and hatched, and the flag filter dims only the places for sprites (m5
   // Call 13).
-  private draw({ memory, uses, state, flag, dpr }: SpriteTabInput): void {
+  private draw({ memory, uses, palette, state, flag, dpr }: SpriteTabInput): void {
     const canvas = this.canvas, size = 128 * this.scroller.zoom, cell = 8 * this.scroller.zoom;
     if (canvas.width !== size) {
       canvas.width = size;
@@ -262,7 +266,9 @@ export class SpriteTab {
     }
     const context = canvas.getContext('2d')!;
     context.imageSmoothingEnabled = false;
-    if (this.image?.memory !== memory) this.image = { memory, canvas: sheetImage(memory) };
+    // The image is kept for the memory it was built from: every show brings a memory of its own with its palette, so a
+    // new palette comes with a new memory (m5 palette Call 20).
+    if (this.image?.memory !== memory) this.image = { memory, canvas: sheetImage(memory, palette.current) };
     context.drawImage(this.image.canvas, 0, 0, size, size);
     if (flag !== null) {
       context.fillStyle = DIM;

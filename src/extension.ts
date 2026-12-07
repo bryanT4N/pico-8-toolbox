@@ -67,7 +67,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('pico-8-toolbox.exportSheet', (uri?: vscode.Uri) => exportCommand(actions, uri, 'sheet')),
     vscode.commands.registerCommand('pico-8-toolbox.showCode', (uri?: vscode.Uri) => showCodeCommand(uri)),
     vscode.commands.registerCommand('pico-8-toolbox.selectPico8', () => actions.selectPico8()),
-    vscode.languages.registerHoverProvider(HOVER_SELECTOR, new CartHoverProvider(shared, recent)),
+    vscode.languages.registerHoverProvider(HOVER_SELECTOR, new CartHoverProvider(shared, palette, codePalettes, recent)),
   );
   // Open Cart View and Run on a .lua file wait for this key, so that Lua projects without carts, which do not activate
   // the extension, do not get the buttons.

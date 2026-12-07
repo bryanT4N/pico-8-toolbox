@@ -549,14 +549,14 @@ function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: 
       if (data.notices.graphics || !graphics) return unreadable(strings.graphicsUnreadable, data.notices.graphics, shown);
       return () => {
         ui.sprites.element.hidden = false;
-        ui.sprites.render({ memory, uses: data.uses, state: state.sprites, flag: state.flag, dpr: devicePixelRatio, version, writable });
+        ui.sprites.render({ memory, uses: data.uses, palette: data.palette, state: state.sprites, flag: state.flag, dpr: devicePixelRatio, version, writable });
         if (scroll.selection) ui.sprites.scrollToSelected();
       };
     case 'map':
       if (data.notices.graphics || !graphics) return unreadable(strings.graphicsUnreadable, data.notices.graphics, shown);
       return () => {
         ui.map.element.hidden = false;
-        ui.map.render({ memory, uses: data.uses, state: state.map, flag: state.flag, dpr: devicePixelRatio });
+        ui.map.render({ memory, uses: data.uses, palette: data.palette.current, state: state.map, flag: state.flag, dpr: devicePixelRatio });
         if (scroll.region) ui.map.showRegion(scroll.region);
         else if (scroll.highlight) ui.map.scrollToHighlight();
       };

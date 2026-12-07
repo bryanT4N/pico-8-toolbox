@@ -2,6 +2,7 @@ import type { PartUses } from '../cart/parts';
 import type { Rect } from '../view/protocol';
 import type { Cell } from '../view/viewState';
 import { mapTile, spriteFlags, spritePixel } from '../cart/memory';
+import { paletteIndex } from '../cart/palette';
 import { isMapRow, MAP_ROWS } from '../cart/parts';
 import { ringBands } from '../view/ring';
 import { DIM, frame, GRID, PixelImage, RING_MIDDLE, ringWidth, selectionRing } from './draw';
@@ -22,14 +23,17 @@ const SMALL_CELL = 8;
 const NUMBER_SPACE = { column: 3, bottom: 6, row: 3, right: 7 };
 const HOVER = '#ffffffc8';
 
-// map() leaves out sprite 0, so its cells stay black. The map has its 64 rows under every use (m5 design 3.2).
-export function mapImage(memory: Uint8Array): HTMLCanvasElement {
-  const image = new PixelImage(128 * 8, MAP_ROWS * 8, 0);
+// A pixel of value v shows what entry v of the palette shows. map() leaves out sprite 0, so its cells show what entry 0
+// shows, as a screen cleared by cls() does (m5 palette Call 20). The map has its 64 rows under every use (m5 design
+// 3.2).
+export function mapImage(memory: Uint8Array, palette: readonly number[]): HTMLCanvasElement {
+  const shown = palette.map(paletteIndex);
+  const image = new PixelImage(128 * 8, MAP_ROWS * 8, shown[0]);
   for (let row = 0; row < MAP_ROWS; row++) {
     for (let column = 0; column < 128; column++) {
       const sprite = mapTile(memory, column, row);
       if (sprite === 0) continue;
-      for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) image.set(column * 8 + x, row * 8 + y, spritePixel(memory, sprite, x, y));
+      for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) image.set(column * 8 + x, row * 8 + y, shown[spritePixel(memory, sprite, x, y)]);
     }
   }
   return image.done();

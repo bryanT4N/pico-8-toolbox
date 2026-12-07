@@ -3,6 +3,7 @@ import { noteAt, pitchColour, SFX_GRAPH_COLOURS, sfxHeader } from '../analysis/s
 import { analyzeCart } from '../analysis/usage';
 import { Cart, DataSection, firstUnreadable, GRAPHICS_SECTIONS, SOUND_SECTIONS } from '../cart/cart';
 import { PALETTE, spritePixel } from '../cart/memory';
+import { paletteIndex } from '../cart/palette';
 import { partOfSprite } from '../cart/parts';
 import type { PartUses } from '../cart/parts';
 import { CallAt } from '../code/calls';
@@ -24,17 +25,20 @@ function setPixel(png: PNG, x: number, y: number, rgb: number): void {
   png.data[o + 3] = 255;
 }
 
-export function spritePng(memory: Uint8Array, sprite: number): Buffer {
+// A pixel of value v shows what entry v of the palette shows (m5 palette Call 20).
+export function spritePng(memory: Uint8Array, sprite: number, palette: readonly number[]): Buffer {
   const size = 8 * SPRITE_SCALE;
   const png = new PNG({ width: size, height: size });
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      setPixel(png, x, y, PALETTE[spritePixel(memory, sprite, Math.floor(x / SPRITE_SCALE), Math.floor(y / SPRITE_SCALE))]);
+      const value = spritePixel(memory, sprite, Math.floor(x / SPRITE_SCALE), Math.floor(y / SPRITE_SCALE));
+      setPixel(png, x, y, PALETTE[paletteIndex(palette[value])]);
     }
   }
   return PNG.sync.write(png);
 }
 
+// The graph keeps its colours under any palette, as the cards of the cart view do (m5 palette Call 20).
 export function sfxPng(memory: Uint8Array, sfx: number): Buffer {
   const { width, height } = SFX_GRAPH;
   const png = new PNG({ width, height });
@@ -67,9 +71,10 @@ function itemPreview(info: Info, png: Buffer | undefined, target: RevealTarget, 
   return { kind: 'item', title: info.title, png, facts, target };
 }
 
-// uses are those of the parts of the cart's shared memory. A sprite call is previewed by its first sprite: one of a part
-// used as map or for other data gives the words of its use and no picture (m5 Call 9, m5 design 3.6).
-export function previewFor(cart: Cart, call: CallAt, uses: PartUses, strings: WebviewStrings): HoverPreview {
+// uses are those of the parts of the cart's shared memory, and palette is the cart's current palette, in which the
+// picture of a sprite shows. A sprite call is previewed by its first sprite: one of a part used as map or for other
+// data gives the words of its use and no picture (m5 Call 9, m5 design 3.6).
+export function previewFor(cart: Cart, call: CallAt, uses: PartUses, strings: WebviewStrings, palette: readonly number[]): HoverPreview {
   const unreadable = firstUnreadable(cart, call.kind === 'spr' ? GRAPHICS_SECTIONS : SOUND_SECTIONS);
   if (unreadable) return { kind: 'unreadable', section: unreadable.section, line: unreadable.line };
   const n = call.value;
@@ -80,7 +85,7 @@ export function previewFor(cart: Cart, call: CallAt, uses: PartUses, strings: We
   const input: DescribeInput = { memory, analysis: analyzeCart(cart, uses), uses, strings };
   switch (call.kind) {
     case 'spr':
-      return itemPreview(describeSprites({ x: n & 15, y: n >> 4, w: 1, h: 1 }, input), spritePng(memory, n), { tab: 'sprites', sprite: n }, strings);
+      return itemPreview(describeSprites({ x: n & 15, y: n >> 4, w: 1, h: 1 }, input), spritePng(memory, n, palette), { tab: 'sprites', sprite: n }, strings);
     case 'sfx':
       return itemPreview(describeSfx(n, input), sfxHeader(memory, n).waveform ? undefined : sfxPng(memory, n), { tab: 'sfx', sfx: n }, strings);
     case 'music': {
