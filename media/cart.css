@@ -1055,7 +1055,7 @@ canvas {
 }
 
 /* A drag on the map selects cells, pans or moves the view by the minimap, and selects no text: Chromium would carry a
-   text selection begun here over the band's sentence and on to the header. The press still moves the focus into the
+   text selection begun here over the minimap's caption and on to the header. The press still moves the focus into the
    content, as a cancelled mousedown would not. */
 .pane.map {
   background: var(--well);
@@ -1097,6 +1097,12 @@ canvas {
 
 .vp::-webkit-scrollbar {
   display: none;
+}
+
+/* Over a row that is not map (m5 Call 20). The rules of Space held and of a pan come after it, so that their cursors
+   win over it. */
+.vp.locked {
+  cursor: default;
 }
 
 .vp.space {

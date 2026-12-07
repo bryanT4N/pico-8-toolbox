@@ -37,7 +37,6 @@ describe('view data', () => {
     const png = fs.readFileSync(fixture('basic.p8.png'));
     const image = buildViewData({ fileName: 'basic.p8.png', cart: (readP8Png(png) as { cart: Cart }).cart, parts: ALL_MAP, mapFollows: true, png, notice });
     assert.deepEqual(image.label, { kind: 'image', dataUri: 'data:image/png;base64,' + png.toString('base64') });
-    assert.equal(image.analysis.graphics!.mapRows, 64);
     const none = (readP8(cartText([['__gfx__', []]])) as { cart: Cart }).cart;
     assert.deepEqual(buildViewData({ fileName: 'n.p8', cart: none, parts: ALL_SPRITES, mapFollows: true, notice }).label, { kind: 'none' });
     const bad = (readP8(cartText([['__label__', ['w'.repeat(128)]]])) as { cart: Cart }).cart;

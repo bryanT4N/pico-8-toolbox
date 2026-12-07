@@ -16,12 +16,12 @@ describe('zoom levels', () => {
     assert.equal(fitZoom({ width: 2560, height: 1440 }, { width: 160, height: 205 }, 2), 14);
   });
 
-  it('fits the map at the largest level whose width and height fit, and at 0.5 when none does', () => {
-    assert.equal(mapFitLevel({ width: 1250, height: 650 }, 32, 1), 1);
-    assert.equal(mapFitLevel({ width: 610, height: 700 }, 32, 1), 0.5);
-    assert.equal(mapFitLevel({ width: 2100, height: 600 }, 32, 1), 2);
-    assert.equal(mapFitLevel({ width: 2100, height: 600 }, 64, 1), 1);
-    assert.equal(mapFitLevel({ width: 300, height: 100 }, 32, 1), 0.5);
+  it('fits the 64 rows of the map at the largest level whose width and height fit, and at 0.5 when none does', () => {
+    assert.equal(mapFitLevel({ width: 2100, height: 600 }, 1), 1);
+    assert.equal(mapFitLevel({ width: 2100, height: 1100 }, 1), 2);
+    assert.equal(mapFitLevel({ width: 1250, height: 650 }, 1), 1);
+    assert.equal(mapFitLevel({ width: 610, height: 700 }, 1), 0.5);
+    assert.equal(mapFitLevel({ width: 300, height: 100 }, 1), 0.5);
   });
 
   it('shows a zoom in percent of CSS pixels, and picks the nearest level, the lower one of two as near', () => {

@@ -4,7 +4,7 @@ import type { CartAnalysis, SfxState } from '../analysis/usage';
 import type { InfoTarget } from './describe';
 import type { MusicSelection, Rect, RevealTarget, TabId } from './protocol';
 import { blankSprite, spriteFlags } from '../cart/memory';
-import { isSpritePlace, partsOfSheetRows } from '../cart/parts';
+import { isMapRow, isSpritePlace, MAP_ROWS, partsOfMapRows, partsOfSheetRows } from '../cart/parts';
 import { songIndexOf } from '../analysis/music';
 import { fields, isIndex, musicSelection } from './protocol';
 import { MAP_LEVELS, MAX_ZOOM } from './zoom';
@@ -177,6 +177,11 @@ function holdsDimmedRow(uses: PartUses, first: number, last = first): boolean {
   return partsOfSheetRows(first, last).some(part => uses[part] !== 'sprites');
 }
 
+// Whether rows first to last of the map hold a row that is not map, which the Map tab dims (m5 Call 13).
+function holdsRowNotMap(uses: PartUses, first: number, last: number): boolean {
+  return partsOfMapRows(first, last).some(part => uses[part] !== 'map');
+}
+
 // A sprite as its column and row on the sheet and as a block of one, whether a rectangle holds a cell, of sprites on the
 // sheet or of the map, and whether the map's highlight is one sprite alone.
 export const spriteCell = (sprite: number): Cell => ({ x: sprite & 15, y: sprite >> 4 });
@@ -193,8 +198,8 @@ export function highlightsOnly(highlight: Rect | null, sprite: number): boolean 
 // A column and a row: of sprites on the sheet, or of cells on the map.
 export type Cell = { x: number; y: number };
 
-// The columns, and the rows from top up to bottom, which is not included, that a selection may cover: on the sheet the
-// run of rows between two dimmed parts where the selection started (m5 Call 12).
+// The columns, and the rows from top up to bottom, which is not included, that a selection may cover: the run of rows of
+// the sheet or of the map between two dimmed parts where the selection started (m5 Call 12).
 export type Bound = { columns: number; top: number; bottom: number };
 
 // anchor is where a drag or a selection started; end is the corner that a drag or Shift with an arrow moves.
@@ -204,14 +209,22 @@ export const ARROW_STEPS: { readonly [key: string]: Cell | undefined } = {
   ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 }, ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 },
 };
 
-// The run of the sheet that holds row: its rows between two dimmed parts (m5 Call 12). With no row, or one in a dimmed
-// part, it is the first run from the top, which starts at row 0, as rows 0–7 hold no part of the shared memory.
-export function spriteRun(uses: PartUses, row?: number): Bound {
-  const open = (y: number) => y >= 0 && y < 16 && !holdsDimmedRow(uses, y);
+// The run that holds row: the rows of a tab between two dimmed parts, open being whether a row is the tab's (m5 Call 12).
+// With no row, or one in a dimmed part, it is the first run from the top, which starts at row 0, as rows 0–7 of the
+// sheet and rows 0–31 of the map hold no part of the shared memory.
+function runOf(columns: number, open: (y: number) => boolean, row?: number): Bound {
   let top = row !== undefined && open(row) ? row : 0, bottom = top + 1;
   while (open(top - 1)) top--;
   while (open(bottom)) bottom++;
-  return { columns: 16, top, bottom };
+  return { columns, top, bottom };
+}
+
+export function spriteRun(uses: PartUses, row?: number): Bound {
+  return runOf(16, y => y >= 0 && y < 16 && !holdsDimmedRow(uses, y), row);
+}
+
+export function mapRun(uses: PartUses, row?: number): Bound {
+  return runOf(128, y => y >= 0 && y < MAP_ROWS && isMapRow(uses, y), row);
 }
 
 // The rows of a block of sprites that a result selects, held to its run as every selection is (m5 Call 12): a paste can
@@ -281,11 +294,12 @@ export function openTarget(state: ViewState, target: InfoTarget | RevealTarget):
   }
 }
 
-// New uses of the parts of the shared memory, a shorter map or fewer songs can leave a saved selection on something the
-// cart no longer shows, and describe would read past the end of the analysis. The sfx are checked by the same rule: of
-// a selection of several, those the analysis has stay selected. A selection of sprites, and the map's highlight, which
-// is a block of the sheet, go where they hold a row whose part is not sprites (m5 Call 12). A section that cannot be
-// read has no analysis to check its selections against, and keeps them.
+// New uses of the parts of the shared memory or fewer songs can leave a saved selection on something the cart no longer
+// shows, and describe would read past the end of the analysis. The sfx are checked by the same rule: of a selection of
+// several, those the analysis has stay selected. A selection of sprites, and the map's highlight, which is a block of
+// the sheet, go where they hold a row whose part is not sprites, and a selection of cells where it holds a row that is
+// not map (m5 Call 12). A section that cannot be read keeps the selections of its tabs, the sfx, the songs and the
+// cells, which the show of the cart checks again once it can be read.
 export function dropStaleSelections(state: ViewState, { graphics, sound }: CartAnalysis, uses: PartUses): void {
   const { sprites, map, sfx, music } = state;
   const selected = selectedSfx(sfx);
@@ -296,7 +310,7 @@ export function dropStaleSelections(state: ViewState, { graphics, sound }: CartA
   }
   if (music.selection?.kind === 'song' && sound && music.selection.song >= sound.songs.length) music.selection = undefined;
   if (music.selection?.kind === 'songs' && sound && music.selection.songs.some(song => song >= sound.songs.length)) music.selection = undefined;
-  if (map.selection && graphics && map.selection.y + map.selection.h > graphics.mapRows) map.selection = undefined;
+  if (map.selection && graphics && holdsRowNotMap(uses, map.selection.y, map.selection.y + map.selection.h - 1)) map.selection = undefined;
   const dimmed = ({ y, h }: Rect) => holdsDimmedRow(uses, y, y + h - 1);
   if (sprites.selection && dimmed(sprites.selection)) sprites.selection = undefined;
   if (map.highlight && dimmed(map.highlight)) map.highlight = null;

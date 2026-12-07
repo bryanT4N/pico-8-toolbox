@@ -1,3 +1,5 @@
+import { MAP_ROWS } from '../cart/parts';
+
 // A zoom counts device pixels per PICO-8 pixel, so that from 1 up each PICO-8 pixel covers whole device pixels. An
 // area is in CSS pixels, each of them dpr device pixels.
 export const MAP_LEVELS: readonly number[] = [0.5, 1, 2, 3, 4, 6, 8];
@@ -11,8 +13,9 @@ export function fitZoom(area: Size, content: Size, dpr: number): number {
   return Math.max(1, Math.min(MAX_ZOOM, Math.floor(Math.min(area.width * dpr / content.width, area.height * dpr / content.height))));
 }
 
-export function mapFitLevel(area: Size, rows: 32 | 64, dpr: number): number {
-  const fits = (level: number) => 1024 * level / dpr <= area.width && rows * 8 * level / dpr <= area.height;
+// Fit fits every row of the map under every use, so that the level it gives does not change with the uses (m5 Call 22).
+export function mapFitLevel(area: Size, dpr: number): number {
+  const fits = (level: number) => 1024 * level / dpr <= area.width && MAP_ROWS * 8 * level / dpr <= area.height;
   return MAP_LEVELS.filter(fits).pop() ?? MAP_LEVELS[0];
 }
 

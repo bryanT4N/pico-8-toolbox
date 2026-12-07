@@ -10,8 +10,8 @@ import { songIndexOf } from '../analysis/music';
 import { playable, sameTarget } from '../sound/playable';
 import { describeCells, describeLabel, describeMusic, describeSfxSet, describeSprites, format, sfxTitle } from '../view/describe';
 import {
-  ARROW_STEPS, blockInRun, clickSfx, cornersRect, dropStaleSelections, highlightsOnly, moveSelection, openTarget, parseViewState, rectCorners, selectedSfx,
-  selectSfx, spriteRect, spriteRun, TabCounts, tabCounts, toggleSong,
+  ARROW_STEPS, blockInRun, clickSfx, cornersRect, dropStaleSelections, highlightsOnly, mapRun, moveSelection, openTarget, parseViewState, rectCorners,
+  selectedSfx, selectSfx, spriteRect, spriteRun, TabCounts, tabCounts, toggleSong,
 } from '../view/viewState';
 import { MAC, primaryKey } from './dom';
 import { fromBase64 } from './draw';
@@ -43,7 +43,7 @@ interface Ui {
 
 // version is that of the cart's document that the data was read from, which every message that writes names but undo.
 // shared is the one use of the whole shared memory that the view derives from the parts where a show arrives, which the
-// menu still names (m5 Call 16).
+// menu's item and its options still name; neither tab reads it (m5 Call 16).
 interface Shown { data: ViewData; shared: SharedRegion; memory: Uint8Array; strings: WebviewStrings; counts: TabCounts; version: number }
 
 const vscode = acquireVsCodeApi();
@@ -322,15 +322,17 @@ function sharedWords(strings: WebviewStrings): string {
   return shown.shared === 'map' ? strings.sharedMapItem : strings.sharedSpritesItem;
 }
 
-// Select All takes the run of rows of the sheet that holds the selection, or the first from the top with nothing
-// selected (m5 Call 12), or the whole map as shown.
+// Select All takes the run of rows of the sheet or of the map that holds the selection, or the first from the top with
+// nothing selected (m5 Call 12).
 function selectAll(): void {
-  const graphics = shown?.data.analysis.graphics;
-  if (!shown || !graphics) return;
+  if (!shown?.data.analysis.graphics) return;
   if (state.tab === 'sprites') {
     const { top, bottom } = spriteRun(shown.data.parts, state.sprites.selection?.y);
     select(() => { state.sprites.selection = { x: 0, y: top, w: 16, h: bottom - top }; });
-  } else if (state.tab === 'map') select(() => { state.map.selection = { x: 0, y: 0, w: 128, h: graphics.mapRows }; });
+  } else if (state.tab === 'map') {
+    const { top, bottom } = mapRun(shown.data.parts, state.map.selection?.y);
+    select(() => { state.map.selection = { x: 0, y: top, w: 128, h: bottom - top }; });
+  }
 }
 
 // The menu of the Sprites and Map tabs (m4 design 7.3): the operations on the selection, then below the separator the
@@ -519,7 +521,7 @@ function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: 
       if (data.notices.graphics || !graphics) return unreadable(strings.graphicsUnreadable, data.notices.graphics, shown);
       return () => {
         ui.map.element.hidden = false;
-        ui.map.render({ memory, rows: graphics.mapRows, state: state.map, flag: state.flag, dpr: devicePixelRatio });
+        ui.map.render({ memory, parts: data.parts, state: state.map, flag: state.flag, dpr: devicePixelRatio });
         if (scroll.region) ui.map.showRegion(scroll.region);
         else if (scroll.highlight) ui.map.scrollToHighlight();
       };
@@ -775,16 +777,19 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       const memory = fromBase64(data.memory);
       // A drop names the version of the show that its drag started on, which the host ignores once the cart has another,
       // so a show of another version ends the drag as Escape does, and the sheet and the tiles show at once that it drops
-      // nothing. A show of other uses ends a drag on the sheet too, one that moves or one that selects, whose run of
-      // rows may be one no longer (m5 Call 12); nothing is posted for it.
+      // nothing. A show of other uses ends a drag on the sheet too, one that moves or one that selects, and one that
+      // selects on the map, whose run of rows may be one no longer (m5 Call 12); nothing is posted for it.
       const otherVersion = shown !== undefined && shown.version !== message.version;
-      if (otherVersion || shown?.data.parts.some((use, part) => use !== data.parts[part])) ui.sprites.cancelDrag();
+      const otherParts = shown?.data.parts.some((use, part) => use !== data.parts[part]) ?? false;
+      if (otherVersion || otherParts) ui.sprites.cancelDrag();
+      if (otherParts) ui.map.cancelDrag();
       if (otherVersion) {
         ui.sfx.cancelDrag();
         ui.music.cancelDrag();
       }
-      // The host keeps a use for each part, but the menu still names one use of the whole, which the view derives here:
-      // map where every part is map, else sprites (m5 Call 16). Task 7 gives the menu the parts, which removes this use.
+      // The host keeps a use for each part, but the menu's item still names one use of the whole, which the view derives
+      // here: map where every part is map, else sprites (m5 Call 16). Task 7 gives the menu the parts, which removes this
+      // use.
       const shared: SharedRegion = data.parts.every(use => use === 'map') ? 'map' : 'sprites';
       shown = { data, shared, memory, strings, counts: tabCounts(memory, data.analysis, data.parts), version: message.version };
       // An open menu names what it acts on and the version of the last show, which this one replaces.

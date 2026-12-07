@@ -78,8 +78,8 @@ describe('cart analysis', () => {
     memory[cellAddress(3, 40)] = 9;
     memory[cellAddress(3, 50)] = 9;
     assert.equal(analyzeCart({ ...basicCart(), memory }, SPLIT).graphics!.mapCells[9], 1);
-    // Until the Map tab shows every row, it shows 64 rows only where every part is map (m5 Calls 16 and 22).
-    assert.deepEqual([ALL_MAP, SPLIT, ALL_SPRITES].map(uses => analyzeCart(cart, uses).graphics!.mapRows), [64, 32, 32]);
+    // The Map tab shows all 64 rows under every use, so the analysis does not say how many it shows (m5 Call 22).
+    for (const uses of [ALL_MAP, SPLIT, ALL_SPRITES]) assert.deepEqual(Object.keys(analyzeCart(cart, uses).graphics!), ['mapCells']);
   });
   it('leaves out the analysis of a group with an unreadable section', () => {
     const cart = { ...basicCart(), unreadable: [{ section: 'gff' as const, line: 9, reason: 'length' as const }] };

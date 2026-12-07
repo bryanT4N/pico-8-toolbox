@@ -17,7 +17,7 @@ export interface SfxUsage {
 
 export interface SoundAnalysis { songs: Song[]; sfx: SfxUsage[]; songSfx: number[][]; songInstruments: number[][] }
 
-export interface GraphicsAnalysis { mapRows: 32 | 64; mapCells: number[] }
+export interface GraphicsAnalysis { mapCells: number[] }
 
 export interface CartAnalysis { sound: SoundAnalysis | undefined; graphics: GraphicsAnalysis | undefined }
 
@@ -79,13 +79,12 @@ export function analyzeSound(memory: Uint8Array): SoundAnalysis {
   return { songs, sfx, songSfx, songInstruments };
 }
 
-// mapCells counts the cells of the rows that are map (m5 Call 7). mapRows: the rows that the Map tab shows, 64 where
-// every part is map and else 32, until it shows all 64 under every use (m5 Calls 16 and 22). The analysis does not guess
-// the uses from the data (m5 design 3.1).
+// mapCells counts the cells of the rows that are map (m5 Call 7). The analysis does not guess the uses from the data (m5
+// design 3.1).
 function analyzeGraphics(memory: Uint8Array, uses: PartUses): GraphicsAnalysis {
   const mapCells: number[] = Array(256).fill(0);
   for (const [first, last] of mapRowRuns(uses)) {
     for (let r = first; r <= last; r++) for (let c = 0; c < 128; c++) mapCells[mapTile(memory, c, r)]++;
   }
-  return { mapRows: uses.every(use => use === 'map') ? 64 : 32, mapCells };
+  return { mapCells };
 }

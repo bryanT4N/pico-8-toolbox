@@ -1,5 +1,6 @@
+import { MAP_ROWS } from '../cart/parts';
 import { clamp, element, px } from './dom';
-import { devicePixels } from './draw';
+import { devicePixels, DIM } from './draw';
 
 // A part of the map, in fractions of its width and height.
 export interface MapPart { left: number; top: number; right: number; bottom: number }
@@ -19,7 +20,7 @@ export class Minimap {
   // The CSS size of the canvas.
   private width = 0;
   private height = 0;
-  private painted: HTMLCanvasElement | undefined;
+  private painted: { image: HTMLCanvasElement; dimmed: string } | undefined;
   private dragging = false;
 
   // centre takes a point of the map in fractions of its width and height.
@@ -45,18 +46,20 @@ export class Minimap {
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) picture.addEventListener(type, release);
   }
 
-  // The canvas is painted again only for another image or size.
-  paint(image: HTMLCanvasElement, rows: number, { narrow, compact }: MinimapForm, dpr: number): void {
+  // dimmed are the runs of rows that are not map, each its first and last row, which the minimap dims as the view does,
+  // without the hatch (m5 Call 13). The canvas is painted again only for another image, other dimmed rows or another
+  // size.
+  paint(image: HTMLCanvasElement, dimmed: readonly [number, number][], { narrow, compact }: MinimapForm, dpr: number): void {
     this.element.classList.toggle('narrow', narrow);
     this.element.classList.toggle('compact', compact);
     this.caption.hidden = compact;
-    const cell = compact ? 1 : narrow ? 1.5 : 2, canvas = this.canvas;
+    const cell = compact ? 1 : narrow ? 1.5 : 2, canvas = this.canvas, rows = dimmed.join(' ');
     this.width = 128 * cell;
-    this.height = rows * cell;
+    this.height = MAP_ROWS * cell;
     const { width, height } = devicePixels({ width: this.width, height: this.height }, dpr);
     canvas.style.width = px(this.width);
     canvas.style.height = px(this.height);
-    if (this.painted === image && canvas.width === width && canvas.height === height) return;
+    if (this.painted?.image === image && this.painted.dimmed === rows && canvas.width === width && canvas.height === height) return;
     canvas.width = width;
     canvas.height = height;
     const context = canvas.getContext('2d')!;
@@ -66,7 +69,10 @@ export class Minimap {
     context.imageSmoothingEnabled = true;
     context.imageSmoothingQuality = 'medium';
     context.drawImage(image, 0, 0, width, height);
-    this.painted = image;
+    const row = height / MAP_ROWS;
+    context.fillStyle = DIM;
+    for (const [first, last] of dimmed) context.fillRect(0, first * row, width, (last + 1 - first) * row);
+    this.painted = { image, dimmed: rows };
   }
 
   show(view: MapPart, cells: string, size: string): void {

@@ -2,13 +2,13 @@ import * as assert from 'assert';
 import { Cart, DataSection, Unreadable } from '../src/cart/cart';
 import { FLAGS, SHARED } from '../src/cart/memory';
 import { analyzeCart } from '../src/analysis/usage';
-import { ALL_MAP, ALL_SPRITES } from '../src/cart/parts';
+import { ALL_MAP, ALL_SPRITES, withUse } from '../src/cart/parts';
 import type { PartUses } from '../src/cart/parts';
 import type { InfoTarget } from '../src/view/describe';
 import type { Rect, RevealTarget } from '../src/view/protocol';
 import {
-  blockInRun, clampCell, clickSfx, cornersRect, defaultViewState, dropStaleSelections, growSelection, moveSelection, openTarget, parseViewState,
-  rectCorners, rectHolds, selectedSfx, selectedSongs, selectionCorners, selectSfx, spriteRun, tabCounts, toggleSong, ViewState,
+  blockInRun, clampCell, clickSfx, cornersRect, defaultViewState, dropStaleSelections, growSelection, mapRun, moveSelection, openTarget,
+  parseViewState, rectCorners, rectHolds, selectedSfx, selectedSongs, selectionCorners, selectSfx, spriteRun, tabCounts, toggleSong, ViewState,
 } from '../src/view/viewState';
 import { others, SPLIT } from './artHelpers';
 import { designCart } from './helpers';
@@ -227,11 +227,14 @@ describe('selections the cart no longer has', () => {
     assert.deepStrictEqual([music({ kind: 'songs', songs: [0, 2] }), music({ kind: 'songs', songs: [1, 3] })], [{ kind: 'songs', songs: [0, 2] }, undefined]);
   });
 
-  it('drops a map selection that reaches past the last row of the map, 31, or 63 while the shared region is the map', () => {
+  // Under SPLIT map rows 0–47 are map, rows 48–59 sprites and rows 60–63 other data.
+  it('drops a map selection that holds a row that is not map', () => {
     const map = (uses: PartUses, selection: Rect) => after(uses, s => { s.map.selection = selection; }).map.selection;
-    assert.deepStrictEqual([map(ALL_SPRITES, { x: 0, y: 30, w: 4, h: 2 }), map(ALL_SPRITES, one(127, 31))], [{ x: 0, y: 30, w: 4, h: 2 }, one(127, 31)]);
-    assert.deepStrictEqual([map(ALL_SPRITES, { x: 0, y: 31, w: 1, h: 2 }), map(ALL_SPRITES, one(0, 32))], [undefined, undefined]);
-    assert.deepStrictEqual([map(ALL_MAP, { x: 0, y: 31, w: 1, h: 2 }), map(ALL_MAP, one(0, 63))], [{ x: 0, y: 31, w: 1, h: 2 }, one(0, 63)]);
+    assert.deepStrictEqual([map(SPLIT, { x: 0, y: 45, w: 4, h: 6 }), map(SPLIT, one(10, 50)), map(SPLIT, { x: 3, y: 40, w: 2, h: 8 })],
+      [undefined, undefined, { x: 3, y: 40, w: 2, h: 8 }]);
+    assert.deepStrictEqual([map(ALL_SPRITES, { x: 0, y: 31, w: 1, h: 2 }), map(ALL_SPRITES, one(0, 32)), map(ALL_SPRITES, one(127, 31))],
+      [undefined, undefined, one(127, 31)]);
+    assert.deepStrictEqual([map(ALL_MAP, { x: 0, y: 60, w: 2, h: 4 }), map(ALL_MAP, one(0, 63))], [{ x: 0, y: 60, w: 2, h: 4 }, one(0, 63)]);
   });
 
   // Under SPLIT rows 8–11 of the sheet are map, rows 12–14 sprites and row 15 other data.
@@ -306,6 +309,17 @@ describe('a selection of sprites or cells, moved and grown by the arrows', () =>
     assert.deepStrictEqual([spriteRun(SPLIT, 9), spriteRun(SPLIT, 15), spriteRun(SPLIT)], [upper, upper, upper]);
     for (let row = 0; row < 16; row++) assert.deepStrictEqual([spriteRun(ALL_SPRITES, row), spriteRun(ALL_MAP, row)], [sheet, upper], `row ${row}`);
     assert.deepStrictEqual([spriteRun(ALL_SPRITES), spriteRun(ALL_MAP)], [sheet, upper]);
+  });
+
+  // Under SPLIT map rows 0–47 are map and rows 48–63 are not. Where part 1 alone is map, rows 0–31 and 36–39 are.
+  it('gives the run of rows that a selection of cells lives in', () => {
+    const first = { columns: 128, top: 0, bottom: 48 }, map = { columns: 128, top: 0, bottom: 64 }, own = { columns: 128, top: 0, bottom: 32 };
+    assert.deepStrictEqual([mapRun(SPLIT, 10), mapRun(SPLIT, 40)], [first, first]);
+    assert.deepStrictEqual([mapRun(SPLIT, 50), mapRun(SPLIT)], [first, first]);
+    const part1 = withUse(ALL_SPRITES, [1], 'map');
+    assert.deepStrictEqual([mapRun(part1, 37), mapRun(part1, 10)], [{ columns: 128, top: 36, bottom: 40 }, own]);
+    assert.deepStrictEqual([mapRun(part1, 33), mapRun(part1)], [own, own]);
+    for (let row = 0; row < 64; row++) assert.deepStrictEqual([mapRun(ALL_MAP, row), mapRun(ALL_SPRITES, row)], [map, own], `row ${row}`);
   });
 
   // Sprite 96 is column 0 of row 6, and sprite 200 column 8 of row 12. A block whose first rows are dimmed keeps the rows
