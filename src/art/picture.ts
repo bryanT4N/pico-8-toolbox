@@ -11,6 +11,9 @@ const PNG = [0x89, ...ascii('PNG\r\n'), 0x1a, 0x0a];
 const IHDR = ascii('IHDR');
 const GIFS = [ascii('GIF87a'), ascii('GIF89a')];
 const BM = ascii('BM');
+// The sizes of the headers after BITMAPCOREHEADER: BITMAPINFOHEADER, its two extensions with masks, OS/2's second
+// header, and the headers of versions 4 and 5.
+const BMP_HEADERS = [40, 52, 56, 64, 108, 124];
 
 const holds = (bytes: Uint8Array, at: number, expected: readonly number[]) =>
   bytes.length >= at + expected.length && expected.every((byte, i) => bytes[at + i] === byte);
@@ -27,14 +30,17 @@ function readGif(bytes: Uint8Array, view: DataView): ImageHeader | undefined {
   return { type: 'image/gif', width: view.getUint16(6, true), height: view.getUint16(8, true) };
 }
 
-// The size of the header at byte 14 tells the sides: a BITMAPCOREHEADER of 12 bytes has them of 16 bits, every other
-// header signed of 32 bits, low byte first, with a negative height where the rows run from the top.
+// The size of the header at byte 14 tells the sides: a BITMAPCOREHEADER of 12 bytes has them of 16 bits, the later
+// headers signed of 32 bits, low byte first, with a negative height where the rows run from the top. Any other size is
+// no BMP, so that a text that begins with BM is not refused for its size (m5 image Call 2).
 function readBmp(bytes: Uint8Array, view: DataView): ImageHeader | undefined {
   if (!holds(bytes, 0, BM) || bytes.length < 18) return undefined;
-  if (view.getUint32(14, true) === 12) {
+  const size = view.getUint32(14, true);
+  if (size === 12) {
     return bytes.length < 22 ? undefined : { type: 'image/bmp', width: view.getUint16(18, true), height: view.getUint16(20, true) };
   }
-  return bytes.length < 26 ? undefined : { type: 'image/bmp', width: view.getInt32(18, true), height: Math.abs(view.getInt32(22, true)) };
+  if (!BMP_HEADERS.includes(size) || bytes.length < 26) return undefined;
+  return { type: 'image/bmp', width: view.getInt32(18, true), height: Math.abs(view.getInt32(22, true)) };
 }
 
 // Known by the first bytes of the file, whatever its name, so that a JPEG named .png is no image; a side under 1 is no

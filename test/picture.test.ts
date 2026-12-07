@@ -27,6 +27,14 @@ describe('the picture of an image file', () => {
     view.setUint16(18, 8, true);
     view.setUint16(20, 6, true);
     assert.deepEqual([bmpHeader(8, 6), bmpHeader(8, -6), core].map(imageHeader), Array(3).fill({ type: 'image/bmp', width: 8, height: 6 }));
+    // Every size of header after BITMAPCOREHEADER has the sides of BITMAPINFOHEADER.
+    const sizes = [40, 52, 56, 64, 108, 124];
+    const later = sizes.map(size => {
+      const bytes = bmpHeader(8, 6, 160);
+      new DataView(bytes.buffer).setUint32(14, size, true);
+      return imageHeader(bytes);
+    });
+    assert.deepEqual(later, Array(sizes.length).fill({ type: 'image/bmp', width: 8, height: 6 }));
     assert.deepEqual(imageHeader(pngHeader(2 ** 31, 8)), { type: 'image/png', width: 2147483648, height: 8 });
     // The bytes of a file that a view of a larger buffer holds, as Node gives them.
     const shared = new Uint8Array(40);
@@ -37,7 +45,9 @@ describe('the picture of an image file', () => {
     jpeg.set([0xff, 0xd8, 0xff, 0xe0]);
     const notIhdr = pngHeader(8, 8);
     notIhdr.set(ascii('IDAT'), 12);
-    const unknown = [jpeg, new Uint8Array(0), pngHeader(8, 8, 8), notIhdr, bmpHeader(8, 6, 20), ascii('PNG, GIF and BMP images.\n')];
+    // A text that begins with BM, whose bytes at 14 give no size that a header of a BMP has.
+    const bmText = ascii('BMP image of the garden'.padEnd(54));
+    const unknown = [jpeg, new Uint8Array(0), pngHeader(8, 8, 8), notIhdr, bmpHeader(8, 6, 20), ascii('PNG, GIF and BMP images.\n'), bmText];
     assert.deepEqual(unknown.map(imageHeader), Array(unknown.length).fill(undefined));
     assert.deepEqual([pngHeader(0, 8), gifHeader(8, 0), bmpHeader(-8, 6)].map(imageHeader), Array(3).fill(undefined));
   });
