@@ -32,8 +32,8 @@ type Cleared = Extract<ArtDone, { kind: 'spritesCleared' }>;
 type Moved = Extract<ArtDone, { kind: 'spritesMoved' }>;
 type MoveOp = Extract<ArtOp, { kind: 'move' }>;
 
-// An operation as it was asked, which a stop keeps for its buttons: a move by its block and its target, without the
-// switch, which the store gives each time the move runs (move Call 6).
+// An operation as it was asked, which a stop with a button keeps: a move by its block and its target, without the
+// switch, which the store gives when the move's plan runs (move Call 6).
 type Asked = Exclude<ArtOp, MoveOp> | Omit<MoveOp, 'mapFollows'>;
 
 // A target lies in the rows that the view shows under a use: a map target in the rows of the map, and a sprites target in
@@ -166,8 +166,8 @@ export class ArtTools {
     return true;
   }
 
-  // One operation as one edit. A stop with a button is kept for it. A move takes the switch as the store has it when its
-  // plan runs, also when a button runs it again (move Call 6).
+  // One operation as one edit. A stop with a button is kept for it. A move reads the switch from the store when its plan
+  // runs, after the operations queued before it, so that it moves under the switch as it is then (move Call 6).
   private async run(asked: Asked, tab: EditTab, answers: Answers): Promise<void> {
     const ended = await this.operations.edit<Stopped>({
       tab,

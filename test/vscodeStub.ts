@@ -231,8 +231,6 @@ export const host = {
   // What workspace.applyEdit answers, and every edit it was given.
   applyResult: true,
   workspaceEdits: [] as WorkspaceEdit[],
-  // workspace.onDidSaveTextDocument, which a test fires for a document that it saves.
-  saved: new EventEmitter<StubDocument>(),
   // workspace.onDidChangeTextDocument, which workspace.applyEdit fires.
   changed: new EventEmitter<{ document: StubDocument; contentChanges: unknown[] }>(),
 };
@@ -273,7 +271,6 @@ export function resetHost(): void {
   host.files = [];
   host.applyResult = true;
   host.workspaceEdits = [];
-  host.saved.dispose();
   host.changed.dispose();
 }
 
@@ -407,7 +404,6 @@ const vscode = {
   },
   workspace: {
     get textDocuments() { return host.documents; },
-    onDidSaveTextDocument: host.saved.event,
     onDidChangeTextDocument: host.changed.event,
     applyEdit,
     findFiles: async () => [...host.files],

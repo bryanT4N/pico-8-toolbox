@@ -108,13 +108,6 @@ export function includedFiles(cartPath: string, cartText: string, platform: Node
   return includeNames(cartText).map(name => fileInFolderOf(cartPath, name, platform));
 }
 
-// The file that an #include line of the cart names, from the name as written on the line; undefined for a name that
-// PICO-8 does not open.
-export function includedFile(cartPath: string, written: string, platform: NodeJS.Platform): string | undefined {
-  const name = fileName(written);
-  return opens(name) ? fileInFolderOf(cartPath, name, platform) : undefined;
-}
-
 export function pathKey(file: string, platform: NodeJS.Platform): string {
   const normal = pathsOf(platform).normalize(file);
   return platform === 'win32' ? normal.toLowerCase() : normal;
