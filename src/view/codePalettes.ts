@@ -61,7 +61,8 @@ export class CodePalettes implements vscode.Disposable {
   }
 
   // Asks PICO-8-LS now and gives the latest reading of the cart. Only the answer of the cart's latest read counts, and an
-  // earlier read gives what the latest gives. An answer that is missing leaves the files to watch as they were.
+  // earlier read gives what the latest gives (m5 palette Call 6). An answer that is missing leaves the files to watch as
+  // they were.
   read(cart: vscode.Uri): Promise<CodePalette> {
     const readings = this.readingsOf(cart);
     const request = ++readings.request;
@@ -94,7 +95,7 @@ export class CodePalettes implements vscode.Disposable {
   }
 
   // While a cart is watched, a change of the text of its code is followed by one read, once that text has stood still
-  // for WAIT_MS. The last disposal of the cart's watches ends a wait that runs.
+  // for WAIT_MS. The last disposal of the cart's watches ends a wait that runs (m5 palette Call 6).
   watch(cart: vscode.Uri): vscode.Disposable {
     const readings = this.readingsOf(cart);
     readings.watches++;
@@ -122,8 +123,10 @@ export class CodePalettes implements vscode.Disposable {
     return readings;
   }
 
-  // A cart has one wait, which each change of the text of its code starts anew (m5 palette Call 6).
+  // A cart has one wait, which each change of the text of its code starts anew (m5 palette Call 6). Only a document of a
+  // file is that text: another scheme at the same path, as the other side of a diff, is not.
   private textChanged(document: vscode.Uri): void {
+    if (document.scheme !== 'file') return;
     const key = keyOf(document.fsPath);
     for (const readings of this.carts.values()) {
       if (readings.watches === 0 || (readings.key !== key && !readings.files.has(key))) continue;

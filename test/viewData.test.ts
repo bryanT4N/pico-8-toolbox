@@ -103,5 +103,10 @@ describe('view data', () => {
       { current: tried, tried: true, canWrite: false, code: { kind } },
       { current: standard, tried: false, canWrite: false, code: { kind } },
     ]));
+    // And so it is where the code is not read, as for a .p8.png, which cannot be written.
+    assert.deepStrictEqual([paletteData(tried, undefined, false), paletteData(standard, undefined, false)], [
+      { current: tried, tried: true, canWrite: false, code: { kind: 'notRead' } },
+      { current: standard, tried: false, canWrite: false, code: { kind: 'notRead' } },
+    ]);
   });
 });

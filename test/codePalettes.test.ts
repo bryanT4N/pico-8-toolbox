@@ -59,14 +59,31 @@ describe('the readings of the palette that the code of a cart sets', () => {
     const palettes = service();
     const told: string[] = [];
     palettes.onDidChange(cart => told.push(cart.toString()));
-    let value = 129;
-    answering(() => answer([A], [entry(value)]));
-    await palettes.read(a);
-    await palettes.read(a);
-    const sameAnswer = [...told];
-    value = 130;
-    await palettes.read(a);
-    assert.deepEqual([sameAnswer, told], [[A.toString()], [A.toString(), A.toString()]]);
+    let calls = [entry(129)];
+    let incomplete: Incomplete[] = [];
+    answering(() => answer([A], calls, { incomplete }));
+    // How many times onDidChange has fired after each read.
+    const counts: number[] = [];
+    const read = async () => {
+      await palettes.read(a);
+      counts.push(told.length);
+    };
+    await read();
+    await read();
+    calls = [entry(130)];
+    await read();
+    // The same call on another line, which moves the places of the reading.
+    calls = [pal(2, lit(1), lit(130), lit(1))];
+    await read();
+    const withTarget = palettes.last(a);
+    // A syntax error keeps the reading without its target, and the same answer again changes nothing.
+    incomplete = [{ kind: 'syntax-error', file: A.toString(), range: range(4, 0, 1), message: 'unexpected symbol near \'=\'' }];
+    await read();
+    const withoutTarget = palettes.last(a);
+    await read();
+    const targetOf = (reading: CodePalette | undefined) => (reading?.kind === 'set' ? reading.target?.kind : reading?.kind);
+    assert.deepEqual([counts, targetOf(withTarget), targetOf(withoutTarget)], [[1, 1, 2, 3, 4, 4], 'entries', undefined]);
+    assert.deepEqual(told, Array(4).fill(A.toString()));
   });
 
   it('only the latest answer of a cart counts', async () => {
@@ -113,8 +130,11 @@ describe('the readings of the palette that the code of a cart sets', () => {
     await delay(400);
     assert.equal(ofA(), 3);
 
+    // Neither another file, nor a cart read and not watched, nor a document of another scheme at A's path, as the other
+    // side of a diff, asks anything.
     change(MAIN);
     change(B);
+    change({ ...A, scheme: 'git', toString: () => 'git:/carts/a.p8?%7B%22ref%22%3A%22HEAD%22%7D' });
     await delay(500);
     assert.deepEqual(asked, [A, B, A, A].map(String));
     // A change of a file of its code alone is followed by a read as well.

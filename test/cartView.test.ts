@@ -1,7 +1,7 @@
 // The stub goes first, so that the glue below finds it in place of the vscode module.
 import {
   disk, EventEmitter, host, installLs, memento, Range, resetHost, StubDocument, StubUri, stubUri, TabInputCustom, TabInputText, tabGroup,
-  TextEditorRevealType, textDocument,
+  TextEditorRevealType, textDocument, uninstallLs,
 } from './vscodeStub';
 import * as assert from 'assert';
 import * as fs from 'fs';
@@ -355,6 +355,31 @@ describe('the palette of a cart view', () => {
     await harness.waitFor(() => views.every(view => shows(view.posted) === 1) || undefined);
     await flush();
     assert.deepStrictEqual([deps.palette.get(cart), views.map(view => shows(view.posted))], [tried, [1, 1]]);
+  });
+  it('drops the standard palette tried once a reading without PICO-8-LS, or of code that sets none, comes', async () => {
+    setting(GARDEN);
+    const { deps } = harness.world();
+    const [view] = await viewsOfA(deps, 1);
+    // What the store holds after the step, the kind of the reading then, and how many shows the step brought.
+    const after = async (step: () => PromiseLike<unknown>) => {
+      view.posted.length = 0;
+      await step();
+      await harness.waitFor(() => shows(view.posted) > 0 || undefined);
+      await flush();
+      return [deps.palette.get(cart), deps.codePalettes.last(cart)?.kind, shows(view.posted)];
+    };
+    const standard = [...STANDARD_PALETTE];
+    const tryStandard = () => deps.palette.set(cart, standard);
+    const read = () => deps.codePalettes.read(cart);
+    const overGarden = await after(tryStandard);
+    uninstallLs();
+    const withoutLs = await after(read);
+    setting(GARDEN);
+    await after(read);
+    await after(tryStandard);
+    answering([harness.A], []);
+    const setsNone = await after(read);
+    assert.deepStrictEqual([overGarden, withoutLs, setsNone], [[standard, 'set', 1], [undefined, 'needsLs', 1], [undefined, 'none', 1]]);
   });
   it('waits for the reading of the code before the first view, 300 ms at most', async function () {
     this.timeout(3000);

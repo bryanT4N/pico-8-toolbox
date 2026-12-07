@@ -185,6 +185,11 @@ export function installLs(exports: unknown, options: { active?: boolean; failAct
   return installed;
 }
 
+// PICO-8-LS uninstalled or disabled, which extensions.getExtension no longer gives.
+export function uninstallLs(): void {
+  pico8Ls = undefined;
+}
+
 // What the editor holds and answers, which a test sets, and what the glue asked of it, which a test reads.
 // messages holds the text of the information messages, and notifications every message with its buttons.
 export const host = {

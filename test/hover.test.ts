@@ -428,7 +428,7 @@ describe('activation', () => {
   afterEach(resetHost);
 
   it('registers the hover once for the documents of PICO-8-LS and for .p8 and .lua files, and the commands that the manifest contributes', async () => {
-    const context = { subscriptions: [] as unknown[], workspaceState: memento(), extensionUri: stubUri('/extension') };
+    const context = { subscriptions: [] as { dispose(): void }[], workspaceState: memento(), extensionUri: stubUri('/extension') };
     activate(context as unknown as vscode.ExtensionContext);
     // The context key shows Open Cart View and Run on .lua files only where the extension is active.
     assert.deepEqual(host.executed, [['setContext', 'pico-8-toolbox.active', true]]);
@@ -441,6 +441,7 @@ describe('activation', () => {
     assert.deepEqual(host.customEditors, ['pico-8-toolbox.cart', 'pico-8-toolbox.cartImage']);
     await host.commands.get(SHOW)!('file:///carts/basic.p8', { tab: 'music', selection: { kind: 'pattern', pattern: 4 } });
     assert.deepEqual(host.executed.map(([command, uri]) => [command, String(uri)]), [['vscode.openWith', 'file:///carts/basic.p8']]);
+    for (const subscription of context.subscriptions) subscription.dispose();
     // The player that activate made, which started nothing, ends at once.
     await deactivate();
   });
