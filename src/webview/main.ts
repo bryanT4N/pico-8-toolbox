@@ -10,8 +10,8 @@ import { songIndexOf } from '../analysis/music';
 import { playable, sameTarget } from '../sound/playable';
 import { describeCells, describeLabel, describeMusic, describeSfxSet, describeSprites, format, sfxTitle } from '../view/describe';
 import {
-  ARROW_STEPS, clickSfx, cornersRect, dropStaleSelections, highlightsOnly, moveSelection, openTarget, parseViewState, rectCorners, selectedSfx, selectSfx,
-  spriteBound, spriteRect, TabCounts, tabCounts, toggleSong,
+  ARROW_STEPS, blockInRun, clickSfx, cornersRect, dropStaleSelections, highlightsOnly, moveSelection, openTarget, parseViewState, rectCorners, selectedSfx,
+  selectSfx, spriteRect, spriteRun, TabCounts, tabCounts, toggleSong,
 } from '../view/viewState';
 import { MAC, primaryKey } from './dom';
 import { fromBase64 } from './draw';
@@ -42,8 +42,8 @@ interface Ui {
 }
 
 // version is that of the cart's document that the data was read from, which every message that writes names but undo.
-// shared is the one use of the whole shared memory that the view derives from the parts where a show arrives
-// (m5 Call 16).
+// shared is the one use of the whole shared memory that the view derives from the parts where a show arrives, which the
+// menu still names (m5 Call 16).
 interface Shown { data: ViewData; shared: SharedRegion; memory: Uint8Array; strings: WebviewStrings; counts: TabCounts; version: number }
 
 const vscode = acquireVsCodeApi();
@@ -109,13 +109,13 @@ function select(update: () => void): void {
 }
 
 // A selection of sprites scrolls into view, and one of map cells comes to the middle of the map, or its top left where it
-// is larger than the view.
+// is larger than the view. A block of sprites is selected in its run of rows, as every selection is (m5 Call 12).
 function applySelect(tab: EditTab, target: SoundTarget | ArtTarget | null): void {
   if (target === null) clearSelection(tab);
   else if (target.tab === 'sfx') selectSfx(state.sfx, target.sfx);
   else if (target.tab === 'music') state.music.selection = target.selection;
   else if (target.tab === 'sprites') {
-    state.sprites.selection = target.rect;
+    state.sprites.selection = shown ? blockInRun(target.rect, shown.data.parts) : target.rect;
     scrollToSelection = true;
   } else {
     state.map.selection = target.rect;
@@ -322,13 +322,15 @@ function sharedWords(strings: WebviewStrings): string {
   return shown.shared === 'map' ? strings.sharedMapItem : strings.sharedSpritesItem;
 }
 
-// Select All takes every sprite that can be selected, or the whole map as shown.
+// Select All takes the run of rows of the sheet that holds the selection, or the first from the top with nothing
+// selected (m5 Call 12), or the whole map as shown.
 function selectAll(): void {
   const graphics = shown?.data.analysis.graphics;
   if (!shown || !graphics) return;
-  const rows = spriteBound(shown.shared).rows;
-  if (state.tab === 'sprites') select(() => { state.sprites.selection = { x: 0, y: 0, w: 16, h: rows }; });
-  else if (state.tab === 'map') select(() => { state.map.selection = { x: 0, y: 0, w: 128, h: graphics.mapRows }; });
+  if (state.tab === 'sprites') {
+    const { top, bottom } = spriteRun(shown.data.parts, state.sprites.selection?.y);
+    select(() => { state.sprites.selection = { x: 0, y: top, w: 16, h: bottom - top }; });
+  } else if (state.tab === 'map') select(() => { state.map.selection = { x: 0, y: 0, w: 128, h: graphics.mapRows }; });
 }
 
 // The menu of the Sprites and Map tabs (m4 design 7.3): the operations on the selection, then below the separator the
@@ -378,12 +380,12 @@ function takesAltArrow(event: KeyboardEvent): boolean {
 }
 
 // Alt with an arrow moves the selected sprites by a column or a row, as one block whose top left goes to to. A step that
-// the selection could not take, past the sprites that can be selected, does nothing (m4 move Call 3); the host says
-// what else keeps the block from moving, such as sprite 0 (m4 move Call 4).
+// the selection could not take, past the sheet or out of its run of rows, does nothing (m4 move Call 3, m5 Call 12);
+// the host says what else keeps the block from moving, such as sprite 0 (m4 move Call 4).
 function spriteMove(event: KeyboardEvent, version: number): ViewMessage | undefined {
   const step = ARROW_STEPS[event.key], rect = state.sprites.selection;
   if (!step || !altArrow(event, 'sprites') || !rect || !shown) return undefined;
-  const { x, y } = cornersRect(moveSelection(rectCorners(rect), step, spriteBound(shown.shared)));
+  const { x, y } = cornersRect(moveSelection(rectCorners(rect), step, spriteRun(shown.data.parts, rect.y)));
   return x === rect.x && y === rect.y ? undefined : { type: 'moveSprites', rect, to: y * 16 + x, version };
 }
 
@@ -502,7 +504,7 @@ function unreadable(title: string, notice: Notice | undefined, { data, strings }
 // The notice of the shown tab when its section cannot be read, or else the drawing of the tab. A tab is shown before it
 // draws, since a hidden element has no layout to scroll or to keep the middle of the map by.
 function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: boolean; region?: Rect }): NoticeView | (() => void) {
-  const { data, shared, memory, strings, version } = shown;
+  const { data, memory, strings, version } = shown;
   const { graphics, sound } = data.analysis;
   const writable = data.format === 'p8';
   switch (state.tab) {
@@ -510,7 +512,7 @@ function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: 
       if (data.notices.graphics || !graphics) return unreadable(strings.graphicsUnreadable, data.notices.graphics, shown);
       return () => {
         ui.sprites.element.hidden = false;
-        ui.sprites.render({ memory, shared, state: state.sprites, flag: state.flag, dpr: devicePixelRatio, version, writable });
+        ui.sprites.render({ memory, parts: data.parts, state: state.sprites, flag: state.flag, dpr: devicePixelRatio, version, writable });
         if (scroll.selection) ui.sprites.scrollToSelected();
       };
     case 'map':
@@ -611,7 +613,7 @@ function open(target: InfoTarget | RevealTarget): void {
     const region = target.tab === 'map' && 'region' in target ? target.region : undefined;
     scrollToHighlight = target.tab === 'map' && region === undefined;
     regionToShow = region;
-    if (shown) dropStaleSelections(state, shown.data.analysis, shown.shared);
+    if (shown) dropStaleSelections(state, shown.data.analysis, shown.data.parts);
   });
 }
 
@@ -773,17 +775,18 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       const memory = fromBase64(data.memory);
       // A drop names the version of the show that its drag started on, which the host ignores once the cart has another,
       // so a show of another version ends the drag as Escape does, and the sheet and the tiles show at once that it drops
-      // nothing.
-      if (shown && shown.version !== message.version) {
-        ui.sprites.cancelDrag();
+      // nothing. A show of other uses ends a drag on the sheet too, one that moves or one that selects, whose run of
+      // rows may be one no longer (m5 Call 12); nothing is posted for it.
+      const otherVersion = shown !== undefined && shown.version !== message.version;
+      if (otherVersion || shown?.data.parts.some((use, part) => use !== data.parts[part])) ui.sprites.cancelDrag();
+      if (otherVersion) {
         ui.sfx.cancelDrag();
         ui.music.cancelDrag();
       }
-      // The host keeps a use for each part, but the Sprites tab, the Map tab and the menu still draw by one use of the
-      // whole, which the view derives here: map where every part is map, else sprites (m5 Call 16). Task 5 moves the
-      // Sprites tab and Task 6 the Map tab to the parts, and Task 7 the menu, which removes this use.
+      // The host keeps a use for each part, but the menu still names one use of the whole, which the view derives here:
+      // map where every part is map, else sprites (m5 Call 16). Task 7 gives the menu the parts, which removes this use.
       const shared: SharedRegion = data.parts.every(use => use === 'map') ? 'map' : 'sprites';
-      shown = { data, shared, memory, strings, counts: tabCounts(memory, data.analysis, shared), version: message.version };
+      shown = { data, shared, memory, strings, counts: tabCounts(memory, data.analysis, data.parts), version: message.version };
       // An open menu names what it acts on and the version of the last show, which this one replaces.
       ui.menu.close();
       change(() => {
@@ -791,7 +794,7 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
           applySelect(pending.tab, pending.select);
           pending = undefined;
         }
-        dropStaleSelections(state, data.analysis, shared);
+        dropStaleSelections(state, data.analysis, data.parts);
       });
       break;
     }

@@ -56,7 +56,6 @@ export function webviewStrings(): WebviewStrings {
     spriteZero: vscode.l10n.t('map() leaves cells with sprite 0 empty'),
     boundaryTitle: vscode.l10n.t('Sprites 128–255'),
     boundaryShared: vscode.l10n.t('Same memory as map rows 32–63.'),
-    boundaryMap: vscode.l10n.t('Used as map rows 32–63 in this cart.'),
     cell: vscode.l10n.t('Cell {0}, {1}'),
     cells: vscode.l10n.t('Cells {0}, {1} to {2}, {3}'),
     cellsSize: vscode.l10n.t('{0} × {1} cells'),

@@ -1,22 +1,22 @@
-import type { SharedRegion } from '../cart/cart';
+import type { PartUses } from '../cart/parts';
 import type { Rect, WebviewStrings } from '../view/protocol';
 import type { Cell, Corners, ViewState, ZoomSetting } from '../view/viewState';
 import { spriteMoveAllowed } from '../art/moves';
 import { FIRST_SHARED_SPRITE, spriteFlags, spritePixel } from '../cart/memory';
 import {
-  ARROW_STEPS, clampCell, cornersRect, growSelection, moveSelection, rectCorners, rectHolds, selectionCorners, spriteBound, spriteSelectable,
+  ARROW_STEPS, clampCell, cornersRect, growSelection, moveSelection, rectCorners, rectHolds, selectionCorners, spriteRun, spriteSelectable,
 } from '../view/viewState';
 import { zoomPercent } from '../view/zoom';
 import { clamp, element, MAC, px } from './dom';
-import { DIM, GRID, PixelImage, ringWidth, scrollBoxIntoView, selectionRing, themeColour } from './draw';
+import { DIM, GRID, hatchTile, PixelImage, ringWidth, scrollBoxIntoView, selectionRing, themeColour } from './draw';
 import { PixelScroller } from './pixelScroller';
 import { artTools, ArtTools } from './tools';
 
-// version is that of the show the sheet was drawn from, which a move names; writable is false for a .p8.png, whose
-// sprites do not move.
+// parts are the uses of the parts of the shared memory; version is that of the show the sheet was drawn from, which a
+// move names; writable is false for a .p8.png, whose sprites do not move.
 export interface SpriteTabInput {
   memory: Uint8Array;
-  shared: SharedRegion;
+  parts: PartUses;
   state: ViewState['sprites'];
   flag: number | null;
   dpr: number;
@@ -65,27 +65,11 @@ function sheetImage(memory: Uint8Array): HTMLCanvasElement {
   return image.done();
 }
 
-// Diagonal lines 1 device pixel wide over the dimmed rows, a dark one and a light one in every 6, so that the hatching
-// shows on light art and on black art alike.
-function hatchTile(): HTMLCanvasElement {
-  const period = 6;
-  const image = new ImageData(period, period);
-  for (let y = 0; y < period; y++) {
-    for (let x = 0; x < period; x++) {
-      const phase = (x + y) % period;
-      if (phase === 0) image.data.set([0, 0, 0, Math.round(0.55 * 255)], 4 * (y * period + x));
-      else if (phase === period / 2) image.data.set([255, 255, 255, Math.round(0.12 * 255)], 4 * (y * period + x));
-    }
-  }
-  const tile = document.createElement('canvas');
-  tile.width = tile.height = period;
-  tile.getContext('2d')!.putImageData(image, 0, 0);
-  return tile;
-}
+// Each part of the shared memory is a row of the sheet, so its first sprite tells whether the row is dimmed.
+const dimmedRow = (parts: PartUses, row: number) => !spriteSelectable(row * 16, parts);
 
 export class SpriteTab {
   readonly element = element('div', 'pane sprites');
-  private readonly strings: WebviewStrings;
   private readonly content: HTMLElement;
   private readonly events: SpriteTabEvents;
   private readonly toolbar: ArtTools;
@@ -94,7 +78,6 @@ export class SpriteTab {
   private readonly sheet = element('div', 'sheet');
   private readonly canvas = element('canvas');
   private readonly note = element('div', 'bnote');
-  private readonly noteText = element('span');
   private readonly hoverCell = element('div', 'hcell');
   private readonly tag = element('div', 'htag');
   private readonly resize = new ResizeObserver(() => this.layout());
@@ -117,7 +100,6 @@ export class SpriteTab {
   private pointer: { x: number; y: number } | undefined;
 
   constructor(strings: WebviewStrings, content: HTMLElement, events: SpriteTabEvents) {
-    this.strings = strings;
     this.content = content;
     this.events = events;
 
@@ -136,7 +118,8 @@ export class SpriteTab {
     rows.setAttribute('aria-hidden', 'true');
     this.sheet.append(this.canvas, columns, rows);
     this.sheetbox.append(this.sheet);
-    this.note.append(element('b', '', strings.boundaryTitle), this.noteText);
+    // The note states the memory, not the use, which the dimming shows (m5 Call 15).
+    this.note.append(element('b', '', strings.boundaryTitle), element('span', '', strings.boundaryShared));
     this.scroller.element.append(this.sheetbox, this.note);
     this.hoverCell.hidden = true;
     this.tag.hidden = true;
@@ -184,7 +167,6 @@ export class SpriteTab {
 
   render(input: SpriteTabInput): void {
     this.input = input;
-    this.noteText.textContent = input.shared === 'map' ? this.strings.boundaryMap : this.strings.boundaryShared;
     this.layout();
   }
 
@@ -200,8 +182,10 @@ export class SpriteTab {
     this.scroller.dispose();
   }
 
-  // A show of another version ends a move as Escape does: its drop would name a version that the host ignores.
+  // Ends a drag that selects or moves as Escape ends a move, dropping nothing, for a show that changes what the drag was
+  // made on: another version, whose host ignores the drop, or other uses, whose runs of rows may differ (m5 Call 12).
   cancelDrag(): void {
+    this.dragging = false;
     this.endMove(false);
   }
 
@@ -230,7 +214,9 @@ export class SpriteTab {
     scrollBoxIntoView(scroller, offsetLeft + x * size - margin, offsetTop + y * size - margin, w * size + 2 * margin, h * size + 2 * margin);
   }
 
-  private draw({ memory, shared, state, flag, dpr }: SpriteTabInput): void {
+  // Each row whose part is not sprites is dimmed and hatched, and the flag filter dims only the places for sprites (m5
+  // Call 13).
+  private draw({ memory, parts, state, flag, dpr }: SpriteTabInput): void {
     const canvas = this.canvas, size = 128 * this.scroller.zoom, cell = 8 * this.scroller.zoom;
     if (canvas.width !== size) {
       canvas.width = size;
@@ -240,20 +226,19 @@ export class SpriteTab {
     context.imageSmoothingEnabled = false;
     if (this.image?.memory !== memory) this.image = { memory, canvas: sheetImage(memory) };
     context.drawImage(this.image.canvas, 0, 0, size, size);
-    const { rows } = spriteBound(shared);
     if (flag !== null) {
       context.fillStyle = DIM;
-      for (let sprite = 0; sprite < rows * 16; sprite++) {
-        if (!((spriteFlags(memory, sprite) >> flag) & 1)) context.fillRect((sprite & 15) * cell, (sprite >> 4) * cell, cell, cell);
+      for (let sprite = 0; sprite < 256; sprite++) {
+        if (spriteSelectable(sprite, parts) && !((spriteFlags(memory, sprite) >> flag) & 1)) context.fillRect((sprite & 15) * cell, (sprite >> 4) * cell, cell, cell);
       }
     }
-    if (rows < 16) {
-      const top = rows * cell;
+    for (let row = BOUNDARY_ROW; row < 16; row++) {
+      if (!dimmedRow(parts, row)) continue;
       this.hatch ??= hatchTile();
       context.fillStyle = DIM;
-      context.fillRect(0, top, size, size - top);
+      context.fillRect(0, row * cell, size, cell);
       context.fillStyle = context.createPattern(this.hatch, 'repeat')!;
-      context.fillRect(0, top, size, size - top);
+      context.fillRect(0, row * cell, size, cell);
     }
     if (state.grid) {
       context.fillStyle = GRID;
@@ -313,13 +298,15 @@ export class SpriteTab {
     return { sprite: cell.y * 16 + cell.x, left, top, size, pane };
   }
 
+  // A dimmed sprite under the pointer shows no outline and no tag; the cursor alone marks it (m5 Call 13).
   private showHover(): void {
-    const hovered = this.hovered();
-    this.hoverCell.hidden = !hovered;
-    this.tag.hidden = !hovered;
-    if (!hovered || !this.input) return;
-    const { sprite, left, top, size, pane } = hovered;
-    this.canvas.classList.toggle('locked', !spriteSelectable(sprite, this.input.shared));
+    const hovered = this.hovered(), input = this.input;
+    const shown = hovered && input && spriteSelectable(hovered.sprite, input.parts) ? hovered : undefined;
+    if (hovered) this.canvas.classList.toggle('locked', !shown);
+    this.hoverCell.hidden = !shown;
+    this.tag.hidden = !shown;
+    if (!shown) return;
+    const { sprite, left, top, size, pane } = shown;
     // The outline covers the part of the sprite in view, and the tag stays inside the content.
     const visibleLeft = Math.max(0, left), visibleTop = Math.max(0, top);
     Object.assign(this.hoverCell.style, {
@@ -336,15 +323,16 @@ export class SpriteTab {
   }
 
   // A press selects the sprite under it, and a drag from there selects a block. Shift+click selects the block from where
-  // the selection started. A press inside the selection of a cart that can be written selects nothing yet: once the
-  // pointer has gone MOVE_START px it moves the block, and a release before that selects the sprite pressed (m4 design
-  // 4.2). On macOS a press of the main button with Ctrl held is the secondary click, which starts nothing here: the menu
-  // event that follows it opens the menu, as a right-click does.
+  // the selection started, inside the run of rows there (m5 Call 12). A press on a dimmed sprite does nothing (m5 Call
+  // 13). A press inside the selection of a cart that can be written selects nothing yet: once the pointer has gone
+  // MOVE_START px it moves the block, and a release before that selects the sprite pressed (m4 design 4.2). On macOS a
+  // press of the main button with Ctrl held is the secondary click, which starts nothing here: the menu event that
+  // follows it opens the menu, as a right-click does.
   private press(event: PointerEvent): void {
     if (MAC && event.ctrlKey && event.button === 0) return;
     const cell = this.cellAt(event.clientX, event.clientY);
     const inside = cell.x >= 0 && cell.x < 16 && cell.y >= 0 && cell.y < 16;
-    if (event.button !== 0 || !this.input || !inside || !spriteSelectable(cell.y * 16 + cell.x, this.input.shared)) return;
+    if (event.button !== 0 || !this.input || !inside || !spriteSelectable(cell.y * 16 + cell.x, this.input.parts)) return;
     this.canvas.setPointerCapture(event.pointerId);
     const selection = this.input.state.selection;
     if (!event.shiftKey && selection && this.input.writable && rectHolds(selection, cell)) {
@@ -352,7 +340,12 @@ export class SpriteTab {
       return;
     }
     this.dragging = true;
-    this.select(event.shiftKey && selection ? { anchor: selectionCorners(this.corners, selection).anchor, end: cell } : { anchor: cell, end: cell });
+    if (!event.shiftKey || !selection) {
+      this.select({ anchor: cell, end: cell });
+      return;
+    }
+    const { anchor } = selectionCorners(this.corners, selection);
+    this.select({ anchor, end: clampCell(cell, spriteRun(this.input.parts, anchor.y)) });
   }
 
   // The block follows the pointer once it has gone MOVE_START px from the press.
@@ -360,12 +353,12 @@ export class SpriteTab {
     if (move.landing || Math.hypot(pointer.x - move.start.x, pointer.y - move.start.y) > MOVE_START) this.place(move, pointer);
   }
 
-  // The block keeps the sprite pressed under the pointer and stays on the sprites that can be selected, inside the sheet
-  // (move Call 3); whether it can land there is spriteMoveAllowed (move Call 11).
+  // The block keeps the sprite pressed under the pointer and stays inside the sheet, in the run of rows that holds it
+  // (move Call 3, m5 Call 12); whether it can land there is spriteMoveAllowed (move Call 11).
   private place(move: Move, pointer: { x: number; y: number }): void {
     if (!this.input) return;
-    const { from, pressed } = move, { rows } = spriteBound(this.input.shared), cell = this.cellAt(pointer.x, pointer.y);
-    const at = { x: clamp(cell.x - (pressed.x - from.x), 0, 16 - from.w), y: clamp(cell.y - (pressed.y - from.y), 0, rows - from.h) };
+    const { from, pressed } = move, { top, bottom } = spriteRun(this.input.parts, from.y), cell = this.cellAt(pointer.x, pointer.y);
+    const at = { x: clamp(cell.x - (pressed.x - from.x), 0, 16 - from.w), y: clamp(cell.y - (pressed.y - from.y), top, bottom - from.h) };
     move.landing = { at, allowed: spriteMoveAllowed(from, at.y * 16 + at.x) };
     document.body.dataset.drag = move.landing.allowed ? 'move' : 'no';
     this.draw(this.input);
@@ -394,25 +387,26 @@ export class SpriteTab {
     if (!this.input || this.dragging || this.move) return;
     const cell = this.cellAt(event.clientX, event.clientY), selection = this.input.state.selection;
     const inside = cell.x >= 0 && cell.x < 16 && cell.y >= 0 && cell.y < 16;
-    if (inside && spriteSelectable(cell.y * 16 + cell.x, this.input.shared) && !(selection && rectHolds(selection, cell))) this.select({ anchor: cell, end: cell });
+    if (inside && spriteSelectable(cell.y * 16 + cell.x, this.input.parts) && !(selection && rectHolds(selection, cell))) this.select({ anchor: cell, end: cell });
     this.events.menu({ x: event.clientX, y: event.clientY });
   }
 
-  // A block reaches only as far as the sprites that can be selected.
+  // A block reaches only as far as the run of rows where the drag started (m5 Call 12).
   private drag(event: PointerEvent): void {
     if (!this.input || !this.corners) return;
-    const end = clampCell(this.cellAt(event.clientX, event.clientY), spriteBound(this.input.shared));
+    const end = clampCell(this.cellAt(event.clientX, event.clientY), spriteRun(this.input.parts, this.corners.anchor.y));
     if (end.x !== this.corners.end.x || end.y !== this.corners.end.y) this.select({ anchor: this.corners.anchor, end });
   }
 
-  // The arrows move the selection and keep its size; with Shift they move the corner opposite the anchor.
+  // The arrows move the selection and keep its size; with Shift they move the corner opposite the anchor. Either stays
+  // in the run of rows where the selection started (m5 Call 12).
   private key(event: KeyboardEvent): void {
     const step = ARROW_STEPS[event.key], input = this.input;
     if (!step || !input || this.element.hidden || event.target !== this.content || event.defaultPrevented) return;
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     event.preventDefault();
-    const selection = input.state.selection, bound = spriteBound(input.shared);
-    const corners = selection ? selectionCorners(this.corners, selection) : undefined;
+    const selection = input.state.selection;
+    const corners = selection ? selectionCorners(this.corners, selection) : undefined, bound = spriteRun(input.parts, corners?.anchor.y);
     const next = !corners ? rectCorners({ x: 0, y: 0, w: 1, h: 1 })
       : event.shiftKey ? growSelection(corners, step, bound) : moveSelection(corners, step, bound);
     this.select(next);

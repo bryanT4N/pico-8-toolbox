@@ -35,6 +35,24 @@ export class PixelImage {
 
 export const paletteColour = (colour: number) => `#${PALETTE[colour].toString(16).padStart(6, '0')}`;
 
+// Diagonal lines 1 device pixel wide over the dimmed rows, a dark one and a light one in every 6, so that the hatching
+// shows on light art and on black art alike.
+export function hatchTile(): HTMLCanvasElement {
+  const period = 6;
+  const image = new ImageData(period, period);
+  for (let y = 0; y < period; y++) {
+    for (let x = 0; x < period; x++) {
+      const phase = (x + y) % period;
+      if (phase === 0) image.data.set([0, 0, 0, Math.round(0.55 * 255)], 4 * (y * period + x));
+      else if (phase === period / 2) image.data.set([255, 255, 255, Math.round(0.12 * 255)], 4 * (y * period + x));
+    }
+  }
+  const tile = document.createElement('canvas');
+  tile.width = tile.height = period;
+  tile.getContext('2d')!.putImageData(image, 0, 0);
+  return tile;
+}
+
 export function themeColour(variable: string, fallback: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(variable).trim() || fallback;
 }

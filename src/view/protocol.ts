@@ -166,7 +166,6 @@ export type StringKey =
   | 'spriteZero'
   | 'boundaryTitle'
   | 'boundaryShared'
-  | 'boundaryMap'
   | 'cell'
   | 'cells'
   | 'cellsSize'

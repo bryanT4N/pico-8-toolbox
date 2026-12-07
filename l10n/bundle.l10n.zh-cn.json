@@ -35,7 +35,6 @@
   "map() leaves cells with sprite 0 empty": "map() 不绘制精灵 0 所在的单元格",
   "Sprites 128–255": "精灵 128–255",
   "Same memory as map rows 32–63.": "与地图第 32–63 行共享内存。",
-  "Used as map rows 32–63 in this cart.": "此卡带将其用作地图第 32–63 行。",
   "Cell {0}, {1}": "单元格 {0}，{1}",
   "Cells {0}, {1} to {2}, {3}": "单元格 {0}，{1} 至 {2}，{3}",
   "{0} × {1} cells": "{0} × {1} 格",

@@ -1,14 +1,16 @@
 import * as assert from 'assert';
-import { Cart, DataSection, SharedRegion, Unreadable } from '../src/cart/cart';
+import { Cart, DataSection, Unreadable } from '../src/cart/cart';
 import { FLAGS, SHARED } from '../src/cart/memory';
 import { analyzeCart } from '../src/analysis/usage';
-import { ALL_SPRITES, usesFrom } from '../src/cart/parts';
+import { ALL_MAP, ALL_SPRITES } from '../src/cart/parts';
+import type { PartUses } from '../src/cart/parts';
 import type { InfoTarget } from '../src/view/describe';
 import type { Rect, RevealTarget } from '../src/view/protocol';
 import {
-  clampCell, clickSfx, cornersRect, defaultViewState, dropStaleSelections, growSelection, moveSelection, openTarget, parseViewState, rectCorners,
-  rectHolds, selectedSfx, selectedSongs, selectionCorners, selectSfx, spriteBound, tabCounts, toggleSong, ViewState,
+  blockInRun, clampCell, clickSfx, cornersRect, defaultViewState, dropStaleSelections, growSelection, moveSelection, openTarget, parseViewState,
+  rectCorners, rectHolds, selectedSfx, selectedSongs, selectionCorners, selectSfx, spriteRun, tabCounts, toggleSong, ViewState,
 } from '../src/view/viewState';
+import { others, SPLIT } from './artHelpers';
 import { designCart } from './helpers';
 
 function stateWith(change: (state: ViewState) => void): ViewState {
@@ -124,7 +126,7 @@ describe('a selection of sfx', () => {
   it('keeps the picked sfx and the run that the analysis has, and drops the numbers past it', () => {
     const kept = (sfx: ViewState['sfx']) => {
       const state = stateWith(s => { s.sfx = sfx; });
-      dropStaleSelections(state, analyzeCart(designCart(), ALL_SPRITES), 'sprites');
+      dropStaleSelections(state, analyzeCart(designCart(), ALL_SPRITES), ALL_SPRITES);
       return state.sfx;
     };
     assert.deepStrictEqual(kept({ filter: 'all', selection: 9, picked: [3, 9, 40] }), { filter: 'all', selection: 9, picked: [3, 9, 40] });
@@ -212,45 +214,49 @@ describe('a rectangle of sprites or cells', () => {
 
 describe('selections the cart no longer has', () => {
   // designCart has three songs.
-  const after = (shared: SharedRegion, change: (state: ViewState) => void, cart: Cart = designCart()) => {
+  const after = (uses: PartUses, change: (state: ViewState) => void, cart: Cart = designCart()) => {
     const state = stateWith(change);
-    dropStaleSelections(state, analyzeCart(cart, usesFrom(shared)), shared);
+    dropStaleSelections(state, analyzeCart(cart, uses), uses);
     return state;
   };
 
   it('drops a song past the last song of the cart, and keeps the songs and patterns it has', () => {
-    const music = (selection: ViewState['music']['selection']) => after('sprites', s => { s.music.selection = selection; }).music.selection;
+    const music = (selection: ViewState['music']['selection']) => after(ALL_SPRITES, s => { s.music.selection = selection; }).music.selection;
     assert.deepStrictEqual([music({ kind: 'song', song: 2 }), music({ kind: 'song', song: 3 }), music({ kind: 'pattern', pattern: 63 })],
       [{ kind: 'song', song: 2 }, undefined, { kind: 'pattern', pattern: 63 }]);
     assert.deepStrictEqual([music({ kind: 'songs', songs: [0, 2] }), music({ kind: 'songs', songs: [1, 3] })], [{ kind: 'songs', songs: [0, 2] }, undefined]);
   });
 
   it('drops a map selection that reaches past the last row of the map, 31, or 63 while the shared region is the map', () => {
-    const map = (shared: SharedRegion, selection: Rect) => after(shared, s => { s.map.selection = selection; }).map.selection;
-    assert.deepStrictEqual([map('sprites', { x: 0, y: 30, w: 4, h: 2 }), map('sprites', one(127, 31))], [{ x: 0, y: 30, w: 4, h: 2 }, one(127, 31)]);
-    assert.deepStrictEqual([map('sprites', { x: 0, y: 31, w: 1, h: 2 }), map('sprites', one(0, 32))], [undefined, undefined]);
-    assert.deepStrictEqual([map('map', { x: 0, y: 31, w: 1, h: 2 }), map('map', one(0, 63))], [{ x: 0, y: 31, w: 1, h: 2 }, one(0, 63)]);
+    const map = (uses: PartUses, selection: Rect) => after(uses, s => { s.map.selection = selection; }).map.selection;
+    assert.deepStrictEqual([map(ALL_SPRITES, { x: 0, y: 30, w: 4, h: 2 }), map(ALL_SPRITES, one(127, 31))], [{ x: 0, y: 30, w: 4, h: 2 }, one(127, 31)]);
+    assert.deepStrictEqual([map(ALL_SPRITES, { x: 0, y: 31, w: 1, h: 2 }), map(ALL_SPRITES, one(0, 32))], [undefined, undefined]);
+    assert.deepStrictEqual([map(ALL_MAP, { x: 0, y: 31, w: 1, h: 2 }), map(ALL_MAP, one(0, 63))], [{ x: 0, y: 31, w: 1, h: 2 }, one(0, 63)]);
   });
 
-  it('drops a sprite selection and a highlight that reach rows 8–15 of the sheet while the shared region is the map', () => {
-    const sprites = (shared: SharedRegion, selection: Rect) => after(shared, s => { s.sprites.selection = selection; }).sprites.selection;
-    const highlight = (shared: SharedRegion, block: Rect) => after(shared, s => { s.map.highlight = block; }).map.highlight;
-    assert.deepStrictEqual([sprites('map', { x: 0, y: 6, w: 2, h: 2 }), sprites('map', { x: 0, y: 7, w: 1, h: 2 }), sprites('map', one(3, 8))],
+  // Under SPLIT rows 8–11 of the sheet are map, rows 12–14 sprites and row 15 other data.
+  it('drops a sprite selection and a highlight that hold a row whose part is not sprites', () => {
+    const sprites = (uses: PartUses, selection: Rect) => after(uses, s => { s.sprites.selection = selection; }).sprites.selection;
+    const highlight = (uses: PartUses, block: Rect) => after(uses, s => { s.map.highlight = block; }).map.highlight;
+    assert.deepStrictEqual([sprites(SPLIT, one(5, 9)), sprites(SPLIT, { x: 0, y: 7, w: 2, h: 3 }), sprites(SPLIT, { x: 3, y: 12, w: 2, h: 3 })],
+      [undefined, undefined, { x: 3, y: 12, w: 2, h: 3 }]);
+    assert.deepStrictEqual([highlight(SPLIT, one(6, 9)), highlight(SPLIT, one(8, 12))], [null, one(8, 12)]);
+    assert.deepStrictEqual([sprites(ALL_MAP, { x: 0, y: 6, w: 2, h: 2 }), sprites(ALL_MAP, { x: 0, y: 7, w: 1, h: 2 }), sprites(ALL_MAP, one(3, 8))],
       [{ x: 0, y: 6, w: 2, h: 2 }, undefined, undefined]);
-    assert.deepStrictEqual([sprites('sprites', one(3, 8)), sprites('sprites', { x: 0, y: 7, w: 1, h: 2 })], [one(3, 8), { x: 0, y: 7, w: 1, h: 2 }]);
-    assert.deepStrictEqual([highlight('map', one(15, 7)), highlight('map', one(0, 8)), highlight('map', { x: 0, y: 7, w: 2, h: 2 })], [one(15, 7), null, null]);
-    assert.deepStrictEqual([highlight('sprites', one(8, 12)), highlight('sprites', { x: 0, y: 7, w: 2, h: 2 })], [one(8, 12), { x: 0, y: 7, w: 2, h: 2 }]);
+    assert.deepStrictEqual([sprites(ALL_SPRITES, one(3, 8)), sprites(ALL_SPRITES, { x: 0, y: 7, w: 1, h: 2 })], [one(3, 8), { x: 0, y: 7, w: 1, h: 2 }]);
+    assert.deepStrictEqual([highlight(ALL_MAP, one(15, 7)), highlight(ALL_MAP, one(0, 8)), highlight(ALL_MAP, { x: 0, y: 7, w: 2, h: 2 })], [one(15, 7), null, null]);
+    assert.deepStrictEqual([highlight(ALL_SPRITES, one(8, 12)), highlight(ALL_SPRITES, { x: 0, y: 7, w: 2, h: 2 })], [one(8, 12), { x: 0, y: 7, w: 2, h: 2 }]);
   });
 
   it('keeps the song and the map selection while their section cannot be read, since there is nothing to check them against', () => {
     const unreadable: Unreadable[] = [{ section: 'map', line: 40, reason: 'length' }, { section: 'music', line: 50, reason: 'character' }];
-    const state = after('sprites', s => { s.music.selection = { kind: 'song', song: 7 }; s.map.selection = one(0, 40); }, { ...designCart(), unreadable });
+    const state = after(ALL_SPRITES, s => { s.music.selection = { kind: 'song', song: 7 }; s.map.selection = one(0, 40); }, { ...designCart(), unreadable });
     assert.deepStrictEqual([state.music.selection, state.map.selection], [{ kind: 'song', song: 7 }, one(0, 40)]);
   });
 });
 
 describe('a selection of sprites or cells, moved and grown by the arrows', () => {
-  const sheet = { columns: 16, rows: 16 }, mapShared = { columns: 16, rows: 8 };
+  const sheet = { columns: 16, top: 0, bottom: 16 }, upper = { columns: 16, top: 0, bottom: 8 }, lower = { columns: 16, top: 12, bottom: 15 };
   const corners = (ax: number, ay: number, ex: number, ey: number) => ({ anchor: { x: ax, y: ay }, end: { x: ex, y: ey } });
 
   it('spans the anchor and the end in either order, and takes the top left of a rectangle as its anchor', () => {
@@ -261,8 +267,9 @@ describe('a selection of sprites or cells, moved and grown by the arrows', () =>
   });
 
   it('keeps a cell inside its bound', () => {
-    assert.deepStrictEqual([clampCell({ x: -1, y: 20 }, mapShared), clampCell({ x: 16, y: -2 }, sheet), clampCell({ x: 4, y: 5 }, sheet)],
+    assert.deepStrictEqual([clampCell({ x: -1, y: 20 }, upper), clampCell({ x: 16, y: -2 }, sheet), clampCell({ x: 4, y: 5 }, sheet)],
       [{ x: 0, y: 7 }, { x: 15, y: 0 }, { x: 4, y: 5 }]);
+    assert.deepStrictEqual([clampCell({ x: 6, y: 9 }, lower), clampCell({ x: 6, y: 15 }, lower)], [{ x: 6, y: 12 }, { x: 6, y: 14 }]);
   });
 
   it('moves a selection at its size as far as the bound lets it, with the anchor at the same corner', () => {
@@ -270,8 +277,9 @@ describe('a selection of sprites or cells, moved and grown by the arrows', () =>
     assert.deepStrictEqual(moveSelection(corners(5, 5, 3, 4), { x: -1, y: 0 }, sheet), corners(4, 5, 2, 4));
     assert.deepStrictEqual(moveSelection(corners(14, 0, 15, 1), { x: 1, y: 0 }, sheet), corners(14, 0, 15, 1));
     assert.deepStrictEqual(moveSelection(corners(0, 0, 1, 1), { x: 0, y: -1 }, sheet), corners(0, 0, 1, 1));
-    assert.deepStrictEqual(moveSelection(corners(2, 7, 3, 7), { x: 0, y: 1 }, mapShared), corners(2, 7, 3, 7));
+    assert.deepStrictEqual(moveSelection(corners(2, 7, 3, 7), { x: 0, y: 1 }, upper), corners(2, 7, 3, 7));
     assert.deepStrictEqual(moveSelection(corners(2, 7, 3, 7), { x: 0, y: 1 }, sheet), corners(2, 8, 3, 8));
+    assert.deepStrictEqual(moveSelection(corners(3, 12, 4, 14), { x: 0, y: -1 }, lower), corners(3, 12, 4, 14));
   });
 
   it('grows or shrinks a selection from its anchor, inside the bound', () => {
@@ -279,8 +287,10 @@ describe('a selection of sprites or cells, moved and grown by the arrows', () =>
     assert.deepStrictEqual(growSelection(corners(5, 5, 6, 5), { x: -1, y: 0 }, sheet), corners(5, 5, 5, 5));
     assert.deepStrictEqual(growSelection(corners(5, 5, 5, 5), { x: -1, y: 0 }, sheet), corners(5, 5, 4, 5));
     assert.deepStrictEqual(cornersRect(corners(5, 5, 4, 5)), { x: 4, y: 5, w: 2, h: 1 });
-    assert.deepStrictEqual(growSelection(corners(0, 6, 0, 7), { x: 0, y: 1 }, mapShared), corners(0, 6, 0, 7));
+    assert.deepStrictEqual(growSelection(corners(0, 6, 0, 7), { x: 0, y: 1 }, upper), corners(0, 6, 0, 7));
     assert.deepStrictEqual(growSelection(corners(15, 0, 15, 0), { x: 1, y: 0 }, sheet), corners(15, 0, 15, 0));
+    assert.deepStrictEqual(growSelection(corners(3, 12, 3, 13), { x: 0, y: 1 }, lower), corners(3, 12, 3, 14));
+    assert.deepStrictEqual(growSelection(corners(3, 12, 3, 14), { x: 0, y: 1 }, lower), corners(3, 12, 3, 14));
   });
 
   it('keeps the corners of the last selection while it is still the selection, and else anchors the selection at its top left', () => {
@@ -290,31 +300,46 @@ describe('a selection of sprites or cells, moved and grown by the arrows', () =>
     assert.deepStrictEqual(selectionCorners(undefined, { x: 3, y: 4, w: 2, h: 3 }), corners(3, 4, 4, 6));
   });
 
-  it('bounds a selection of sprites to rows 0–7 while the shared region is the map', () => {
-    assert.deepStrictEqual([spriteBound('sprites'), spriteBound('map')], [sheet, mapShared]);
+  // Under SPLIT rows 8–11 of the sheet are map, rows 12–14 sprites and row 15 other data.
+  it('gives the run of rows that a selection of sprites lives in', () => {
+    assert.deepStrictEqual([spriteRun(SPLIT, 3), spriteRun(SPLIT, 13)], [upper, lower]);
+    assert.deepStrictEqual([spriteRun(SPLIT, 9), spriteRun(SPLIT, 15), spriteRun(SPLIT)], [upper, upper, upper]);
+    for (let row = 0; row < 16; row++) assert.deepStrictEqual([spriteRun(ALL_SPRITES, row), spriteRun(ALL_MAP, row)], [sheet, upper], `row ${row}`);
+    assert.deepStrictEqual([spriteRun(ALL_SPRITES), spriteRun(ALL_MAP)], [sheet, upper]);
+  });
+
+  // Sprite 96 is column 0 of row 6, and sprite 200 column 8 of row 12. A block whose first rows are dimmed keeps the rows
+  // in the run of its first row that has one, and a block of dimmed rows alone selects nothing.
+  it('a selection that a result gives stays in the run of its first row', () => {
+    assert.deepStrictEqual([blockInRun({ x: 0, y: 6, w: 1, h: 3 }, SPLIT), blockInRun({ x: 8, y: 12, w: 1, h: 3 }, SPLIT)],
+      [{ x: 0, y: 6, w: 1, h: 2 }, { x: 8, y: 12, w: 1, h: 3 }]);
+    assert.deepStrictEqual([blockInRun({ x: 8, y: 10, w: 2, h: 3 }, SPLIT), blockInRun({ x: 2, y: 8, w: 1, h: 2 }, SPLIT)], [{ x: 8, y: 12, w: 2, h: 1 }, undefined]);
+    assert.deepStrictEqual(blockInRun({ x: 0, y: 6, w: 1, h: 3 }, ALL_SPRITES), { x: 0, y: 6, w: 1, h: 3 });
   });
 });
 
 describe('the counts of the tabs', () => {
-  const counts = (cart: Cart, shared: SharedRegion) => tabCounts(cart.memory, analyzeCart(cart, usesFrom(shared)), shared);
+  const counts = (cart: Cart, uses: PartUses) => tabCounts(cart.memory, analyzeCart(cart, uses), uses);
 
   it('counts the sprites with a pixel or a flag, the sfx that are not empty and the songs', () => {
     // designCart draws sprites 3, 18, 32, 33, 48 and 49; sprite 5 gets a flag and no pixel.
     const cart = designCart();
     cart.memory[FLAGS + 5] = 0x10;
-    assert.deepStrictEqual(counts(cart, 'sprites'), { sprites: 7, sfx: 9, music: 3 });
+    assert.deepStrictEqual(counts(cart, ALL_SPRITES), { sprites: 7, sfx: 9, music: 3 });
   });
 
-  it('leaves out sprites 128–255 while the shared region is the map, since they are map data there', () => {
+  // Under SPLIT sprite 130 lies in a part used as map and sprite 250 in one used for other data.
+  it('counts only the places for sprites', () => {
+    assert.equal(counts({ ...designCart(), memory: others(5, 130, 200, 250) }, SPLIT).sprites, 2);
     const cart = designCart();
     cart.memory[SHARED + 8] = 0x70;
     cart.memory[FLAGS + 200] = 1;
-    assert.deepStrictEqual([counts(cart, 'sprites').sprites, counts(cart, 'map').sprites], [8, 6]);
+    assert.deepStrictEqual([counts(cart, ALL_SPRITES).sprites, counts(cart, ALL_MAP).sprites], [8, 6]);
   });
 
   it('gives no count for a section that cannot be read', () => {
     const unreadable = (section: DataSection): Cart => ({ ...designCart(), unreadable: [{ section, line: 3, reason: 'length' }] });
-    assert.deepStrictEqual(counts(unreadable('gff'), 'sprites'), { sprites: undefined, sfx: 9, music: 3 });
-    assert.deepStrictEqual(counts(unreadable('sfx'), 'sprites'), { sprites: 6, sfx: undefined, music: undefined });
+    assert.deepStrictEqual(counts(unreadable('gff'), ALL_SPRITES), { sprites: undefined, sfx: 9, music: 3 });
+    assert.deepStrictEqual(counts(unreadable('sfx'), ALL_SPRITES), { sprites: 6, sfx: undefined, music: undefined });
   });
 });

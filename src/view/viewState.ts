@@ -1,9 +1,10 @@
-import type { SharedRegion } from '../cart/cart';
+import type { PartUses } from '../cart/parts';
 import type { Song } from '../analysis/music';
 import type { CartAnalysis, SfxState } from '../analysis/usage';
 import type { InfoTarget } from './describe';
 import type { MusicSelection, Rect, RevealTarget, TabId } from './protocol';
-import { blankSprite, FIRST_SHARED_SPRITE, spriteFlags } from '../cart/memory';
+import { blankSprite, spriteFlags } from '../cart/memory';
+import { isSpritePlace, partsOfSheetRows } from '../cart/parts';
 import { songIndexOf } from '../analysis/music';
 import { fields, isIndex, musicSelection } from './protocol';
 import { MAP_LEVELS, MAX_ZOOM } from './zoom';
@@ -166,9 +167,14 @@ export function toggleSong(music: ViewState['music'], song: number, songs: reado
   music.selection = list.length === 0 ? undefined : list.length === 1 ? { kind: 'song', song: list[0] } : { kind: 'songs', songs: list };
 }
 
-// The shared sprites are map rows 32–63 when the shared region is the map.
-export function spriteSelectable(sprite: number, shared: SharedRegion): boolean {
-  return shared !== 'map' || sprite < FIRST_SHARED_SPRITE;
+// A sprite can be selected where it is a place for sprites (m5 Call 3).
+export function spriteSelectable(sprite: number, uses: PartUses): boolean {
+  return isSpritePlace(uses, sprite);
+}
+
+// Whether rows first to last of the sheet hold a row whose part is not sprites, which the Sprites tab dims (m5 Call 13).
+function holdsDimmedRow(uses: PartUses, first: number, last = first): boolean {
+  return partsOfSheetRows(first, last).some(part => uses[part] !== 'sprites');
 }
 
 // A sprite as its column and row on the sheet and as a block of one, whether a rectangle holds a cell, of sprites on the
@@ -187,8 +193,9 @@ export function highlightsOnly(highlight: Rect | null, sprite: number): boolean 
 // A column and a row: of sprites on the sheet, or of cells on the map.
 export type Cell = { x: number; y: number };
 
-// The columns and rows that a selection may cover.
-export type Bound = { columns: number; rows: number };
+// The columns, and the rows from top up to bottom, which is not included, that a selection may cover: on the sheet the
+// run of rows between two dimmed parts where the selection started (m5 Call 12).
+export type Bound = { columns: number; top: number; bottom: number };
 
 // anchor is where a drag or a selection started; end is the corner that a drag or Shift with an arrow moves.
 export interface Corners { anchor: Cell; end: Cell }
@@ -197,12 +204,29 @@ export const ARROW_STEPS: { readonly [key: string]: Cell | undefined } = {
   ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 }, ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 },
 };
 
-export function spriteBound(shared: SharedRegion): Bound {
-  return { columns: 16, rows: spriteSelectable(FIRST_SHARED_SPRITE, shared) ? 16 : FIRST_SHARED_SPRITE >> 4 };
+// The run of the sheet that holds row: its rows between two dimmed parts (m5 Call 12). With no row, or one in a dimmed
+// part, it is the first run from the top, which starts at row 0, as rows 0–7 hold no part of the shared memory.
+export function spriteRun(uses: PartUses, row?: number): Bound {
+  const open = (y: number) => y >= 0 && y < 16 && !holdsDimmedRow(uses, y);
+  let top = row !== undefined && open(row) ? row : 0, bottom = top + 1;
+  while (open(top - 1)) top--;
+  while (open(bottom)) bottom++;
+  return { columns: 16, top, bottom };
 }
 
-export function clampCell({ x, y }: Cell, { columns, rows }: Bound): Cell {
-  return { x: Math.max(0, Math.min(columns - 1, x)), y: Math.max(0, Math.min(rows - 1, y)) };
+// The rows of a block of sprites that a result selects, held to its run as every selection is (m5 Call 12): a paste can
+// place a block whose empty sprites lie in a dimmed part. They are the rows of the block in the run of its first row that
+// is not dimmed, and none where every row of the block is.
+export function blockInRun(rect: Rect, uses: PartUses): Rect | undefined {
+  let first = rect.y;
+  while (first < rect.y + rect.h && holdsDimmedRow(uses, first)) first++;
+  if (first === rect.y + rect.h) return undefined;
+  const { bottom } = spriteRun(uses, first);
+  return { ...rect, y: first, h: Math.min(rect.y + rect.h, bottom) - first };
+}
+
+export function clampCell({ x, y }: Cell, { columns, top, bottom }: Bound): Cell {
+  return { x: Math.max(0, Math.min(columns - 1, x)), y: Math.max(top, Math.min(bottom - 1, y)) };
 }
 
 export function cornersRect({ anchor, end }: Corners): Rect {
@@ -225,7 +249,7 @@ export function selectionCorners(last: Corners | undefined, selection: Rect): Co
 export function moveSelection({ anchor, end }: Corners, step: Cell, bound: Bound): Corners {
   const { x, y, w, h } = cornersRect({ anchor, end });
   const dx = Math.max(0, Math.min(bound.columns - w, x + step.x)) - x;
-  const dy = Math.max(0, Math.min(bound.rows - h, y + step.y)) - y;
+  const dy = Math.max(bound.top, Math.min(bound.bottom - h, y + step.y)) - y;
   return { anchor: { x: anchor.x + dx, y: anchor.y + dy }, end: { x: end.x + dx, y: end.y + dy } };
 }
 
@@ -257,11 +281,12 @@ export function openTarget(state: ViewState, target: InfoTarget | RevealTarget):
   }
 }
 
-// A new use of the shared memory, a shorter map or fewer songs can leave a saved selection on something the cart no
-// longer shows, and describe would read past the end of the analysis. The sfx are checked by the same rule: of a
-// selection of several, those the analysis has stay selected. A section that cannot be read has no analysis to check its
-// selections against, and keeps them.
-export function dropStaleSelections(state: ViewState, { graphics, sound }: CartAnalysis, shared: SharedRegion): void {
+// New uses of the parts of the shared memory, a shorter map or fewer songs can leave a saved selection on something the
+// cart no longer shows, and describe would read past the end of the analysis. The sfx are checked by the same rule: of
+// a selection of several, those the analysis has stay selected. A selection of sprites, and the map's highlight, which
+// is a block of the sheet, go where they hold a row whose part is not sprites (m5 Call 12). A section that cannot be
+// read has no analysis to check its selections against, and keeps them.
+export function dropStaleSelections(state: ViewState, { graphics, sound }: CartAnalysis, uses: PartUses): void {
   const { sprites, map, sfx, music } = state;
   const selected = selectedSfx(sfx);
   if (sound && selected.some(n => n >= sound.sfx.length)) {
@@ -272,18 +297,19 @@ export function dropStaleSelections(state: ViewState, { graphics, sound }: CartA
   if (music.selection?.kind === 'song' && sound && music.selection.song >= sound.songs.length) music.selection = undefined;
   if (music.selection?.kind === 'songs' && sound && music.selection.songs.some(song => song >= sound.songs.length)) music.selection = undefined;
   if (map.selection && graphics && map.selection.y + map.selection.h > graphics.mapRows) map.selection = undefined;
-  if (shared !== 'map') return;
-  if (sprites.selection && sprites.selection.y + sprites.selection.h > FIRST_SHARED_SPRITE >> 4) sprites.selection = undefined;
-  if (map.highlight && map.highlight.y + map.highlight.h > FIRST_SHARED_SPRITE >> 4) map.highlight = null;
+  const dimmed = ({ y, h }: Rect) => holdsDimmedRow(uses, y, y + h - 1);
+  if (sprites.selection && dimmed(sprites.selection)) sprites.selection = undefined;
+  if (map.highlight && dimmed(map.highlight)) map.highlight = null;
 }
 
 export interface TabCounts { sprites?: number; sfx?: number; music?: number }
 
-// A section that cannot be read has no count.
-export function tabCounts(memory: Uint8Array, { graphics, sound }: CartAnalysis, shared: SharedRegion): TabCounts {
+// The Sprites tab counts the places for sprites with a pixel or a flag (m5 Call 3). A section that cannot be read has
+// no count.
+export function tabCounts(memory: Uint8Array, { graphics, sound }: CartAnalysis, uses: PartUses): TabCounts {
   let sprites = 0;
   for (let sprite = 0; sprite < 256; sprite++) {
-    if (spriteSelectable(sprite, shared) && (spriteFlags(memory, sprite) !== 0 || !blankSprite(memory, sprite))) sprites++;
+    if (spriteSelectable(sprite, uses) && (spriteFlags(memory, sprite) !== 0 || !blankSprite(memory, sprite))) sprites++;
   }
   return {
     sprites: graphics ? sprites : undefined,

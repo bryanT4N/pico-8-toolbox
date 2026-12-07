@@ -384,7 +384,7 @@ export class MapTab {
   // A selection reaches only as far as the map.
   private extend(): void {
     if (!this.input || !this.corners || !this.pointer) return;
-    const end = clampCell(this.cellAt(this.pointer.x, this.pointer.y), { columns: 128, rows: this.input.rows });
+    const end = clampCell(this.cellAt(this.pointer.x, this.pointer.y), { columns: 128, top: 0, bottom: this.input.rows });
     if (end.x !== this.corners.end.x || end.y !== this.corners.end.y) this.select({ anchor: this.corners.anchor, end });
   }
 
@@ -458,7 +458,7 @@ export class MapTab {
     if (event.target !== this.content && event.target !== this.viewport) return;
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     event.preventDefault();
-    const bound = { columns: 128, rows: input.rows }, selection = input.state.selection, size = 8 * this.scale;
+    const bound = { columns: 128, top: 0, bottom: input.rows }, selection = input.state.selection, size = 8 * this.scale;
     const corners = selection ? selectionCorners(this.corners, selection) : undefined;
     const first = clampCell({ x: Math.ceil(this.viewport.scrollLeft / size), y: Math.ceil(this.viewport.scrollTop / size) }, bound);
     const next = !corners ? rectCorners({ ...first, w: 1, h: 1 })
