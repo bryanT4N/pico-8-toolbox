@@ -102,9 +102,12 @@ export function webviewStrings(): WebviewStrings {
     loopStartFact: vscode.l10n.t('loop start'),
     loopEndFact: vscode.l10n.t('loop end'),
     stopFact: vscode.l10n.t('stop'),
-    sharedMenuTitle: vscode.l10n.t('Sprites 128–255 and map rows 32–63 share the same memory. Select how this cart uses it.'),
+    // The options of the shared memory: their title, which names the sprites and the map rows of the parts that they act
+    // on, and the three uses, which the menu's item names as well (m5 design 3.3).
+    sharedMenuTitle: vscode.l10n.t('Sprites {0} and map rows {1} share the same memory. Select how this cart uses it.'),
     sharedSpritesItem: vscode.l10n.t('Sprites'),
     sharedMapItem: vscode.l10n.t('Map'),
+    sharedOtherItem: vscode.l10n.t('Other Data'),
     labelTitle: vscode.l10n.t('Label {0} × {1}'),
     cartImageTitle: vscode.l10n.t('Cart image {0} × {1}'),
     noLabel: vscode.l10n.t('No label'),
@@ -141,9 +144,11 @@ export function webviewStrings(): WebviewStrings {
     playEmptySfxMany: vscode.l10n.t('Nothing to play: the selected SFX are empty'),
     playAllOff: vscode.l10n.t('Nothing to play: all four channels of pattern {0} are off'),
     // The menu of the Sprites and Map tabs: the shared-memory setting below its separator, which opens the options of the
-    // shared memory, the switch of the Sprites tab, and what Paste names when the clipboard holds sprites or map cells.
+    // shared memory and names the use of the parts that they act on, or Set by Row where their uses differ, the switch of
+    // the Sprites tab, and what Paste names when the clipboard holds sprites or map cells.
     selectAll: vscode.l10n.t('Select All'),
     sharedMemoryItem: vscode.l10n.t('Shared Memory: {0}'),
+    sharedByRow: vscode.l10n.t('Set by Row'),
     updateMap: vscode.l10n.t('Update the Map When Sprites Move'),
     spritesCount: vscode.l10n.t('{0} sprites'),
     mapCellsClip: vscode.l10n.t('{0} × {1} map cells'),

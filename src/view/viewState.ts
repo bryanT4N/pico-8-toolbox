@@ -4,7 +4,7 @@ import type { CartAnalysis, SfxState } from '../analysis/usage';
 import type { InfoTarget } from './describe';
 import type { MusicSelection, Rect, RevealTarget, TabId } from './protocol';
 import { blankSprite, spriteFlags } from '../cart/memory';
-import { isMapRow, isSpritePlace, MAP_ROWS, partsOfMapRows, partsOfSheetRows } from '../cart/parts';
+import { isMapRow, isSpritePlace, MAP_ROWS, PART_COUNT, partRun, partsOfMapRows, partsOfSheetRows } from '../cart/parts';
 import { songIndexOf } from '../analysis/music';
 import { fields, isIndex, musicSelection } from './protocol';
 import { MAP_LEVELS, MAX_ZOOM } from './zoom';
@@ -236,6 +236,16 @@ export function blockInRun(rect: Rect, uses: PartUses): Rect | undefined {
   if (first === rect.y + rect.h) return undefined;
   const { bottom } = spriteRun(uses, first);
   return { ...rect, y: first, h: Math.min(rect.y + rect.h, bottom) - first };
+}
+
+// The parts that the options of the shared memory act on (m5 Call 11, design 3.3): under a right-click on a dimmed row,
+// clicked, the run of adjacent parts with its use; else the whole parts that the selection of the tab touches; else, with
+// nothing selected or a selection outside the shared memory, all eight.
+export function settingScope(tab: 'sprites' | 'map', selection: Rect | undefined, clicked: number | undefined, uses: PartUses): number[] {
+  const parts = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, i) => first + i);
+  if (clicked !== undefined) return parts(...partRun(uses, clicked));
+  const touched = selection === undefined ? [] : (tab === 'sprites' ? partsOfSheetRows : partsOfMapRows)(selection.y, selection.y + selection.h - 1);
+  return touched.length > 0 ? touched : parts(0, PART_COUNT - 1);
 }
 
 export function clampCell({ x, y }: Cell, { columns, top, bottom }: Bound): Cell {

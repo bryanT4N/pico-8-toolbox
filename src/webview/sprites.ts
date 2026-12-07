@@ -3,6 +3,7 @@ import type { Rect, WebviewStrings } from '../view/protocol';
 import type { Cell, Corners, ViewState, ZoomSetting } from '../view/viewState';
 import { spriteMoveAllowed } from '../art/moves';
 import { FIRST_SHARED_SPRITE, spriteFlags, spritePixel } from '../cart/memory';
+import { partOfSprite } from '../cart/parts';
 import {
   ARROW_STEPS, clampCell, cornersRect, growSelection, moveSelection, rectCorners, rectHolds, selectionCorners, spriteRun, spriteSelectable,
 } from '../view/viewState';
@@ -25,15 +26,16 @@ export interface SpriteTabInput {
 }
 
 // scroll is in pixels of the sheet. menu opens the menu of the tab at a point of the window, after a right-click has
-// selected the sprite under it where the selection did not hold it. move asks to move the block rect so that its top
-// left lands on sprite to, in the cart at version.
+// selected the sprite under it where the selection did not hold it; part is the part of the shared memory under a
+// right-click on a dimmed row. move asks to move the block rect so that its top left lands on sprite to, in the cart at
+// version.
 export interface SpriteTabEvents {
   zoom(zoom: ZoomSetting): void;
   grid(grid: boolean): void;
   flag(flag: number | null): void;
   select(selection: Rect): void;
   scroll(scroll: { x: number; y: number }): void;
-  menu(at: { x: number; y: number }): void;
+  menu(at: { x: number; y: number }, part?: number): void;
   move(rect: Rect, to: number, version: number): void;
 }
 
@@ -383,14 +385,16 @@ export class SpriteTab {
     if (this.input) this.draw(this.input);
   }
 
-  // A right-click outside the selection selects the sprite under it first; then the menu opens at the pointer.
+  // A right-click outside the selection selects the sprite under it first; then the menu opens at the pointer. On a
+  // dimmed row it selects nothing, and the menu is that of the row's part (m5 Call 13).
   private rightClick(event: MouseEvent): void {
     event.preventDefault();
     if (!this.input || this.dragging || this.move) return;
     const cell = this.cellAt(event.clientX, event.clientY), selection = this.input.state.selection;
-    const inside = cell.x >= 0 && cell.x < 16 && cell.y >= 0 && cell.y < 16;
-    if (inside && spriteSelectable(cell.y * 16 + cell.x, this.input.parts) && !(selection && rectHolds(selection, cell))) this.select({ anchor: cell, end: cell });
-    this.events.menu({ x: event.clientX, y: event.clientY });
+    const inside = cell.x >= 0 && cell.x < 16 && cell.y >= 0 && cell.y < 16, sprite = cell.y * 16 + cell.x;
+    const dimmed = inside && !spriteSelectable(sprite, this.input.parts);
+    if (inside && !dimmed && !(selection && rectHolds(selection, cell))) this.select({ anchor: cell, end: cell });
+    this.events.menu({ x: event.clientX, y: event.clientY }, dimmed ? partOfSprite(sprite) : undefined);
   }
 
   // A block reaches only as far as the run of rows where the drag started (m5 Call 12).

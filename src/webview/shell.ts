@@ -1,4 +1,4 @@
-import type { SharedRegion } from '../cart/cart';
+import type { PartUse } from '../cart/parts';
 import type { SharedSettingShown, TabId, WebviewStrings } from '../view/protocol';
 import type { Info, InfoPart, InfoTarget } from '../view/describe';
 import type { TabCounts } from '../view/viewState';
@@ -6,12 +6,13 @@ import { format, partText } from '../view/describe';
 import { element, icon, overflows, px } from './dom';
 import { PopupMenu } from './menu';
 
-// play is a press of the Play button of the sound tabs, which plays or stops; a press of a grey Play is not passed on.
-// more opens the menu of the tab from its button, with back, which takes the focus when the menu closes: the content
-// after a click with the mouse, and the button after a press from the keyboard (Call 12).
+// shared is a pick of a use in the options of the shared memory. play is a press of the Play button of the sound tabs,
+// which plays or stops; a press of a grey Play is not passed on. more opens the menu of the tab from its button, with
+// back, which takes the focus when the menu closes: the content after a click with the mouse, and the button after a
+// press from the keyboard (Call 12).
 export interface ShellEvents {
   tab(tab: TabId): void;
-  shared(shared: SharedRegion): void;
+  shared(use: PartUse): void;
   play(): void;
   more(button: HTMLButtonElement, back: HTMLElement): void;
 }
@@ -90,13 +91,13 @@ export function noticePanel(notice: NoticeView): HTMLElement {
 }
 
 // The options of the shared memory, which the item below the separator of the menu of Sprites and Map opens above More;
-// the button of the menu stays hidden (m4 design 7.1). Each option is the name of a use, with no description under it
-// (m5 design 3.3).
-function sharedOptions(strings: WebviewStrings, content: HTMLElement, pick: (shared: SharedRegion) => void) {
-  const choices: [SharedRegion, string][] = [['sprites', strings.sharedSpritesItem], ['map', strings.sharedMapItem]];
+// the button of the menu stays hidden (m4 design 7.1). Each option is the name of a use, with no description under it,
+// below the title that names the parts that they act on (m5 design 3.3).
+function sharedOptions(strings: WebviewStrings, content: HTMLElement, pick: (use: PartUse) => void) {
+  const choices: [PartUse, string][] = [['sprites', strings.sharedSpritesItem], ['map', strings.sharedMapItem], ['other', strings.sharedOtherItem]];
   const button = element('button');
   button.hidden = true;
-  const title = element('div', 'mtitle', strings.sharedMenuTitle);
+  const title = element('div', 'mtitle');
   title.id = 'shared-menu-title';
   const items = choices.map(([, name]) => {
     const item = element('button', 'mitem', element('span', 'ck', icon('check', 14)), element('span', '', name));
@@ -104,14 +105,18 @@ function sharedOptions(strings: WebviewStrings, content: HTMLElement, pick: (sha
     return item;
   });
 
-  const show = (value: SharedSettingShown) => {
-    choices.forEach(([region], index) => items[index].setAttribute('aria-checked', String(region === value.setting)));
+  const check = (use: PartUse | undefined) => {
+    choices.forEach(([each], index) => items[index].setAttribute('aria-checked', String(each === use)));
   };
-  // A pick shows the new setting at once, before the host shows the cart under it.
+  const show = (value: SharedSettingShown) => {
+    title.textContent = value.title;
+    check(value.use);
+  };
+  // A pick checks the use at once, before the host shows the cart under it (m5 Call 10).
   const options = new PopupMenu('status', button, content, index => {
-    const [region] = choices[index];
-    show({ setting: region });
-    pick(region);
+    const [use] = choices[index];
+    check(use);
+    pick(use);
   });
   options.menu.setAttribute('aria-labelledby', title.id);
   options.setItems(items, title);

@@ -8,7 +8,8 @@ import type { InfoTarget } from '../src/view/describe';
 import type { Rect, RevealTarget } from '../src/view/protocol';
 import {
   blockInRun, clampCell, clickSfx, cornersRect, defaultViewState, dropStaleSelections, growSelection, mapRun, moveSelection, openTarget,
-  parseViewState, rectCorners, rectHolds, selectedSfx, selectedSongs, selectionCorners, selectSfx, spriteRun, tabCounts, toggleSong, ViewState,
+  parseViewState, rectCorners, rectHolds, selectedSfx, selectedSongs, selectionCorners, selectSfx, settingScope, spriteRun, tabCounts, toggleSong,
+  ViewState,
 } from '../src/view/viewState';
 import { others, SPLIT } from './artHelpers';
 import { designCart } from './helpers';
@@ -329,6 +330,25 @@ describe('a selection of sprites or cells, moved and grown by the arrows', () =>
       [{ x: 0, y: 6, w: 1, h: 2 }, { x: 8, y: 12, w: 1, h: 3 }]);
     assert.deepStrictEqual([blockInRun({ x: 8, y: 10, w: 2, h: 3 }, SPLIT), blockInRun({ x: 2, y: 8, w: 1, h: 2 }, SPLIT)], [{ x: 8, y: 12, w: 2, h: 1 }, undefined]);
     assert.deepStrictEqual(blockInRun({ x: 0, y: 6, w: 1, h: 3 }, ALL_SPRITES), { x: 0, y: 6, w: 1, h: 3 });
+  });
+});
+
+describe('the scope of the options of the shared memory', () => {
+  const all = [0, 1, 2, 3, 4, 5, 6, 7];
+
+  // A drag from sprite 130 to sprite 150 selects columns 2–6 of rows 8–9 of the sheet. Part k is row 8 + k of the sheet
+  // and map rows 32 + 4k to 35 + 4k. Under SPLIT parts 0–3 are map, 4–6 sprites and 7 other data. A part clicked wins
+  // over a selection, which a right-click on a dimmed row clears.
+  it('gives the parts that the options of the shared memory act on', () => {
+    const sprites = (selection?: Rect) => settingScope('sprites', selection, undefined, ALL_SPRITES);
+    const map = (selection?: Rect) => settingScope('map', selection, undefined, ALL_MAP);
+    assert.deepStrictEqual([sprites({ x: 2, y: 8, w: 5, h: 2 }), sprites({ x: 0, y: 6, w: 3, h: 4 })], [[0, 1], [0, 1]]);
+    assert.deepStrictEqual([map({ x: 10, y: 49, w: 6, h: 14 }), map({ x: 0, y: 30, w: 128, h: 4 })], [[4, 5, 6, 7], [0]]);
+    assert.deepStrictEqual([sprites({ x: 0, y: 0, w: 16, h: 8 }), sprites(), map({ x: 0, y: 0, w: 128, h: 32 }), map()], [all, all, all, all]);
+    const selections = [['sprites', { x: 0, y: 12, w: 2, h: 3 }], ['sprites', undefined], ['map', { x: 5, y: 30, w: 1, h: 1 }], ['map', undefined]] as const;
+    for (const [tab, selection] of selections) {
+      assert.deepStrictEqual([1, 5, 7].map(clicked => settingScope(tab, selection, clicked, SPLIT)), [[0, 1, 2, 3], [4, 5, 6], [7]], `${tab} ${JSON.stringify(selection)}`);
+    }
   });
 });
 

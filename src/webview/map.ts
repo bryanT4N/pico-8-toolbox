@@ -2,7 +2,7 @@ import type { PartUses } from '../cart/parts';
 import type { Rect, WebviewStrings } from '../view/protocol';
 import type { Cell, Corners, ViewState } from '../view/viewState';
 import { mapTile } from '../cart/memory';
-import { isMapRow, MAP_ROWS, mapRowRuns, mapRowRunsOf, PART_COUNT } from '../cart/parts';
+import { isMapRow, MAP_ROWS, mapRowRuns, mapRowRunsOf, PART_COUNT, partOfMapRow } from '../cart/parts';
 import { format } from '../view/describe';
 import {
   ARROW_STEPS, clampCell, cornersRect, growSelection, mapRun, moveSelection, rectCorners, rectHolds, selectionCorners, spriteCell,
@@ -27,14 +27,15 @@ export interface MapTabInput {
 }
 
 // scroll is in cells. menu opens the menu of the tab at a point of the window, after a right-click has selected the cell
-// under it where the selection did not hold it.
+// under it where the selection did not hold it; part is the part of the shared memory under a right-click on a dimmed
+// row.
 export interface MapTabEvents {
   zoom(zoom: number): void;
   grid(grid: boolean): void;
   flag(flag: number | null): void;
   select(selection: Rect): void;
   scroll(scroll: { x: number; y: number }): void;
-  menu(at: { x: number; y: number }): void;
+  menu(at: { x: number; y: number }, part?: number): void;
 }
 
 // The sprites whose cells the highlight marks: those of its block but sprite 0, whose cells map() leaves empty.
@@ -385,13 +386,14 @@ export class MapTab {
   }
 
   // A right-click outside the selection on a row that is map selects the cell under it first; then the menu opens at the
-  // pointer.
+  // pointer. On a dimmed row it selects nothing, and the menu is that of the row's part (m5 Call 13).
   private rightClick(event: MouseEvent): void {
     event.preventDefault();
     if (!this.input || this.drag) return;
     const cell = this.cellAt(event.clientX, event.clientY), selection = this.input.state.selection;
-    if (this.onMap(cell) && isMapRow(this.input.parts, cell.y) && !(selection && rectHolds(selection, cell))) this.select({ anchor: cell, end: cell });
-    this.events.menu({ x: event.clientX, y: event.clientY });
+    const dimmed = this.onMap(cell) && !isMapRow(this.input.parts, cell.y);
+    if (this.onMap(cell) && !dimmed && !(selection && rectHolds(selection, cell))) this.select({ anchor: cell, end: cell });
+    this.events.menu({ x: event.clientX, y: event.clientY }, dimmed ? partOfMapRow(cell.y) : undefined);
   }
 
   private move(event: PointerEvent): void {

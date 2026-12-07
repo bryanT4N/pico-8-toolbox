@@ -1,17 +1,17 @@
 import type {
-  ArtTarget, Clip, EditTab, HostMessage, Notice, OperationResult, Playback, Rect, RevealTarget, SoundTarget, TabId, ViewData, ViewMessage, WebviewStrings,
+  ArtTarget, Clip, EditTab, HostMessage, Notice, OperationResult, Playback, Rect, RevealTarget, SharedSettingShown, SoundTarget, TabId, ViewData,
+  ViewMessage, WebviewStrings,
 } from '../view/protocol';
 import type { Info, InfoTarget } from '../view/describe';
-import type { SharedRegion } from '../cart/cart';
 import type { Playable } from '../sound/playable';
 import { mapTile } from '../cart/memory';
-import { PART_COUNT } from '../cart/parts';
+import { commonUse, mapRowRunsOf, PART_COUNT, spriteRunsOf } from '../cart/parts';
 import { songIndexOf } from '../analysis/music';
 import { playable, sameTarget } from '../sound/playable';
-import { describeCells, describeLabel, describeMusic, describeSfxSet, describeSprites, format, sfxTitle } from '../view/describe';
+import { describeCells, describeLabel, describeMusic, describeSfxSet, describeSprites, format, runText, sfxTitle } from '../view/describe';
 import {
   ARROW_STEPS, blockInRun, clickSfx, cornersRect, dropStaleSelections, highlightsOnly, mapRun, moveSelection, openTarget, parseViewState, rectCorners,
-  selectedSfx, selectSfx, spriteRect, spriteRun, TabCounts, tabCounts, toggleSong,
+  selectedSfx, selectSfx, settingScope, spriteRect, spriteRun, TabCounts, tabCounts, toggleSong,
 } from '../view/viewState';
 import { MAC, primaryKey } from './dom';
 import { fromBase64 } from './draw';
@@ -42,9 +42,7 @@ interface Ui {
 }
 
 // version is that of the cart's document that the data was read from, which every message that writes names but undo.
-// shared is the one use of the whole shared memory that the view derives from the parts where a show arrives, which the
-// menu's item and its options still name; neither tab reads it (m5 Call 16).
-interface Shown { data: ViewData; shared: SharedRegion; memory: Uint8Array; strings: WebviewStrings; counts: TabCounts; version: number }
+interface Shown { data: ViewData; memory: Uint8Array; strings: WebviewStrings; counts: TabCounts; version: number }
 
 const vscode = acquireVsCodeApi();
 // VS Code rebuilds the webview each time its tab is shown again, so the view state is saved with every change.
@@ -73,6 +71,9 @@ let undoable: number | null = null;
 let pending: { tab: EditTab; select: SoundTarget | ArtTarget | null; version: number } | undefined;
 // What takes the focus when the options of the shared memory, which the menu opens, close.
 let menuBack: HTMLElement | undefined;
+// The parts that the options of the shared memory act on, worked out when the menu of Sprites or Map opens and kept until
+// the options close, whatever the selection does meanwhile (m5 Call 11).
+let sharedScope: number[] = Array.from({ length: PART_COUNT }, (_, part) => part);
 // What this view starts or plays, which only the host tells: a view never sets it when it asks to play or stop, so the
 // button shows what the host has made of the last request (Call 10).
 let playback: Playback = { state: 'stopped' };
@@ -316,10 +317,34 @@ function soundActions(target: SoundTarget | undefined, strings: WebviewStrings, 
   return groups.map(group => group.filter(item => !png || !item.writes)).filter(group => group.length > 0);
 }
 
-// The words of the shared-memory setting in the menu of Sprites and Map: the name of the option of the cart's use.
+// The words of the shared-memory setting in the menu of Sprites and Map: the name of the use that the parts of the
+// options have in common, or Set by Row where their uses differ (m5 Call 11).
 function sharedWords(strings: WebviewStrings): string {
   if (!shown) return '';
-  return shown.shared === 'map' ? strings.sharedMapItem : strings.sharedSpritesItem;
+  switch (commonUse(shown.data.parts, sharedScope)) {
+    case 'sprites': return strings.sharedSpritesItem;
+    case 'map': return strings.sharedMapItem;
+    case 'other': return strings.sharedOtherItem;
+    case undefined: return strings.sharedByRow;
+  }
+}
+
+// What the options of the shared memory show: the use that their parts have in common, checked, and the title that
+// names the sprites and the map rows of those parts (m5 Call 11). They show the uses that the host sent last, so that a
+// show of other uses while they are open checks what the host stored (m5 Call 10).
+function sharedShown({ data, strings }: Shown): SharedSettingShown {
+  const runs = (found: [number, number][]) => found.map(runText).join(strings.listSeparator);
+  return {
+    use: commonUse(data.parts, sharedScope),
+    title: format(strings.sharedMenuTitle, runs(spriteRunsOf(sharedScope)), runs(mapRowRunsOf(sharedScope))),
+  };
+}
+
+// The item of the shared memory opens the options above More.
+function openShared(): void {
+  if (!ui || !shown) return;
+  ui.shell.showShared(sharedShown(shown));
+  ui.shell.openShared(menuBack ?? ui.shell.content);
 }
 
 // Select All takes the run of rows of the sheet or of the map that holds the selection, or the first from the top with
@@ -356,7 +381,7 @@ function artActions(tab: 'sprites' | 'map', strings: WebviewStrings, png: boolea
       menuItem(strings.clear, target !== undefined, () => { if (target) operate({ type: 'clearArt', target, version }); }, 'delete', true),
     ],
     [
-      menuItem(format(strings.sharedMemoryItem, sharedWords(strings)), true, () => ui?.shell.openShared(menuBack ?? ui.shell.content)),
+      menuItem(format(strings.sharedMemoryItem, sharedWords(strings)), true, openShared),
       ...(tab === 'sprites' && !png
         ? [{ ...menuItem(strings.updateMap, true, () => vscode.postMessage({ type: 'setMapFollows', on: !mapFollows })), checked: mapFollows }] : []),
     ],
@@ -413,8 +438,9 @@ function buttonsShown(): boolean {
 
 // at is the More button or the point of a right-click, and back takes the focus when the menu closes: the content, or
 // More where it was pressed from the keyboard (Call 12). A click on More closes the menu that it opened; the press gave
-// More the focus, which goes where the menu would have given it.
-function openMenu(at: HTMLButtonElement | { x: number; y: number }, back?: HTMLElement): void {
+// More the focus, which goes where the menu would have given it. On Sprites and Map the menu works out the parts that
+// the options of the shared memory act on: part, under a right-click on a dimmed row, else the selection (m5 Call 11).
+function openMenu(at: HTMLButtonElement | { x: number; y: number }, back?: HTMLElement, part?: number): void {
   if (!ui || !shown || !buttonsShown()) return;
   const focus = back ?? ui.shell.content;
   if (ui.menu.open && at instanceof HTMLElement) {
@@ -424,7 +450,15 @@ function openMenu(at: HTMLButtonElement | { x: number; y: number }, back?: HTMLE
   }
   menuBack = focus;
   const art = artTab(), png = shown.data.format === 'p8png';
+  if (art) sharedScope = settingScope(art, artTarget()?.rect, part, shown.data.parts);
   ui.menu.show(art ? artActions(art, shown.strings, png) : soundActions(soundTarget(), shown.strings, png), at, focus);
+}
+
+// A right-click on a dimmed row of Sprites or Map clears the selection of the tab, and the menu opens for the row's
+// part (m5 Call 13).
+function openArtMenu(at: { x: number; y: number }, part?: number): void {
+  if (part !== undefined) select(() => clearSelection(state.tab));
+  openMenu(at, undefined, part);
 }
 
 // A menu of the view that is open takes the keys: the menu of a tab, the options of the shared memory, or that of +N.
@@ -433,9 +467,9 @@ const menuOpen = () => document.querySelector('.menu:not([hidden])') !== null;
 function buildUi(strings: WebviewStrings): Ui {
   const shell = createShell(strings, {
     tab: tab => change(() => { state.tab = tab; }),
-    // The options name one use of the whole, so a pick sets it for all eight parts (m5 Call 16). It goes without
-    // closing a result, as the switch does (m5 Call 10).
-    shared: use => vscode.postMessage({ type: 'setParts', parts: Array.from({ length: PART_COUNT }, (_, part) => part), use }),
+    // A pick sets the use of the parts that the options act on, without closing a result, as the switch does (m5 Calls
+    // 10, 11).
+    shared: use => vscode.postMessage({ type: 'setParts', parts: [...sharedScope], use }),
     play: pressPlay,
     more: openMenu,
   });
@@ -451,7 +485,7 @@ function buildUi(strings: WebviewStrings): Ui {
       state.sprites.scroll = scroll;
       save();
     },
-    menu: openMenu,
+    menu: openArtMenu,
     move: (rect, to, version) => operate({ type: 'moveSprites', rect, to, version }),
   });
   const map = new MapTab(strings, shell.content, {
@@ -463,7 +497,7 @@ function buildUi(strings: WebviewStrings): Ui {
       state.map.scroll = scroll;
       save();
     },
-    menu: openMenu,
+    menu: openArtMenu,
   });
   // A drop names the version of the show that its drag started on, as a key names that of the show it was pressed on.
   const sfx = new SfxTab(strings, shell.content, {
@@ -582,7 +616,7 @@ function render(): void {
   // the tools keep their row, so that the content keeps its size.
   shell.tools.classList.toggle('idle', notice !== undefined || (state.tab === 'label' && shown.data.label.kind === 'none'));
   shell.showInfo(notice === undefined ? infoOf(shown) : undefined, infoEvents);
-  shell.showShared({ setting: shown.shared });
+  shell.showShared(sharedShown(shown));
   // Undo shows with a result that can be undone, grey once the host no longer offers to undo its operation.
   const shownResult = result?.tab === state.tab ? result : undefined;
   shell.showButtons(buttonsShown() ? {
@@ -788,11 +822,7 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
         ui.sfx.cancelDrag();
         ui.music.cancelDrag();
       }
-      // The host keeps a use for each part, but the menu's item still names one use of the whole, which the view derives
-      // here: map where every part is map, else sprites (m5 Call 16). Task 7 gives the menu the parts, which removes this
-      // use.
-      const shared: SharedRegion = data.parts.every(use => use === 'map') ? 'map' : 'sprites';
-      shown = { data, shared, memory, strings, counts: tabCounts(memory, data.analysis, data.parts), version: message.version };
+      shown = { data, memory, strings, counts: tabCounts(memory, data.analysis, data.parts), version: message.version };
       // An open menu names what it acts on and the version of the last show, which this one replaces.
       ui.menu.close();
       change(() => {

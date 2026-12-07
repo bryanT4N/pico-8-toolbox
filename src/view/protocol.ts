@@ -1,5 +1,4 @@
 import type { ArtTarget, Rect } from '../art/target';
-import type { SharedRegion } from '../cart/cart';
 import { PART_COUNT } from '../cart/parts';
 import type { PartUse } from '../cart/parts';
 import type { CartAnalysis } from '../analysis/usage';
@@ -112,8 +111,9 @@ export interface ViewData {
   analysis: CartAnalysis;
 }
 
-// What the shared-memory item of the menu and the options it opens show.
-export interface SharedSettingShown { setting: SharedRegion }
+// What the options of the shared memory show for the parts that they act on (m5 Call 11): the use that those parts have
+// in common, which is checked, or none where their uses differ, and the title that names them.
+export interface SharedSettingShown { use: PartUse | undefined; title: string }
 
 // A string with {0}, {1}, … gets its values in the webview.
 export type StringKey =
@@ -211,6 +211,7 @@ export type StringKey =
   | 'sharedMenuTitle'
   | 'sharedSpritesItem'
   | 'sharedMapItem'
+  | 'sharedOtherItem'
   | 'labelTitle'
   | 'cartImageTitle'
   | 'noLabel'
@@ -245,6 +246,7 @@ export type StringKey =
   | 'playAllOff'
   | 'selectAll'
   | 'sharedMemoryItem'
+  | 'sharedByRow'
   | 'updateMap'
   | 'spritesCount'
   | 'mapCellsClip'

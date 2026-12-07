@@ -30,10 +30,6 @@ export function cartFormat(name: string): Cart['format'] | undefined {
   return /\.p8$/i.test(name) ? 'p8' : undefined;
 }
 
-// One use of the whole shared memory, which the view derives from the uses of its parts while it still draws by one:
-// map where every part is map, else sprites (m5 Call 16).
-export type SharedRegion = 'sprites' | 'map';
-
 export const GRAPHICS_SECTIONS: readonly DataSection[] = ['gfx', 'gff', 'map'];
 export const SOUND_SECTIONS: readonly DataSection[] = ['sfx', 'music'];
 
