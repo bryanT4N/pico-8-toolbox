@@ -9,10 +9,10 @@ import { CartClipboard } from './view/cartClipboard';
 import { CartViewDeps, refreshOnSettings } from './view/cartView';
 import { MapFollowsStore } from './view/mapFollows';
 import { CartPanels } from './view/panels';
+import { PartUsesStore } from './view/partUses';
 import { CART_IMAGE_VIEW, CART_VIEW, CartImageEditorProvider, CartTextEditorProvider } from './view/providers';
 import { RecentCarts } from './view/recent';
 import { ReloadNotice } from './view/reloadNotice';
-import { SharedRegionStore } from './view/sharedRegion';
 
 // The one player of the window (Call 15). It is not among the subscriptions: VS Code disposes those without waiting,
 // and PICO-8's folder can go only after PICO-8 has exited, so deactivate ends it (Call 16).
@@ -20,7 +20,7 @@ let player: Player | undefined;
 
 export function activate(context: vscode.ExtensionContext): void {
   const panels = new CartPanels();
-  const shared = new SharedRegionStore(context.workspaceState);
+  const shared = new PartUsesStore(context.workspaceState);
   const mapFollows = new MapFollowsStore(context.workspaceState);
   const recent = new RecentCarts();
   const actions = new Pico8Actions();

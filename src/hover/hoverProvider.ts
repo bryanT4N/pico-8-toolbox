@@ -5,8 +5,8 @@ import { callAt } from '../code/calls';
 import { chooseCart } from '../code/includes';
 import { includerName, includersOf, readText } from '../commands/openCartView';
 import { SHOW_IN_CART_VIEW } from '../commands/showInCartView';
+import type { PartUsesStore } from '../view/partUses';
 import { RecentCarts } from '../view/recent';
-import { SharedRegionStore } from '../view/sharedRegion';
 import { webviewStrings } from '../view/strings';
 import { HoverPreview, previewFor } from './preview';
 
@@ -32,7 +32,9 @@ function previewParagraphs(preview: HoverPreview, cartName: string): string[] {
     case 'item':
       return [bold(preview.title), ...(preview.png ? [image(preview.png)] : []), plain(preview.facts.join(FACT_SEPARATOR))];
     case 'spriteShared':
-      return [plain(vscode.l10n.t('Sprite {0} is in the shared memory, which is set to Map for this cart (map rows 32–63).', preview.sprite))];
+      return [plain(preview.use === 'map'
+        ? vscode.l10n.t('Sprite {0} is in the shared memory, which this cart uses as map.', preview.sprite)
+        : vscode.l10n.t('Sprite {0} is in the shared memory, which this cart uses for other data.', preview.sprite))];
     case 'unreadable':
       return [plain(vscode.l10n.t('The {0} section of {1} has a line that PICO-8 Toolbox cannot read (line {2}).',
         `__${preview.section}__`, cartName, preview.line))];
@@ -50,8 +52,8 @@ function hoverMarkdown(preview: HoverPreview, cart: HoverCart): vscode.MarkdownS
   const paragraphs = previewParagraphs(preview, cart.name);
   // The unreadable text names the cart already.
   if (cart.included && preview.kind !== 'unreadable') paragraphs.push(plain(vscode.l10n.t('Cart: {0}', cart.name)));
-  // The sprite tab does not let anyone select a sprite of the shared memory while it is set to Map, and for a section
-  // it cannot read the view keeps the tab but shows a notice in place of its content, so neither has an item to reveal.
+  // The Sprites tab does not let anyone select a sprite of a part that is not sprites, and for a section it cannot read
+  // the view keeps the tab but shows a notice in place of its content, so neither has an item to reveal.
   if (preview.kind === 'item') {
     paragraphs.push(`[${plain(vscode.l10n.t('Show in Cart View'))}](command:${SHOW_IN_CART_VIEW}?${commandArgs([cart.uri.toString(), preview.target])})`);
   }
@@ -60,8 +62,9 @@ function hoverMarkdown(preview: HoverPreview, cart: HoverCart): vscode.MarkdownS
   return markdown;
 }
 
+// The uses of the parts are read from the store at each hover, so that a hover follows the last setting (m5 Call 9).
 export class CartHoverProvider implements vscode.HoverProvider {
-  constructor(private readonly shared: SharedRegionStore, private readonly recent: RecentCarts) {}
+  constructor(private readonly shared: PartUsesStore, private readonly recent: RecentCarts) {}
 
   async provideHover(document: vscode.TextDocument, position: vscode.Position): Promise<vscode.Hover | undefined> {
     const call = callAt(document.lineAt(position.line).text, position.character);

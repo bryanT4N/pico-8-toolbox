@@ -1,9 +1,10 @@
 import { PNG } from 'pngjs';
 import { noteAt, pitchColour, SFX_GRAPH_COLOURS, sfxHeader } from '../analysis/sfx';
 import { analyzeCart } from '../analysis/usage';
-import { Cart, DataSection, firstUnreadable, GRAPHICS_SECTIONS, SharedRegion, SOUND_SECTIONS } from '../cart/cart';
-import { FIRST_SHARED_SPRITE, PALETTE, spritePixel } from '../cart/memory';
-import { usesFrom } from '../cart/parts';
+import { Cart, DataSection, firstUnreadable, GRAPHICS_SECTIONS, SOUND_SECTIONS } from '../cart/cart';
+import { PALETTE, spritePixel } from '../cart/memory';
+import { partOfSprite } from '../cart/parts';
+import type { PartUses } from '../cart/parts';
 import { CallAt } from '../code/calls';
 import { DescribeInput, describeMusic, describeSfx, describeSprites, Info, partText } from '../view/describe';
 import { MusicSelection, RevealTarget, WebviewStrings } from '../view/protocol';
@@ -50,10 +51,11 @@ export function sfxPng(memory: Uint8Array, sfx: number): Buffer {
 }
 
 // An item has the title and the facts of its info bar in the cart view, and the target that Show in Cart View selects.
-// A waveform instrument has no graph, since its note bytes are the samples of a wave.
+// A waveform instrument has no graph, since its note bytes are the samples of a wave. A sprite of a part of the shared
+// memory that is not sprites has the use of its part.
 export type HoverPreview =
   | { kind: 'item'; title: string; png: Buffer | undefined; facts: string[]; target: RevealTarget }
-  | { kind: 'spriteShared'; sprite: number }
+  | { kind: 'spriteShared'; sprite: number; use: 'map' | 'other' }
   | { kind: 'unreadable'; section: DataSection; line: number };
 
 // describe gives no item only with nothing selected or with no analysis of the section, and a call names one item of a
@@ -65,13 +67,17 @@ function itemPreview(info: Info, png: Buffer | undefined, target: RevealTarget, 
   return { kind: 'item', title: info.title, png, facts, target };
 }
 
-export function previewFor(cart: Cart, call: CallAt, shared: SharedRegion, strings: WebviewStrings): HoverPreview {
+// uses are those of the parts of the cart's shared memory. A call is previewed by its first sprite: one of a part used
+// as map or for other data gives the words of its use and no picture (m5 Call 9, design 3.6).
+export function previewFor(cart: Cart, call: CallAt, uses: PartUses, strings: WebviewStrings): HoverPreview {
   const unreadable = firstUnreadable(cart, call.kind === 'spr' ? GRAPHICS_SECTIONS : SOUND_SECTIONS);
   if (unreadable) return { kind: 'unreadable', section: unreadable.section, line: unreadable.line };
   const n = call.value;
-  if (call.kind === 'spr' && n >= FIRST_SHARED_SPRITE && shared === 'map') return { kind: 'spriteShared', sprite: n };
+  const part = call.kind === 'spr' ? partOfSprite(n) : undefined;
+  const use = part === undefined ? 'sprites' : uses[part];
+  if (use !== 'sprites') return { kind: 'spriteShared', sprite: n, use };
   const { memory } = cart;
-  const input: DescribeInput = { memory, analysis: analyzeCart(cart, usesFrom(shared)), shared, strings };
+  const input: DescribeInput = { memory, analysis: analyzeCart(cart, uses), parts: uses, strings };
   switch (call.kind) {
     case 'spr':
       return itemPreview(describeSprites({ x: n & 15, y: n >> 4, w: 1, h: 1 }, input), spritePng(memory, n), { tab: 'sprites', sprite: n }, strings);

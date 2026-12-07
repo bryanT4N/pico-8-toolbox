@@ -1,6 +1,7 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { Cart, firstUnreadable, isSharedRegion, SOUND_SECTIONS } from '../cart/cart';
+import { Cart, firstUnreadable, SOUND_SECTIONS } from '../cart/cart';
+import { isPartUse, withUse } from '../cart/parts';
 import type { Pico8Actions } from '../pico8/actions';
 import { Audition } from './audition';
 import type { AuditionPlayer } from './audition';
@@ -9,10 +10,10 @@ import { CartTools } from './cartTools';
 import { cartViewHtml } from './html';
 import type { MapFollowsStore } from './mapFollows';
 import { CartPanels } from './panels';
-import { HostMessage, ViewMessage, WebviewStrings } from './protocol';
+import type { PartUsesStore } from './partUses';
+import { HostMessage, partList, ViewMessage, WebviewStrings } from './protocol';
 import { RecentCarts } from './recent';
 import type { ReloadNotice } from './reloadNotice';
-import { SharedRegionStore } from './sharedRegion';
 import { readErrorMessage, unreadableNotice, webviewStrings } from './strings';
 import { buildViewData } from './viewData';
 
@@ -38,7 +39,7 @@ export interface CartSource {
 export interface CartViewDeps {
   extensionUri: vscode.Uri;
   panels: CartPanels;
-  shared: SharedRegionStore;
+  shared: PartUsesStore;
   mapFollows: MapFollowsStore;
   recent: RecentCarts;
   actions: Pick<Pico8Actions, 'run' | 'locate'>;
@@ -107,7 +108,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
     const data = buildViewData({
       fileName: path.posix.basename(source.uri.path),
       cart: loaded.cart,
-      shared: deps.shared.get(source.uri),
+      parts: deps.shared.get(source.uri),
       mapFollows: deps.mapFollows.get(source.uri),
       png: loaded.png,
       notice: unreadableNotice,
@@ -164,11 +165,15 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
           answeringReady = true;
           void send();
           break;
-        case 'setShared':
-          if (!isSharedRegion(message.shared)) break;
-          // The options of the shared memory already show the new value, so a failed store sends back the stored one.
-          void deps.shared.set(source.uri, message.shared).then(undefined, () => send());
+        // The store keeps the uses it has with the parts named changed, and every view of the cart shows them
+        // (refreshOnSettings). The options of the shared memory already show the pick, so a failed store sends the
+        // stored uses again (m5 Call 10).
+        case 'setParts': {
+          const parts = partList(message.parts);
+          if (parts === undefined || !isPartUse(message.use)) break;
+          void deps.shared.set(source.uri, withUse(deps.shared.get(source.uri), parts, message.use)).then(undefined, () => send());
           break;
+        }
         case 'setMapFollows':
           if (typeof message.on !== 'boolean') break;
           // After a store that fails, the value that the store gives is sent again, so that the view shows it whatever

@@ -1,9 +1,8 @@
-import type { SharedRegion } from '../cart/cart';
 import type { CartAnalysis, GraphicsAnalysis, SfxState, SfxUsage, SoundAnalysis } from '../analysis/usage';
 import { isPlaceholder } from '../analysis/usage';
 import type { MusicSelection, OperationResult, Rect, StringKey, WebviewStrings } from './protocol';
-import { blankSprite, FIRST_SHARED_SPRITE, mapTile, spriteFlags } from '../cart/memory';
-import { isSpritePlace, usesFrom } from '../cart/parts';
+import { blankSprite, mapTile, spriteFlags } from '../cart/memory';
+import { isSpritePlace } from '../cart/parts';
 import type { PartUses } from '../cart/parts';
 import { isEmptySfx, sfxHeader, sfxLoop } from '../analysis/sfx';
 import { channelOn, channelSfx, isDefaultPattern, patternAt, Song, songIndexOf } from '../analysis/music';
@@ -46,7 +45,8 @@ export type Info =
   | { kind: 'item'; title: string; code?: string; properties: InfoPart[]; relations: InfoPart[] }
   | { kind: 'result'; result: OperationResult };
 
-export interface DescribeInput { memory: Uint8Array; analysis: CartAnalysis; shared: SharedRegion; strings: WebviewStrings }
+// parts are the uses of the parts of the cart's shared memory, which say which sprites the Sprites tab can select.
+export interface DescribeInput { memory: Uint8Array; analysis: CartAnalysis; parts: PartUses; strings: WebviewStrings }
 
 // The size of a cart image, PNG_WIDTH × PNG_HEIGHT of cart/p8png.ts, which imports pngjs and so stays out of the webview;
 // the test holds the two equal.
@@ -196,9 +196,9 @@ export function spriteItems(sprites: readonly number[], uses: PartUses): ListIte
   }));
 }
 
-// While the shared region is the map, sprites 128–255 are map data, and the Sprites tab does not let them be selected.
-// The toggle shows Clear highlight while the highlight is this cell's sprite alone.
-function describeCell(x: number, y: number, highlight: Rect | null, graphics: GraphicsAnalysis, { memory, shared, strings }: DescribeInput): Info {
+// A sprite of a part that is not sprites is named as plain text, as the Sprites tab cannot select it (m5 Call 3). The
+// toggle shows Clear highlight while the highlight is this cell's sprite alone.
+function describeCell(x: number, y: number, highlight: Rect | null, graphics: GraphicsAnalysis, { memory, parts, strings }: DescribeInput): Info {
   const sprite = mapTile(memory, x, y);
   const title = format(strings.cell, x, y);
   const code = `mget(${x}, ${y})`;
@@ -206,7 +206,7 @@ function describeCell(x: number, y: number, highlight: Rect | null, graphics: Gr
   const count = graphics.mapCells[sprite];
   const name = format(strings.cellSprite, sprite);
   const properties = [
-    shared === 'map' && sprite >= FIRST_SHARED_SPRITE ? text(name) : link(name, { tab: 'sprites', sprite }),
+    isSpritePlace(parts, sprite) ? link(name, { tab: 'sprites', sprite }) : text(name),
     flagsPart(flagList(memory, sprite), strings),
   ];
   const relations = [text(format(count === 1 ? strings.sameSpriteOne : strings.sameSpriteMany, count))];
@@ -230,7 +230,7 @@ export function describeCells(selection: Rect | undefined, highlight: Rect | nul
     title: format(strings.cells, x, y, x + w - 1, y + h - 1),
     code: mapCall(selection),
     properties: [text(format(strings.cellsSize, w, h))],
-    relations: sprites.length === 0 ? [text(strings.allCellsEmpty)] : [{ kind: 'list', template, items: spriteItems(sprites, usesFrom(input.shared)) }],
+    relations: sprites.length === 0 ? [text(strings.allCellsEmpty)] : [{ kind: 'list', template, items: spriteItems(sprites, input.parts) }],
   };
 }
 

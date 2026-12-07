@@ -2,12 +2,13 @@
 import { disk, host, installLs, Range, stubUri } from './vscodeStub';
 import * as assert from 'assert';
 import * as vscode from 'vscode';
-import { blankMemory } from '../src/cart/memory';
+import { blankMemory, cellAddress } from '../src/cart/memory';
 import { readP8 } from '../src/cart/p8';
+import { ALL_MAP, ALL_SPRITES } from '../src/cart/parts';
 import type { Incomplete } from '../src/code/ls';
 import type { CartViewDeps } from '../src/view/cartView';
 import type { ArtTarget, Rect, ViewMessage } from '../src/view/protocol';
-import { others, sheet, withCells } from './artHelpers';
+import { others, sheet, SPLIT, withCells } from './artHelpers';
 import { cartText, firstDiff, gffRows, gfxRows, lsApi, mapRows, range, sfxLine, sfxRows, span } from './helpers';
 import {
   A, answer, B, C, callsIn, clipboards, D, flush, hostHooks, lastResult, LIB, lines, logged, NOTICE, open, results, rowLines, textOf,
@@ -139,7 +140,7 @@ describe('the art tools in the host', () => {
     // arrangement of R's sprites.
     const free = [1, 2, 4, 5, 6];
     const b = open(deps, B, target(withCells(others(...span(1, 255).filter(sprite => !free.includes(sprite))), R, [[10]])));
-    await deps.shared.set(uriOf(B), 'sprites');
+    await deps.shared.set(uriOf(B), ALL_SPRITES);
     await flush();
     await b.act({ type: 'paste', tab: 'map', replace: false });
     const content = lastResult(b.posted)!;
@@ -169,7 +170,7 @@ describe('the art tools in the host', () => {
     const pasted = lastResult(b.posted)!;
     assert.deepStrictEqual([pasted.outcome, lines(pasted).slice(0, 2), pasted.select, results(b.posted).length, host.workspaceEdits.length],
       ['done', ['Pasted spr(128, x, y)', 'added sprite 128'], { tab: 'sprites', rect: { x: 0, y: 8, w: 1, h: 1 } }, 1, 1]);
-    assert.deepStrictEqual([[...pasted.changed, ...pasted.notes].filter(part => part.kind === 'fix'), stored, deps.shared.get(uriOf(B))], [[], [], 'sprites']);
+    assert.deepStrictEqual([[...pasted.changed, ...pasted.notes].filter(part => part.kind === 'fix'), stored, deps.shared.get(uriOf(B))], [[], [], ALL_SPRITES]);
   });
 
   it('gives no sprite that a call in code uses', async () => {
@@ -374,14 +375,14 @@ describe('the art tools in the host', () => {
     const { deps } = world();
     await copyFrom(deps, REGION);
     const b = open(deps, B, target(withCells(blankMemory(), { x: 0, y: 31 }, [[5]])));
-    await deps.shared.set(uriOf(B), 'sprites');
+    await deps.shared.set(uriOf(B), ALL_SPRITES);
     await flush();
     const reaching: ArtTarget = { tab: 'map', rect: { x: 0, y: 31, w: 1, h: 2 } };
     await b.act({ type: 'clearArt', target: reaching });
     await b.act({ type: 'copyArt', target: reaching });
     await b.act({ type: 'paste', tab: 'map', at: reaching, replace: false });
     assert.deepStrictEqual([host.workspaceEdits.length, results(b.posted), host.clipboardText], [0, [], 'PICO-8 Toolbox: 4 x 2 map cells at 4,6 from a.p8']);
-    await deps.shared.set(uriOf(B), 'map');
+    await deps.shared.set(uriOf(B), ALL_MAP);
     await flush();
     await b.act({ type: 'clearArt', target: reaching });
     assert.deepStrictEqual([host.workspaceEdits.length, lines(lastResult(b.posted)!)[0]], [1, 'Cleared the map region']);
@@ -393,17 +394,37 @@ describe('the art tools in the host', () => {
     const { deps } = world();
     const text = target(withCells(blankMemory(), { x: 0, y: 32 }, [[7, 7]]));
     const b = open(deps, B, text);
-    await deps.shared.set(uriOf(B), 'map');
+    await deps.shared.set(uriOf(B), ALL_MAP);
     await flush();
     const shared: ArtTarget = { tab: 'sprites', rect: { x: 0, y: 8, w: 1, h: 1 } };
     await b.act({ type: 'copyArt', target: shared });
     await b.act({ type: 'copyToCart', target: shared });
     await b.act({ type: 'clearArt', target: shared });
     assert.deepStrictEqual([results(b.posted), host.clipboardText, host.quickPicks, host.workspaceEdits.length, b.document.getText()], [[], '', [], 0, text]);
-    await deps.shared.set(uriOf(B), 'sprites');
+    await deps.shared.set(uriOf(B), ALL_SPRITES);
     await flush();
     await b.act({ type: 'copyArt', target: shared });
     assert.deepStrictEqual([lines(lastResult(b.posted)!)[0], host.clipboardText], ['Copied sprite 128', 'PICO-8 Toolbox: sprite 128 from b.p8']);
+  });
+
+  // Under SPLIT rows 8–11 of the sheet are map, and rows 48–51 of the map are the pixels of sprites 192–207, so the
+  // view selects neither (m5 Call 8).
+  it('runs an operation under the uses of the parts', async () => {
+    const { deps } = world();
+    // Cells 0, 32 and 1, 32 name sprite 5, and cell 0, 48 holds 7, a byte of the pixels of sprite 192.
+    const b = open(deps, B, target(withCells(withCells(blankMemory(), { x: 0, y: 32 }, [[5, 5]]), { x: 0, y: 48 }, [[7]])));
+    await deps.shared.set(uriOf(B), SPLIT);
+    await copyFrom(deps, { tab: 'sprites', rect: { x: 0, y: 2, w: 1, h: 1 } });
+    const at200: ArtTarget = { tab: 'sprites', rect: { x: 8, y: 12, w: 1, h: 1 } };
+    await b.act({ type: 'paste', tab: 'sprites', at: at200, replace: false });
+    const pasted = lastResult(b.posted)!;
+    assert.deepStrictEqual([lines(pasted)[0], pasted.select, host.workspaceEdits.length], ['Pasted spr(200, x, y)', at200, 1]);
+    const text = b.document.getText();
+    await b.act({ type: 'clearArt', target: { tab: 'sprites', rect: { x: 0, y: 8, w: 16, h: 4 } } });
+    await b.act({ type: 'clearArt', target: { tab: 'map', rect: { x: 0, y: 48, w: 128, h: 4 } } });
+    assert.deepStrictEqual([host.workspaceEdits.length, results(b.posted).length, b.document.getText()], [1, 1, text]);
+    await b.act({ type: 'copyArt', target: { tab: 'map', rect: { x: 0, y: 32, w: 2, h: 4 } } });
+    assert.deepStrictEqual([lines(lastResult(b.posted)!)[0], host.clipboardText], ['Copied the map region', 'PICO-8 Toolbox: 2 x 4 map cells at 0,32 from b.p8']);
   });
 });
 
@@ -559,6 +580,19 @@ describe('the move of sprites in the host', () => {
     await c.act(moveTree(36));
     assert.deepStrictEqual([luaOf(c), firstDiff(memoryIn(c), movedTree([32, 49]))], [['spr(36, x, y, 2, 2)', 'mset(1, 1, 33)'], undefined]);
     assert.equal(lines(lastResult(c.posted)!)[1], '2 map cells not updated · 1 mset call not updated · 1 place in code');
+  });
+
+  it('a move under split uses updates the cells of rows 32–47 and leaves sprites 192–255 as they are', async () => {
+    // Sprite n painted, cells 1, 1 and 3, 40 naming it, and cell 32, 50, a byte of the pixels of sprite 200, holding 5.
+    const placed = (n: number) => withCells(withCells(withCells(sheet({ [n]: 1 }), { x: 1, y: 1 }, [[n]]), { x: 3, y: 40 }, [[n]]), { x: 32, y: 50 }, [[5]]);
+    const { deps } = world();
+    await deps.shared.set(uriOf(C), SPLIT);
+    const c = open(deps, C, target(placed(5)));
+    await flush();
+    await c.act({ type: 'moveSprites', rect: { x: 5, y: 0, w: 1, h: 1 }, to: 9 });
+    const memory = memoryIn(c);
+    assert.deepStrictEqual([host.workspaceEdits.length, memory[cellAddress(1, 1)], memory[cellAddress(3, 40)], memory[cellAddress(32, 50)]], [1, 9, 9, 5]);
+    assert.equal(firstDiff(memory, placed(9)), undefined);
   });
 
   it('answers a move of sprite 0 with its reason', async () => {

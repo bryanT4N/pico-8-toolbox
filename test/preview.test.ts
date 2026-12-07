@@ -2,16 +2,19 @@
 import './vscodeStub';
 import * as assert from 'assert';
 import { PNG } from 'pngjs';
-import { Cart, SharedRegion } from '../src/cart/cart';
+import { Cart } from '../src/cart/cart';
 import { MUSIC, PALETTE, spritePixel } from '../src/cart/memory';
+import { ALL_MAP, ALL_SPRITES } from '../src/cart/parts';
+import type { PartUses } from '../src/cart/parts';
 import { CallKind } from '../src/code/calls';
 import { previewFor, sfxPng, spritePng } from '../src/hover/preview';
 import { webviewStrings } from '../src/view/strings';
+import { SPLIT } from './artHelpers';
 import { basicCart, designCart, memoryOf, sfxLine, sfxRows } from './helpers';
 
 const strings = webviewStrings();
-const previewOf = (cart: Cart, kind: CallKind, value: number, shared: SharedRegion = 'sprites') =>
-  previewFor(cart, { kind, value, start: 0, end: 1 }, shared, strings);
+const previewOf = (cart: Cart, kind: CallKind, value: number, uses: PartUses = ALL_SPRITES) =>
+  previewFor(cart, { kind, value, start: 0, end: 1 }, uses, strings);
 
 describe('hover previews', () => {
   it('draws a sprite 8 times larger', () => {
@@ -45,9 +48,9 @@ describe('hover previews', () => {
     assert.deepEqual(previewOf(cart, 'spr', 1),
       { kind: 'item', title: 'Sprite 1', png: spritePng(m, 1), facts: ['x 8, y 0', 'flags 0', '1 map cell'], target: { tab: 'sprites', sprite: 1 } });
     assert.deepEqual(facts('spr', 2), ['x 16, y 0', 'flags 0, 2, 7', '2 map cells']);
-    assert.deepEqual(previewOf(cart, 'spr', 200, 'map'), { kind: 'spriteShared', sprite: 200 });
-    assert.deepEqual([127, 128].map(s => previewOf(cart, 'spr', s, 'map').kind), ['item', 'spriteShared']);
-    assert.equal(previewOf(cart, 'spr', 200, 'sprites').kind, 'item');
+    assert.deepEqual(previewOf(cart, 'spr', 200, ALL_MAP), { kind: 'spriteShared', sprite: 200, use: 'map' });
+    assert.deepEqual([127, 128].map(s => previewOf(cart, 'spr', s, ALL_MAP).kind), ['item', 'spriteShared']);
+    assert.equal(previewOf(cart, 'spr', 200, ALL_SPRITES).kind, 'item');
     assert.deepEqual(previewOf(cart, 'sfx', 8), {
       kind: 'item',
       title: 'SFX 8',
@@ -76,6 +79,14 @@ describe('hover previews', () => {
       { kind: 'item', title: 'Pattern 3', png: undefined, facts: ['empty'], target: { tab: 'music', selection: { kind: 'pattern', pattern: 3 } } });
     const deaf = { ...cart, unreadable: [{ section: 'music' as const, line: 400, reason: 'length' as const }] };
     assert.deepEqual(previewOf(deaf, 'sfx', 8), { kind: 'unreadable', section: 'music', line: 400 });
+  });
+  // Under SPLIT sprite 130 lies in part 0, map, sprite 200 in part 4, sprites, and sprite 250 in part 7, other data.
+  it('gives the words of its use and no picture for a sprite of a part that is not sprites', () => {
+    const cart = basicCart();
+    assert.deepStrictEqual([130, 250].map(sprite => previewOf(cart, 'spr', sprite, SPLIT)),
+      [{ kind: 'spriteShared', sprite: 130, use: 'map' }, { kind: 'spriteShared', sprite: 250, use: 'other' }]);
+    const sprite200 = previewOf(cart, 'spr', 200, SPLIT);
+    assert.deepStrictEqual(sprite200.kind === 'item' ? [sprite200.title, sprite200.png] : sprite200, ['Sprite 200', spritePng(cart.memory, 200)]);
   });
   it('previews the song from every pattern that starts it, and a pattern inside a song that does not start it as the pattern', () => {
     // Pattern 20 has a loop start and pattern 24 a loop end; 21 and 22 keep the default 41 42 43 44, so that

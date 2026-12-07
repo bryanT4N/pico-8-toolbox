@@ -9,7 +9,7 @@ import type { Answers, ArtOp, ArtOutcome } from '../art/operate';
 import { cellsUsing, worldOf } from '../art/sheet';
 import type { ArtDone } from '../art/stops';
 import { firstUnreadable, GRAPHICS_SECTIONS } from '../cart/cart';
-import { isMapRow, isSpritePlace, usesFrom } from '../cart/parts';
+import { isMapRow, isSpritePlace } from '../cart/parts';
 import type { PartUses } from '../cart/parts';
 import { writeGraphics } from '../cart/write';
 import type { Call, CartCode } from '../code/ls';
@@ -115,10 +115,10 @@ export class ArtTools {
     }
   }
 
-  // The uses of the parts of the cart's shared memory as the store has them, which the view draws the cart under and
-  // every operation runs under (m5 design 3.1).
+  // The uses of the parts of the cart's shared memory as the store has them now, which the view draws the cart under
+  // and every operation and copy runs under (m5 design 3.1).
   private partUses(): PartUses {
-    return usesFrom(this.deps.shared.get(this.source.uri));
+    return this.deps.shared.get(this.source.uri);
   }
 
   // The copy of a target from the cart as the view shows it, or its refusal on the target's tab. A cart whose __gfx__,

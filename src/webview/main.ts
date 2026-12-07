@@ -2,8 +2,10 @@ import type {
   ArtTarget, Clip, EditTab, HostMessage, Notice, OperationResult, Playback, Rect, RevealTarget, SoundTarget, TabId, ViewData, ViewMessage, WebviewStrings,
 } from '../view/protocol';
 import type { Info, InfoTarget } from '../view/describe';
+import type { SharedRegion } from '../cart/cart';
 import type { Playable } from '../sound/playable';
 import { mapTile } from '../cart/memory';
+import { PART_COUNT } from '../cart/parts';
 import { songIndexOf } from '../analysis/music';
 import { playable, sameTarget } from '../sound/playable';
 import { describeCells, describeLabel, describeMusic, describeSfxSet, describeSprites, format, sfxTitle } from '../view/describe';
@@ -40,7 +42,9 @@ interface Ui {
 }
 
 // version is that of the cart's document that the data was read from, which every message that writes names but undo.
-interface Shown { data: ViewData; memory: Uint8Array; strings: WebviewStrings; counts: TabCounts; version: number }
+// shared is the one use of the whole shared memory that the view derives from the parts where a show arrives
+// (m5 Call 16).
+interface Shown { data: ViewData; shared: SharedRegion; memory: Uint8Array; strings: WebviewStrings; counts: TabCounts; version: number }
 
 const vscode = acquireVsCodeApi();
 // VS Code rebuilds the webview each time its tab is shown again, so the view state is saved with every change.
@@ -315,14 +319,14 @@ function soundActions(target: SoundTarget | undefined, strings: WebviewStrings, 
 // The words of the shared-memory setting in the menu of Sprites and Map: the name of the option of the cart's use.
 function sharedWords(strings: WebviewStrings): string {
   if (!shown) return '';
-  return shown.data.shared === 'map' ? strings.sharedMapItem : strings.sharedSpritesItem;
+  return shown.shared === 'map' ? strings.sharedMapItem : strings.sharedSpritesItem;
 }
 
 // Select All takes every sprite that can be selected, or the whole map as shown.
 function selectAll(): void {
   const graphics = shown?.data.analysis.graphics;
   if (!shown || !graphics) return;
-  const rows = spriteBound(shown.data.shared).rows;
+  const rows = spriteBound(shown.shared).rows;
   if (state.tab === 'sprites') select(() => { state.sprites.selection = { x: 0, y: 0, w: 16, h: rows }; });
   else if (state.tab === 'map') select(() => { state.map.selection = { x: 0, y: 0, w: 128, h: graphics.mapRows }; });
 }
@@ -379,7 +383,7 @@ function takesAltArrow(event: KeyboardEvent): boolean {
 function spriteMove(event: KeyboardEvent, version: number): ViewMessage | undefined {
   const step = ARROW_STEPS[event.key], rect = state.sprites.selection;
   if (!step || !altArrow(event, 'sprites') || !rect || !shown) return undefined;
-  const { x, y } = cornersRect(moveSelection(rectCorners(rect), step, spriteBound(shown.data.shared)));
+  const { x, y } = cornersRect(moveSelection(rectCorners(rect), step, spriteBound(shown.shared)));
   return x === rect.x && y === rect.y ? undefined : { type: 'moveSprites', rect, to: y * 16 + x, version };
 }
 
@@ -425,7 +429,9 @@ const menuOpen = () => document.querySelector('.menu:not([hidden])') !== null;
 function buildUi(strings: WebviewStrings): Ui {
   const shell = createShell(strings, {
     tab: tab => change(() => { state.tab = tab; }),
-    shared: shared => vscode.postMessage({ type: 'setShared', shared }),
+    // The options name one use of the whole, so a pick sets it for all eight parts (m5 Call 16). It goes without
+    // closing a result, as the switch does (m5 Call 10).
+    shared: use => vscode.postMessage({ type: 'setParts', parts: Array.from({ length: PART_COUNT }, (_, part) => part), use }),
     play: pressPlay,
     more: openMenu,
   });
@@ -496,7 +502,7 @@ function unreadable(title: string, notice: Notice | undefined, { data, strings }
 // The notice of the shown tab when its section cannot be read, or else the drawing of the tab. A tab is shown before it
 // draws, since a hidden element has no layout to scroll or to keep the middle of the map by.
 function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: boolean; region?: Rect }): NoticeView | (() => void) {
-  const { data, memory, strings, version } = shown;
+  const { data, shared, memory, strings, version } = shown;
   const { graphics, sound } = data.analysis;
   const writable = data.format === 'p8';
   switch (state.tab) {
@@ -504,7 +510,7 @@ function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: 
       if (data.notices.graphics || !graphics) return unreadable(strings.graphicsUnreadable, data.notices.graphics, shown);
       return () => {
         ui.sprites.element.hidden = false;
-        ui.sprites.render({ memory, shared: data.shared, state: state.sprites, flag: state.flag, dpr: devicePixelRatio, version, writable });
+        ui.sprites.render({ memory, shared, state: state.sprites, flag: state.flag, dpr: devicePixelRatio, version, writable });
         if (scroll.selection) ui.sprites.scrollToSelected();
       };
     case 'map':
@@ -539,7 +545,7 @@ function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: 
 }
 
 function infoOf({ data, memory, strings }: Shown): Info | undefined {
-  const input = { memory, analysis: data.analysis, shared: data.shared, strings };
+  const input = { memory, analysis: data.analysis, parts: data.parts, strings };
   if (result && result.tab === state.tab) return { kind: 'result', result };
   switch (state.tab) {
     case 'sprites': return describeSprites(state.sprites.selection, input);
@@ -572,7 +578,7 @@ function render(): void {
   // the tools keep their row, so that the content keeps its size.
   shell.tools.classList.toggle('idle', notice !== undefined || (state.tab === 'label' && shown.data.label.kind === 'none'));
   shell.showInfo(notice === undefined ? infoOf(shown) : undefined, infoEvents);
-  shell.showShared({ setting: shown.data.shared });
+  shell.showShared({ setting: shown.shared });
   // Undo shows with a result that can be undone, grey once the host no longer offers to undo its operation.
   const shownResult = result?.tab === state.tab ? result : undefined;
   shell.showButtons(buttonsShown() ? {
@@ -605,7 +611,7 @@ function open(target: InfoTarget | RevealTarget): void {
     const region = target.tab === 'map' && 'region' in target ? target.region : undefined;
     scrollToHighlight = target.tab === 'map' && region === undefined;
     regionToShow = region;
-    if (shown) dropStaleSelections(state, shown.data.analysis, shown.data.shared);
+    if (shown) dropStaleSelections(state, shown.data.analysis, shown.shared);
   });
 }
 
@@ -773,7 +779,11 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
         ui.sfx.cancelDrag();
         ui.music.cancelDrag();
       }
-      shown = { data, memory, strings, counts: tabCounts(memory, data.analysis, data.shared), version: message.version };
+      // The host keeps a use for each part, but the Sprites tab, the Map tab and the menu still draw by one use of the
+      // whole, which the view derives here: map where every part is map, else sprites (m5 Call 16). Task 5 moves the
+      // Sprites tab and Task 6 the Map tab to the parts, and Task 7 the menu, which removes this use.
+      const shared: SharedRegion = data.parts.every(use => use === 'map') ? 'map' : 'sprites';
+      shown = { data, shared, memory, strings, counts: tabCounts(memory, data.analysis, shared), version: message.version };
       // An open menu names what it acts on and the version of the last show, which this one replaces.
       ui.menu.close();
       change(() => {
@@ -781,7 +791,7 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
           applySelect(pending.tab, pending.select);
           pending = undefined;
         }
-        dropStaleSelections(state, data.analysis, data.shared);
+        dropStaleSelections(state, data.analysis, shared);
       });
       break;
     }

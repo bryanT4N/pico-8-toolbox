@@ -10,11 +10,11 @@ import { CartSource, CartViewDeps, refreshOnSettings, showCartView } from '../sr
 import { partText } from '../src/view/describe';
 import { MapFollowsStore } from '../src/view/mapFollows';
 import { CartPanels } from '../src/view/panels';
+import { PartUsesStore } from '../src/view/partUses';
 import type { HostMessage, OperationResult, ViewMessage } from '../src/view/protocol';
 import { loadP8 } from '../src/view/providers';
 import { RecentCarts } from '../src/view/recent';
 import { ReloadNotice } from '../src/view/reloadNotice';
-import { SharedRegionStore } from '../src/view/sharedRegion';
 import { resultStrings } from '../src/view/strings';
 import { delay, FakePlayer } from './helpers';
 
@@ -114,7 +114,7 @@ export function world() {
   const deps: CartViewDeps = {
     extensionUri: stubUri('/extension') as unknown as vscode.Uri,
     panels: new CartPanels(),
-    shared: new SharedRegionStore(memento().state),
+    shared: new PartUsesStore(memento().state),
     mapFollows: new MapFollowsStore(memento().state),
     recent: new RecentCarts(),
     actions: { run: async () => undefined, locate: async () => undefined },

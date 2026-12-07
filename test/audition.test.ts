@@ -11,11 +11,11 @@ import { CartClipboard } from '../src/view/cartClipboard';
 import { CartSource, CartViewDeps, LoadedCart, showCartView } from '../src/view/cartView';
 import { MapFollowsStore } from '../src/view/mapFollows';
 import { CartPanels } from '../src/view/panels';
+import { PartUsesStore } from '../src/view/partUses';
 import type { HostMessage, Playback, SoundTarget, ViewMessage } from '../src/view/protocol';
 import { loadP8 } from '../src/view/providers';
 import { RecentCarts } from '../src/view/recent';
 import { ReloadNotice } from '../src/view/reloadNotice';
-import { SharedRegionStore } from '../src/view/sharedRegion';
 import { cartText, FakePlayer, hex, musicRows, sfxLine, sfxRows, until } from './helpers';
 
 const SETTING = 'pico-8-toolbox.pico8Path';
@@ -65,7 +65,7 @@ function world() {
   const deps: CartViewDeps = {
     extensionUri: stubUri('/extension') as unknown as vscode.Uri,
     panels: new CartPanels(),
-    shared: new SharedRegionStore(memento().state),
+    shared: new PartUsesStore(memento().state),
     mapFollows: new MapFollowsStore(memento().state),
     recent: new RecentCarts(),
     actions: new Pico8Actions({ isFile: file => file === PICO8 }),

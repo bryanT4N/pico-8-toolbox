@@ -2,11 +2,12 @@
 import './vscodeStub';
 import * as assert from 'assert';
 import * as fs from 'fs';
-import { Cart, SharedRegion } from '../src/cart/cart';
+import { Cart } from '../src/cart/cart';
 import { FLAGS, MAP, MUSIC, SFX, SFX_SIZE } from '../src/cart/memory';
 import { PNG_HEIGHT, PNG_WIDTH } from '../src/cart/p8png';
 import { analyzeCart, SfxState } from '../src/analysis/usage';
-import { ALL_SPRITES, usesFrom } from '../src/cart/parts';
+import { ALL_MAP, ALL_SPRITES } from '../src/cart/parts';
+import type { PartUses } from '../src/cart/parts';
 import {
   describeCells, DescribeInput, describeLabel, describeMusic, describeSfx, describeSfxSet, describeSprites, Info, InfoPart, InfoTarget, ListItem,
   listItems, partText, ranges, spriteItems,
@@ -20,8 +21,8 @@ const strings = webviewStrings();
 const bundleZh: Record<string, string> = JSON.parse(fs.readFileSync(repoFile('l10n', 'bundle.l10n.zh-cn.json'), 'utf8'));
 const zhStrings = Object.fromEntries(Object.entries(webviewStrings()).map(([k, v]) => [k, bundleZh[v] ?? v])) as WebviewStrings;
 
-function inputOf(cart: Cart, shared: SharedRegion = 'sprites'): DescribeInput {
-  return { memory: cart.memory, analysis: analyzeCart(cart, usesFrom(shared)), shared, strings };
+function inputOf(cart: Cart, parts: PartUses = ALL_SPRITES): DescribeInput {
+  return { memory: cart.memory, analysis: analyzeCart(cart, parts), parts, strings };
 }
 
 const design = inputOf(designCart());
@@ -78,10 +79,10 @@ describe('the info bar', () => {
     cart.memory[FLAGS + 128] = 2;
     cart.memory.set([128, 128, 127], MAP + 2 * 128 + 3);
     const cells = [text('2 cells use it'), highlight(false)];
-    is(describeCells(one(3, 2), null, inputOf(cart, 'map')), item('Cell 3, 2', 'mget(3, 2)', [text('sprite 128'), flags(1)], cells));
-    is(describeCells(one(3, 2), null, inputOf(cart, 'sprites')),
+    is(describeCells(one(3, 2), null, inputOf(cart, ALL_MAP)), item('Cell 3, 2', 'mget(3, 2)', [text('sprite 128'), flags(1)], cells));
+    is(describeCells(one(3, 2), null, inputOf(cart, ALL_SPRITES)),
       item('Cell 3, 2', 'mget(3, 2)', [link('sprite 128', { tab: 'sprites', sprite: 128 }), flags(1)], cells));
-    is(describeCells(one(5, 2), null, inputOf(cart, 'map')), item('Cell 5, 2', 'mget(5, 2)', [link('sprite 127', { tab: 'sprites', sprite: 127 }), text('no flags')], [text('1 cell uses it')]));
+    is(describeCells(one(5, 2), null, inputOf(cart, ALL_MAP)), item('Cell 5, 2', 'mget(5, 2)', [link('sprite 127', { tab: 'sprites', sprite: 127 }), text('no flags')], [text('1 cell uses it')]));
   });
 
   it('describes an area by its size in cells, and the sprites its cells use on line 3, each run within a row of the sheet a link that selects it', () => {
@@ -99,15 +100,22 @@ describe('the info bar', () => {
     const cart = designCart();
     cart.memory.set([126, 127, 128, 129], MAP + 2 * 128 + 40);
     const run = (first: number, last: number): ListItem => ({ text: `${first}–${last}`, target: { tab: 'sprites', sprite: first, w: last - first + 1, h: 1 } });
-    const area = (shared: SharedRegion) => describeCells({ x: 40, y: 2, w: 4, h: 1 }, null, inputOf(cart, shared));
-    is(area('map'), item('Cells 40, 2 to 43, 2', 'map(40, 2, x, y, 4, 1)', [text('4 × 1 cells')], [list('uses 4 sprites: {0}', run(126, 127), { text: '128–129' })]));
-    is(area('sprites'), item('Cells 40, 2 to 43, 2', 'map(40, 2, x, y, 4, 1)', [text('4 × 1 cells')], [list('uses 4 sprites: {0}', run(126, 127), run(128, 129))]));
+    const area = (parts: PartUses) => describeCells({ x: 40, y: 2, w: 4, h: 1 }, null, inputOf(cart, parts));
+    is(area(ALL_MAP), item('Cells 40, 2 to 43, 2', 'map(40, 2, x, y, 4, 1)', [text('4 × 1 cells')], [list('uses 4 sprites: {0}', run(126, 127), { text: '128–129' })]));
+    is(area(ALL_SPRITES), item('Cells 40, 2 to 43, 2', 'map(40, 2, x, y, 4, 1)', [text('4 × 1 cells')], [list('uses 4 sprites: {0}', run(126, 127), run(128, 129))]));
   });
 
-  // Sprites 128–143 are part 0, which SPLIT uses as map.
+  // Sprites 128–143 are part 0, which SPLIT uses as map, and sprites 192–207 part 4, which it uses as sprites.
   it('names a sprite of a part that is not sprites as plain text', () => {
     assert.deepStrictEqual(spriteItems([126, 127, 128, 129], SPLIT),
       [{ text: '126–127', target: { tab: 'sprites', sprite: 126, w: 2, h: 1 } }, { text: '128–129' }]);
+    const cart = designCart();
+    cart.memory.set([130, 200], MAP + 2 * 128 + 3);
+    const named = (x: number) => {
+      const info = describeCells(one(x, 2), null, inputOf(cart, SPLIT));
+      return info.kind === 'item' ? info.properties[0] : info;
+    };
+    assert.deepStrictEqual([named(3), named(4)], [text('sprite 130'), link('sprite 200', { tab: 'sprites', sprite: 200 })]);
   });
 
   it('describes an sfx: its state and settings on line 2, its instruments, then the patterns that play it, on line 3', () => {
@@ -297,7 +305,7 @@ describe('the Chinese of the info bar', () => {
     ['__music__', musicRows({ 0: '00 08090a0b', 1: '00 08090a0b', 2: '00 08090a0b', 3: '02 08090a0b' })],
   ]);
   const testCart: Cart = { format: 'p8', memory, label: undefined, hasLabel: false, unreadable: [], layout: undefined };
-  const enInput: DescribeInput = { memory, analysis: analyzeCart(testCart, ALL_SPRITES), shared: 'sprites', strings };
+  const enInput: DescribeInput = { memory, analysis: analyzeCart(testCart, ALL_SPRITES), parts: ALL_SPRITES, strings };
   const zhInput: DescribeInput = { ...enInput, strings: zhStrings };
   const parts = (info: Info, s: WebviewStrings) => info.kind === 'item' ? info.relations.map(p => partText(p, s)).join(' · ') : '';
 

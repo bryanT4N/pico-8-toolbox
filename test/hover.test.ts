@@ -13,8 +13,10 @@ import type { PlayerOptions } from '../src/pico8/player';
 import type { CartViewDeps } from '../src/view/cartView';
 import { CartPanels } from '../src/view/panels';
 import { HostMessage, RevealTarget } from '../src/view/protocol';
+import { ALL_MAP } from '../src/cart/parts';
+import { PartUsesStore } from '../src/view/partUses';
 import { RecentCarts } from '../src/view/recent';
-import { SharedRegionStore } from '../src/view/sharedRegion';
+import { SPLIT } from './artHelpers';
 import { basicCart, cartText, delay, fixture, lsApi, repoFile, sfxLine, sfxRows } from './helpers';
 
 const BASIC = fs.readFileSync(fixture('basic.p8'), 'latin1');
@@ -52,7 +54,7 @@ function globMatches(pattern: string, file: string): boolean {
 
 async function hoverAt(document: ReturnType<typeof textDocument>, line: number, character: number,
   options: { shared?: vscode.Memento; recent?: RecentCarts } = {}): Promise<Hover | undefined> {
-  const provider = new CartHoverProvider(new SharedRegionStore(options.shared ?? memento()), options.recent ?? new RecentCarts());
+  const provider = new CartHoverProvider(new PartUsesStore(options.shared ?? memento()), options.recent ?? new RecentCarts());
   const hover = await provider.provideHover(document as unknown as vscode.TextDocument, { line, character } as vscode.Position);
   return hover as unknown as Hover | undefined;
 }
@@ -109,16 +111,28 @@ describe('hover in the code', () => {
     assert.equal(await hoverAt(basic, 9, 6), undefined);
   });
   it('gives no link for a sprite in the shared memory set to Map, nor for a section it cannot read, and escapes the cart name', async () => {
-    const shared = memento({ 'pico-8-toolbox.sharedRegion:file:///carts/basic.p8': 'map' });
+    const shared = memento({ 'pico-8-toolbox.sharedRegion:file:///carts/basic.p8': [...ALL_MAP] });
     const basic = textDocument('/carts/basic.p8', BASIC.replace(BASIC_CODE, 'spr(200)'));
     assert.deepEqual(shown((await hoverAt(basic, 4, 4, { shared }))!),
-      ['Sprite 200 is in the shared memory, which is set to Map for this cart (map rows 32–63).']);
+      ['Sprite 200 is in the shared memory, which this cart uses as map.']);
     const neverSet = shown((await hoverAt(basic, 4, 4))!);
     assert.deepEqual([neverSet[0], neverSet[2]], ['**Sprite 200**', 'x 64, y 96 · no flags · not on the map']);
     const bad = textDocument('/carts/[x]_y*.p8', BASIC.replace('0001800000c07', '0001800000C07'));
     const deaf = 'The \\_\\_sfx\\_\\_ section of \\[x\\]\\_y\\*\\.p8 has a line that PICO\\-8 Toolbox cannot read \\(line 303\\)\\.';
     assert.deepEqual([(await hoverAt(bad, 5, 4))!.contents.value, (await hoverAt(bad, 6, 6))!.contents.value], [deaf, deaf]);
     assert.equal(shown((await hoverAt(bad, 4, 4))!)[0], '**Sprite 1**');
+  });
+  // Under SPLIT sprite 130 lies in part 0, map, sprite 250 in part 7, other data, and sprite 200 in part 4, sprites.
+  it('gives the words of its use and no picture for a sprite of a part that is not sprites', async () => {
+    const shared = memento({ 'pico-8-toolbox.sharedRegion:file:///carts/basic.p8': [...SPLIT] });
+    const basic = textDocument('/carts/basic.p8', BASIC.replace(BASIC_CODE, 'spr(130)\nspr(250)\nspr(200)'));
+    const at = async (line: number) => shown((await hoverAt(basic, line, 4, { shared }))!);
+    assert.deepEqual([await at(4), await at(5)], [
+      ['Sprite 130 is in the shared memory, which this cart uses as map.'],
+      ['Sprite 250 is in the shared memory, which this cart uses for other data.']]);
+    const sprite200 = await at(6);
+    assert.deepEqual(sprite200.slice(0, 2), ['**Sprite 200**', image(spritePng(basicCart().memory, 200))]);
+    assert.deepEqual(linkArgs(sprite200.at(-1)!), ['file:///carts/basic.p8', { tab: 'sprites', sprite: 200 }]);
   });
   it('passes the cart uri to the command as it is, whatever characters it holds', async () => {
     const link = shown((await hoverAt(textDocument('/carts/a (1) 100%25.p8', BASIC), 4, 4))!).at(-1)!;

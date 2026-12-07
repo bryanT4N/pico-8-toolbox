@@ -1,6 +1,6 @@
-import { Cart, DataSection, firstUnreadable, GRAPHICS_SECTIONS, SharedRegion, SOUND_SECTIONS, Unreadable } from '../cart/cart';
+import { Cart, DataSection, firstUnreadable, GRAPHICS_SECTIONS, SOUND_SECTIONS, Unreadable } from '../cart/cart';
 import { analyzeCart } from '../analysis/usage';
-import { usesFrom } from '../cart/parts';
+import type { PartUses } from '../cart/parts';
 import { LabelData, ViewData } from './protocol';
 
 const base64 = (bytes: Uint8Array) => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
@@ -26,20 +26,20 @@ function noticesOf(cart: Cart, notice: (unreadable: Unreadable) => string): View
 }
 
 // This module never imports vscode, so notice, from the host, words the notice of a section in the language of VS Code.
-// shared is the cart's use of the shared memory, which the view draws.
+// parts are the uses of the parts of the cart's shared memory, which the view draws and the analysis counts under.
 export function buildViewData(input: {
-  fileName: string; cart: Cart; shared: SharedRegion; mapFollows: boolean; png?: Uint8Array;
+  fileName: string; cart: Cart; parts: PartUses; mapFollows: boolean; png?: Uint8Array;
   notice: (unreadable: Unreadable) => string;
 }): ViewData {
-  const { fileName, cart, shared, mapFollows, png, notice } = input;
+  const { fileName, cart, parts, mapFollows, png, notice } = input;
   return {
     fileName,
     format: cart.format,
     memory: base64(cart.memory),
     label: labelOf(cart, png),
     notices: noticesOf(cart, notice),
-    shared,
+    parts: [...parts],
     mapFollows,
-    analysis: analyzeCart(cart, usesFrom(shared)),
+    analysis: analyzeCart(cart, parts),
   };
 }

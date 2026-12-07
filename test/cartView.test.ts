@@ -7,6 +7,7 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import type * as vscode from 'vscode';
 import { Cart } from '../src/cart/cart';
+import type { PartUse } from '../src/cart/parts';
 import type { CartCode } from '../src/code/ls';
 import { exportCommand, showCodeCommand } from '../src/commands/cartCommands';
 import type { ExportFormat } from '../src/pico8/export';
@@ -14,11 +15,12 @@ import { CartClipboard } from '../src/view/cartClipboard';
 import { CartSource, CartViewDeps, LoadedCart, refreshOnSettings, showCartView } from '../src/view/cartView';
 import { MapFollowsStore } from '../src/view/mapFollows';
 import { CartPanels } from '../src/view/panels';
+import { PartUsesStore } from '../src/view/partUses';
 import { HostMessage, RevealTarget, ViewMessage } from '../src/view/protocol';
 import { loadCart, loadP8 } from '../src/view/providers';
 import { RecentCarts } from '../src/view/recent';
 import { ReloadNotice } from '../src/view/reloadNotice';
-import { SharedRegionStore } from '../src/view/sharedRegion';
+import { SPLIT } from './artHelpers';
 import { basicCart, cartText, FakePlayer, fixture, lsApi } from './helpers';
 
 const uri = stubUri('/carts/basic.p8') as unknown as vscode.Uri;
@@ -35,7 +37,7 @@ const noLog: CartViewDeps['log'] = { error: (...args: unknown[]) => assert.fail(
 // webview unless told not to. The view is of basic.p8, or of basic.p8.png when the format says so. Its settings are kept
 // by new stores on state, or by the stores given, which views share as the views of one window do.
 interface OpenOptions {
-  panels?: CartPanels; shared?: SharedRegionStore; mapFollows?: MapFollowsStore; visible?: boolean; ready?: boolean; actions?: CartViewDeps['actions'];
+  panels?: CartPanels; shared?: PartUsesStore; mapFollows?: MapFollowsStore; visible?: boolean; ready?: boolean; actions?: CartViewDeps['actions'];
   format?: CartSource['format'];
 }
 function open(load: CartSource['load'], state: vscode.Memento, options: OpenOptions = {}) {
@@ -63,7 +65,7 @@ function open(load: CartSource['load'], state: vscode.Memento, options: OpenOpti
   const deps: CartViewDeps = {
     extensionUri: stubUri('/extension') as unknown as vscode.Uri,
     panels: options.panels ?? new CartPanels(),
-    shared: options.shared ?? new SharedRegionStore(state),
+    shared: options.shared ?? new PartUsesStore(state),
     mapFollows: options.mapFollows ?? new MapFollowsStore(state),
     recent: new RecentCarts(),
     actions: options.actions ?? noActions,
@@ -84,6 +86,9 @@ function open(load: CartSource['load'], state: vscode.Memento, options: OpenOpti
 // which says what Undo would undo.
 const views = (posted: HostMessage[]) => posted.filter(m => m.type !== 'clipboard' && m.type !== 'undoable');
 const shown = (posted: HostMessage[]) => views(posted).map(m => (m.type === 'reveal' ? ['reveal', m.target] : [m.type]));
+// The uses of the parts that each show sends.
+const partsShown = (posted: HostMessage[]) => views(posted).map(m => (m.type === 'show' ? m.data.parts : m.type));
+const eight = (use: PartUse) => Array.from({ length: 8 }, () => use);
 
 // The rejections that nothing handled while the steps ran, which VS Code would log as errors of the extension.
 async function unhandledDuring(steps: () => void): Promise<unknown[]> {
@@ -117,23 +122,41 @@ describe('cart view host', () => {
     assert.deepEqual(layout.lines.map(line => text.slice(line.start, line.end)), text.split('\r\n').slice(0, -1));
     assert.equal(layout.bom, false);
   });
-  it('stores sprites or map and ignores any other value of setShared', async () => {
+  it('stores the use that a view sets for the parts it names, and shows it in every view of the cart', async () => {
     const { stored, state } = memento();
-    const { receive } = open(cartLoad, state);
-    for (const shared of ['bogus', 'undecided', 64, undefined]) receive.fire({ type: 'setShared', shared } as unknown as ViewMessage);
+    const settings = { panels: new CartPanels(), shared: new PartUsesStore(state), mapFollows: new MapFollowsStore(state) };
+    refreshOnSettings(settings);
+    const both = [open(cartLoad, state, settings), open(cartLoad, state, settings)];
     await flush();
-    assert.equal(stored.has(KEY), false);
-    receive.fire({ type: 'setShared', shared: 'map' });
+    both.forEach(({ posted }) => { posted.length = 0; });
+    both[1].receive.fire({ type: 'setParts', parts: [0, 1, 2, 3], use: 'map' });
     await flush();
-    assert.equal(stored.get(KEY), 'map');
-    receive.fire({ type: 'setShared', shared: 'sprites' });
+    const halves = ['map', 'map', 'map', 'map', 'sprites', 'sprites', 'sprites', 'sprites'];
+    assert.deepStrictEqual([stored.get(KEY), both.map(({ posted }) => partsShown(posted))], [halves, [[halves], [halves]]]);
+    both.forEach(({ posted }) => { posted.length = 0; });
+    both[0].receive.fire({ type: 'setParts', parts: [7], use: 'other' });
     await flush();
-    assert.equal(stored.get(KEY), 'sprites');
+    const lastOther = [...halves.slice(0, 7), 'other'];
+    assert.deepStrictEqual([stored.get(KEY), both.map(({ posted }) => partsShown(posted))], [lastOther, [[lastOther], [lastOther]]]);
   });
-  // The undecided of milestone 4 and a cart that never stored a use read as sprites (m5 design 3.1, 3.4).
-  it('reads a stored shared region other than map as sprites', () => {
-    const read = (value: unknown) => new SharedRegionStore(memento({ [KEY]: value }).state).get(uri);
-    assert.deepEqual(['bogus', 64, undefined, 'undecided', 'sprites', 'map'].map(read), ['sprites', 'sprites', 'sprites', 'sprites', 'sprites', 'map']);
+  it('ignores a setParts that names no part or no use', async () => {
+    const { stored, state } = memento();
+    const { posted, receive } = open(cartLoad, state);
+    await flush();
+    posted.length = 0;
+    for (const parts of [[], [8], [1, 1], [0.5], 'x']) receive.fire({ type: 'setParts', parts, use: 'map' } as unknown as ViewMessage);
+    for (const use of ['undecided', 3]) receive.fire({ type: 'setParts', parts: [0], use } as unknown as ViewMessage);
+    await flush();
+    assert.deepStrictEqual([[...stored], posted], [[], []]);
+  });
+  // What milestone 4 stored reads as the uses it stood for, and a cart that never stored a use, or a value that is not
+  // one, as all sprites (m5 Call 2).
+  it('sends the uses of the eight parts with the cart\'s data', async () => {
+    const opened = [{}, { [KEY]: 'undecided' }, { [KEY]: 'sprites' }, { [KEY]: 7 }, { [KEY]: 'map' }, { [KEY]: [...SPLIT] }]
+      .map(values => open(cartLoad, memento(values).state));
+    await flush();
+    assert.deepStrictEqual(opened.map(({ posted }) => partsShown(posted)),
+      [[eight('sprites')], [eight('sprites')], [eight('sprites')], [eight('sprites')], [eight('map')], [SPLIT]]);
   });
   it('posts a file that cannot be read as readError, and a file that is not a cart as notCart with its format', async () => {
     const gone = stubUri('/carts/gone.p8.png') as unknown as vscode.Uri;
@@ -192,12 +215,12 @@ describe('cart view host', () => {
     });
     assert.notEqual(nonces[0], nonces[1]);
   });
-  it('sends the stored shared region again when storing a new one fails', async () => {
-    const { posted, receive } = open(cartLoad, memento({}, { failUpdate: true }).state);
+  it('sends the stored uses again when the store fails', async () => {
+    const { posted, receive } = open(cartLoad, memento({ [KEY]: 'map' }, { failUpdate: true }).state);
     await flush();
-    receive.fire({ type: 'setShared', shared: 'map' });
+    receive.fire({ type: 'setParts', parts: [0], use: 'sprites' });
     await flush();
-    assert.deepEqual(views(posted).map(m => m.type === 'show' ? m.data.shared : m.type), ['sprites', 'sprites']);
+    assert.deepStrictEqual(partsShown(posted), [eight('map'), eight('map')]);
   });
   it('sends the cart\'s switch with its data, on until off is stored', async () => {
     const opened = [{}, { [FOLLOWS_KEY]: 'no' }, { [FOLLOWS_KEY]: 0 }, { [FOLLOWS_KEY]: true }, { [FOLLOWS_KEY]: false }]
@@ -223,19 +246,14 @@ describe('cart view host', () => {
   });
   it('shows a setting that one view changes in every view of the cart', async () => {
     const { state } = memento();
-    const settings = { panels: new CartPanels(), shared: new SharedRegionStore(state), mapFollows: new MapFollowsStore(state) };
+    const settings = { panels: new CartPanels(), shared: new PartUsesStore(state), mapFollows: new MapFollowsStore(state) };
     refreshOnSettings(settings);
     const both = [open(cartLoad, state, settings), open(cartLoad, state, settings)];
     await flush();
-    const shows = () => both.map(({ posted }) => views(posted).map(m => (m.type === 'show' ? [m.data.mapFollows, m.data.shared] : [m.type])));
     both.forEach(({ posted }) => { posted.length = 0; });
     both[0].receive.fire({ type: 'setMapFollows', on: false });
     await flush();
-    assert.deepEqual(shows(), [[[false, 'sprites']], [[false, 'sprites']]]);
-    both.forEach(({ posted }) => { posted.length = 0; });
-    both[1].receive.fire({ type: 'setShared', shared: 'map' });
-    await flush();
-    assert.deepEqual(shows(), [[[false, 'map']], [[false, 'map']]]);
+    assert.deepEqual(both.map(({ posted }) => views(posted).map(m => (m.type === 'show' ? m.data.mapFollows : m.type))), [[false], [false]]);
   });
   // Nothing reads the cart's code for its use of the shared memory (m5 design 3.1).
   it('posts the first view at once and asks PICO-8-LS nothing for it', async () => {

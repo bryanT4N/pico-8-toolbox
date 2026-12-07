@@ -1,5 +1,7 @@
 import type { ArtTarget, Rect } from '../art/target';
 import type { SharedRegion } from '../cart/cart';
+import { PART_COUNT } from '../cart/parts';
+import type { PartUse } from '../cart/parts';
 import type { CartAnalysis } from '../analysis/usage';
 import type { MusicSelection, SoundTarget } from '../sound/target';
 import type { InfoPart } from './describe';
@@ -37,6 +39,12 @@ export function musicSelection(value: unknown): MusicSelection | undefined {
 export function sfxNumbers(value: unknown): number[] | undefined {
   if (!Array.isArray(value) || value.length === 0 || !value.every(sfx => isIndex(sfx, 64))) return undefined;
   return [...new Set(value as number[])].sort((a, b) => a - b);
+}
+
+// The parts of the shared memory that a setParts message names: distinct whole numbers from 0 to 7, at least one.
+export function partList(value: unknown): number[] | undefined {
+  if (!Array.isArray(value) || value.length === 0 || !value.every(part => isIndex(part, PART_COUNT))) return undefined;
+  return new Set(value).size === value.length ? [...value as number[]] : undefined;
 }
 
 // The version of the cart's document that the view last showed, which every message that writes names but undo: a whole
@@ -90,16 +98,16 @@ export type LabelData = { kind: 'indexes'; data: string } | { kind: 'image'; dat
 // Why a section cannot be read, and its line in the .p8, counted from 1.
 export type Notice = { text: string; line: number };
 
-// memory and the indexes of a label are base64. shared is the cart's use of the shared memory, sprites unless map is
-// stored, which the view draws (m5 design 3.1). mapFollows is the cart's switch Update the Map When Sprites Move, which
-// the view shows as the host sends it and never keeps (m4 move Call 6).
+// memory and the indexes of a label are base64. parts are the uses of the eight parts of the cart's shared memory,
+// part 0 first, which the view draws the cart under (m5 design 3.1). Like mapFollows, the cart's switch Update the Map
+// When Sprites Move, the view shows them as the host sends them and never keeps them (m4 move Call 6, m5 Call 10).
 export interface ViewData {
   fileName: string;
   format: 'p8' | 'p8png';
   memory: string;
   label: LabelData;
   notices: { graphics?: Notice; sound?: Notice; label?: Notice };
-  shared: SharedRegion;
+  parts: PartUse[];
   mapFollows: boolean;
   analysis: CartAnalysis;
 }
@@ -300,7 +308,8 @@ export type HostMessage =
   | { type: 'undoable'; id: number | null }
   | { type: 'playback'; playback: Playback };
 
-// run, goToLine and openAsText come from the buttons of the empty label and of the notices; line counts from 1. The
+// setParts comes from the options of the shared memory and sets the use of the parts it names (m5 Call 10). run,
+// goToLine and openAsText come from the buttons of the empty label and of the notices; line counts from 1. The
 // rest come from the sound tabs and from Sprites and Map, and the host answers each operation that it runs to its end
 // with a result, but not one that the person cancels in its question or that finds nothing to do, and not play or stop,
 // which the host answers with playback. A paste with nothing selected places what the clipboard holds where design 2.4
@@ -314,7 +323,7 @@ export type HostMessage =
 // (Call 11). stop names none: it acts on no selection and stops whatever this view plays.
 export type ViewMessage =
   | { type: 'ready' }
-  | { type: 'setShared'; shared: SharedRegion }
+  | { type: 'setParts'; parts: number[]; use: PartUse }
   | { type: 'setMapFollows'; on: boolean }
   | { type: 'copy'; text: string }
   | { type: 'run' }
