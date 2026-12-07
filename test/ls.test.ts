@@ -77,7 +77,8 @@ describe('PICO-8-LS', () => {
     assert.deepEqual(await lsCartCode(vscode.Uri.file('/ws/a.p8')), code);
   });
   it('leaves out a call whose name it does not know and keeps the rest', async () => {
-    const spr: Call = { name: 'spr', file: A, range: R, certain: true, args: [{ range: R, value: 1 }] };
+    // Sprite 5 is one that no reading of the pal calls below as calls of sprites could name, so such a reading shows.
+    const spr: Call = { name: 'spr', file: A, range: R, certain: true, args: [{ range: R, value: 5 }] };
     const withoutPal = codeOf([A], [spr]);
     // pal(1,129,1), and pal(x,129,1), whose first argument has no value.
     for (const first of [{ range: R, value: 1 }, { range: R }]) {
