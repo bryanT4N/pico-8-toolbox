@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { artTarget, isRevealTarget, isVersion, musicSelection, partList } from '../src/view/protocol';
+import { artTarget, isRevealTarget, isVersion, musicSelection, partList, sheetPanelList } from '../src/view/protocol';
 
 describe('reveal targets', () => {
   it('accepts a sprite 0–255, an sfx 0–63, and a song or a pattern 0–63', () => {
@@ -58,5 +58,9 @@ describe('reveal targets', () => {
     assert.deepStrictEqual(partList([0, 7]), [0, 7]);
     const bad: unknown[] = [[], [8], [1, 1], [0.5], 'x'];
     assert.deepEqual(bad.map(partList), bad.map(() => undefined));
+  });
+  it('reads the panels of a message', () => {
+    assert.deepStrictEqual([['palette'], ['palette', 'palette', 'x']].map(sheetPanelList), [['palette'], ['palette']]);
+    assert.deepStrictEqual(['palette', [7], undefined].map(sheetPanelList), [[], [], []]);
   });
 });

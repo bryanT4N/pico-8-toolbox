@@ -4,7 +4,7 @@ import { samePalette } from '../cart/palette';
 import type { PartUses } from '../cart/parts';
 import { givenPalette, paletteEdits } from '../code/palette';
 import type { CodePalette, PalettePlace } from '../code/palette';
-import { CodePaletteShown, CodePlaceShown, LabelData, PaletteData, ViewData } from './protocol';
+import { CodePaletteShown, CodePlaceShown, LabelData, PaletteData, SheetPanel, ViewData } from './protocol';
 import { fileName } from './results';
 
 const base64 = (bytes: Uint8Array) => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
@@ -30,12 +30,14 @@ function noticesOf(cart: Cart, notice: (unreadable: Unreadable) => string): View
 }
 
 // This module never imports vscode, so notice, from the host, words the notice of a section in the language of VS Code.
-// uses are those of the parts of the cart's shared memory, which the view draws and the analysis counts under.
+// uses are those of the parts of the cart's shared memory, which the view draws and the analysis counts under. palette
+// is what the view draws of the cart's palette (paletteData), and expanded the panels under the sheet that the cart has
+// expanded.
 export function buildViewData(input: {
   fileName: string; cart: Cart; uses: PartUses; mapFollows: boolean; png?: Uint8Array;
-  notice: (unreadable: Unreadable) => string;
+  notice: (unreadable: Unreadable) => string; palette: PaletteData; expanded: readonly SheetPanel[];
 }): ViewData {
-  const { fileName, cart, uses, mapFollows, png, notice } = input;
+  const { fileName, cart, uses, mapFollows, png, notice, palette, expanded } = input;
   return {
     fileName,
     format: cart.format,
@@ -45,6 +47,8 @@ export function buildViewData(input: {
     uses: [...uses],
     mapFollows,
     analysis: analyzeCart(cart, uses),
+    palette,
+    expanded: [...expanded],
   };
 }
 

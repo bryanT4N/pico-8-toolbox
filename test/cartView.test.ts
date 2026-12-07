@@ -1,14 +1,15 @@
 // The stub goes first, so that the glue below finds it in place of the vscode module.
 import {
-  disk, EventEmitter, host, installLs, memento, Range, resetHost, StubDocument, stubUri, TabInputCustom, TabInputText, tabGroup, TextEditorRevealType,
-  textDocument,
+  disk, EventEmitter, host, installLs, memento, Range, resetHost, StubDocument, StubUri, stubUri, TabInputCustom, TabInputText, tabGroup,
+  TextEditorRevealType, textDocument,
 } from './vscodeStub';
 import * as assert from 'assert';
 import * as fs from 'fs';
 import type * as vscode from 'vscode';
 import { Cart } from '../src/cart/cart';
+import { HIDDEN_COLOURS, STANDARD_PALETTE } from '../src/cart/palette';
 import type { PartUse } from '../src/cart/parts';
-import type { CartCode } from '../src/code/ls';
+import type { Call, CartCode, LsRange } from '../src/code/ls';
 import { exportCommand, showCodeCommand } from '../src/commands/cartCommands';
 import type { ExportFormat } from '../src/pico8/export';
 import { CartClipboard } from '../src/view/cartClipboard';
@@ -22,8 +23,9 @@ import { HostMessage, RevealTarget, ViewMessage } from '../src/view/protocol';
 import { loadCart, loadP8 } from '../src/view/providers';
 import { RecentCarts } from '../src/view/recent';
 import { ReloadNotice } from '../src/view/reloadNotice';
+import { SheetPanelsStore } from '../src/view/sheetPanels';
 import { SPLIT } from './artHelpers';
-import { basicCart, cartText, codeOf, FakePlayer, fixture, lsApi } from './helpers';
+import { basicCart, cartText, codeOf, delay, FakePlayer, fixture, lsApi } from './helpers';
 import * as harness from './hostHarness';
 import { GARDEN, inFile, lit, pal, tbl } from './paletteHelpers';
 
@@ -53,7 +55,7 @@ const disposeReaders = () => { readers.splice(0).forEach(made => made.dispose())
 // by new stores on state, or by the stores given, which views share as the views of one window do.
 interface OpenOptions {
   panels?: CartPanels; shared?: PartUsesStore; mapFollows?: MapFollowsStore; palette?: PaletteStore; codePalettes?: CodePalettes;
-  visible?: boolean; ready?: boolean; actions?: CartViewDeps['actions']; format?: CartSource['format'];
+  sheetPanels?: SheetPanelsStore; visible?: boolean; ready?: boolean; actions?: CartViewDeps['actions']; format?: CartSource['format'];
 }
 function open(load: CartSource['load'], state: vscode.Memento, options: OpenOptions = {}) {
   const receive = new EventEmitter<ViewMessage>();
@@ -84,6 +86,7 @@ function open(load: CartSource['load'], state: vscode.Memento, options: OpenOpti
     mapFollows: options.mapFollows ?? new MapFollowsStore(state),
     palette: options.palette ?? new PaletteStore(state),
     codePalettes: options.codePalettes ?? reader(),
+    sheetPanels: options.sheetPanels ?? new SheetPanelsStore(state),
     recent: new RecentCarts(),
     actions: options.actions ?? noActions,
     clipboard: new CartClipboard(),
@@ -144,6 +147,7 @@ describe('cart view host', () => {
     const { stored, state } = memento();
     const settings = {
       panels: new CartPanels(), shared: new PartUsesStore(state), mapFollows: new MapFollowsStore(state), palette: new PaletteStore(state), codePalettes: reader(),
+      sheetPanels: new SheetPanelsStore(state),
     };
     refreshOnSettings(settings);
     const both = [open(cartLoad, state, settings), open(cartLoad, state, settings)];
@@ -247,6 +251,7 @@ describe('cart view host', () => {
     const { stored, state } = memento({ [PALETTE_KEY]: tried }, { failUpdate: true });
     const settings = {
       panels: new CartPanels(), shared: new PartUsesStore(state), mapFollows: new MapFollowsStore(state), palette: new PaletteStore(state), codePalettes: reader(),
+      sheetPanels: new SheetPanelsStore(state),
     };
     refreshOnSettings(settings);
     const { posted } = open(cartLoad, state, settings);
@@ -283,6 +288,7 @@ describe('cart view host', () => {
     const { state } = memento();
     const settings = {
       panels: new CartPanels(), shared: new PartUsesStore(state), mapFollows: new MapFollowsStore(state), palette: new PaletteStore(state), codePalettes: reader(),
+      sheetPanels: new SheetPanelsStore(state),
     };
     refreshOnSettings(settings);
     const both = [open(cartLoad, state, settings), open(cartLoad, state, settings)];
@@ -292,17 +298,18 @@ describe('cart view host', () => {
     await flush();
     assert.deepEqual(both.map(({ posted }) => views(posted).map(m => (m.type === 'show' ? m.data.mapFollows : m.type))), [[false], [false]]);
   });
-  // Nothing reads the cart's code for its use of the shared memory (m5 design 3.1).
-  it('posts the first view at once and asks PICO-8-LS nothing for it', async () => {
+  // Only the code of a .p8 open as a document is read (m5 palette Call 9), and nothing reads it for the use of the shared
+  // memory (m5 design 3.1).
+  it('asks PICO-8-LS nothing for a .p8.png or a cart without a document', async () => {
     // An answer that never comes would hold a view that waited for one.
     let asked = 0;
-    installLs(lsApi({ cartCode: () => { asked++; return new Promise<CartCode>(() => undefined); } }));
+    installLs(lsApi({ apiVersion: 2, cartCode: () => { asked++; return new Promise<CartCode>(() => undefined); } }));
     const p8 = open(cartLoad, memento().state);
     const image = open(cartLoad, memento().state, { format: 'p8png' });
     await flush();
     // A cart without a document, as this .p8 and the .p8.png are here, shows version 0.
-    const versions = (posted: HostMessage[]) => posted.flatMap(m => (m.type === 'show' ? [m.version] : []));
-    assert.deepEqual([shown(p8.posted), versions(p8.posted), versions(image.posted), asked], [[['show']], [0], [0], 0]);
+    const said = (posted: HostMessage[]) => views(posted).map(m => (m.type === 'show' ? [m.version, m.data.palette.code.kind] : [m.type]));
+    assert.deepEqual([said(p8.posted), said(image.posted), asked], [[[0, 'notRead']], [[0, 'notRead']], 0]);
   });
 });
 
@@ -313,13 +320,17 @@ describe('the palette of a cart view', () => {
   // GARDEN with entry 11 at 138.
   const tried = GARDEN.map((value, colour) => (colour === 11 ? 138 : value));
   const shows = (posted: HostMessage[]) => posted.filter(m => m.type === 'show').length;
+  // The palette of each show.
+  const palettes = (posted: HostMessage[]) => posted.flatMap(m => (m.type === 'show' ? [m.data.palette] : []));
+  // A table call that sets the palette, on line 3 of A.
+  const tableCall = (values: readonly number[]) => pal(3, tbl([0, values[0]], ...values.slice(1)), lit(1));
+  // PICO-8-LS, whose answer for A, the first of the files, holds these calls.
+  const answering = (files: StubUri[], calls: Call[]) => installLs(lsApi({ apiVersion: 2, cartCode: async () => harness.answer(files, calls) }));
   // PICO-8-LS, whose answer for A sets the palette by one table call.
-  const setting = (values: readonly number[]) => installLs(lsApi({
-    apiVersion: 2, cartCode: async () => harness.answer([harness.A], [pal(3, tbl([0, values[0]], ...values.slice(1)), lit(1))]),
-  }));
-  // Views of A once each has shown the cart, with nothing posted since.
-  async function viewsOfA(deps: CartViewDeps, count: number) {
-    const views = Array.from({ length: count }, () => harness.open(deps, harness.A, text));
+  const setting = (values: readonly number[]) => answering([harness.A], [tableCall(values)]);
+  // Views of A, of the text given or of text, once each has shown the cart, with nothing posted since.
+  async function viewsOfA(deps: CartViewDeps, count: number, body = text) {
+    const views = Array.from({ length: count }, () => harness.open(deps, harness.A, body));
     await harness.waitFor(() => views.every(view => shows(view.posted) === 1) || undefined);
     views.forEach(view => { view.posted.length = 0; });
     return views;
@@ -344,6 +355,200 @@ describe('the palette of a cart view', () => {
     await harness.waitFor(() => views.every(view => shows(view.posted) === 1) || undefined);
     await flush();
     assert.deepStrictEqual([deps.palette.get(cart), views.map(view => shows(view.posted))], [tried, [1, 1]]);
+  });
+  it('waits for the reading of the code before the first view, 300 ms at most', async function () {
+    this.timeout(3000);
+    const drawn = (posted: HostMessage[]) => palettes(posted).map(palette => [palette.current, palette.code.kind]);
+    // Without PICO-8-LS the show comes at once.
+    const without = harness.open(harness.world().deps, harness.A, text);
+    await flush();
+    const atOnce = drawn(without.posted);
+    // An answer at once is in the one show that answers ready.
+    setting(GARDEN);
+    const quick = harness.open(harness.world().deps, harness.A, text);
+    await harness.waitFor(() => shows(quick.posted) > 0 || undefined);
+    await flush();
+    assert.deepStrictEqual([atOnce, drawn(quick.posted)], [[[STANDARD_PALETTE, 'needsLs']], [[GARDEN, 'set']]]);
+
+    // An answer that takes a second, which the test waits for before it ends, comes in a show of its own.
+    const answers: Promise<CartCode>[] = [];
+    installLs(lsApi({
+      apiVersion: 2,
+      cartCode: () => {
+        const later = delay(1000).then(() => harness.answer([harness.A], [tableCall(GARDEN)]));
+        answers.push(later);
+        return later;
+      },
+    }));
+    const slow = harness.open(harness.world().deps, harness.A, text);
+    await delay(200);
+    const before = drawn(slow.posted);
+    await delay(200);
+    const after = drawn(slow.posted);
+    await harness.waitFor(() => shows(slow.posted) === 2 || undefined);
+    await Promise.all(answers);
+    await flush();
+    assert.deepStrictEqual([before, after, drawn(slow.posted)],
+      [[], [[STANDARD_PALETTE, 'notRead']], [[STANDARD_PALETTE, 'notRead'], [GARDEN, 'set']]]);
+  });
+  it('shows a number typed into a pal call once, when the typing has stopped', async function () {
+    this.timeout(3000);
+    let asked = 0;
+    installLs(lsApi({
+      apiVersion: 2,
+      cartCode: async () => {
+        asked++;
+        return harness.answer([harness.A], harness.callsIn(harness.A, harness.textOf(harness.A), ['pal']));
+      },
+    }));
+    const [view] = await viewsOfA(harness.world().deps, 1, cartText([['__lua__', ['pal(1,1,1)']]]));
+    asked = 0;
+    // A change of the text as typing makes it, which the editor tells.
+    const type = (from: string, to: string) => {
+      view.document.setText(view.document.getText().replace(from, to));
+      host.changed.fire({ document: view.document, contentChanges: [] });
+    };
+    const entry1 = () => palettes(view.posted).map(palette => palette.current[1]);
+    type('pal(1,1,1)', 'pal(1,13,1)');
+    await flush();
+    const first = entry1();
+    await delay(100);
+    type('pal(1,13,1)', 'pal(1,139,1)');
+    await flush();
+    const second = entry1();
+    await harness.waitFor(() => entry1().includes(139) || undefined);
+    // Long enough for a second read, had the second change not started the wait of the first anew.
+    await delay(150);
+    assert.deepStrictEqual([first, second, entry1(), asked], [[1], [1, 1], [1, 1, 139], 1]);
+  });
+  it('tries a colour, a whole row and a revert for the cart, in every view of it', async () => {
+    const { deps } = harness.world();
+    const views = await viewsOfA(deps, 2);
+    // What the store holds after the message that the second view posts, and what each view shows then.
+    const after = async (message: ViewMessage) => {
+      views.forEach(view => { view.posted.length = 0; });
+      views[1].receive.fire(message);
+      await flush();
+      return [deps.palette.get(cart), views.map(view => palettes(view.posted).map(palette => [palette.current, palette.tried]))];
+    };
+    const eleven = STANDARD_PALETTE.map((value, entry) => (entry === 11 ? 139 : value));
+    assert.deepStrictEqual(await after({ type: 'tryColour', entry: 11, colour: 139 }), [eleven, [[[eleven, true]], [[eleven, true]]]]);
+    assert.deepStrictEqual(await after({ type: 'tryAll', hidden: true }), [HIDDEN_COLOURS, [[[HIDDEN_COLOURS, true]], [[HIDDEN_COLOURS, true]]]]);
+    assert.deepStrictEqual(await after({ type: 'revertPalette' }), [undefined, [[[STANDARD_PALETTE, false]], [[STANDARD_PALETTE, false]]]]);
+  });
+  it('starts a try from the palette that the code sets', async () => {
+    setting(GARDEN);
+    const { deps } = harness.world();
+    const [view] = await viewsOfA(deps, 1);
+    view.receive.fire({ type: 'tryColour', entry: 1, colour: 1 });
+    await flush();
+    assert.deepStrictEqual(deps.palette.get(cart), GARDEN.map((value, entry) => (entry === 1 ? 1 : value)));
+  });
+  it('keeps no tried palette that equals what shows without it', async () => {
+    setting(GARDEN);
+    const { deps } = harness.world();
+    const [view] = await viewsOfA(deps, 1);
+    // What the store holds after the message, and how many shows it brought.
+    const after = async (message: ViewMessage) => {
+      view.posted.length = 0;
+      view.receive.fire(message);
+      await flush();
+      return [deps.palette.get(cart), shows(view.posted)];
+    };
+    const same = await after({ type: 'tryColour', entry: 11, colour: 139 });
+    const away = await after({ type: 'tryColour', entry: 11, colour: 138 });
+    const back = await after({ type: 'tryColour', entry: 11, colour: 139 });
+    // Under a code that sets none, what shows without a try is the standard palette.
+    answering([harness.A], []);
+    await deps.codePalettes.read(cart);
+    await flush();
+    const standard = await after({ type: 'tryAll', hidden: false });
+    assert.deepStrictEqual([same, away, back, standard], [[undefined, 0], [tried, 1], [undefined, 1], [undefined, 0]]);
+  });
+  it('ignores a try that names no entry or no colour', async () => {
+    const { deps } = harness.world();
+    const [view] = await viewsOfA(deps, 1);
+    for (const entry of [16, -1, 0.5, 'x']) view.receive.fire({ type: 'tryColour', entry, colour: 139 } as unknown as ViewMessage);
+    for (const colour of [16, 127, 144, 1.5]) view.receive.fire({ type: 'tryColour', entry: 11, colour } as unknown as ViewMessage);
+    view.receive.fire({ type: 'tryAll', hidden: 'x' } as unknown as ViewMessage);
+    await flush();
+    assert.deepStrictEqual([deps.palette.get(cart), view.posted], [undefined, []]);
+  });
+  it('sends the stored palette again when the store fails', async () => {
+    const { deps } = harness.world();
+    const palette = new PaletteStore(memento({ ['pico-8-toolbox.palette:' + harness.A.toString()]: tried }, { failUpdate: true }).state);
+    const [view] = await viewsOfA({ ...deps, palette }, 1);
+    for (const message of [{ type: 'tryColour', entry: 11, colour: 139 }, { type: 'tryAll', hidden: true }, { type: 'revertPalette' }] as const) {
+      view.receive.fire(message);
+      await flush();
+    }
+    assert.deepStrictEqual(palettes(view.posted).map(shown => [shown.current, shown.tried]), [[tried, true], [tried, true], [tried, true]]);
+  });
+  it('stores which panels a view expands, for the cart, and shows it in every view of it', async () => {
+    const { deps } = harness.world();
+    const views = await viewsOfA(deps, 2);
+    // What the store holds after the message that the second view posts, and the panels that each view shows then.
+    const after = async (message: ViewMessage) => {
+      views.forEach(view => { view.posted.length = 0; });
+      views[1].receive.fire(message);
+      await flush();
+      return [deps.sheetPanels.get(cart), views.map(view => view.posted.flatMap(m => (m.type === 'show' ? [m.data.expanded] : [])))];
+    };
+    assert.deepStrictEqual(await after({ type: 'setPanel', panel: 'palette', expanded: true }), [['palette'], [[['palette']], [['palette']]]]);
+    for (const bad of [{ panel: 'x', expanded: false }, { panel: 'palette', expanded: 'yes' }]) {
+      assert.deepStrictEqual(await after({ type: 'setPanel', ...bad } as unknown as ViewMessage), [['palette'], [[], []]]);
+    }
+    assert.deepStrictEqual(await after({ type: 'setPanel', panel: 'palette', expanded: false }), [[], [[[]], [[]]]]);
+  });
+  it('opens the code where the palette is set', async () => {
+    setting(GARDEN);
+    const { deps } = harness.world();
+    const [view] = await viewsOfA(deps, 1);
+    const rangeOf = ({ start, end }: LsRange) => new Range(start.line, start.character, end.line, end.character);
+    // The documents that the message showed, each with its selection.
+    const opened = async (target: harness.View, message: ViewMessage) => {
+      host.shownDocuments = [];
+      target.receive.fire(message);
+      await flush();
+      return host.shownDocuments.map(({ target: document, options }) => [document, (options as vscode.TextDocumentShowOptions).selection]);
+    };
+    // A reading that PICO-8-LS gives now for the cart, and for another.
+    const read = async (uri: StubUri = harness.A) => {
+      await deps.codePalettes.read(uri as unknown as vscode.Uri);
+      await flush();
+    };
+    const call = tableCall(GARDEN);
+    assert.deepStrictEqual(await opened(view, { type: 'showPaletteCode' }), [[view.document, rangeOf(call.range)]]);
+    assert.deepStrictEqual(await opened(view, { type: 'showPaletteCode', colour: 11 }), [[view.document, rangeOf(call.args[0].table![11].range)]]);
+
+    // A .p8.png opens nothing, even with a reading of its uri, which nothing makes.
+    const image = stubUri('/carts/a.p8.png');
+    const imageView = harness.open(deps, image, text, { format: 'p8png' });
+    await read(image);
+    assert.deepStrictEqual(await opened(imageView, { type: 'showPaletteCode' }), []);
+
+    // A call in a file that the cart includes opens that file, while its text has the call's first line.
+    const lib = textDocument(harness.LIB, '-- lib.lua\n\n\npal(t,1)\n');
+    host.documents.push(lib);
+    const inLib = inFile(harness.LIB.toString(), call);
+    answering([harness.A, harness.LIB], [inLib]);
+    await read();
+    assert.deepStrictEqual(await opened(view, { type: 'showPaletteCode' }), [[lib, rangeOf(inLib.range)]]);
+    lib.setText('-- lib.lua\n');
+    assert.deepStrictEqual(await opened(view, { type: 'showPaletteCode' }), []);
+    // A file that can no longer be opened is a failure that nothing expects, which goes to the log.
+    answering([harness.A], [inFile('file:///carts/gone.lua', call)]);
+    await read();
+    assert.deepStrictEqual(await opened(view, { type: 'showPaletteCode' }), []);
+    assert.deepStrictEqual(harness.logged.splice(0).map(args => args.map(String).join(' ')), ['An operation failed: Error: no document file:///carts/gone.lua']);
+
+    // A colour that no call sets, a colour of 16 and a reading that is not set open nothing.
+    answering([harness.A], [pal(3, lit(1), lit(129), lit(1))]);
+    await read();
+    const unset = [await opened(view, { type: 'showPaletteCode', colour: 2 }), await opened(view, { type: 'showPaletteCode', colour: 16 })];
+    answering([harness.A], []);
+    await read();
+    assert.deepStrictEqual([...unset, await opened(view, { type: 'showPaletteCode' })], [[], [], []]);
   });
 });
 

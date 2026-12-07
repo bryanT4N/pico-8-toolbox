@@ -5,7 +5,7 @@ import { readP8 } from '../src/cart/p8';
 import { readP8Png } from '../src/cart/p8png';
 import { analyzeCart } from '../src/analysis/usage';
 import { blankMemory, cellAddress } from '../src/cart/memory';
-import { STANDARD_PALETTE } from '../src/cart/palette';
+import { HIDDEN_COLOURS, STANDARD_PALETTE } from '../src/cart/palette';
 import { ALL_MAP, ALL_SPRITES } from '../src/cart/parts';
 import { readPalette } from '../src/code/palette';
 import type { CodePalette } from '../src/code/palette';
@@ -16,11 +16,13 @@ import { codeWith, GARDEN, lit, pal, tbl } from './paletteHelpers';
 
 // The host words a notice in the language of VS Code; here it names what it is about.
 const notice = (u: Unreadable) => `${u.section} ${u.reason}`;
+// The palette of a cart with nothing tried whose code was not read, and no panel expanded.
+const plain = { palette: paletteData(undefined, undefined, false), expanded: [] };
 
 describe('view data', () => {
   it('sends the memory as base64', () => {
     const cart = basicCart();
-    const data = buildViewData({ fileName: 'basic.p8', cart, uses: ALL_SPRITES, mapFollows: true, notice });
+    const data = buildViewData({ fileName: 'basic.p8', cart, uses: ALL_SPRITES, mapFollows: true, notice, ...plain });
     assert.deepEqual(new Uint8Array(Buffer.from(data.memory, 'base64')), cart.memory);
     assert.deepEqual(data.analysis, JSON.parse(JSON.stringify(analyzeCart(cart, ALL_SPRITES))));
   });
@@ -29,22 +31,22 @@ describe('view data', () => {
     const memory = blankMemory();
     memory[cellAddress(3, 40)] = 9;
     const cart = { ...basicCart(), memory };
-    const data = [SPLIT, ALL_SPRITES].map(uses => buildViewData({ fileName: 'basic.p8', cart, uses, mapFollows: true, notice }));
+    const data = [SPLIT, ALL_SPRITES].map(uses => buildViewData({ fileName: 'basic.p8', cart, uses, mapFollows: true, notice, ...plain }));
     assert.deepStrictEqual(data.map(d => [d.uses, d.analysis.graphics!.mapCells[9]]), [[SPLIT, 1], [ALL_SPRITES, 0]]);
     // The uses of the parts are all that the data says of the shared memory.
     assert.deepEqual(Object.keys(data[0]).filter(key => key.startsWith('shared')), []);
   });
   it('sends the label as indexes, as an image, as none or as unreadable', () => {
-    const p8 = buildViewData({ fileName: 'basic.p8', cart: basicCart(), uses: ALL_SPRITES, mapFollows: true, notice });
+    const p8 = buildViewData({ fileName: 'basic.p8', cart: basicCart(), uses: ALL_SPRITES, mapFollows: true, notice, ...plain });
     assert.equal(p8.label.kind, 'indexes');
     assert.deepEqual(new Uint8Array(Buffer.from((p8.label as { data: string }).data, 'base64')), basicCart().label);
     const png = fs.readFileSync(fixture('basic.p8.png'));
-    const image = buildViewData({ fileName: 'basic.p8.png', cart: (readP8Png(png) as { cart: Cart }).cart, uses: ALL_MAP, mapFollows: true, png, notice });
+    const image = buildViewData({ fileName: 'basic.p8.png', cart: (readP8Png(png) as { cart: Cart }).cart, uses: ALL_MAP, mapFollows: true, png, notice, ...plain });
     assert.deepEqual(image.label, { kind: 'image', dataUri: 'data:image/png;base64,' + png.toString('base64') });
     const none = (readP8(cartText([['__gfx__', []]])) as { cart: Cart }).cart;
-    assert.deepEqual(buildViewData({ fileName: 'n.p8', cart: none, uses: ALL_SPRITES, mapFollows: true, notice }).label, { kind: 'none' });
+    assert.deepEqual(buildViewData({ fileName: 'n.p8', cart: none, uses: ALL_SPRITES, mapFollows: true, notice, ...plain }).label, { kind: 'none' });
     const bad = (readP8(cartText([['__label__', ['w'.repeat(128)]]])) as { cart: Cart }).cart;
-    assert.deepEqual(buildViewData({ fileName: 'b.p8', cart: bad, uses: ALL_SPRITES, mapFollows: true, notice }).label, { kind: 'unreadable' });
+    assert.deepEqual(buildViewData({ fileName: 'b.p8', cart: bad, uses: ALL_SPRITES, mapFollows: true, notice, ...plain }).label, { kind: 'unreadable' });
   });
   it('gives each unreadable group its notice text and line', () => {
     // The map's bad row comes before the gfx's, so the notice of the sprites and the map is the map's.
@@ -55,12 +57,17 @@ describe('view data', () => {
       ['__label__', ['0'.repeat(128), '0'.repeat(128), 'w'.repeat(128)]],
     ]);
     const cart = (readP8(text) as { cart: Cart }).cart;
-    assert.deepEqual(buildViewData({ fileName: 'b.p8', cart, uses: ALL_SPRITES, mapFollows: true, notice }).notices, {
+    assert.deepEqual(buildViewData({ fileName: 'b.p8', cart, uses: ALL_SPRITES, mapFollows: true, notice, ...plain }).notices, {
       graphics: { text: 'map length', line: 4 },
       sound: { text: 'sfx character', line: 8 },
       label: { text: 'label character', line: 12 },
     });
-    assert.deepEqual(buildViewData({ fileName: 'basic.p8', cart: basicCart(), uses: ALL_SPRITES, mapFollows: true, notice }).notices, {});
+    assert.deepEqual(buildViewData({ fileName: 'basic.p8', cart: basicCart(), uses: ALL_SPRITES, mapFollows: true, notice, ...plain }).notices, {});
+  });
+  it('sends the palette and the expanded panels that it is given', () => {
+    const palette = paletteData([...HIDDEN_COLOURS], { kind: 'none' }, true);
+    const data = buildViewData({ fileName: 'basic.p8', cart: basicCart(), uses: ALL_SPRITES, mapFollows: true, notice, palette, expanded: ['palette'] });
+    assert.deepStrictEqual([data.palette, data.expanded], [palette, ['palette']]);
   });
   it('gives a view the current palette and what the code says of it', () => {
     const standard = [...STANDARD_PALETTE];

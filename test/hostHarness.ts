@@ -17,6 +17,7 @@ import type { HostMessage, OperationResult, ViewMessage } from '../src/view/prot
 import { loadP8 } from '../src/view/providers';
 import { RecentCarts } from '../src/view/recent';
 import { ReloadNotice } from '../src/view/reloadNotice';
+import { SheetPanelsStore } from '../src/view/sheetPanels';
 import { resultStrings } from '../src/view/strings';
 import { delay, FakePlayer } from './helpers';
 
@@ -114,9 +115,9 @@ export function hostHooks(): void {
   afterEach(() => { assert.deepStrictEqual(logged.map(args => args.map(String).join(' ')), []); });
 }
 
-// The views of one window, which share the panels, the clipboard, the reload notice, the settings of the carts and the
-// readings of their code. As in the extension, a change of a cart's setting or of the reading of its code shows every
-// view of the cart again.
+// The views of one window, which share the panels, the clipboard, the reload notice, the settings of the carts, among
+// them the palette tried and the panels expanded, and the readings of their code. As in the extension, a change of a
+// cart's setting or of the reading of its code shows every view of the cart again.
 export function world() {
   const { stored, state } = memento();
   const codePalettes = new CodePalettes();
@@ -128,6 +129,7 @@ export function world() {
     mapFollows: new MapFollowsStore(memento().state),
     palette: new PaletteStore(memento().state),
     codePalettes,
+    sheetPanels: new SheetPanelsStore(memento().state),
     recent: new RecentCarts(),
     actions: { run: async () => undefined, locate: async () => undefined },
     clipboard: new CartClipboard(),

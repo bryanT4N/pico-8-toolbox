@@ -18,6 +18,7 @@ import type { HostMessage, Playback, SoundTarget, ViewMessage } from '../src/vie
 import { loadP8 } from '../src/view/providers';
 import { RecentCarts } from '../src/view/recent';
 import { ReloadNotice } from '../src/view/reloadNotice';
+import { SheetPanelsStore } from '../src/view/sheetPanels';
 import { cartText, FakePlayer, hex, musicRows, sfxLine, sfxRows, until } from './helpers';
 
 const SETTING = 'pico-8-toolbox.pico8Path';
@@ -77,6 +78,7 @@ function world() {
     mapFollows: new MapFollowsStore(memento().state),
     palette: new PaletteStore(memento().state),
     codePalettes,
+    sheetPanels: new SheetPanelsStore(memento().state),
     recent: new RecentCarts(),
     actions: new Pico8Actions({ isFile: file => file === PICO8 }),
     clipboard: new CartClipboard(),

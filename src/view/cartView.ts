@@ -1,9 +1,10 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { Cart, firstUnreadable, SOUND_SECTIONS } from '../cart/cart';
-import { samePalette } from '../cart/palette';
+import { HIDDEN_COLOURS, isPaletteValue, samePalette, STANDARD_PALETTE } from '../cart/palette';
 import { isPartUse, withUse } from '../cart/parts';
 import { givenPalette } from '../code/palette';
+import type { PalettePlace } from '../code/palette';
 import type { Pico8Actions } from '../pico8/actions';
 import { Audition } from './audition';
 import type { AuditionPlayer } from './audition';
@@ -12,14 +13,16 @@ import { CartTools } from './cartTools';
 import type { CodePalettes } from './codePalettes';
 import { cartViewHtml } from './html';
 import type { MapFollowsStore } from './mapFollows';
+import { writable } from './operations';
 import type { PaletteStore } from './paletteStore';
 import { CartPanels } from './panels';
 import type { PartUsesStore } from './partUses';
-import { HostMessage, partList, ViewMessage, WebviewStrings } from './protocol';
+import { HostMessage, isIndex, partList, sheetPanelList, ViewMessage, WebviewStrings } from './protocol';
 import { RecentCarts } from './recent';
 import type { ReloadNotice } from './reloadNotice';
+import type { SheetPanelsStore } from './sheetPanels';
 import { readErrorMessage, unreadableNotice, webviewStrings } from './strings';
-import { buildViewData } from './viewData';
+import { buildViewData, paletteData } from './viewData';
 
 export type LoadedCart =
   | { kind: 'cart'; cart: Cart; png?: Uint8Array }
@@ -48,6 +51,8 @@ export interface CartViewDeps {
   // The palette tried on each cart and the latest reading of the palette that its code sets (m5 palette Call 1).
   palette: PaletteStore;
   codePalettes: CodePalettes;
+  // The panels under the sheet that each cart has expanded (m5 palette Call 10).
+  sheetPanels: SheetPanelsStore;
   recent: RecentCarts;
   actions: Pick<Pico8Actions, 'run' | 'locate'>;
   clipboard: CartClipboard;
@@ -62,7 +67,8 @@ export interface CartViewDeps {
 // is dropped, under every kind of reading, and the cart shows again once the store has dropped it or has failed to
 // (m5 palette Call 7).
 export function refreshOnSettings(
-  { panels, shared, mapFollows, palette, codePalettes }: Pick<CartViewDeps, 'panels' | 'shared' | 'mapFollows' | 'palette' | 'codePalettes'>,
+  { panels, shared, mapFollows, palette, codePalettes, sheetPanels }:
+    Pick<CartViewDeps, 'panels' | 'shared' | 'mapFollows' | 'palette' | 'codePalettes' | 'sheetPanels'>,
 ): vscode.Disposable {
   const refresh = (uri: vscode.Uri) => panels.refresh(uri.toString());
   const readingChanged = (uri: vscode.Uri) => {
@@ -72,6 +78,7 @@ export function refreshOnSettings(
   };
   const subscriptions = [
     shared.onDidChange(refresh), mapFollows.onDidChange(refresh), palette.onDidChange(refresh), codePalettes.onDidChange(readingChanged),
+    sheetPanels.onDidChange(refresh),
   ];
   return new vscode.Disposable(() => subscriptions.forEach(s => s.dispose()));
 }
@@ -93,6 +100,14 @@ async function goToLine(uri: vscode.Uri, line: number): Promise<void> {
   if (line >= 1 && line <= document.lineCount) await showCode(document, document.lineAt(line - 1).range);
 }
 
+// A place where the code sets the palette, selected in its file. A place whose first line the text no longer has, after
+// an edit, is ignored, as a line of goToLine is.
+async function showPalettePlace(place: PalettePlace): Promise<void> {
+  const document = await vscode.workspace.openTextDocument(vscode.Uri.parse(place.file));
+  const { start, end } = place.range;
+  if (start.line < document.lineCount) await showCode(document, new vscode.Range(start.line, start.character, end.line, end.character));
+}
+
 export function showCartView(panel: vscode.WebviewPanel, source: CartSource, deps: CartViewDeps): void {
   const webview = panel.webview;
   const key = source.uri.toString();
@@ -106,6 +121,10 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
   let answeringReady = false;
   let disposed = false;
   let latest = 0;
+  // The code of a cart is read where the cart can be written, a .p8 open as a document. A .p8.png has no reading, and
+  // its palette is the one tried or the standard one (m5 palette Call 9).
+  const readsCode = writable(source);
+  const reading = () => (readsCode ? deps.codePalettes.last(source.uri) : undefined);
   const post = (message: HostMessage) => void webview.postMessage(message);
   // The tools and the audition post after waits and questions, by when the view may have closed.
   const postWhileOpen = (message: HostMessage) => { if (!disposed) post(message); };
@@ -130,6 +149,8 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
       mapFollows: deps.mapFollows.get(source.uri),
       png: loaded.png,
       notice: unreadableNotice,
+      palette: paletteData(deps.palette.get(source.uri), reading(), writable(source)),
+      expanded: deps.sheetPanels.get(source.uri),
     });
     const memory = firstUnreadable(loaded.cart, SOUND_SECTIONS) === undefined ? loaded.cart.memory : undefined;
     return { message: { type: 'show', data, strings, version }, memory };
@@ -168,6 +189,34 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
     if (clip) void tools.pasteClip(clip);
   };
 
+  // The first show of a view waits for the reading of the cart's code, 300 ms at most, and a reading that comes later
+  // shows the cart again (m5 palette Call 6). A change or a setting meanwhile shows nothing before it.
+  const firstShow = async () => {
+    ready = false;
+    if (readsCode) await deps.codePalettes.soon(source.uri);
+    ready = true;
+    await send();
+  };
+
+  // The palette tried, or none, is stored for the cart, and every view of it shows the cart again (refreshOnSettings);
+  // a store that fails sends the stored palette again (m5 palette Call 8).
+  const storePalette = (tried: number[] | undefined) => void deps.palette.set(source.uri, tried).then(undefined, () => send());
+  // A try is applied to the palette tried, else to what shows without a try, and a palette that comes to equal what shows
+  // without a try is not kept (m5 palette Calls 7 and 8). A try that changes nothing stores nothing.
+  const tryPalette = (change: (palette: readonly number[]) => number[]) => {
+    const given = givenPalette(reading());
+    const current = deps.palette.get(source.uri) ?? given;
+    const next = change(current);
+    if (!samePalette(next, current)) storePalette(samePalette(next, given) ? undefined : next);
+  };
+  // Where the code sets the colour, or without a colour its first setting call; nothing where the code read sets no
+  // palette or not that colour (m5 palette Call 13).
+  const showPaletteCode = async (colour: number | undefined) => {
+    const code = reading();
+    const place = code?.kind !== 'set' ? undefined : colour === undefined ? code.first : code.places[colour];
+    if (place !== undefined) await showPalettePlace(place);
+  };
+
   const subscriptions = [
     deps.panels.register(key, panel),
     deps.panels.registerTools(key, tools),
@@ -175,13 +224,15 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
     audition,
     deps.clipboard.onDidChange(postClipboard),
     deps.panels.onDidRefresh(refreshed => { if (refreshed === key) void send(); }),
+    // A change of the text shows the cart at once, with the reading that the host has then; the reading of the code
+    // follows the change after its wait, while the view lives (m5 palette Call 6).
     source.onDidChange(() => void send()),
+    ...(readsCode ? [deps.codePalettes.watch(source.uri)] : []),
     webview.onDidReceiveMessage((message: ViewMessage) => {
       switch (message.type) {
         case 'ready':
-          ready = true;
           answeringReady = true;
-          void send();
+          void firstShow();
           break;
         // The store keeps the uses it has with the parts named changed, and every view of the cart shows them
         // (refreshOnSettings). The options of the shared memory already show the pick, so a failed store sends the
@@ -197,6 +248,31 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
           // After a store that fails, the value that the store gives is sent again, so that the view shows it whatever
           // it drew at the click (m4 move Call 6).
           void deps.mapFollows.set(source.uri, message.on).then(undefined, () => send());
+          break;
+        // The panel expands or collapses for the cart, and every view of it when the show comes (m5 palette Call 10).
+        case 'setPanel': {
+          const [panel] = sheetPanelList([message.panel]);
+          if (panel === undefined || typeof message.expanded !== 'boolean') break;
+          const others = deps.sheetPanels.get(source.uri).filter(other => other !== panel);
+          void deps.sheetPanels.set(source.uri, sheetPanelList(message.expanded ? [...others, panel] : others)).then(undefined, () => send());
+          break;
+        }
+        case 'tryColour':
+          if (isIndex(message.entry, 16) && isPaletteValue(message.colour)) {
+            const { entry, colour } = message;
+            tryPalette(palette => palette.map((value, at) => (at === entry ? colour : value)));
+          }
+          break;
+        case 'tryAll':
+          if (typeof message.hidden === 'boolean') tryPalette(() => [...(message.hidden ? HIDDEN_COLOURS : STANDARD_PALETTE)]);
+          break;
+        case 'revertPalette':
+          storePalette(undefined);
+          break;
+        case 'showPaletteCode':
+          if (message.colour === undefined || isIndex(message.colour, 16)) {
+            void showPaletteCode(message.colour).then(undefined, error => { deps.log.error('An operation failed:', error); });
+          }
           break;
         case 'copy':
           if (typeof message.text === 'string' && message.text.length <= MAX_COPY) void vscode.env.clipboard.writeText(message.text);

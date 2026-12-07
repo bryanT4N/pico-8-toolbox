@@ -46,6 +46,19 @@ export function partList(value: unknown): number[] | undefined {
   return new Set(value).size === value.length ? [...value as number[]] : undefined;
 }
 
+// A panel under the sheet of the Sprites tab. In code a panel is a SheetPanel, since panels names the webview panels of
+// CartPanels (m5 palette Call 10).
+export type SheetPanel = 'palette';
+
+// The panels in their order down the pane.
+const SHEET_PANELS: readonly SheetPanel[] = ['palette'];
+
+// The panels that a message or a store names: those of the names it knows, each once, in their order down the pane, and
+// none for anything that is not a list.
+export function sheetPanelList(value: unknown): SheetPanel[] {
+  return Array.isArray(value) ? SHEET_PANELS.filter(panel => value.includes(panel)) : [];
+}
+
 // The version of the cart's document that the view last showed, which every message that writes names but undo: a whole
 // number, and 0 for a cart without a document.
 export function isVersion(value: unknown): value is number {
@@ -99,7 +112,8 @@ export type Notice = { text: string; line: number };
 
 // memory and the indexes of a label are base64. uses are those of the eight parts of the cart's shared memory,
 // part 0 first, which the view draws the cart under (m5 design 3.1). Like mapFollows, the cart's switch Update the Map
-// When Sprites Move, the view shows them as the host sends them and never keeps them (m4 move Call 6, m5 Call 10).
+// When Sprites Move, the view shows them as the host sends them and never keeps them (m4 move Call 6, m5 Call 10), and
+// so it shows the cart's palette and the panels under the sheet that the cart has expanded (m5 palette Calls 1 and 10).
 export interface ViewData {
   fileName: string;
   format: 'p8' | 'p8png';
@@ -109,6 +123,8 @@ export interface ViewData {
   uses: PartUse[];
   mapFollows: boolean;
   analysis: CartAnalysis;
+  palette: PaletteData;
+  expanded: SheetPanel[];
 }
 
 // A place where the code sets a colour, as a view shows it: the file's name, and the line counted from 1.
@@ -337,10 +353,20 @@ export type HostMessage =
 // show it was sent from; the host ignores a play whose version is not the document's, since the target counts songs and
 // sfx as that show had them, and a play on a newer text would play and mark something other than the selection
 // (Call 11). stop names none: it acts on no selection and stops whatever this view plays.
+// setPanel expands or collapses a panel under the sheet for the cart (m5 palette Call 10). tryColour, tryAll and
+// revertPalette name a change of the cart's palette, not the palette, which the host applies to the palette it has:
+// entry is the entry of the current palette, colour one of the 32, and hidden picks colours 128–143 over 0–15
+// (m5 palette Call 8). showPaletteCode opens the code where it sets the colour, or without one its first setting call
+// (m5 palette Call 13).
 export type ViewMessage =
   | { type: 'ready' }
   | { type: 'setParts'; parts: number[]; use: PartUse }
   | { type: 'setMapFollows'; on: boolean }
+  | { type: 'setPanel'; panel: SheetPanel; expanded: boolean }
+  | { type: 'tryColour'; entry: number; colour: number }
+  | { type: 'tryAll'; hidden: boolean }
+  | { type: 'revertPalette' }
+  | { type: 'showPaletteCode'; colour?: number }
   | { type: 'copy'; text: string }
   | { type: 'run' }
   | { type: 'goToLine'; line: number }

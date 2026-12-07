@@ -15,6 +15,7 @@ import { PartUsesStore } from './view/partUses';
 import { CART_IMAGE_VIEW, CART_VIEW, CartImageEditorProvider, CartTextEditorProvider } from './view/providers';
 import { RecentCarts } from './view/recent';
 import { ReloadNotice } from './view/reloadNotice';
+import { SheetPanelsStore } from './view/sheetPanels';
 
 // The one player of the window (Call 15). It is not among the subscriptions: VS Code disposes those without waiting,
 // and PICO-8's folder can go only after PICO-8 has exited, so deactivate ends it (Call 16).
@@ -26,6 +27,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const mapFollows = new MapFollowsStore(context.workspaceState);
   const palette = new PaletteStore(context.workspaceState);
   const codePalettes = new CodePalettes();
+  const sheetPanels = new SheetPanelsStore(context.workspaceState);
   const recent = new RecentCarts();
   const actions = new Pico8Actions();
   const clipboard = new CartClipboard();
@@ -41,7 +43,7 @@ export function activate(context: vscode.ExtensionContext): void {
     onVisible: reason => log.warn(`PICO-8 could not be started on a hidden desktop, so it is started directly: ${reason}`),
   });
   const deps: CartViewDeps = {
-    extensionUri: context.extensionUri, panels, shared, mapFollows, palette, codePalettes, recent, actions, clipboard, notice, player, log,
+    extensionUri: context.extensionUri, panels, shared, mapFollows, palette, codePalettes, sheetPanels, recent, actions, clipboard, notice, player, log,
   };
   context.subscriptions.push(
     log,
@@ -50,6 +52,7 @@ export function activate(context: vscode.ExtensionContext): void {
     mapFollows,
     palette,
     codePalettes,
+    sheetPanels,
     clipboard,
     refreshOnSettings(deps),
     vscode.window.registerCustomEditorProvider(CART_VIEW, new CartTextEditorProvider(deps)),
