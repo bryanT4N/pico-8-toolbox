@@ -67,8 +67,8 @@ function itemPreview(info: Info, png: Buffer | undefined, target: RevealTarget, 
   return { kind: 'item', title: info.title, png, facts, target };
 }
 
-// uses are those of the parts of the cart's shared memory. A call is previewed by its first sprite: one of a part used
-// as map or for other data gives the words of its use and no picture (m5 Call 9, design 3.6).
+// uses are those of the parts of the cart's shared memory. A sprite call is previewed by its first sprite: one of a part
+// used as map or for other data gives the words of its use and no picture (m5 Call 9, design 3.6).
 export function previewFor(cart: Cart, call: CallAt, uses: PartUses, strings: WebviewStrings): HoverPreview {
   const unreadable = firstUnreadable(cart, call.kind === 'spr' ? GRAPHICS_SECTIONS : SOUND_SECTIONS);
   if (unreadable) return { kind: 'unreadable', section: unreadable.section, line: unreadable.line };

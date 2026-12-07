@@ -583,15 +583,18 @@ describe('the move of sprites in the host', () => {
   });
 
   it('a move under split uses updates the cells of rows 32–47 and leaves sprites 192–255 as they are', async () => {
-    // Sprite n painted, cells 1, 1 and 3, 40 naming it, and cell 32, 50, a byte of the pixels of sprite 200, holding 5.
-    const placed = (n: number) => withCells(withCells(withCells(sheet({ [n]: 1 }), { x: 1, y: 1 }, [[n]]), { x: 3, y: 40 }, [[n]]), { x: 32, y: 50 }, [[5]]);
+    // Sprite n painted, cells 1, 1 and 3, 40 naming it, and cells 32, 50 and 40, 61, bytes of the pixels of sprites 200
+    // (part 4, sprites) and 250 (part 7, other data), holding 5.
+    const placed = (n: number) => withCells(withCells(withCells(withCells(sheet({ [n]: 1 }), { x: 1, y: 1 }, [[n]]), { x: 3, y: 40 }, [[n]]),
+      { x: 32, y: 50 }, [[5]]), { x: 40, y: 61 }, [[5]]);
     const { deps } = world();
     await deps.shared.set(uriOf(C), SPLIT);
     const c = open(deps, C, target(placed(5)));
     await flush();
     await c.act({ type: 'moveSprites', rect: { x: 5, y: 0, w: 1, h: 1 }, to: 9 });
     const memory = memoryIn(c);
-    assert.deepStrictEqual([host.workspaceEdits.length, memory[cellAddress(1, 1)], memory[cellAddress(3, 40)], memory[cellAddress(32, 50)]], [1, 9, 9, 5]);
+    const cells = [cellAddress(1, 1), cellAddress(3, 40), cellAddress(32, 50), cellAddress(40, 61)].map(address => memory[address]);
+    assert.deepStrictEqual([host.workspaceEdits.length, cells], [1, [9, 9, 5, 5]]);
     assert.equal(firstDiff(memory, placed(9)), undefined);
   });
 
