@@ -46,6 +46,15 @@ describe('the palette that the pal calls set', () => {
 
     // split"129,130,": PICO-8-LS gives the empty last item the value 0, and it counts (m5 findings §5).
     assert.deepEqual(valuesOf(read(pal(3, spl(129, 130, 0), lit(1)))), S({ 1: 129, 2: 130, 3: 0 }));
+
+    // An argument after p changes nothing, a spreading one included (m5 findings §4).
+    const afterP: [string, Call][] = [['pal(1,129,1,f())', pal(3, lit(1), lit(129), lit(1), more())], ['pal({129},1,f())', pal(3, tbl(129), lit(1), more())]];
+    for (const [text, call] of afterP) assert.deepEqual(valuesOf(read(call)), S({ 1: 129 }), text);
+
+    // first is the first call that sets the display palette, not the first pal call.
+    const third = pal(5, lit(1), lit(129), lit(1));
+    const late = setOf(read(pal(3), pal(4, lit(1), lit(7)), third));
+    assert.deepEqual([late.values, late.first], [S({ 1: 129 }), at(third.range)]);
   });
 
   it('cuts colours and values as PICO-8 does', () => {
@@ -167,6 +176,10 @@ describe('the palette that the pal calls set', () => {
     const withoutOne = { kind: 'entries', places: placesWith({ 11: at(eleven.args[1].range, lib) }) };
     const again = setOf(read(one, eleven, pal(9, lit(1), lit(129), lit(1))));
     assert.deepEqual([again.target, again.places[1]], [withoutOne, at(one.args[1].range)], 'a second pal(1,129,1)');
+    // A colour's call is found by its colour as cut (m5 findings §2).
+    const seventeen = pal(5, lit(17), lit(129), lit(1));
+    assert.deepEqual(targetOf(seventeen), { kind: 'entries', places: placesWith({ 1: at(seventeen.args[1].range) }) }, 'pal(17,129,1)');
+    assert.deepEqual(targetOf(seventeen, one), { kind: 'entries', places: placesWith({}) }, 'pal(17,129,1) and pal(1,129,1)');
 
     // Two readings of one open call at one range are two setting calls.
     const openTable = read(table(), atRangeOf(table(), table()));

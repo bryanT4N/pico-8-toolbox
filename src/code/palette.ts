@@ -155,9 +155,9 @@ export function entryCall(colour: number, value: number): string {
   return `pal(${colour},${value},1)`;
 }
 
-// The edits that make the code set tried (m5 palette Call 17): [] where it sets it already, and undefined where nothing
-// can be rewritten, as where a colour that the try changes has no call of its own. Numbers are written in decimal and a
-// table on one line, so that the text of an edit holds no line break.
+// The edits that make the code set tried (m5 palette Call 17): undefined wherever nothing can be rewritten, as for a
+// reading without a target or where a colour that the try changes has no call of its own; else [] where the code sets
+// tried already. Numbers are written in decimal and a table on one line, so that the text of an edit holds no line break.
 export function paletteEdits(code: CodePalette, tried: readonly number[]): CodeEdit[] | undefined {
   if (code.kind !== 'set' || code.target === undefined) return undefined;
   if (samePalette(code.values, tried)) return [];
