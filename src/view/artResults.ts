@@ -2,14 +2,14 @@ import type { ArtClip, CopyRefusal } from '../art/clip';
 import type { Answers, ArtAction } from '../art/operate';
 import { topLeft } from '../art/sheet';
 import type { ArtDone, ArtStop } from '../art/stops';
-import { MAP_ROWS, mapRowRunsOf, spriteRunsOf } from '../cart/parts';
+import { MAP_ROWS, mapRowRuns, mapRowRunsOf, spriteRunsOf } from '../cart/parts';
 import type { PartUses } from '../cart/parts';
 import type { Action } from '../cart/refusal';
 import { mappingRuns } from '../sound/moves';
 import { format, mapCall, runText, sprCall, spriteItems, text } from './describe';
 import type { InfoPart } from './describe';
 import type { ArtTarget, EditTab, OperationResult } from './protocol';
-import { codeNotes, editCount, placesInCode, refusalSummary, tabOf } from './results';
+import { codeNotes, editCount, placesCount, placesInCode, refusalSummary, tabOf } from './results';
 import type { CodeNote, ResultStrings, Words } from './results';
 import { spriteCell } from './viewState';
 
@@ -92,6 +92,26 @@ function affected(id: number, cells: number, uses: number, strings: ResultString
   return [text(format(strings.affected, mapCellsCount(cells, strings))), ...placesInCode(id, uses, strings)];
 }
 
+// Runs of numbers as a result names them: '0–31, 36–39'.
+const joined = (runs: [number, number][], strings: ResultStrings) => runs.map(runText).join(strings.listSeparator);
+
+// The two sentences of a move (m5 Call 17, design 3.5), each naming only what it has: what was updated with the
+// sprites, the map's rows where its cells followed and the literals that changed in code, the link that lists them
+// standing inside the sentence; and what was left while the map does not follow, the map's rows where its cells name a
+// moved sprite and the mset calls. rows is undefined where the sentence names no row. Neither counts cells: a person
+// needs to know that the map's memory changed, not how many cells.
+function alsoUpdated(id: number, rows: string | undefined, edits: number, strings: ResultStrings): InfoPart[] {
+  if (edits === 0) return rows === undefined ? [] : [text(format(strings.alsoUpdatedMap, rows))];
+  const template = rows === undefined ? strings.alsoUpdated : format(strings.alsoUpdatedMapAnd, rows, '{0}');
+  return [{ kind: 'code', text: placesCount(edits, strings), id, template }];
+}
+
+function notUpdated(rows: string | undefined, msetLeft: number, strings: ResultStrings): InfoPart[] {
+  if (msetLeft === 0) return rows === undefined ? [] : [text(format(strings.notUpdatedMap, rows))];
+  const calls = format(msetLeft === 1 ? strings.msetCallOne : strings.msetCalls, msetLeft);
+  return [text(rows === undefined ? format(strings.notUpdated, calls) : format(strings.notUpdatedMapAnd, rows, calls))];
+}
+
 // Line 1 has the call that draws what was placed or replaced, after its verb alone (design 2.6, 7.1); after one by one
 // there is no call. Line 3 ends with what was not checked in code, which every operation but a clear of a region read
 // (Call 19).
@@ -141,23 +161,22 @@ function doneWords(id: number, { action, done, uses, msetLeft = 0, code }: Done,
       const { rect, cells } = done;
       return { tab: 'map', words: { summary: strings.clearedMap, changed: [text(format(strings.clearedCells, rect.w, rect.h, cells))], notes: [] }, select: { tab: 'map', rect }, undo: true };
     }
-    // Line 1 has no call. Line 2 has the map cells that followed, or while the map does not follow the cells and then the
-    // mset calls that were left, and last the literals that changed, with no "affected:"; line 3 has the link to the
-    // calls whose rectangle did not move as a whole before the notes about code. The block is selected at its new place
-    // (move Call 12).
+    // Line 1 has no call. Line 2 is the sentence of what was updated with the sprites, or else that of what was left;
+    // with both, the second comes first in line 3, before the link to the calls whose rectangle did not move as a whole
+    // and the notes about code. Where a cell of the map names a moved sprite, a sentence names all the rows that are map.
+    // The block is selected at its new place (move Call 12; m5 Call 17).
     case 'spritesMoved': {
       const { rect, to, swapped, cells, followed } = done;
       const from = topLeft(rect), count = rect.w * rect.h;
       const summary = swapped
         ? (count === 1 ? format(strings.swappedSprite, from, to) : format(strings.swappedSprites, from, to, count))
         : count === 1 ? format(strings.movedSprite, from, to) : format(strings.movedSprites, count, to);
-      const changed = [
-        ...(cells === 0 ? [] : [text(followed ? mapCellsCount(cells, strings) : format(cells === 1 ? strings.mapCellNotUpdated : strings.mapCellsNotUpdated, cells))]),
-        ...(msetLeft === 0 ? [] : [text(format(msetLeft === 1 ? strings.msetNotUpdatedOne : strings.msetNotUpdated, msetLeft))]),
-        ...placesInCode(id, editCount(code), strings),
-      ];
+      const rows = cells === 0 ? undefined : joined(mapRowRuns(partUses), strings);
+      const updated = alsoUpdated(id, followed ? rows : undefined, editCount(code), strings);
+      const left = followed ? [] : notUpdated(rows, msetLeft, strings);
+      const [changed, before] = updated.length > 0 ? [updated, left] : [left, []];
       const partly: InfoPart[] = uses === 0 ? [] : [{ kind: 'code', text: format(uses === 1 ? strings.partlyMovedOne : strings.partlyMoved, uses), id }];
-      return { tab: 'sprites', words: { summary, changed, notes: [...partly, ...notChecked] }, select: blockAt(to, rect.w, rect.h), undo: true };
+      return { tab: 'sprites', words: { summary, changed, notes: [...before, ...partly, ...notChecked] }, select: blockAt(to, rect.w, rect.h), undo: true };
     }
   }
 }
@@ -169,7 +188,6 @@ function stopWords(id: number, action: Action, stop: ArtStop | CopyRefusal, opti
   const why = (reason: string) => refusalSummary(action, reason, strings);
   const only = (summary: string): Words => ({ summary, changed: [], notes: [] });
   const button = (label: string): InfoPart[] => (options.length > 0 ? [{ kind: 'fix', text: label, id }] : []);
-  const joined = (runs: [number, number][]) => runs.map(runText).join(strings.listSeparator);
   switch (stop.kind) {
     // The last row of the map is row 63 under every use (m5 Call 5).
     case 'pastMapEdge': {
@@ -181,8 +199,8 @@ function stopWords(id: number, action: Action, stop: ArtStop | CopyRefusal, opti
     case 'otherUse': {
       const { tab, use, parts } = stop;
       const reason = tab === 'sprites'
-        ? format(use === 'map' ? strings.usesSpritesAsMap : strings.usesSpritesForOther, joined(spriteRunsOf(parts)))
-        : format(use === 'sprites' ? strings.usesRowsAsSprites : strings.usesRowsForOther, joined(mapRowRunsOf(parts)));
+        ? format(use === 'map' ? strings.usesSpritesAsMap : strings.usesSpritesForOther, joined(spriteRunsOf(parts), strings))
+        : format(use === 'sprites' ? strings.usesRowsAsSprites : strings.usesRowsForOther, joined(mapRowRunsOf(parts), strings));
       return only(why(reason));
     }
     // The cells are one link, which selects them.
@@ -231,7 +249,7 @@ function stopWords(id: number, action: Action, stop: ArtStop | CopyRefusal, opti
     case 'emptyCells': return only(why(strings.emptyCells));
     // The sprites that the cells name in parts of that use (m5 Call 6).
     case 'cellsNameOtherUse': {
-      const sprites = joined(spriteRunsOf(stop.parts));
+      const sprites = joined(spriteRunsOf(stop.parts), strings);
       return only(why(format(stop.use === 'map' ? strings.cellsNameMapRows : strings.cellsNameOtherData, sprites)));
     }
   }

@@ -470,7 +470,7 @@ describe('the move of sprites in the host', () => {
     assert.deepStrictEqual([luaOf(c), firstDiff(memoryIn(c), movedTree([36, 53]))], [['spr(36, x, y, 2, 2)', 'mset(1, 1, 37)'], undefined]);
     const moved = lastResult(c.posted)!;
     assert.deepStrictEqual([lines(moved), moved.select, moved.version],
-      [['Moved 4 sprites to sprite 36', '2 map cells · 2 places in code', ''], { tab: 'sprites', rect: { x: 4, y: 2, w: 2, h: 2 } }, c.document.version]);
+      [['Moved 4 sprites to sprite 36', 'also updated: map rows 0–31 and 2 places in code', ''], { tab: 'sprites', rect: { x: 4, y: 2, w: 2, h: 2 } }, c.document.version]);
     await c.act({ type: 'showPlaces', id: moved.id });
     assert.deepStrictEqual(picked(), [[[['c.p8, line 4', undefined], ['c.p8, line 5', undefined]], { title: 'Places in code that changed' }]]);
     await c.act({ type: 'undo', id: moved.id });
@@ -579,7 +579,7 @@ describe('the move of sprites in the host', () => {
     await flush();
     await c.act(moveTree(36));
     assert.deepStrictEqual([luaOf(c), firstDiff(memoryIn(c), movedTree([32, 49]))], [['spr(36, x, y, 2, 2)', 'mset(1, 1, 33)'], undefined]);
-    assert.equal(lines(lastResult(c.posted)!)[1], '2 map cells not updated · 1 mset call not updated · 1 place in code');
+    assert.deepStrictEqual(lines(lastResult(c.posted)!).slice(1), ['also updated: 1 place in code', 'not updated: map rows 0–31 and 1 mset call']);
   });
 
   it('a move under split uses updates the cells of rows 32–47 and leaves sprites 192–255 as they are', async () => {
@@ -596,6 +596,7 @@ describe('the move of sprites in the host', () => {
     const cells = [cellAddress(1, 1), cellAddress(3, 40), cellAddress(32, 50), cellAddress(40, 61)].map(address => memory[address]);
     assert.deepStrictEqual([host.workspaceEdits.length, cells], [1, [9, 9, 5, 5]]);
     assert.equal(firstDiff(memory, placed(9)), undefined);
+    assert.equal(lines(lastResult(c.posted)!)[1], 'also updated: map rows 0–47');
   });
 
   it('answers a move of sprite 0 with its reason', async () => {

@@ -282,8 +282,9 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
         });
         return element('span', 'part', toggle);
       }
+      // The link alone is a button, with its template's words around it (m5 Call 17).
       case 'code':
-        return element('span', 'part', actionLink(part.text, () => infoEvents?.places(part.id)));
+        return element('span', 'part', ...around(part.template ?? '{0}', actionLink(part.text, () => infoEvents?.places(part.id))));
       case 'fix':
         return element('span', 'part', fixButton(part.text, part.id));
       case 'install':

@@ -315,16 +315,23 @@ export function resultStrings() {
     clearedSprites: vscode.l10n.t('Cleared {0} sprites'),
     clearedMap: vscode.l10n.t('Cleared the map region'),
     clearedCells: vscode.l10n.t('{0} × {1} cells, {2} of them had content'),
-    // A move of sprites inside a cart, with the map cells and the mset calls that it left while the map does not follow
-    // and the link to the calls whose rectangle did not move as a whole.
+    // A move of sprites inside a cart; the sentence of what was updated with it, with the rows of the map at {0} and the
+    // link to the places in code at {1}, or at {0} where it names no row; the sentence of what was left while the map
+    // does not follow, with the mset calls in place of the link (m5 Call 17); and the link to the calls whose rectangle
+    // did not move as a whole.
     movedSprite: vscode.l10n.t('Moved sprite {0} to {1}'),
     movedSprites: vscode.l10n.t('Moved {0} sprites to sprite {1}'),
     swappedSprite: vscode.l10n.t('Swapped sprites {0} and {1}'),
     swappedSprites: vscode.l10n.t('Swapped the {2} sprites at {0} and at {1}'),
-    mapCellNotUpdated: vscode.l10n.t('{0} map cell not updated'),
-    mapCellsNotUpdated: vscode.l10n.t('{0} map cells not updated'),
-    msetNotUpdatedOne: vscode.l10n.t('{0} mset call not updated'),
-    msetNotUpdated: vscode.l10n.t('{0} mset calls not updated'),
+    alsoUpdatedMapAnd: vscode.l10n.t('also updated: map rows {0} and {1}'),
+    alsoUpdatedMap: vscode.l10n.t('also updated: map rows {0}'),
+    alsoUpdated: vscode.l10n.t('also updated: {0}'),
+    notUpdatedMapAnd: vscode.l10n.t('not updated: map rows {0} and {1}'),
+    notUpdatedMap: vscode.l10n.t('not updated: map rows {0}'),
+    notUpdated: vscode.l10n.t('not updated: {0}'),
+    // Formatted with the count, which the Chinese writes at {0}.
+    msetCallOne: vscode.l10n.t('1 mset call'),
+    msetCalls: vscode.l10n.t('{0} mset calls'),
     partlyMovedOne: vscode.l10n.t('{0} call draws a rectangle that did not move as a whole'),
     partlyMoved: vscode.l10n.t('{0} calls draw rectangles that did not move as a whole'),
     // Why a copy, a paste, a replace or a clear of sprites or map cells, or a move of sprites, was refused, and the

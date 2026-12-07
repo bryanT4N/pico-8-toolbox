@@ -7,7 +7,7 @@ import type { Answers } from '../src/art/operate';
 import type { ArtDone, ArtStop } from '../src/art/stops';
 import type { Rect } from '../src/art/target';
 import { blankMemory } from '../src/cart/memory';
-import { ALL_MAP, ALL_SPRITES } from '../src/cart/parts';
+import { ALL_MAP, ALL_SPRITES, withUse } from '../src/cart/parts';
 import type { PartUses } from '../src/cart/parts';
 import type { Action } from '../src/cart/refusal';
 import { wordArtResult } from '../src/view/artResults';
@@ -84,8 +84,9 @@ const TWO_EDITS: CodeNote = {
   unnumbered: 0,
   partial: false,
 };
+const ONE_EDIT: CodeNote = { kind: 'checked', edits: [{ file: GAME, range: range(3, 4, 6), text: '36' }], unnumbered: 0, partial: false };
 
-const stopped = (stop: ArtStop | CopyRefusal, more: { action?: Action; tab?: EditTab; options?: Answers[] } = {}): ArtWords =>
+const stopped =(stop: ArtStop | CopyRefusal, more: { action?: Action; tab?: EditTab; options?: Answers[] } = {}): ArtWords =>
   ({ kind: 'stopped', tab: more.tab ?? 'sprites', action: more.action ?? 'paste', stop, options: more.options ?? [] });
 
 function listPart(part: InfoPart | undefined): Extract<InfoPart, { kind: 'list' }> {
@@ -243,45 +244,93 @@ describe('the words of the results of sprites and map', () => {
     assert.deepStrictEqual([map.tab, map.outcome, map.undo, map.select], ['map', 'done', true, { tab: 'map', rect: AT_16_0 }]);
   });
 
-  // Line 1 has no call, and line 2 has no "affected:" (move Call 12).
+  // Line 1 has no call (move Call 12). Line 2 says in one sentence which rows of the map and which places in code the
+  // move updated, the rows being all that are map, and while the map does not follow, a second sentence of the same form
+  // says which rows and mset calls it left, in line 3 after the first or else in line 2; no line counts cells (m5 Call
+  // 17).
   it('words a move', () => {
-    // No mset call was left, which reads as when the count is not given.
-    const r = says(move(moved(BLOCK_32, 36, { cells: 8 }), { msetLeft: 0, code: TWO_EDITS }),
-      ['Moved 4 sprites to sprite 36', '8 map cells · 2 places in code', ''], ['已将 4 个精灵移至精灵 36', '地图中 8 格 · 代码中 2 处', '']);
+    const shown: string[] = [];
+    const saysMove = (words: ArtWords, english: string[], chinese: string[], uses: PartUses = ALL_SPRITES) => {
+      const r = says(words, english, chinese, uses);
+      shown.push(...english, ...chinese);
+      return r;
+    };
+    const r = saysMove(move(moved(BLOCK_32, 36, { cells: 8 }), { code: TWO_EDITS }),
+      ['Moved 4 sprites to sprite 36', 'also updated: map rows 0–31 and 2 places in code', ''],
+      ['已将 4 个精灵移至精灵 36', '已同时更新地图第 0–31 行和代码中 2 处的精灵编号', '']);
     // The block is selected at its new place.
     assert.deepStrictEqual([r.tab, r.outcome, r.undo, r.call, r.select], ['sprites', 'done', true, undefined, { tab: 'sprites', rect: { x: 4, y: 2, w: 2, h: 2 } }]);
-    says(move(moved(SPRITE_5, 9)), ['Moved sprite 5 to 9', '', ''], ['已将精灵 5 移至 9', '', '']);
-    says(move(moved(BLOCK_32, 36, { cells: 1 })), ['Moved 4 sprites to sprite 36', '1 map cell', ''], ['已将 4 个精灵移至精灵 36', '地图中 1 格', '']);
+    saysMove(move(moved(BLOCK_32, 36, { cells: 8 })),
+      ['Moved 4 sprites to sprite 36', 'also updated: map rows 0–31', ''], ['已将 4 个精灵移至精灵 36', '已同时更新地图第 0–31 行中的精灵编号', '']);
+    saysMove(move(moved(BLOCK_32, 36), { code: TWO_EDITS }),
+      ['Moved 4 sprites to sprite 36', 'also updated: 2 places in code', ''], ['已将 4 个精灵移至精灵 36', '已同时更新代码中 2 处的精灵编号', '']);
+    saysMove(move(moved(BLOCK_32, 36), { code: ONE_EDIT }),
+      ['Moved 4 sprites to sprite 36', 'also updated: 1 place in code', ''], ['已将 4 个精灵移至精灵 36', '已同时更新代码中 1 处的精灵编号', '']);
+    saysMove(move(moved(BLOCK_32, 36)), ['Moved 4 sprites to sprite 36', '', ''], ['已将 4 个精灵移至精灵 36', '', '']);
+    saysMove(move(moved(SPRITE_5, 9)), ['Moved sprite 5 to 9', '', ''], ['已将精灵 5 移至 9', '', '']);
     // The two places are apart and the new one held sprites that are not empty (move Call 2).
-    says(move(moved(BLOCK_32, 40, { swapped: true, cells: 24 }), { code: { ...TWO_EDITS, unnumbered: 1 } }),
-      ['Swapped the 4 sprites at 32 and at 40', '24 map cells · 2 places in code', 'Not checked: 1 call with an argument that is not a number'],
-      ['已交换精灵 32 与 40 起的各 4 个精灵', '地图中 24 格 · 代码中 2 处', '未检查：1 处调用的参数不是字面量']);
-    says(move(moved(SPRITE_5, 9, { swapped: true })), ['Swapped sprites 5 and 9', '', ''], ['已交换精灵 5 与 9', '', '']);
+    saysMove(move(moved(BLOCK_32, 40, { swapped: true, cells: 24 }), { code: { ...TWO_EDITS, unnumbered: 1 } }),
+      ['Swapped the 4 sprites at 32 and at 40', 'also updated: map rows 0–31 and 2 places in code', 'Not checked: 1 call with an argument that is not a number'],
+      ['已交换精灵 32 与 40 起的各 4 个精灵', '已同时更新地图第 0–31 行和代码中 2 处的精灵编号', '未检查：1 处调用的参数不是字面量']);
+    saysMove(move(moved(SPRITE_5, 9, { swapped: true })), ['Swapped sprites 5 and 9', '', ''], ['已交换精灵 5 与 9', '', '']);
 
-    // While the map does not follow, line 2 names the cells and then the mset calls that were left (move Call 6).
-    says(move(moved(BLOCK_32, 40, { swapped: true, cells: 24, followed: false }), { code: TWO_EDITS }),
-      ['Swapped the 4 sprites at 32 and at 40', '24 map cells not updated · 2 places in code', ''],
-      ['已交换精灵 32 与 40 起的各 4 个精灵', '地图中 24 格未更新 · 代码中 2 处', '']);
-    says(move(moved(BLOCK_32, 36, { cells: 1, followed: false })), ['Moved 4 sprites to sprite 36', '1 map cell not updated', ''],
-      ['已将 4 个精灵移至精灵 36', '地图中 1 格未更新', '']);
-    says(move(moved(BLOCK_32, 36, { followed: false })), ['Moved 4 sprites to sprite 36', '', ''], ['已将 4 个精灵移至精灵 36', '', '']);
-    says(move(moved(BLOCK_32, 40, { swapped: true, cells: 24, followed: false }), { msetLeft: 1, code: TWO_EDITS }),
-      ['Swapped the 4 sprites at 32 and at 40', '24 map cells not updated · 1 mset call not updated · 2 places in code', ''],
-      ['已交换精灵 32 与 40 起的各 4 个精灵', '地图中 24 格未更新 · 1 处 mset 调用未更新 · 代码中 2 处', '']);
-    says(move(moved(BLOCK_32, 36, { followed: false }), { msetLeft: 2, code: TWO_EDITS }),
-      ['Moved 4 sprites to sprite 36', '2 mset calls not updated · 2 places in code', ''], ['已将 4 个精灵移至精灵 36', '2 处 mset 调用未更新 · 代码中 2 处', '']);
+    // The rows are those that are map, adjacent ones as one range.
+    saysMove(move(moved(BLOCK_32, 36, { cells: 8 })), ['Moved 4 sprites to sprite 36', 'also updated: map rows 0–47', ''],
+      ['已将 4 个精灵移至精灵 36', '已同时更新地图第 0–47 行中的精灵编号', ''], withUse(ALL_SPRITES, [0, 1, 2, 3], 'map'));
+    saysMove(move(moved(BLOCK_32, 36, { cells: 8 })), ['Moved 4 sprites to sprite 36', 'also updated: map rows 0–31, 36–39', ''],
+      ['已将 4 个精灵移至精灵 36', '已同时更新地图第 0–31、36–39 行中的精灵编号', ''], withUse(ALL_SPRITES, [1], 'map'));
+    saysMove(move(moved(BLOCK_32, 36, { cells: 8 })), ['Moved 4 sprites to sprite 36', 'also updated: map rows 0–63', ''],
+      ['已将 4 个精灵移至精灵 36', '已同时更新地图第 0–63 行中的精灵编号', ''], ALL_MAP);
+
+    // While the map does not follow (move Call 6).
+    saysMove(move(moved(BLOCK_32, 36, { cells: 3, followed: false }), { msetLeft: 2, code: { ...ONE_EDIT, unnumbered: 1 } }),
+      ['Moved 4 sprites to sprite 36', 'also updated: 1 place in code', 'not updated: map rows 0–31 and 2 mset calls · Not checked: 1 call with an argument that is not a number'],
+      ['已将 4 个精灵移至精灵 36', '已同时更新代码中 1 处的精灵编号', '未同时更新地图第 0–31 行和 2 处 mset 调用中的精灵编号 · 未检查：1 处调用的参数不是字面量']);
+    saysMove(move(moved(BLOCK_32, 36, { cells: 3, followed: false }), { msetLeft: 1 }),
+      ['Moved 4 sprites to sprite 36', 'not updated: map rows 0–31 and 1 mset call', ''],
+      ['已将 4 个精灵移至精灵 36', '未同时更新地图第 0–31 行和 1 处 mset 调用中的精灵编号', '']);
+    saysMove(move(moved(BLOCK_32, 36, { cells: 3, followed: false })),
+      ['Moved 4 sprites to sprite 36', 'not updated: map rows 0–31', ''], ['已将 4 个精灵移至精灵 36', '未同时更新地图第 0–31 行中的精灵编号', '']);
+    saysMove(move(moved(BLOCK_32, 36, { followed: false }), { msetLeft: 2 }),
+      ['Moved 4 sprites to sprite 36', 'not updated: 2 mset calls', ''], ['已将 4 个精灵移至精灵 36', '未同时更新 2 处 mset 调用中的精灵编号', '']);
+    saysMove(move(moved(BLOCK_32, 36, { followed: false }), { code: TWO_EDITS }),
+      ['Moved 4 sprites to sprite 36', 'also updated: 2 places in code', ''], ['已将 4 个精灵移至精灵 36', '已同时更新代码中 2 处的精灵编号', '']);
+    saysMove(move(moved(BLOCK_32, 36, { followed: false })), ['Moved 4 sprites to sprite 36', '', ''], ['已将 4 个精灵移至精灵 36', '', '']);
+
+    for (const line of shown) assert.doesNotMatch(line, /\d+ map cells?|地图中 \d+ 格/);
+  });
+
+  // The link stands where the template has {0}, and the view shows the template's words around it (m5 Call 17).
+  it('the places in code are a link inside the sentence', () => {
+    const words = move(moved(BLOCK_32, 36, { cells: 8 }), { code: TWO_EDITS });
+    assert.deepStrictEqual(wordArtResult(7, words, ALL_SPRITES, en).changed,
+      [{ kind: 'code', text: '2 places in code', id: 7, template: 'also updated: map rows 0–31 and {0}' }]);
+    assert.deepStrictEqual(wordArtResult(7, words, ALL_SPRITES, zh).changed,
+      [{ kind: 'code', text: '代码中 2 处', id: 7, template: '已同时更新地图第 0–31 行和{0}的精灵编号' }]);
   });
 
   // The places in code of line 2 list the literals that changed, and the link of line 3 the calls whose rectangle did
-  // not move as a whole, which come before the notes about code (move Calls 8 and 12).
+  // not move as a whole, which come after the sentence of what was not updated and before the notes about code (move
+  // Calls 8 and 12; m5 Call 17).
   it('links the calls whose rectangle did not move as a whole', () => {
     const r = says(move(moved(BLOCK_32, 36, { cells: 8 }), { uses: 2, code: { ...TWO_EDITS, unnumbered: 1 } }),
-      ['Moved 4 sprites to sprite 36', '8 map cells · 2 places in code', '2 calls draw rectangles that did not move as a whole · Not checked: 1 call with an argument that is not a number'],
-      ['已将 4 个精灵移至精灵 36', '地图中 8 格 · 代码中 2 处', '2 处调用绘制的矩形未作为整体移动 · 未检查：1 处调用的参数不是字面量']);
-    assert.deepStrictEqual([r.changed[1], r.notes[0]], [{ kind: 'code', text: '2 places in code', id: 7 }, { kind: 'code', text: '2 calls draw rectangles that did not move as a whole', id: 7 }]);
+      ['Moved 4 sprites to sprite 36', 'also updated: map rows 0–31 and 2 places in code', '2 calls draw rectangles that did not move as a whole · Not checked: 1 call with an argument that is not a number'],
+      ['已将 4 个精灵移至精灵 36', '已同时更新地图第 0–31 行和代码中 2 处的精灵编号', '2 处调用绘制的矩形未作为整体移动 · 未检查：1 处调用的参数不是字面量']);
+    assert.deepStrictEqual([r.changed[0], r.notes[0]], [
+      { kind: 'code', text: '2 places in code', id: 7, template: 'also updated: map rows 0–31 and {0}' },
+      { kind: 'code', text: '2 calls draw rectangles that did not move as a whole', id: 7 },
+    ]);
     says(move(moved(BLOCK_32, 36, { cells: 8 }), { uses: 1, code: TWO_EDITS }),
-      ['Moved 4 sprites to sprite 36', '8 map cells · 2 places in code', '1 call draws a rectangle that did not move as a whole'],
-      ['已将 4 个精灵移至精灵 36', '地图中 8 格 · 代码中 2 处', '1 处调用绘制的矩形未作为整体移动']);
+      ['Moved 4 sprites to sprite 36', 'also updated: map rows 0–31 and 2 places in code', '1 call draws a rectangle that did not move as a whole'],
+      ['已将 4 个精灵移至精灵 36', '已同时更新地图第 0–31 行和代码中 2 处的精灵编号', '1 处调用绘制的矩形未作为整体移动']);
+    const off = says(move(moved(BLOCK_32, 36, { cells: 8, followed: false }), { uses: 1, code: TWO_EDITS }),
+      ['Moved 4 sprites to sprite 36', 'also updated: 2 places in code', 'not updated: map rows 0–31 · 1 call draws a rectangle that did not move as a whole'],
+      ['已将 4 个精灵移至精灵 36', '已同时更新代码中 2 处的精灵编号', '未同时更新地图第 0–31 行中的精灵编号 · 1 处调用绘制的矩形未作为整体移动']);
+    assert.deepStrictEqual(off.notes[1], { kind: 'code', text: '1 call draws a rectangle that did not move as a whole', id: 7 });
+    // With no sentence of what was updated, the one of what was not is line 2, and the link stays in line 3.
+    says(move(moved(BLOCK_32, 36, { cells: 8, followed: false }), { uses: 1 }),
+      ['Moved 4 sprites to sprite 36', 'not updated: map rows 0–31', '1 call draws a rectangle that did not move as a whole'],
+      ['已将 4 个精灵移至精灵 36', '未同时更新地图第 0–31 行中的精灵编号', '1 处调用绘制的矩形未作为整体移动']);
   });
 
   it('words each stop', () => {

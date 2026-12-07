@@ -25,8 +25,9 @@ export interface ListItem { text: string; target?: InfoTarget; template?: string
 
 // A list holds its items, joined by listSeparator, at {0} of its template. A highlight part is the map's toggle for the
 // cells that use the same sprite. A code part of a result is a link that lists the places in code that operation id
-// changed or that play what it replaced, a fix part of a refused result the one button that answers the refusal and then
-// does operation id (design 2.7), and an install part the link that installs PICO-8-LS (design 5).
+// changed or that play what it replaced, with the words of its template, if any, around it at {0}, as a move puts it
+// inside a sentence (m5 Call 17); a fix part of a refused result the one button that answers the refusal and then does
+// operation id (design 2.7), and an install part the link that installs PICO-8-LS (design 5).
 export type InfoPart =
   | { kind: 'text'; text: string }
   | { kind: 'flags'; text: string; flags: number[] }
@@ -34,7 +35,7 @@ export type InfoPart =
   | { kind: 'link'; text: string; target: InfoTarget }
   | { kind: 'list'; template: string; items: ListItem[] }
   | { kind: 'highlight'; text: string; on: boolean }
-  | { kind: 'code'; text: string; id: number }
+  | { kind: 'code'; text: string; id: number; template?: string }
   | { kind: 'fix'; text: string; id: number }
   | { kind: 'install'; text: string };
 
@@ -92,10 +93,11 @@ export function partText(part: InfoPart, strings: Pick<WebviewStrings, 'listSepa
     case 'state':
     case 'link':
     case 'highlight':
-    case 'code':
     case 'fix':
     case 'install':
       return part.text;
+    case 'code':
+      return format(part.template ?? '{0}', part.text);
     case 'flags':
       return `${part.text} ${part.flags.join(strings.listSeparator)}`;
     case 'list':
