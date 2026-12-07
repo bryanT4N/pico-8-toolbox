@@ -1,20 +1,34 @@
 import * as vscode from 'vscode';
 
 // The interface that PICO-8-LS gives other extensions as the exports of bryanT4N.pico-8-ls. The types copy those of
-// PICO-8-LS 0.8.2 (client/src/api.ts), whose server side says which calls are given, which arguments have a value and
-// when a call is certain. PICO-8 Toolbox never imports the PICO-8-LS package: it finds the extension at run time and
-// checks every answer, and an extension that is absent, older than 0.8.2 or fails a request gives no answer.
+// version 2 of the interface, in PICO-8-LS 0.8.3 (client/src/api.ts), whose server side says which calls are given,
+// which arguments have a value and when a call is certain. Version 1, in 0.8.2, gives the sprite, map and sound calls;
+// version 2 adds the pal calls, with the items of a table constructor or of a split string given as an argument, and
+// marks a last argument that may pass more values. PICO-8 Toolbox never imports the PICO-8-LS package: it finds the
+// extension at run time and checks every answer, and an extension that is absent, older than 0.8.2 or fails a request
+// gives no answer.
 
 export const PICO8_LS = 'bryanT4N.pico-8-ls';
 
 // An LSP range in the text of its file.
 export interface LsRange { start: { line: number; character: number }; end: { line: number; character: number } }
 
-export type CallName = 'sfx' | 'music' | 'spr' | 'sspr' | 'fget' | 'fset' | 'mget' | 'mset' | 'map';
-export interface Arg { range: LsRange; value?: number }
+export type CallName = 'sfx' | 'music' | 'spr' | 'sspr' | 'fget' | 'fset' | 'mget' | 'mset' | 'map' | 'pal';
+// An item of a table constructor given to pal, in the order written. positional: an item without a key, whose key is
+// its place among such items, from 1. Otherwise key is the value of a [k] whose k is a literal number, and is absent for
+// name = v and any other key. range and value: those of the item's value, as an argument's.
+export interface TableItem { positional: boolean; key?: number; range: LsRange; value?: number }
+// An item of the string given to split, in order, whose key is its place, from 1. value: absent where PICO-8's reading of
+// the item is not known.
+export interface SplitItem { range: LsRange; value?: number }
+// separator: the one character between the items.
+export interface Split { separator: string; items: SplitItem[] }
+// Only the arguments of pal have table, split and spreads, and at most one of value, table and split. spreads: the last
+// argument, a call or ... whose values Lua passes on, so that the arguments after it may be present.
+export interface Arg { range: LsRange; value?: number; table?: TableItem[]; split?: Split; spreads?: true }
 // range: the call, or its part in file for a call that runs from one file into another. args: the arguments as written,
 // in order, each without its outer parentheses. An argument whose text is not all in file, or holds an #include line,
-// has no value, and its range is in the file it starts in.
+// has no value, table or split, and its range is in the file it starts in.
 export interface Call { name: CallName; file: string; range: LsRange; certain: boolean; args: Arg[] }
 // syntax-error: the calls given are among those that end before it, and some of these can be missing, as the calls of the
 // statement it is in. missing-include: the file's calls are not given. not-read: the cart has no code to give.
@@ -42,17 +56,29 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 const isString = (value: unknown): value is string => typeof value === 'string';
 const isNumber = (value: unknown): value is number => typeof value === 'number';
 const isArrayOf = <T>(value: unknown, isItem: (item: unknown) => item is T): value is T[] => Array.isArray(value) && value.every(isItem);
+const isAbsentOr = (value: unknown, isGiven: (given: unknown) => boolean) => value === undefined || isGiven(value);
 
 const isPosition = (value: unknown) => isObject(value) && isNumber(value.line) && isNumber(value.character);
 const isRange = (value: unknown): value is LsRange => isObject(value) && isPosition(value.start) && isPosition(value.end);
 
-const CALL_NAMES: ReadonlySet<unknown> = new Set<CallName>(['sfx', 'music', 'spr', 'sspr', 'fget', 'fset', 'mget', 'mset', 'map']);
+const CALL_NAMES: ReadonlySet<unknown> = new Set<CallName>(['sfx', 'music', 'spr', 'sspr', 'fget', 'fset', 'mget', 'mset', 'map', 'pal']);
 
-const isArg = (value: unknown): value is Arg =>
-  isObject(value) && isRange(value.range) && (value.value === undefined || isNumber(value.value));
+const isTableItem = (value: unknown): value is TableItem => isObject(value) && typeof value.positional === 'boolean'
+  && isAbsentOr(value.key, isNumber) && isRange(value.range) && isAbsentOr(value.value, isNumber);
+
+const isSplitItem = (value: unknown): value is SplitItem => isObject(value) && isRange(value.range) && isAbsentOr(value.value, isNumber);
+
+const isSplit = (value: unknown): value is Split => isObject(value) && isString(value.separator) && isArrayOf(value.items, isSplitItem);
+
+const isArg = (value: unknown): value is Arg => isObject(value) && isRange(value.range)
+  && [value.value, value.table, value.split].filter(given => given !== undefined).length <= 1
+  && isAbsentOr(value.value, isNumber) && isAbsentOr(value.table, table => isArrayOf(table, isTableItem))
+  && isAbsentOr(value.split, isSplit) && isAbsentOr(value.spreads, spreads => spreads === true);
 
 const isCall = (value: unknown): value is Call => isObject(value) && CALL_NAMES.has(value.name) && isString(value.file)
   && isRange(value.range) && typeof value.certain === 'boolean' && isArrayOf(value.args, isArg);
+
+const isNamed = (value: unknown): value is { name: string } => isObject(value) && isString(value.name);
 
 function isIncomplete(value: unknown): value is Incomplete {
   if (!isObject(value)) return false;
@@ -67,9 +93,14 @@ function isIncomplete(value: unknown): value is Incomplete {
 const isCodeFile = (value: unknown): value is CodeFile => isObject(value) && isString(value.uri)
   && (value.version === null || isNumber(value.version)) && isArrayOf(value.carts, isString);
 
-export function isCartCode(value: unknown): value is CartCode {
-  return isObject(value) && typeof value.complete === 'boolean' && isArrayOf(value.incomplete, isIncomplete)
-    && isArrayOf(value.files, isCodeFile) && isArrayOf(value.calls, isCall);
+// The answer without the calls whose name is not a CallName; undefined for an answer of another shape. A later version of
+// the interface may give calls of a name that CallName does not hold, as version 2 added pal: such a call is left out
+// unread, so that the known calls keep serving.
+export function cartCodeOf(value: unknown): CartCode | undefined {
+  if (!isObject(value) || typeof value.complete !== 'boolean' || !isArrayOf(value.incomplete, isIncomplete)
+    || !isArrayOf(value.files, isCodeFile) || !isArrayOf(value.calls, isNamed)) return undefined;
+  const calls = value.calls.filter(call => CALL_NAMES.has(call.name));
+  return isArrayOf(calls, isCall) ? { complete: value.complete, incomplete: value.incomplete, files: value.files, calls } : undefined;
 }
 
 // The interface promises that every file in its answer is a file URI, so an answer with a file that is not one, or that
@@ -89,7 +120,8 @@ const filesOfCode = (code: CartCode): string[] => [
   ...code.incomplete.flatMap(entry => (entry.kind === 'not-read' ? [] : [entry.file])),
 ];
 
-// A later version of the interface only adds to it, so any version from 1 on serves.
+// A later version of the interface only adds to it, so any version from 1 on serves the calls that version 1 gives.
+// Reading the palette asks for version 2, the first with the pal calls (m5 palette Call 5).
 const isApi = (value: unknown): value is Pico8LsApi => isObject(value) && isNumber(value.apiVersion) && value.apiVersion >= 1
   && typeof value.cartCode === 'function' && typeof value.cartsIncluding === 'function';
 
@@ -104,6 +136,11 @@ async function pico8Ls(): Promise<Pico8LsApi | undefined> {
   } catch {
     return undefined;
   }
+}
+
+// The version of the interface that PICO-8-LS gives; undefined where it gives none.
+export async function lsApiVersion(): Promise<number | undefined> {
+  return (await pico8Ls())?.apiVersion;
 }
 
 // Whether VS Code gives the extension at all, installed and enabled; a result offers to install PICO-8-LS only when it
@@ -146,8 +183,8 @@ export async function lsCartCode(cart: vscode.Uri): Promise<CartCode | undefined
   const ls = await pico8Ls();
   if (ls === undefined) return undefined;
   try {
-    const answer = await ls.cartCode(cart.toString());
-    return isCartCode(answer) && filesOfCode(answer).every(isFileUri) ? answer : undefined;
+    const code = cartCodeOf(await ls.cartCode(cart.toString()));
+    return code !== undefined && filesOfCode(code).every(isFileUri) ? code : undefined;
   } catch {
     return undefined;
   }
