@@ -4,12 +4,13 @@ import type { Cell, Corners, ViewState } from '../view/viewState';
 import { mapTile } from '../cart/memory';
 import { isMapRow, MAP_ROWS, mapRowRuns, mapRowRunsOf, PART_COUNT, partOfMapRow } from '../cart/parts';
 import { format } from '../view/describe';
+import { ringBands, ringMargin } from '../view/ring';
 import {
   ARROW_STEPS, clampCell, cornersRect, growSelection, mapRun, moveSelection, rectCorners, rectHolds, selectionCorners, spriteCell,
 } from '../view/viewState';
 import { MAP_LEVELS, mapFitLevel, nearestLevel, zoomPercent } from '../view/zoom';
 import { clamp, element, MAC, px } from './dom';
-import { devicePixels, hatchTile, ringWidth, scrollBoxIntoView, ScrollSaver, scrollToOffset, themeColour } from './draw';
+import { devicePixels, hatchTile, scrollBoxIntoView, ScrollSaver, scrollToOffset, themeColour } from './draw';
 import {
   cellsInView, dimCells, dimRows, drawCells, drawGrid, drawHover, drawRulers, drawSelection, highlightCells, mapImage, RulerStyle,
 } from './mapDraw';
@@ -53,7 +54,7 @@ const WHEEL_LINE = 40;
 const NARROW = 560;
 const SHORT = 320;
 
-interface Theme { accent: string; sameSprite: string; sameSpriteLine: string; ruler: RulerStyle }
+interface Theme { sameSprite: string; sameSpriteLine: string; ruler: RulerStyle }
 
 // A pan keeps the map under the pointer, from where the pointer and the scroll were at its start.
 type Pan = { x: number; y: number; left: number; top: number };
@@ -70,6 +71,13 @@ export class MapTab {
   private readonly canvas = element('canvas');
   private readonly world = element('div', 'world');
   private readonly cells = element('div', 'cells');
+  // The ring of the selection, over the viewport and ringMargin device pixels past its left and its top, over the blank
+  // inner edge of the rulers, so that the ring of a cell at the map's edge is whole and the view's canvas, the world and
+  // every conversion from the pointer and the scroll stay as they are (m5 Call 18).
+  private readonly ring = element('canvas', 'ring');
+  // As wide as the map and the margin of the ring, so that the view scrolls the ring of column 127 into the viewport,
+  // while the world keeps the map's width.
+  private readonly room = element('div', 'room');
   private readonly tag = element('div', 'htag');
   private readonly minimap = new Minimap((x, y) => this.centreOn(x, y));
   private readonly resize = new ResizeObserver(() => this.layout());
@@ -86,7 +94,7 @@ export class MapTab {
   private image: { memory: Uint8Array; canvas: HTMLCanvasElement } | undefined;
   private hatch: HTMLCanvasElement | undefined;
   // What the canvases draw with, read at each layout, which a new theme brings.
-  private theme: Theme = { accent: '', sameSprite: '', sameSpriteLine: '', ruler: { colour: '', shared: '', fontSize: 0, fontFamily: '' } };
+  private theme: Theme = { sameSprite: '', sameSpriteLine: '', ruler: { colour: '', shared: '', fontSize: 0, fontFamily: '' } };
   private frameRequest = 0;
   private corners: Corners | undefined;
   private drag: 'select' | Pan | undefined;
@@ -114,10 +122,10 @@ export class MapTab {
     });
 
     this.world.append(this.cells);
-    this.viewport.append(this.canvas, this.world);
-    for (const decoration of [this.columnRuler, this.rowRuler, this.tag]) decoration.setAttribute('aria-hidden', 'true');
+    this.viewport.append(this.canvas, this.world, this.room);
+    for (const decoration of [this.columnRuler, this.rowRuler, this.ring, this.tag]) decoration.setAttribute('aria-hidden', 'true');
     this.tag.hidden = true;
-    this.element.append(element('div', 'mapview', this.columnRuler, this.rowRuler, this.viewport), this.minimap.element, this.tag);
+    this.element.append(element('div', 'mapview', this.columnRuler, this.rowRuler, this.viewport, this.ring), this.minimap.element, this.tag);
 
     const viewport = this.viewport;
     viewport.addEventListener('pointerdown', event => this.press(event));
@@ -206,7 +214,7 @@ export class MapTab {
   }
 
   // The world is the map and room under it in which the minimap floats, so that every row can scroll clear of the
-  // minimap.
+  // minimap. Fit leaves the margin of the ring at the right, so that a map that fits does not scroll (m5 Call 18).
   private layout(): void {
     const input = this.input;
     if (!input || this.element.hidden) return;
@@ -224,9 +232,11 @@ export class MapTab {
     // The minimap is measured in the form it takes, with its caption in.
     this.showMinimap();
     const minimap = this.minimap.element.getBoundingClientRect(), offset = parseFloat(getComputedStyle(this.minimap.element).bottom);
+    const margin = ringMargin(dpr) / dpr;
     this.world.style.width = px(128 * size);
     this.world.style.paddingBottom = px(minimap.height + 2 * offset);
     this.cells.style.height = px(MAP_ROWS * size);
+    this.room.style.width = px(128 * size + margin);
     this.sizeCanvases(dpr);
     if (before === undefined) {
       // VS Code builds the view again when its tab is shown again, and the view opens where the map was scrolled.
@@ -236,7 +246,7 @@ export class MapTab {
       this.scrollSaver.saveNow();
     }
     const below = this.world.getBoundingClientRect().height - MAP_ROWS * size;
-    this.fitLevel = mapFitLevel({ width: viewport.clientWidth, height: viewport.clientHeight - below }, dpr);
+    this.fitLevel = mapFitLevel({ width: viewport.clientWidth - margin, height: viewport.clientHeight - below }, dpr);
     this.toolbar.show({ flag: input.flag, grid: state.grid, zoom: zoomPercent(this.level, dpr), fitting: this.level === this.fitLevel });
     this.draw();
   }
@@ -244,7 +254,6 @@ export class MapTab {
   private readTheme(): void {
     const ruler = getComputedStyle(this.columnRuler);
     this.theme = {
-      accent: themeColour('--accent', '#0078d4'),
       sameSprite: themeColour('--same-sprite', '#ea5c0055'),
       sameSpriteLine: themeColour('--same-sprite-line', '#d186167e'),
       ruler: { colour: ruler.color, shared: themeColour('--shared', '#59a4f9'), fontSize: parseFloat(ruler.fontSize), fontFamily: ruler.fontFamily },
@@ -253,12 +262,17 @@ export class MapTab {
 
   // Each canvas has the whole device pixels of its box, so that a ruler, which shares a side with the viewport, has as
   // many along it as the view canvas. The view canvas shows them at its CSS size, so that a PICO-8 pixel covers whole
-  // device pixels on screen.
+  // device pixels on screen, and so does the ring's, with ringMargin more each way, from as far up and left of the
+  // viewport.
   private sizeCanvases(dpr: number): void {
-    const canvas = this.canvas;
+    const { canvas, ring } = this, margin = ringMargin(dpr);
     resize(canvas, devicePixels(this.viewport.getBoundingClientRect(), dpr));
     canvas.style.width = px(canvas.width / dpr);
     canvas.style.height = px(canvas.height / dpr);
+    resize(ring, { width: canvas.width + margin, height: canvas.height + margin });
+    ring.style.width = px(ring.width / dpr);
+    ring.style.height = px(ring.height / dpr);
+    ring.style.margin = `${px(-margin / dpr)} 0 0 ${px(-margin / dpr)}`;
     for (const ruler of [this.columnRuler, this.rowRuler]) resize(ruler, devicePixels(ruler.getBoundingClientRect(), dpr));
   }
 
@@ -276,6 +290,7 @@ export class MapTab {
     const hovered = this.hovered(), outlined = hovered && isMapRow(input.parts, hovered.y) ? hovered : undefined;
     if (this.pointer && !this.drag) this.viewport.classList.toggle('locked', hovered !== undefined && outlined === undefined);
     this.drawView(input, outlined);
+    this.drawRing(input);
     const { scrollLeft, scrollTop } = this.viewport, size = 8 * this.scale;
     drawRulers(this.columnRuler.getContext('2d')!, this.rowRuler.getContext('2d')!, { size, scrollLeft, scrollTop, dpr: input.dpr }, this.theme.ruler);
     this.showHover(input, outlined);
@@ -298,8 +313,27 @@ export class MapTab {
     dimRows(context, parts, span, cell, this.hatch);
     if (state.grid) drawGrid(context, span, cell);
     if (state.highlight !== null) highlightCells(context, memory, parts, span, cell, highlighted(state.highlight), this.theme.sameSprite, this.theme.sameSpriteLine);
-    if (state.selection) drawSelection(context, state.selection, cell, this.theme.accent);
     if (hovered) drawHover(context, hovered, cell, dpr);
+  }
+
+  // The ring's canvas is drawn from the scroll that the view is drawn from, its margin up and left of the viewport. It
+  // shows the ring inside the viewport, and over the rulers beside it only what lies left of column 0 or above row 0, so
+  // that a ruler shows no ring of a cell that the viewport cuts (m5 Call 18).
+  private drawRing({ state, dpr }: MapTabInput): void {
+    const ring = this.ring, context = ring.getContext('2d')!, margin = ringMargin(dpr);
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.clearRect(0, 0, ring.width, ring.height);
+    if (!state.selection) return;
+    const x = Math.round(this.viewport.scrollLeft * dpr), y = Math.round(this.viewport.scrollTop * dpr);
+    const shown = new Path2D();
+    shown.rect(margin, margin, ring.width - margin, ring.height - margin);
+    shown.rect(0, 0, Math.max(0, margin - x), ring.height);
+    shown.rect(0, 0, ring.width, Math.max(0, margin - y));
+    context.save();
+    context.clip(shown);
+    context.setTransform(1, 0, 0, 1, margin - x, margin - y);
+    drawSelection(context, state.selection, 8 * this.level, dpr);
+    context.restore();
   }
 
   // The tag stands above the hovered cell, or under it at the top of the view, and inside the viewport.
@@ -521,7 +555,7 @@ export class MapTab {
   // Scrolls the least that brings cells into view with the ring around them, then on until they are clear of the minimap.
   private bringIntoView(cells: Rect): void {
     if (this.scale === undefined || !this.input) return;
-    const size = 8 * this.scale, margin = (ringWidth(this.level) + 1) / this.input.dpr;
+    const { dpr } = this.input, size = 8 * this.scale, margin = ringBands(8 * this.level, dpr).reach / dpr;
     scrollBoxIntoView(this.viewport, cells.x * size - margin, cells.y * size - margin, cells.w * size + 2 * margin, cells.h * size + 2 * margin);
     this.clearOfMinimap(cells, margin);
   }

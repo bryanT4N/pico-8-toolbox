@@ -3,7 +3,8 @@ import type { Rect } from '../view/protocol';
 import type { Cell } from '../view/viewState';
 import { mapTile, spriteFlags, spritePixel } from '../cart/memory';
 import { isMapRow, MAP_ROWS } from '../cart/parts';
-import { DIM, frame, GRID, PixelImage, ringWidth, selectionRing } from './draw';
+import { ringBands } from '../view/ring';
+import { DIM, frame, GRID, PixelImage, RING_MIDDLE, ringWidth, selectionRing } from './draw';
 
 // The cells from left and top on, up to right and bottom, which are not included.
 export interface CellSpan { left: number; top: number; right: number; bottom: number }
@@ -113,9 +114,9 @@ export function highlightCells(
   context.fill(edges);
 }
 
-export function drawSelection(context: CanvasRenderingContext2D, { x, y, w, h }: Rect, cell: number, colour: string): void {
-  const box = { x: x * cell, y: y * cell, w: w * cell, h: h * cell };
-  selectionRing(context, box, { width: 128 * cell, height: MAP_ROWS * cell }, ringWidth(cell / 8), colour);
+// The ring of the selection, on the canvas of the ring, whose clip map.ts sets (m5 Call 18).
+export function drawSelection(context: CanvasRenderingContext2D, { x, y, w, h }: Rect, cell: number, dpr: number): void {
+  selectionRing(context, { x: x * cell, y: y * cell, w: w * cell, h: h * cell }, ringBands(cell, dpr), RING_MIDDLE);
 }
 
 // An outline inside the cell, a CSS pixel wide in whole device pixels.

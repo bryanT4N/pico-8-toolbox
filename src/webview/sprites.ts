@@ -4,12 +4,13 @@ import type { Cell, Corners, ViewState, ZoomSetting } from '../view/viewState';
 import { spriteMoveAllowed } from '../art/moves';
 import { FIRST_SHARED_SPRITE, spriteFlags, spritePixel } from '../cart/memory';
 import { partOfSprite } from '../cart/parts';
+import { ringBands, ringMargin } from '../view/ring';
 import {
   ARROW_STEPS, clampCell, cornersRect, growSelection, moveSelection, rectCorners, rectHolds, selectionCorners, spriteRun, spriteSelectable,
 } from '../view/viewState';
 import { zoomPercent } from '../view/zoom';
 import { clamp, element, MAC, px } from './dom';
-import { DIM, GRID, hatchTile, PixelImage, ringWidth, scrollBoxIntoView, selectionRing, themeColour } from './draw';
+import { DIM, GRID, hatchTile, PixelImage, RING_MIDDLE, scrollBoxIntoView, selectionRing, themeColour } from './draw';
 import { PixelScroller } from './pixelScroller';
 import { artTools, ArtTools } from './tools';
 
@@ -79,6 +80,10 @@ export class SpriteTab {
   private readonly sheetbox = element('div', 'sheetbox');
   private readonly sheet = element('div', 'sheet');
   private readonly canvas = element('canvas');
+  // The ring, the veil of a held block and the frame of its landing, over the art and ringMargin device pixels past it
+  // on every side, in the padding of the sheet's box, so that the ring is whole at the sheet's edges and the art's
+  // canvas, the box of the sheet and every conversion from the pointer stay as they are (m5 Call 18).
+  private readonly ring = element('canvas', 'ring');
   private readonly note = element('div', 'bnote');
   private readonly hoverCell = element('div', 'hcell');
   private readonly tag = element('div', 'htag');
@@ -119,7 +124,9 @@ export class SpriteTab {
     columns.setAttribute('aria-hidden', 'true');
     rows.setAttribute('aria-hidden', 'true');
     this.sheet.append(this.canvas, columns, rows);
-    this.sheetbox.append(this.sheet);
+    // The ring comes first, so that its static place is the sheet's top left, from which its margins take it out.
+    this.ring.setAttribute('aria-hidden', 'true');
+    this.sheetbox.append(this.ring, this.sheet);
     // The note states the memory, not the use, which the dimming shows (m5 Call 15).
     this.note.append(element('b', '', strings.boundaryTitle), element('span', '', strings.boundaryShared));
     this.scroller.element.append(this.sheetbox, this.note);
@@ -207,6 +214,9 @@ export class SpriteTab {
       this.toolbar.show({ flag: input.flag, grid: state.grid, zoom: zoomPercent(this.scroller.zoom, dpr), fitting: state.zoom === 'fit' });
       this.draw(input);
       this.canvas.style.width = this.canvas.style.height = px(128 * scale);
+      const margin = ringMargin(dpr) / dpr;
+      this.ring.style.width = this.ring.style.height = px(128 * scale + 2 * margin);
+      this.ring.style.margin = `${px(-margin)} 0 0 ${px(-margin)}`;
       this.sheet.style.setProperty('--cell', px(8 * scale));
     }, selection ? () => this.bringIntoView(selection) : undefined);
     this.placeNote();
@@ -217,7 +227,7 @@ export class SpriteTab {
   private bringIntoView({ x, y, w, h }: Rect): void {
     const { scale, zoom, element: scroller } = this.scroller;
     if (!scale || !this.input) return;
-    const size = 8 * scale, margin = (ringWidth(zoom) + 1) / this.input.dpr;
+    const { dpr } = this.input, size = 8 * scale, margin = ringBands(8 * zoom, dpr).reach / dpr;
     const { offsetLeft, offsetTop } = this.sheet;
     scrollBoxIntoView(scroller, offsetLeft + x * size - margin, offsetTop + y * size - margin, w * size + 2 * margin, h * size + 2 * margin);
   }
@@ -260,23 +270,32 @@ export class SpriteTab {
     for (let x = 0; x < size; x += 8 * line) context.fillRect(x, boundary, 4 * line, line);
     context.fillStyle = BOUNDARY_EDGE;
     for (let x = 0; x < size; x += 8 * line) context.fillRect(x, boundary + line, 4 * line, 1);
-    if (state.selection) {
-      const { x, y, w, h } = state.selection;
-      const box = { x: x * cell, y: y * cell, w: w * cell, h: h * cell };
-      selectionRing(context, box, { width: size, height: size }, ringWidth(this.scroller.zoom), themeColour('--accent', '#0078d4'));
+    this.drawRing(state.selection, cell, dpr);
+  }
+
+  // The ring's canvas is drawn from the art's top left, ringMargin device pixels in. The block that a move holds fades
+  // with its ring, and a frame shows where it would land: in the accent colour where it can, in the error colour where
+  // it cannot (m4 design 7.5).
+  private drawRing(selection: Rect | undefined, cell: number, dpr: number): void {
+    const ring = this.ring, margin = ringMargin(dpr), size = 16 * cell + 2 * margin;
+    if (ring.width !== size || ring.height !== size) {
+      ring.width = size;
+      ring.height = size;
     }
-    // The block that a move holds fades with its ring, and a frame shows where it would land: in the accent colour where
-    // it can, in the error colour where it cannot (m4 design 7.5).
+    const context = ring.getContext('2d')!, bands = ringBands(cell, dpr);
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.clearRect(0, 0, size, size);
+    context.setTransform(1, 0, 0, 1, margin, margin);
+    const box = ({ x, y, w, h }: Rect) => ({ x: x * cell, y: y * cell, w: w * cell, h: h * cell });
+    if (selection) selectionRing(context, box(selection), bands, RING_MIDDLE);
     const landing = this.move?.landing;
-    if (this.move && landing) {
-      const { from } = this.move, ring = ringWidth(this.scroller.zoom);
-      context.globalAlpha = MOVE_VEIL;
-      context.fillStyle = themeColour('--bg', '#1f1f1f');
-      context.fillRect(from.x * cell - ring - 1, from.y * cell - ring - 1, from.w * cell + 2 * ring + 2, from.h * cell + 2 * ring + 2);
-      context.globalAlpha = 1;
-      const box = { x: landing.at.x * cell, y: landing.at.y * cell, w: from.w * cell, h: from.h * cell };
-      selectionRing(context, box, { width: size, height: size }, ring, landing.allowed ? themeColour('--accent', '#0078d4') : themeColour('--error', '#f85149'));
-    }
+    if (!this.move || !landing) return;
+    const { from } = this.move, { reach } = bands, held = box(from);
+    context.globalAlpha = MOVE_VEIL;
+    context.fillStyle = themeColour('--bg', '#1f1f1f');
+    context.fillRect(held.x - reach, held.y - reach, held.w + 2 * reach, held.h + 2 * reach);
+    context.globalAlpha = 1;
+    selectionRing(context, box({ ...landing.at, w: from.w, h: from.h }), bands, landing.allowed ? themeColour('--accent', '#0078d4') : themeColour('--error', '#f85149'));
   }
 
   // The container query hides the note in a narrow content; it is also left out where it would make the sheet scroll.

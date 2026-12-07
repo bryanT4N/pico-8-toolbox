@@ -962,13 +962,23 @@ canvas {
   display: none;
 }
 
-/* The paddings hold the numbers of the columns and the rows; sprites.ts fits the sheet in what the content leaves. The
-   sheet sits at the top, in the middle across. Its box keeps the height of the sheet: stretched to the height of the
-   view, it would let a sheet zoomed past Fit overflow it. */
+/* The paddings hold the numbers of the columns and the rows, and the margin of the canvas of the ring; sprites.ts fits
+   the sheet in what the content leaves. The sheet sits at the top, in the middle across. Its box keeps the height of
+   the sheet: stretched to the height of the view, it would let a sheet zoomed past Fit overflow it. */
 .sheetbox {
   align-self: flex-start;
   margin: 0 auto;
   padding: 26px 20px 18px 44px;
+}
+
+/* The canvas of the ring takes its static place at the sheet's top left, and sprites.ts gives it negative margins of
+   the ring's margin, which the paddings of the box hold. It comes before the sheet, which is positioned, so it lies
+   over the art by its z-index and under the hover tag, as on the map, and lets the pointer through to the art (m5 Call
+   18). */
+.sheetbox > .ring {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
 }
 
 .sheet {
@@ -1129,6 +1139,26 @@ canvas {
   justify-self: start;
 }
 
+/* map.ts makes it as wide as the map and the ring's margin, so that the view scrolls the ring of column 127 into view. */
+.vp > .room {
+  grid-area: 1 / 1;
+  align-self: start;
+  justify-self: start;
+  height: 1px;
+}
+
+/* The canvas of the ring has the viewport's place, and map.ts gives it negative margins of the ring's margin, over the
+   blank inner edge of the rulers. It lies above the world, under the minimap and the hover tag, and lets the pointer
+   through (m5 Call 18). */
+.mapview > .ring {
+  position: relative;
+  z-index: 2;
+  grid-area: 2 / 2;
+  align-self: start;
+  justify-self: start;
+  pointer-events: none;
+}
+
 .minimap {
   position: absolute;
   right: 14px;
@@ -1206,8 +1236,8 @@ canvas {
    the tile holds has the tile's own size, whole CSS px, less a padding of whole CSS px at every pixel ratio. A border
    of the tile itself would take its room in whole device pixels, less than 1 CSS px above a pixel ratio of 1 and more
    below it. The box lies under what the tile holds, in the tile's own stacking context, so that no background of the
-   pane covers it, and the tile clips 2 px outside it, so that the clip cuts neither the frame's rounded edge nor the
-   ring of a selected tile. */
+   pane covers it, and the tile clips 4 px outside it, so that the clip cuts neither the frame's rounded edge nor the
+   ring of a selected tile, which reaches 4 px past the frame. */
 .tile {
   container: tile / size;
   position: relative;
@@ -1216,7 +1246,7 @@ canvas {
   min-width: 0;
   min-height: 0;
   overflow: clip;
-  overflow-clip-margin: 2px;
+  overflow-clip-margin: 4px;
   border-radius: 5px;
 }
 
@@ -1240,10 +1270,15 @@ canvas {
   border-color: color-mix(in srgb, var(--fg) 25%, transparent);
 }
 
+/* A selected tile keeps its own frame and has the ring outside it, three shadows of 1, 2 and 1 px: a black edge, a white
+   band and a black edge, the same in every theme (m5 Call 18). A selected tile and a landing lie above the tiles around
+   them, as the ring of an item does (m5 design 2.1). */
+.tile[aria-selected="true"], .tile[data-landing] {
+  z-index: 1;
+}
+
 .tile[aria-selected="true"]::before {
-  border-style: solid;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+  box-shadow: 0 0 0 1px #000000, 0 0 0 3px #ffffff, 0 0 0 4px #000000;
 }
 
 .tile.dim {
@@ -1251,14 +1286,14 @@ canvas {
 }
 
 /* A tile that plays, an sfx on a channel or the pattern that music plays, has data-playing (sfx.ts, music.ts): a frame
-   of the accent colour inside its own, as a landing has, on a tint of the accent, so that it shows apart from a
-   selected tile, whose ring lies outside; a selected tile that plays shows both. Its number lies on a pill of the
-   accent colour, which shows at every size, also where the tile has no room for a body: the number's background and two
-   shadows that widen it by 2 px a side and 1 px above and below, which leaves 1 px between it and the frame. These
-   rules set only colours, shadows, the style of the frame's border, whose width is that of every tile, and the radius
-   of the pill, so that the number stays where it is and nothing in the grid moves or changes size (design 7.8,
+   of the accent colour inside its own, on a tint of the accent, so that it shows apart from a selected tile, whose ring
+   lies outside; a selected tile that plays shows both, the ring's shadows and then the mark's. Its number lies on a pill
+   of the accent colour, which shows at every size, also where the tile has no room for a body: the number's background
+   and two shadows that widen it by 2 px a side and 1 px above and below, which leaves 1 px between it and the frame.
+   These rules set only colours, shadows, the style of the frame's border, whose width is that of every tile, and the
+   radius of the pill, so that the number stays where it is and nothing in the grid moves or changes size (design 7.8,
    Call 13). They come before those of a drag, and :where keeps the selected tile that plays no more specific than a
-   landing, so that the frame of a landing takes the place of this one. */
+   landing, so that the ring of a landing takes the place of these shadows. */
 .tile[data-playing]::before {
   border-style: solid;
   border-color: var(--accent);
@@ -1267,7 +1302,7 @@ canvas {
 }
 
 .tile[data-playing]:where([aria-selected="true"])::before {
-  box-shadow: 0 0 0 1px var(--accent), inset 0 0 0 1px var(--accent);
+  box-shadow: 0 0 0 1px #000000, 0 0 0 3px #ffffff, 0 0 0 4px #000000, inset 0 0 0 1px var(--accent);
 }
 
 .tile[data-playing] .th > span:first-child {
@@ -1277,10 +1312,10 @@ canvas {
   color: var(--button-fg);
 }
 
-/* A drag fades the tiles it moves, and a tile that a filter dims as much again, and frames the tiles it would land on,
-   inside their frame, in the accent colour where they can land and in the error colour where they cannot (design 7.5).
-   slots.ts marks them with data-dragged and data-landing. These rules come after those of a hovered, a selected and a
-   playing tile, so that the frame of a landing takes the place of theirs. */
+/* A drag fades the tiles it moves, and a tile that a filter dims as much again, and rings the tiles it would land on
+   as a selection is ringed, with the middle band in the accent colour where they can land and in the error colour where
+   they cannot (design 7.5, m5 Call 18). slots.ts marks them with data-dragged and data-landing. These rules come after
+   those of a selected and a playing tile, so that the ring of a landing takes the place of their shadows. */
 .tile[data-dragged] {
   opacity: 0.4;
 }
@@ -1290,14 +1325,11 @@ canvas {
 }
 
 .tile[data-landing]::before {
-  border-style: solid;
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
+  box-shadow: 0 0 0 1px #000000, 0 0 0 3px var(--accent), 0 0 0 4px #000000;
 }
 
 .tile[data-landing="no"]::before {
-  border-color: var(--error);
-  box-shadow: inset 0 0 0 1px var(--error);
+  box-shadow: 0 0 0 1px #000000, 0 0 0 3px var(--error), 0 0 0 4px #000000;
 }
 
 body[data-drag], body[data-drag] * {

@@ -1,10 +1,13 @@
 import type { Rect } from '../view/protocol';
+import type { RingBands } from '../view/ring';
 import { PALETTE } from '../cart/memory';
 
-// The grid lines, the dimming of what the flag filter leaves out, and the dark edge of a selection ring, over pixel art.
+// The grid lines and the dimming of what the flag filter leaves out, over pixel art.
 export const GRID = 'rgba(255,255,255,0.1)';
 export const DIM = 'rgba(0,0,0,0.66)';
-export const SHADE = 'rgba(0,0,0,0.63)';
+// The edges and the middle band of a selection ring, the same in every theme (m5 Call 18).
+export const RING_EDGE = '#000000';
+export const RING_MIDDLE = '#ffffff';
 
 export class PixelImage {
   readonly canvas = document.createElement('canvas');
@@ -65,18 +68,17 @@ export function frame(context: CanvasRenderingContext2D, x: number, y: number, w
   context.fillRect(x + w - thickness, y + thickness, thickness, h - 2 * thickness);
 }
 
-// The width in device pixels of a selection ring at k device pixels per PICO-8 pixel; its dark edge adds 1 more.
+// The width in device pixels of the edge of the map's highlight at k device pixels per PICO-8 pixel.
 export const ringWidth = (k: number) => (k <= 1 ? 1 : 2);
 
-// The ring lies outside the selected box, so that the art in it shows as it is, but inside the bounds at their edges.
-// The box and the bounds are in device pixels.
-export function selectionRing(context: CanvasRenderingContext2D, box: Rect, bounds: { width: number; height: number }, ring: number, colour: string): void {
-  const left = Math.max(0, box.x - ring), top = Math.max(0, box.y - ring);
-  const right = Math.min(bounds.width, box.x + box.w + ring), bottom = Math.min(bounds.height, box.y + box.h + ring);
-  context.fillStyle = SHADE;
-  frame(context, left - 1, top - 1, right - left + 2, bottom - top + 2, 1);
-  context.fillStyle = colour;
-  frame(context, left, top, right - left, bottom - top, ring);
+// The three bands of the ring lie outside the box, which is in the context's coordinates, so that the art in it shows
+// as it is; nothing clamps them, since the canvas of the ring has room for them past the art (m5 Call 18). middle is the
+// colour of the middle band: white for a selection, the accent or the error colour for the frame of a landing.
+export function selectionRing(context: CanvasRenderingContext2D, box: Rect, { edge, middle: width, reach }: RingBands, middle: string): void {
+  context.fillStyle = RING_EDGE;
+  frame(context, box.x - reach, box.y - reach, box.w + 2 * reach, box.h + 2 * reach, reach);
+  context.fillStyle = middle;
+  frame(context, box.x - edge - width, box.y - edge - width, box.w + 2 * (edge + width), box.h + 2 * (edge + width), width);
 }
 
 // The whole device pixels that a box of CSS px holds, so that a canvas of this size has no more pixels than its box.
