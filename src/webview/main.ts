@@ -117,7 +117,7 @@ function applySelect(tab: EditTab, target: SoundTarget | ArtTarget | null): void
   else if (target.tab === 'sfx') selectSfx(state.sfx, target.sfx);
   else if (target.tab === 'music') state.music.selection = target.selection;
   else if (target.tab === 'sprites') {
-    state.sprites.selection = shown ? blockInRun(target.rect, shown.data.parts) : target.rect;
+    state.sprites.selection = shown ? blockInRun(target.rect, shown.data.uses) : target.rect;
     scrollToSelection = true;
   } else {
     state.map.selection = target.rect;
@@ -322,7 +322,7 @@ function soundActions(target: SoundTarget | undefined, strings: WebviewStrings, 
 // options have in common, or Set by Row where their uses differ (m5 Call 11).
 function sharedWords(strings: WebviewStrings): string {
   if (!shown) return '';
-  switch (commonUse(shown.data.parts, sharedScope)) {
+  switch (commonUse(shown.data.uses, sharedScope)) {
     case 'sprites': return strings.sharedSpritesItem;
     case 'map': return strings.sharedMapItem;
     case 'other': return strings.sharedOtherItem;
@@ -336,7 +336,7 @@ function sharedWords(strings: WebviewStrings): string {
 function sharedShown({ data, strings }: Shown): SharedSettingShown {
   const runs = (found: [number, number][]) => found.map(runText).join(strings.listSeparator);
   return {
-    use: commonUse(data.parts, sharedScope),
+    use: commonUse(data.uses, sharedScope),
     title: format(strings.sharedMenuTitle, runs(spriteRunsOf(sharedScope)), runs(mapRowRunsOf(sharedScope))),
   };
 }
@@ -353,10 +353,10 @@ function openShared(): void {
 function selectAll(): void {
   if (!shown?.data.analysis.graphics) return;
   if (state.tab === 'sprites') {
-    const { top, bottom } = spriteRun(shown.data.parts, state.sprites.selection?.y);
+    const { top, bottom } = spriteRun(shown.data.uses, state.sprites.selection?.y);
     select(() => { state.sprites.selection = { x: 0, y: top, w: 16, h: bottom - top }; });
   } else if (state.tab === 'map') {
-    const { top, bottom } = mapRun(shown.data.parts, state.map.selection?.y);
+    const { top, bottom } = mapRun(shown.data.uses, state.map.selection?.y);
     select(() => { state.map.selection = { x: 0, y: top, w: 128, h: bottom - top }; });
   }
 }
@@ -413,7 +413,7 @@ function takesAltArrow(event: KeyboardEvent): boolean {
 function spriteMove(event: KeyboardEvent, version: number): ViewMessage | undefined {
   const step = ARROW_STEPS[event.key], rect = state.sprites.selection;
   if (!step || !altArrow(event, 'sprites') || !rect || !shown) return undefined;
-  const { x, y } = cornersRect(moveSelection(rectCorners(rect), step, spriteRun(shown.data.parts, rect.y)));
+  const { x, y } = cornersRect(moveSelection(rectCorners(rect), step, spriteRun(shown.data.uses, rect.y)));
   return x === rect.x && y === rect.y ? undefined : { type: 'moveSprites', rect, to: y * 16 + x, version };
 }
 
@@ -451,7 +451,7 @@ function openMenu(at: HTMLButtonElement | { x: number; y: number }, back?: HTMLE
   }
   menuBack = focus;
   const art = artTab(), png = shown.data.format === 'p8png';
-  if (art) sharedScope = settingScope(art, artTarget()?.rect, part, shown.data.parts);
+  if (art) sharedScope = settingScope(art, artTarget()?.rect, part, shown.data.uses);
   ui.menu.show(art ? artActions(art, shown.strings, png) : soundActions(soundTarget(), shown.strings, png), at, focus);
 }
 
@@ -549,14 +549,14 @@ function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: 
       if (data.notices.graphics || !graphics) return unreadable(strings.graphicsUnreadable, data.notices.graphics, shown);
       return () => {
         ui.sprites.element.hidden = false;
-        ui.sprites.render({ memory, parts: data.parts, state: state.sprites, flag: state.flag, dpr: devicePixelRatio, version, writable });
+        ui.sprites.render({ memory, uses: data.uses, state: state.sprites, flag: state.flag, dpr: devicePixelRatio, version, writable });
         if (scroll.selection) ui.sprites.scrollToSelected();
       };
     case 'map':
       if (data.notices.graphics || !graphics) return unreadable(strings.graphicsUnreadable, data.notices.graphics, shown);
       return () => {
         ui.map.element.hidden = false;
-        ui.map.render({ memory, parts: data.parts, state: state.map, flag: state.flag, dpr: devicePixelRatio });
+        ui.map.render({ memory, uses: data.uses, state: state.map, flag: state.flag, dpr: devicePixelRatio });
         if (scroll.region) ui.map.showRegion(scroll.region);
         else if (scroll.highlight) ui.map.scrollToHighlight();
       };
@@ -584,7 +584,7 @@ function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: 
 }
 
 function infoOf({ data, memory, strings }: Shown): Info | undefined {
-  const input = { memory, analysis: data.analysis, parts: data.parts, strings };
+  const input = { memory, analysis: data.analysis, uses: data.uses, strings };
   if (result && result.tab === state.tab) return { kind: 'result', result };
   switch (state.tab) {
     case 'sprites': return describeSprites(state.sprites.selection, input);
@@ -650,7 +650,7 @@ function open(target: InfoTarget | RevealTarget): void {
     const region = target.tab === 'map' && 'region' in target ? target.region : undefined;
     scrollToHighlight = target.tab === 'map' && region === undefined;
     regionToShow = region;
-    if (shown) dropStaleSelections(state, shown.data.analysis, shown.data.parts);
+    if (shown) dropStaleSelections(state, shown.data.analysis, shown.data.uses);
   });
 }
 
@@ -819,8 +819,8 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       // words and button were made under the uses before, and keeps one that is done, whose Undo is why a result stays
       // (m5 Call 10).
       const otherVersion = shown !== undefined && shown.version !== message.version;
-      const otherParts = shown?.data.parts.some((use, part) => use !== data.parts[part]) ?? false;
-      if (otherParts) {
+      const otherUses = shown?.data.uses.some((use, part) => use !== data.uses[part]) ?? false;
+      if (otherUses) {
         ui.sprites.cancelDrag();
         ui.map.cancelDrag();
       } else if (otherVersion) ui.sprites.cancelMove();
@@ -828,16 +828,16 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
         ui.sfx.cancelDrag();
         ui.music.cancelDrag();
       }
-      shown = { data, memory, strings, counts: tabCounts(memory, data.analysis, data.parts), version: message.version };
+      shown = { data, memory, strings, counts: tabCounts(memory, data.analysis, data.uses), version: message.version };
       // An open menu names what it acts on and the version of the last show, which this one replaces.
       ui.menu.close();
       change(() => {
-        if (otherParts && result?.outcome === 'refused') dismiss();
+        if (otherUses && result?.outcome === 'refused') dismiss();
         if (pending && message.version >= pending.version) {
           applySelect(pending.tab, pending.select);
           pending = undefined;
         }
-        dropStaleSelections(state, data.analysis, data.parts);
+        dropStaleSelections(state, data.analysis, data.uses);
       });
       break;
     }

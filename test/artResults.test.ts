@@ -63,7 +63,7 @@ function replacedSprites(at: number, w: number, h: number, changed: Pick<Extract
 }
 
 const done = (what: ArtDone, more: Partial<Extract<ArtWords, { kind: 'done' }>> = {}): ArtWords =>
-  ({ kind: 'done', action: 'paste', done: what, uses: 0, code: CHECKED, ...more });
+  ({ kind: 'done', action: 'paste', done: what, calls: 0, code: CHECKED, ...more });
 
 type Moved = Extract<ArtDone, { kind: 'spritesMoved' }>;
 
@@ -208,16 +208,16 @@ describe('the words of the results of sprites and map', () => {
       ['Replaced map(4, 6, x, y, 16, 16)', 'added sprites 3, 25, 32–35, 48–49 · reused sprites 1, 16–18, 26', 'same numbers as in the source cart · over 1 cell that had content'],
       ['已替换 map(4, 6, x, y, 16, 16)', '新增精灵 3、25、32–35、48–49 · 复用精灵 1、16–18、26', '编号与来源卡带一致 · 覆盖 1 格原有内容']);
 
-    const changed = says(done(replacedSprites(32, 2, 2, { cleared: [], changed: [32, 33, 48, 49], flags: 0, cells: 8 }), { action: 'replace', uses: 2 }),
+    const changed = says(done(replacedSprites(32, 2, 2, { cleared: [], changed: [32, 33, 48, 49], flags: 0, cells: 8 }), { action: 'replace', calls: 2 }),
       ['Replaced spr(32, x, y, 2, 2)', 'changed sprites 32–33, 48–49', 'affected: 8 map cells · 2 places in code'],
       ['已替换 spr(32, x, y, 2, 2)', '更改精灵 32–33、48–49', '受影响：地图中 8 格 · 代码中 2 处']);
     assert.deepStrictEqual([changed.tab, changed.outcome, changed.undo], ['sprites', 'done', true]);
     assert.deepStrictEqual(changed.notes[1], { kind: 'code', text: '2 places in code', id: 7 });
     // Sprites 13–15 of the replaced rows are empty in the copy.
-    says(done(replacedSprites(0, 16, 4, { cleared: [13, 14, 15], changed: [32, 33, 48, 49], flags: 2, cells: 8 }), { action: 'replace', uses: 2 }),
+    says(done(replacedSprites(0, 16, 4, { cleared: [13, 14, 15], changed: [32, 33, 48, 49], flags: 2, cells: 8 }), { action: 'replace', calls: 2 }),
       ['Replaced spr(0, x, y, 16, 4)', 'cleared sprites 13–15 · changed sprites 32–33, 48–49 · the flags of 2 sprites changed', 'affected: 8 map cells · 2 places in code'],
       ['已替换 spr(0, x, y, 16, 4)', '清空精灵 13–15 · 更改精灵 32–33、48–49 · 2 个精灵的标志有变更', '受影响：地图中 8 格 · 代码中 2 处']);
-    const inCode = says(done(replacedSprites(32, 2, 1, { cleared: [32], changed: [33], flags: 1, cells: 0 }), { action: 'replace', uses: 1 }),
+    const inCode = says(done(replacedSprites(32, 2, 1, { cleared: [32], changed: [33], flags: 1, cells: 0 }), { action: 'replace', calls: 1 }),
       ['Replaced spr(32, x, y, 2, 1)', 'cleared sprite 32 · changed sprite 33 · the flags of 1 sprite changed', 'affected: 1 place in code'],
       ['已替换 spr(32, x, y, 2, 1)', '清空精灵 32 · 更改精灵 33 · 1 个精灵的标志有变更', '受影响：代码中 1 处']);
     assert.deepStrictEqual(inCode.notes, [{ kind: 'code', text: 'affected: 1 place in code', id: 7 }]);
@@ -233,11 +233,11 @@ describe('the words of the results of sprites and map', () => {
       ['已清空 4 个精灵', '精灵 34–35、50–51 的像素和标志', '受影响：地图中 24 格']);
     // A clear keeps the selection it was asked on, the empty sprites in it included.
     const wider = { x: 2, y: 2, w: 3, h: 2 };
-    const kept = says(done({ kind: 'spritesCleared', memory: MEMORY, rect: wider, sprites: [34, 35, 50, 51], cells: 24 }, { action: 'clear', uses: 2 }),
+    const kept = says(done({ kind: 'spritesCleared', memory: MEMORY, rect: wider, sprites: [34, 35, 50, 51], cells: 24 }, { action: 'clear', calls: 2 }),
       ['Cleared 4 sprites', 'pixels and flags of sprites 34–35, 50–51', 'affected: 24 map cells · 2 places in code'],
       ['已清空 4 个精灵', '精灵 34–35、50–51 的像素和标志', '受影响：地图中 24 格 · 代码中 2 处']);
     assert.deepStrictEqual([kept.tab, kept.outcome, kept.undo, kept.select], ['sprites', 'done', true, { tab: 'sprites', rect: wider }]);
-    says(done({ kind: 'spritesCleared', memory: MEMORY, rect: { x: 2, y: 2, w: 1, h: 1 }, sprites: [34], cells: 0 }, { action: 'clear', uses: 1 }),
+    says(done({ kind: 'spritesCleared', memory: MEMORY, rect: { x: 2, y: 2, w: 1, h: 1 }, sprites: [34], cells: 0 }, { action: 'clear', calls: 1 }),
       ['Cleared sprite 34', 'pixels and flags of sprite 34', 'affected: 1 place in code'], ['已清空精灵 34', '精灵 34 的像素和标志', '受影响：代码中 1 处']);
     const map = says(done({ kind: 'regionCleared', memory: MEMORY, rect: AT_16_0, cells: 66 }, { action: 'clear' }),
       ['Cleared the map region', '16 × 16 cells, 66 of them had content', ''], ['已清空地图区域', '共 16 × 16 格，其中 66 格原有内容', '']);
@@ -316,22 +316,22 @@ describe('the words of the results of sprites and map', () => {
   // not move as a whole, which come after the sentence of what was not updated and before the notes about code (move
   // Calls 8 and 12; m5 Call 17).
   it('links the calls whose rectangle did not move as a whole', () => {
-    const r = says(move(moved(BLOCK_32, 36, { cells: 8 }), { uses: 2, code: { ...TWO_EDITS, unnumbered: 1 } }),
+    const r = says(move(moved(BLOCK_32, 36, { cells: 8 }), { calls: 2, code: { ...TWO_EDITS, unnumbered: 1 } }),
       ['Moved 4 sprites to sprite 36', 'also updated: map rows 0–31 and 2 places in code', '2 calls draw rectangles that did not move as a whole · Not checked: 1 call with an argument that is not a number'],
       ['已将 4 个精灵移至精灵 36', '已同时更新地图第 0–31 行和代码中 2 处的精灵编号', '2 处调用绘制的矩形未作为整体移动 · 未检查：1 处调用的参数不是字面量']);
     assert.deepStrictEqual([r.changed[0], r.notes[0]], [
       { kind: 'code', text: '2 places in code', id: 7, template: 'also updated: map rows 0–31 and {0}' },
       { kind: 'code', text: '2 calls draw rectangles that did not move as a whole', id: 7 },
     ]);
-    says(move(moved(BLOCK_32, 36, { cells: 8 }), { uses: 1, code: TWO_EDITS }),
+    says(move(moved(BLOCK_32, 36, { cells: 8 }), { calls: 1, code: TWO_EDITS }),
       ['Moved 4 sprites to sprite 36', 'also updated: map rows 0–31 and 2 places in code', '1 call draws a rectangle that did not move as a whole'],
       ['已将 4 个精灵移至精灵 36', '已同时更新地图第 0–31 行和代码中 2 处的精灵编号', '1 处调用绘制的矩形未作为整体移动']);
-    const off = says(move(moved(BLOCK_32, 36, { cells: 8, followed: false }), { uses: 1, code: TWO_EDITS }),
+    const off = says(move(moved(BLOCK_32, 36, { cells: 8, followed: false }), { calls: 1, code: TWO_EDITS }),
       ['Moved 4 sprites to sprite 36', 'also updated: 2 places in code', 'not updated: map rows 0–31 · 1 call draws a rectangle that did not move as a whole'],
       ['已将 4 个精灵移至精灵 36', '已同时更新代码中 2 处的精灵编号', '未同时更新地图第 0–31 行中的精灵编号 · 1 处调用绘制的矩形未作为整体移动']);
     assert.deepStrictEqual(off.notes[1], { kind: 'code', text: '1 call draws a rectangle that did not move as a whole', id: 7 });
     // With no sentence of what was updated, the one of what was not is line 2, and the link stays in line 3.
-    says(move(moved(BLOCK_32, 36, { cells: 8, followed: false }), { uses: 1 }),
+    says(move(moved(BLOCK_32, 36, { cells: 8, followed: false }), { calls: 1 }),
       ['Moved 4 sprites to sprite 36', 'not updated: map rows 0–31', '1 call draws a rectangle that did not move as a whole'],
       ['已将 4 个精灵移至精灵 36', '未同时更新地图第 0–31 行中的精灵编号', '1 处调用绘制的矩形未作为整体移动']);
   });
@@ -557,7 +557,7 @@ describe('the words of the results of sprites and map', () => {
       ['无法粘贴：自精灵 100 起没有 2 × 2 的空位', '精灵 101、116–117 已有内容或已被使用', '']);
     assert.deepStrictEqual(targets(taken.changed[0]), [run(101, 1), run(116, 2)]);
 
-    // While the shared memory is the map, sprites 128–255 cannot be selected, and a run of them is words alone.
+    // Where every part is map, sprites 128–255 cannot be selected, and a run of them is words alone.
     const clear: ArtDone = { kind: 'spritesCleared', memory: MEMORY, rect: { x: 14, y: 7, w: 4, h: 2 }, sprites: [126, 127, 128, 129], cells: 0 };
     const asSprites = says(done(clear, { action: 'clear' }), ['Cleared 4 sprites', 'pixels and flags of sprites 126–127, 128–129', ''],
       ['已清空 4 个精灵', '精灵 126–127、128–129 的像素和标志', '']);

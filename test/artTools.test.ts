@@ -390,7 +390,7 @@ describe('the art tools in the host', () => {
 
   // Only a stale or forged message names a target that the view cannot select (m5 Call 8).
   it('copies and clears no sprites of rows that the view cannot select', async () => {
-    // Cells 0, 32 and 1, 32 hold 7: under the sprites use they are the first pixels of sprite 128.
+    // Cells 0, 32 and 1, 32 hold 7: under all sprites they are the first pixels of sprite 128.
     const { deps } = world();
     const text = target(withCells(blankMemory(), { x: 0, y: 32 }, [[7, 7]]));
     const b = open(deps, B, text);

@@ -1,5 +1,5 @@
 import type { ArtTarget, Rect } from '../art/target';
-import { PART_COUNT } from '../cart/parts';
+import { MAP_ROWS, PART_COUNT } from '../cart/parts';
 import type { PartUse } from '../cart/parts';
 import type { CartAnalysis } from '../analysis/usage';
 import type { MusicSelection, SoundTarget } from '../sound/target';
@@ -71,7 +71,7 @@ const within = (start: unknown, length: unknown, count: number) =>
 // numbers, of a width and a height from 1, inside the 16 × 16 sprites of the sheet or the 128 × 64 cells of the map.
 export function artTarget(value: unknown): ArtTarget | undefined {
   const { tab, rect } = fields(value);
-  const size = tab === 'sprites' ? [16, 16] : tab === 'map' ? [128, 64] : undefined;
+  const size = tab === 'sprites' ? [16, 16] : tab === 'map' ? [128, MAP_ROWS] : undefined;
   const { x, y, w, h } = fields(rect);
   if (size === undefined || !within(x, w, size[0]) || !within(y, h, size[1])) return undefined;
   const copy = { x: x as number, y: y as number, w: w as number, h: h as number };
@@ -97,7 +97,7 @@ export type LabelData = { kind: 'indexes'; data: string } | { kind: 'image'; dat
 // Why a section cannot be read, and its line in the .p8, counted from 1.
 export type Notice = { text: string; line: number };
 
-// memory and the indexes of a label are base64. parts are the uses of the eight parts of the cart's shared memory,
+// memory and the indexes of a label are base64. uses are those of the eight parts of the cart's shared memory,
 // part 0 first, which the view draws the cart under (m5 design 3.1). Like mapFollows, the cart's switch Update the Map
 // When Sprites Move, the view shows them as the host sends them and never keeps them (m4 move Call 6, m5 Call 10).
 export interface ViewData {
@@ -106,7 +106,7 @@ export interface ViewData {
   memory: string;
   label: LabelData;
   notices: { graphics?: Notice; sound?: Notice; label?: Notice };
-  parts: PartUse[];
+  uses: PartUse[];
   mapFollows: boolean;
   analysis: CartAnalysis;
 }

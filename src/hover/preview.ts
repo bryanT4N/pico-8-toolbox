@@ -68,7 +68,7 @@ function itemPreview(info: Info, png: Buffer | undefined, target: RevealTarget, 
 }
 
 // uses are those of the parts of the cart's shared memory. A sprite call is previewed by its first sprite: one of a part
-// used as map or for other data gives the words of its use and no picture (m5 Call 9, design 3.6).
+// used as map or for other data gives the words of its use and no picture (m5 Call 9, m5 design 3.6).
 export function previewFor(cart: Cart, call: CallAt, uses: PartUses, strings: WebviewStrings): HoverPreview {
   const unreadable = firstUnreadable(cart, call.kind === 'spr' ? GRAPHICS_SECTIONS : SOUND_SECTIONS);
   if (unreadable) return { kind: 'unreadable', section: unreadable.section, line: unreadable.line };
@@ -77,7 +77,7 @@ export function previewFor(cart: Cart, call: CallAt, uses: PartUses, strings: We
   const use = part === undefined ? 'sprites' : uses[part];
   if (use !== 'sprites') return { kind: 'spriteShared', sprite: n, use };
   const { memory } = cart;
-  const input: DescribeInput = { memory, analysis: analyzeCart(cart, uses), parts: uses, strings };
+  const input: DescribeInput = { memory, analysis: analyzeCart(cart, uses), uses, strings };
   switch (call.kind) {
     case 'spr':
       return itemPreview(describeSprites({ x: n & 15, y: n >> 4, w: 1, h: 1 }, input), spritePng(memory, n), { tab: 'sprites', sprite: n }, strings);

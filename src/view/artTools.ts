@@ -9,7 +9,7 @@ import type { Answers, ArtOp, ArtOutcome } from '../art/operate';
 import { cellsUsing, worldOf } from '../art/sheet';
 import type { ArtDone } from '../art/stops';
 import { firstUnreadable, GRAPHICS_SECTIONS } from '../cart/cart';
-import { isMapRow, isSpritePlace } from '../cart/parts';
+import { isMapRow, isSpriteRow } from '../cart/parts';
 import type { PartUses } from '../cart/parts';
 import { writeGraphics } from '../cart/write';
 import type { Call, CartCode } from '../code/ls';
@@ -26,7 +26,7 @@ import { placesCount } from './results';
 import { resultStrings } from './strings';
 
 // A stop of an operation, with the uses it ran under, which its words name sprites under.
-type Stopped = Extract<ArtOutcome, { kind: 'stopped' }> & { partUses: PartUses };
+type Stopped = Extract<ArtOutcome, { kind: 'stopped' }> & { uses: PartUses };
 type Cleared = Extract<ArtDone, { kind: 'spritesCleared' }>;
 type Moved = Extract<ArtDone, { kind: 'spritesMoved' }>;
 type MoveOp = Extract<ArtOp, { kind: 'move' }>;
@@ -42,7 +42,7 @@ type Asked = Exclude<ArtOp, MoveOp> | Omit<MoveOp, 'mapFollows'>;
 // tab by themselves (m5 Call 4).
 function inShownRows({ tab, rect }: ArtTarget, uses: PartUses): boolean {
   for (let row = rect.y; row < rect.y + rect.h; row++) {
-    if (!(tab === 'sprites' ? isSpritePlace(uses, row * 16) : isMapRow(uses, row))) return false;
+    if (!(tab === 'sprites' ? isSpriteRow(uses, row) : isMapRow(uses, row))) return false;
   }
   return true;
 }
@@ -118,25 +118,25 @@ export class ArtTools {
 
   // The uses of the parts of the cart's shared memory as the store has them now, which the view draws the cart under
   // and every operation and copy runs under (m5 design 3.1).
-  private partUses(): PartUses {
+  private uses(): PartUses {
     return this.deps.shared.get(this.source.uri);
   }
 
   // The copy of a target from the cart as the view shows it, or its refusal on the target's tab. A cart whose __gfx__,
   // __gff__ or __map__ cannot be read gives no copy (design 6), and a target that the view cannot select gives nothing.
-  private async made(target: ArtTarget): Promise<{ clip: ArtClip; partUses: PartUses } | undefined> {
-    const partUses = this.partUses();
-    if (!inShownRows(target, partUses)) return undefined;
+  private async made(target: ArtTarget): Promise<{ clip: ArtClip; uses: PartUses } | undefined> {
+    const uses = this.uses();
+    if (!inShownRows(target, uses)) return undefined;
     const loaded = await this.source.load();
     if (loaded.kind !== 'cart') return undefined;
     if (firstUnreadable(loaded.cart, GRAPHICS_SECTIONS) !== undefined) {
       this.operations.refuse(target.tab, 'copy', { kind: 'graphicsUnreadable' });
       return undefined;
     }
-    const made = makeArtClip(this.key, path.posix.basename(this.source.uri.path), loaded.cart.memory, partUses, target);
-    if (made.kind === 'clip') return { clip: made.clip, partUses };
+    const made = makeArtClip(this.key, path.posix.basename(this.source.uri.path), loaded.cart.memory, uses, target);
+    if (made.kind === 'clip') return { clip: made.clip, uses };
     const words: ArtWords = { kind: 'stopped', tab: target.tab, action: 'copy', stop: made.refusal, options: [] };
-    this.operations.show(wordArtResult(nextId(), words, partUses, resultStrings()));
+    this.operations.show(wordArtResult(nextId(), words, uses, resultStrings()));
     return undefined;
   }
 
@@ -149,7 +149,7 @@ export class ArtTools {
     if (made === undefined) return;
     const id = nextId();
     await this.deps.clipboard.set(made.clip, id);
-    this.operations.show(wordArtResult(id, { kind: 'copied', clip: made.clip }, made.partUses, resultStrings()));
+    this.operations.show(wordArtResult(id, { kind: 'copied', clip: made.clip }, made.uses, resultStrings()));
   }
 
   // tab: the tab the paste was asked on, where its stop shows (Call 22); at: the selection there, which only the Sprites
@@ -181,7 +181,7 @@ export class ArtTools {
         const op = asked.kind === 'move' ? { ...asked, mapFollows: this.deps.mapFollows.get(this.source.uri) } : asked;
         return this.plan(op, answers, memory, answer);
       },
-      refused: (id, { action, stop, options, partUses }) => wordArtResult(id, { kind: 'stopped', tab, action, stop, options }, partUses, resultStrings()),
+      refused: (id, { action, stop, options, uses }) => wordArtResult(id, { kind: 'stopped', tab, action, stop, options }, uses, resultStrings()),
     });
     const [option] = ended?.refusal.kind === 'stopped' ? ended.refusal.options : [];
     if (ended !== undefined && option !== undefined) this.stop = { id: ended.id, asked, tab, answers: option };
@@ -194,24 +194,24 @@ export class ArtTools {
   // that of a clear of a region says nothing about code. A move rewrites its literals in code (planMove).
   private async plan(op: ArtOp, answers: Answers, memory: Uint8Array, answer: FreshAnswer): Promise<Plan | { refusal: Stopped } | undefined> {
     const code = codeOf(answer);
-    const partUses = this.partUses();
+    const uses = this.uses();
     const target = op.kind === 'clear' ? op.target : op.kind === 'move' ? undefined : op.at;
-    if (target !== undefined && !inShownRows(target, partUses)) return undefined;
+    if (target !== undefined && !inShownRows(target, uses)) return undefined;
     const sprites = codeSprites(code);
-    const outcome = runArt(op, memory, partUses, sprites, answers);
+    const outcome = runArt(op, memory, uses, sprites, answers);
     if (outcome.kind === 'nothing') return undefined;
-    if (outcome.kind === 'stopped') return { refusal: { ...outcome, partUses } };
+    if (outcome.kind === 'stopped') return { refusal: { ...outcome, uses } };
     const { action, done } = outcome;
-    if (done.kind === 'spritesMoved') return this.planMove(done, partUses, answer);
+    if (done.kind === 'spritesMoved') return this.planMove(done, uses, answer);
     const calls = callsUsing(code, new Set(changedSprites(done)));
-    if (done.kind === 'spritesCleared' && !await this.confirmClear(done, memory, partUses, sprites, code, calls.length)) return undefined;
+    if (done.kind === 'spritesCleared' && !await this.confirmClear(done, memory, uses, sprites, code, calls.length)) return undefined;
     const note = done.kind === 'regionCleared' ? { kind: 'none' as const } : codeNote(answer, [], read => unreadSpriteCalls(read).length);
-    const words: ArtWords = { kind: 'done', action, done, uses: calls.length, code: note };
+    const words: ArtWords = { kind: 'done', action, done, calls: calls.length, code: note };
     return {
       next: done.memory,
       edits: [],
       renumbers: false,
-      result: id => wordArtResult(id, words, partUses, resultStrings()),
+      result: id => wordArtResult(id, words, uses, resultStrings()),
       uses: { title: vscode.l10n.t('Places in code that use these sprites'), places: calls.map(call => ({ file: call.file, range: call.range })) },
     };
   }
@@ -221,36 +221,36 @@ export class ArtTools {
   // result; the questions about code come after (move Calls 8, 9). The result counts the mset calls left, lists the
   // calls asked about, and counts the sprite calls whose needed arguments have no value as not checked, but an mset
   // only while the map follows, since no mset is read for the move while it does not.
-  private async planMove(done: Moved, partUses: PartUses, answer: FreshAnswer): Promise<Plan | undefined> {
+  private async planMove(done: Moved, uses: PartUses, answer: FreshAnswer): Promise<Plan | undefined> {
     const code = codeOf(answer);
     // A move is done only where it has pieces.
     const pieces = movedPieces(done.rect, done.to)!;
     const { edits, partial, left } = code === undefined ? { edits: [], partial: [], left: [] } : renumberSpriteCalls(code, pieces, done.followed);
     if (partial.length > 0 && !await confirmPartial(partial)) return undefined;
     const note = codeNote(answer, edits, read => unreadSpriteCalls(read).filter(call => done.followed || call.name !== 'mset').length);
-    const words: ArtWords = { kind: 'done', action: 'move', done, uses: partial.length, msetLeft: left.length, code: note };
+    const words: ArtWords = { kind: 'done', action: 'move', done, calls: partial.length, msetLeft: left.length, code: note };
     return {
       next: done.memory,
       edits,
       renumbers: true,
-      result: id => wordArtResult(id, words, partUses, resultStrings()),
+      result: id => wordArtResult(id, words, uses, resultStrings()),
       uses: { title: vscode.l10n.t('Calls whose rectangle did not move as a whole'), places: partial.map(call => ({ file: call.file, range: call.range })) },
     };
   }
 
   // Sprites that map cells or calls still use are cleared only once the person has seen how many uses (Call 20). The
   // question names the sprites in use under the uses the clear ran under.
-  private async confirmClear(done: Cleared, memory: Uint8Array, partUses: PartUses, sprites: ReadonlySet<number>,
-    code: CartCode | undefined, uses: number): Promise<boolean> {
-    if (done.cells === 0 && uses === 0) return true;
-    const world = worldOf(memory, partUses, sprites);
+  private async confirmClear(done: Cleared, memory: Uint8Array, uses: PartUses, sprites: ReadonlySet<number>,
+    code: CartCode | undefined, calls: number): Promise<boolean> {
+    if (done.cells === 0 && calls === 0) return true;
+    const world = worldOf(memory, uses, sprites);
     const used = done.sprites.filter(sprite => cellsUsing(world, new Set([sprite])) > 0 || callsUsing(code, new Set([sprite])).length > 0);
     const strings = resultStrings();
     const list = ranges(used, strings.listSeparator);
     const message = used.length === 1
       ? vscode.l10n.t('Sprite {0} is still in use. Clear it?', list)
       : vscode.l10n.t('Sprites {0} are still in use. Clear them?', list);
-    const detail = [...(done.cells > 0 ? [mapCellsCount(done.cells, strings)] : []), ...(uses > 0 ? [placesCount(uses, strings)] : [])];
+    const detail = [...(done.cells > 0 ? [mapCellsCount(done.cells, strings)] : []), ...(calls > 0 ? [placesCount(calls, strings)] : [])];
     return askClear(message, detail);
   }
 }

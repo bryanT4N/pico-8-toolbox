@@ -4,7 +4,7 @@ import type { CartAnalysis, SfxState } from '../analysis/usage';
 import type { InfoTarget } from './describe';
 import type { MusicSelection, Rect, RevealTarget, TabId } from './protocol';
 import { blankSprite, spriteFlags } from '../cart/memory';
-import { isMapRow, isSpritePlace, MAP_ROWS, PART_COUNT, partRun, partsOfMapRows, partsOfSheetRows } from '../cart/parts';
+import { isMapRow, isSpritePlace, isSpriteRow, MAP_ROWS, PART_COUNT, partRun, partsOfMapRows, partsOfSheetRows } from '../cart/parts';
 import { songIndexOf } from '../analysis/music';
 import { fields, isIndex, musicSelection } from './protocol';
 import { MAP_LEVELS, MAX_ZOOM } from './zoom';
@@ -85,7 +85,7 @@ export function parseViewState(saved: unknown): ViewState {
 
   if (isOneOf(MAP_LEVELS, map.zoom)) parsed.map.zoom = map.zoom;
   if (typeof map.grid === 'boolean') parsed.map.grid = map.grid;
-  const mapSelection = rectIn(map.selection, 128, 64);
+  const mapSelection = rectIn(map.selection, 128, MAP_ROWS);
   if (mapSelection) parsed.map.selection = mapSelection;
   parsed.map.highlight = rectIn(map.highlight, 16, 16) ?? null;
   parsed.map.scroll = scrollOffset(map.scroll);
@@ -167,14 +167,10 @@ export function toggleSong(music: ViewState['music'], song: number, songs: reado
   music.selection = list.length === 0 ? undefined : list.length === 1 ? { kind: 'song', song: list[0] } : { kind: 'songs', songs: list };
 }
 
-// A sprite can be selected where it is a place for sprites (m5 Call 3).
-export function spriteSelectable(sprite: number, uses: PartUses): boolean {
-  return isSpritePlace(uses, sprite);
-}
-
-// Whether rows first to last of the sheet hold a row whose part is not sprites, which the Sprites tab dims (m5 Call 13).
+// Whether rows first to last of the sheet hold a row that is not sprites, which the Sprites tab dims (m5 Call 13).
 function holdsDimmedRow(uses: PartUses, first: number, last = first): boolean {
-  return partsOfSheetRows(first, last).some(part => uses[part] !== 'sprites');
+  for (let row = first; row <= last; row++) if (!isSpriteRow(uses, row)) return true;
+  return false;
 }
 
 // Whether rows first to last of the map hold a row that is not map, which the Map tab dims (m5 Call 13).
@@ -238,9 +234,9 @@ export function blockInRun(rect: Rect, uses: PartUses): Rect | undefined {
   return { ...rect, y: first, h: Math.min(rect.y + rect.h, bottom) - first };
 }
 
-// The parts that the options of the shared memory act on (m5 Call 11, design 3.3): under a right-click on a dimmed row,
-// clicked, the run of adjacent parts with its use; else the whole parts that the selection of the tab touches; else, with
-// nothing selected or a selection outside the shared memory, all eight.
+// The parts that the options of the shared memory act on (m5 Call 11, m5 design 3.3): under a right-click on a dimmed
+// row, clicked, the run of adjacent parts with its use; else the whole parts that the selection of the tab touches;
+// else, with nothing selected or a selection outside the shared memory, all eight.
 export function settingScope(tab: 'sprites' | 'map', selection: Rect | undefined, clicked: number | undefined, uses: PartUses): number[] {
   const parts = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, i) => first + i);
   if (clicked !== undefined) return parts(...partRun(uses, clicked));
@@ -333,7 +329,7 @@ export interface TabCounts { sprites?: number; sfx?: number; music?: number }
 export function tabCounts(memory: Uint8Array, { graphics, sound }: CartAnalysis, uses: PartUses): TabCounts {
   let sprites = 0;
   for (let sprite = 0; sprite < 256; sprite++) {
-    if (spriteSelectable(sprite, uses) && (spriteFlags(memory, sprite) !== 0 || !blankSprite(memory, sprite))) sprites++;
+    if (isSpritePlace(uses, sprite) && (spriteFlags(memory, sprite) !== 0 || !blankSprite(memory, sprite))) sprites++;
   }
   return {
     sprites: graphics ? sprites : undefined,

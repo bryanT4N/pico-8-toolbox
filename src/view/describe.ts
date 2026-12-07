@@ -46,8 +46,8 @@ export type Info =
   | { kind: 'item'; title: string; code?: string; properties: InfoPart[]; relations: InfoPart[] }
   | { kind: 'result'; result: OperationResult };
 
-// parts are the uses of the parts of the cart's shared memory, which say which sprites the Sprites tab can select.
-export interface DescribeInput { memory: Uint8Array; analysis: CartAnalysis; parts: PartUses; strings: WebviewStrings }
+// uses are those of the parts of the cart's shared memory, which say which sprites the Sprites tab can select.
+export interface DescribeInput { memory: Uint8Array; analysis: CartAnalysis; uses: PartUses; strings: WebviewStrings }
 
 // The size of a cart image, PNG_WIDTH × PNG_HEIGHT of cart/p8png.ts, which imports pngjs and so stays out of the webview;
 // the test holds the two equal.
@@ -201,12 +201,12 @@ export function spriteItems(sprites: readonly number[], uses: PartUses): ListIte
 // A number in a part that is not sprites is no sprite to the tool: it is named as plain text, as the Sprites tab cannot
 // select it (m5 Call 3), and has no highlight toggle, as a highlight of it would hold a dimmed row, which the next show
 // drops (m5 Call 12). The toggle shows Clear highlight while the highlight is this cell's sprite alone.
-function describeCell(x: number, y: number, highlight: Rect | null, graphics: GraphicsAnalysis, { memory, parts, strings }: DescribeInput): Info {
+function describeCell(x: number, y: number, highlight: Rect | null, graphics: GraphicsAnalysis, { memory, uses, strings }: DescribeInput): Info {
   const sprite = mapTile(memory, x, y);
   const title = format(strings.cell, x, y);
   const code = `mget(${x}, ${y})`;
   if (sprite === 0) return { kind: 'item', title, code, properties: [text(strings.cellSpriteZero)], relations: [] };
-  const count = graphics.mapCells[sprite], place = isSpritePlace(parts, sprite);
+  const count = graphics.mapCells[sprite], place = isSpritePlace(uses, sprite);
   const name = format(strings.cellSprite, sprite);
   const properties = [place ? link(name, { tab: 'sprites', sprite }) : text(name), flagsPart(flagList(memory, sprite), strings)];
   const relations = [text(format(count === 1 ? strings.sameSpriteOne : strings.sameSpriteMany, count))];
@@ -230,7 +230,7 @@ export function describeCells(selection: Rect | undefined, highlight: Rect | nul
     title: format(strings.cells, x, y, x + w - 1, y + h - 1),
     code: mapCall(selection),
     properties: [text(format(strings.cellsSize, w, h))],
-    relations: sprites.length === 0 ? [text(strings.allCellsEmpty)] : [{ kind: 'list', template, items: spriteItems(sprites, input.parts) }],
+    relations: sprites.length === 0 ? [text(strings.allCellsEmpty)] : [{ kind: 'list', template, items: spriteItems(sprites, input.uses) }],
   };
 }
 

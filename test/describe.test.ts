@@ -21,8 +21,8 @@ const strings = webviewStrings();
 const bundleZh: Record<string, string> = JSON.parse(fs.readFileSync(repoFile('l10n', 'bundle.l10n.zh-cn.json'), 'utf8'));
 const zhStrings = Object.fromEntries(Object.entries(webviewStrings()).map(([k, v]) => [k, bundleZh[v] ?? v])) as WebviewStrings;
 
-function inputOf(cart: Cart, parts: PartUses = ALL_SPRITES): DescribeInput {
-  return { memory: cart.memory, analysis: analyzeCart(cart, parts), parts, strings };
+function inputOf(cart: Cart, uses: PartUses = ALL_SPRITES): DescribeInput {
+  return { memory: cart.memory, analysis: analyzeCart(cart, uses), uses, strings };
 }
 
 const design = inputOf(designCart());
@@ -74,7 +74,7 @@ describe('the info bar', () => {
     is(describeCells(one(0, 20), null, design), item('Cell 0, 20', 'mget(0, 20)', [link('sprite 18', { tab: 'sprites', sprite: 18 }), flags(0)], [text('1 cell uses it')]));
   });
 
-  it('names the sprite of a cell without a link or a highlight toggle when it is 128 or more and the shared region is the map, and links it otherwise', () => {
+  it('names the sprite of a cell without a link or a highlight toggle when it is 128 or more and every part is map, and links it otherwise', () => {
     const cart = designCart();
     cart.memory[FLAGS + 128] = 2;
     cart.memory.set([128, 128, 127], MAP + 2 * 128 + 3);
@@ -95,11 +95,11 @@ describe('the info bar', () => {
       item('Cells 40, 2 to 44, 2', 'map(40, 2, x, y, 5, 1)', [text('5 × 1 cells')], [list('uses 5 sprites: {0}', run(14, 15), run(16, 18))]));
   });
 
-  it('writes the sprites 128 and above that an area uses as plain text while the shared region is the map, and links them otherwise', () => {
+  it('writes the sprites 128 and above that an area uses as plain text where every part is map, and links them otherwise', () => {
     const cart = designCart();
     cart.memory.set([126, 127, 128, 129], MAP + 2 * 128 + 40);
     const run = (first: number, last: number): ListItem => ({ text: `${first}–${last}`, target: { tab: 'sprites', sprite: first, w: last - first + 1, h: 1 } });
-    const area = (parts: PartUses) => describeCells({ x: 40, y: 2, w: 4, h: 1 }, null, inputOf(cart, parts));
+    const area = (uses: PartUses) => describeCells({ x: 40, y: 2, w: 4, h: 1 }, null, inputOf(cart, uses));
     is(area(ALL_MAP), item('Cells 40, 2 to 43, 2', 'map(40, 2, x, y, 4, 1)', [text('4 × 1 cells')], [list('uses 4 sprites: {0}', run(126, 127), { text: '128–129' })]));
     is(area(ALL_SPRITES), item('Cells 40, 2 to 43, 2', 'map(40, 2, x, y, 4, 1)', [text('4 × 1 cells')], [list('uses 4 sprites: {0}', run(126, 127), run(128, 129))]));
   });
@@ -315,7 +315,7 @@ describe('the Chinese of the info bar', () => {
     ['__music__', musicRows({ 0: '00 08090a0b', 1: '00 08090a0b', 2: '00 08090a0b', 3: '02 08090a0b' })],
   ]);
   const testCart: Cart = { format: 'p8', memory, label: undefined, hasLabel: false, unreadable: [], layout: undefined };
-  const enInput: DescribeInput = { memory, analysis: analyzeCart(testCart, ALL_SPRITES), parts: ALL_SPRITES, strings };
+  const enInput: DescribeInput = { memory, analysis: analyzeCart(testCart, ALL_SPRITES), uses: ALL_SPRITES, strings };
   const zhInput: DescribeInput = { ...enInput, strings: zhStrings };
   const parts = (info: Info, s: WebviewStrings) => info.kind === 'item' ? info.relations.map(p => partText(p, s)).join(' · ') : '';
 

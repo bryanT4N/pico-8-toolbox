@@ -128,7 +128,7 @@ describe('pasting, replacing and clearing sprites under the uses of the parts', 
     assertPasted(paste(tree, W(blank, ALL_SPRITES, [100]), { anchor: 100 }), tree, blank, kept);
   });
 
-  it('under the map use keeps out of sprites 128–255', () => {
+  it('where every part is map keeps out of sprites 128–255', () => {
     const blank = blankMemory();
     assertPasted(paste(tall, W(blank)), tall, blank, { at: 120, w: 1, h: 2, mapping: [[120, 120], [136, 136]], added: [120, 136], reused: [] });
     assertPasted(paste(tall, W(blank, ALL_MAP)), tall, blank, { at: 1, w: 1, h: 2, mapping: [[120, 1], [136, 17]], added: [1, 17], reused: [] });
@@ -143,7 +143,7 @@ describe('pasting, replacing and clearing sprites under the uses of the parts', 
     setCell(content, 8, 32, 7);
     assertPasted(paste(tree, W(content, ALL_MAP), { anchor: 130 }), tree, content,
       { at: 32, w: 2, h: 2, mapping: [[32, 32], [33, 33], [48, 48], [49, 49]], added: [32, 33, 48, 49], reused: [] });
-    // An equal block in 128–255 is map rows under the map use and is not reused there (design 3.5).
+    // An equal block in 128–255 is map rows where every part is map and is not reused there (design 3.5).
     const high = sheet({ 160: 1, 161: 2, 176: 3, 177: 4 });
     paint(high, 32, OTHER);
     assertPasted(paste(tree, W(high, ALL_MAP)), tree, high,
@@ -248,7 +248,7 @@ describe('pasting, replacing and clearing sprites under the uses of the parts', 
       { at: 32, w: 2, h: 2, mapping: [[32, 32], [33, 33], [48, 48], [49, 49]], added: [], reused: [32, 33, 48, 49] });
   });
 
-  it('refuses a replace past the sheet, or into sprites 128–255 under the map use', () => {
+  it('refuses a replace past the sheet, or into sprites 128–255 where every part is map', () => {
     assert.deepEqual(replace(tree, W(blankMemory()), 47), stopped({ kind: 'pastSheet', at: 47, w: 2, h: 2 }));
     // From 127, in the last column, the block passes the sheet and its lower row lies in 128–255: the sheet comes first.
     assert.deepEqual(replace(tree, W(blankMemory(), ALL_MAP), 127), stopped({ kind: 'pastSheet', at: 127, w: 2, h: 2 }));

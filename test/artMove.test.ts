@@ -190,7 +190,7 @@ describe('moving a block of sprites under the uses of the parts', () => {
   });
 
   it('the cells of both pieces follow', () => {
-    // Cell 7, 40 is the shared memory: a map cell under the map use, and a byte of sprite 161 under the sprites use.
+    // Cell 7, 40 is the shared memory: a map cell where every part is map, and a byte of sprite 161 under all sprites.
     const memory = withCells(withCells(blankMemory(), { x: 5, y: 6 }, [[32, 49, 36, 0]]), { x: 7, y: 40 }, [[33]]);
     const row = (after: Uint8Array) => span(5, 8).map(x => mapTile(after, x, 6));
     const asSprites = move(memory, ALL_SPRITES, T, 36);
@@ -220,7 +220,7 @@ describe('moving a block of sprites under the uses of the parts', () => {
 
   it('stops for sprite 0', () => {
     const memory = sheet({ 0: 1, 1: 2, 2: 3, 5: 4, 128: 5 });
-    // Sprite 0 against sprite 128 also reaches the shared memory under the map use: sprite 0 stops it first.
+    // Sprite 0 against sprite 128 also reaches the shared memory where every part is map: sprite 0 stops it first.
     const moves: [Rect, number][] = [...ZERO_MOVES, [{ x: 0, y: 0, w: 1, h: 1 }, 128]];
     for (const [name, uses] of USES) {
       for (const [rect, to] of moves) {

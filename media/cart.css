@@ -987,8 +987,8 @@ canvas {
 }
 
 /* The cursor says what a press would do: a drag selects, a press on the selection of a .p8 without Shift moves the
-   block, and a press on a dimmed row does nothing. sprites.ts marks the canvas with grab and locked (m5 design 2.2, Call
-   20). */
+   block, and a press on a dimmed row does nothing. sprites.ts marks the canvas with grab and locked (m5 design 2.2, m5
+   Call 20). */
 .sheet canvas {
   cursor: crosshair;
   touch-action: none;
@@ -1185,7 +1185,7 @@ canvas {
 }
 
 /* A press or a drag on the minimap moves the view, with the hands of a pan; minimap.ts marks it held while it is pressed
-   (m5 design 2.2, Call 20). */
+   (m5 design 2.2, m5 Call 20). */
 .mmimg {
   position: relative;
   cursor: grab;
@@ -1253,7 +1253,7 @@ canvas {
    pane covers it, and the tile clips 4 px outside it, so that the clip cuts neither the frame's rounded edge nor the
    ring of a selected tile, which reaches 4 px past the frame.
    A tile shows the arrow, as a press selects it, and the open hand where it is selected and a drag would move it, which
-   sfx.ts and music.ts mark with data-grab (m5 design 2.2, Call 20). */
+   sfx.ts and music.ts mark with data-grab (m5 design 2.2, m5 Call 20). */
 .tile {
   container: tile / size;
   position: relative;

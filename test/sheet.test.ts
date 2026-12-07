@@ -85,7 +85,7 @@ describe('sprites, map cells and free sprites', () => {
     assert.deepEqual([130, 250].map(s => unused(world, s)), [true, true]);
   });
 
-  it('counts the cells of the use\'s rows that hold a sprite, but not value 0', () => {
+  it('counts the cells that hold a sprite in the rows that are map, but not value 0', () => {
     const memory = blankMemory();
     setCell(memory, 1, 1, 5);
     setCell(memory, 2, 31, 5);

@@ -87,7 +87,7 @@ function open(load: CartSource['load'], state: vscode.Memento, options: OpenOpti
 const views = (posted: HostMessage[]) => posted.filter(m => m.type !== 'clipboard' && m.type !== 'undoable');
 const shown = (posted: HostMessage[]) => views(posted).map(m => (m.type === 'reveal' ? ['reveal', m.target] : [m.type]));
 // The uses of the parts that each show sends.
-const partsShown = (posted: HostMessage[]) => views(posted).map(m => (m.type === 'show' ? m.data.parts : m.type));
+const usesShown = (posted: HostMessage[]) => views(posted).map(m => (m.type === 'show' ? m.data.uses : m.type));
 const eight = (use: PartUse) => Array.from({ length: 8 }, () => use);
 
 // The rejections that nothing handled while the steps ran, which VS Code would log as errors of the extension.
@@ -132,12 +132,12 @@ describe('cart view host', () => {
     both[1].receive.fire({ type: 'setParts', parts: [0, 1, 2, 3], use: 'map' });
     await flush();
     const halves = ['map', 'map', 'map', 'map', 'sprites', 'sprites', 'sprites', 'sprites'];
-    assert.deepStrictEqual([stored.get(KEY), both.map(({ posted }) => partsShown(posted))], [halves, [[halves], [halves]]]);
+    assert.deepStrictEqual([stored.get(KEY), both.map(({ posted }) => usesShown(posted))], [halves, [[halves], [halves]]]);
     both.forEach(({ posted }) => { posted.length = 0; });
     both[0].receive.fire({ type: 'setParts', parts: [7], use: 'other' });
     await flush();
     const lastOther = [...halves.slice(0, 7), 'other'];
-    assert.deepStrictEqual([stored.get(KEY), both.map(({ posted }) => partsShown(posted))], [lastOther, [[lastOther], [lastOther]]]);
+    assert.deepStrictEqual([stored.get(KEY), both.map(({ posted }) => usesShown(posted))], [lastOther, [[lastOther], [lastOther]]]);
   });
   it('ignores a setParts that names no part or no use', async () => {
     const { stored, state } = memento();
@@ -155,7 +155,7 @@ describe('cart view host', () => {
     const opened = [{}, { [KEY]: 'undecided' }, { [KEY]: 'sprites' }, { [KEY]: 7 }, { [KEY]: 'map' }, { [KEY]: [...SPLIT] }]
       .map(values => open(cartLoad, memento(values).state));
     await flush();
-    assert.deepStrictEqual(opened.map(({ posted }) => partsShown(posted)),
+    assert.deepStrictEqual(opened.map(({ posted }) => usesShown(posted)),
       [[eight('sprites')], [eight('sprites')], [eight('sprites')], [eight('sprites')], [eight('map')], [SPLIT]]);
   });
   it('posts a file that cannot be read as readError, and a file that is not a cart as notCart with its format', async () => {
@@ -220,7 +220,7 @@ describe('cart view host', () => {
     await flush();
     receive.fire({ type: 'setParts', parts: [0], use: 'sprites' });
     await flush();
-    assert.deepStrictEqual(partsShown(posted), [eight('map'), eight('map')]);
+    assert.deepStrictEqual(usesShown(posted), [eight('map'), eight('map')]);
   });
   it('sends the cart\'s switch with its data, on until off is stored', async () => {
     const opened = [{}, { [FOLLOWS_KEY]: 'no' }, { [FOLLOWS_KEY]: 0 }, { [FOLLOWS_KEY]: true }, { [FOLLOWS_KEY]: false }]

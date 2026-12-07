@@ -57,10 +57,10 @@ export function drawCells(context: CanvasRenderingContext2D, image: HTMLCanvasEl
 
 // The cells of the rows that are map whose sprite lacks the flag: the flag filter dims only what the tab has (m5 Call
 // 13).
-export function dimCells(context: CanvasRenderingContext2D, memory: Uint8Array, parts: PartUses, span: CellSpan, cell: number, flag: number): void {
+export function dimCells(context: CanvasRenderingContext2D, memory: Uint8Array, uses: PartUses, span: CellSpan, cell: number, flag: number): void {
   const dimmed = new Path2D();
   for (let row = span.top; row < span.bottom; row++) {
-    if (!isMapRow(parts, row)) continue;
+    if (!isMapRow(uses, row)) continue;
     for (let column = span.left; column < span.right; column++) {
       if (!((spriteFlags(memory, mapTile(memory, column, row)) >> flag) & 1)) dimmed.rect(column * cell, row * cell, cell, cell);
     }
@@ -71,10 +71,10 @@ export function dimCells(context: CanvasRenderingContext2D, memory: Uint8Array, 
 
 // The rows that are not map are dimmed and hatched, as the rows of the sheet that are not sprites (m5 Call 13). The
 // hatch is laid from the map's origin, so that it scrolls with the map.
-export function dimRows(context: CanvasRenderingContext2D, parts: PartUses, { left, top, right, bottom }: CellSpan, cell: number, hatch: HTMLCanvasElement): void {
+export function dimRows(context: CanvasRenderingContext2D, uses: PartUses, { left, top, right, bottom }: CellSpan, cell: number, hatch: HTMLCanvasElement): void {
   const pattern = context.createPattern(hatch, 'repeat')!;
   for (let row = top; row < bottom; row++) {
-    if (isMapRow(parts, row)) continue;
+    if (isMapRow(uses, row)) continue;
     for (const fill of [DIM, pattern]) {
       context.fillStyle = fill;
       context.fillRect(left * cell, row * cell, (right - left) * cell, cell);
@@ -93,10 +93,10 @@ export function drawGrid(context: CanvasRenderingContext2D, { left, top, right, 
 // other cells: the highlight marks what the info line of a sprite counts (m5 Call 14). One path for each, so that the
 // translucent colours do not add up where rectangles meet.
 export function highlightCells(
-  context: CanvasRenderingContext2D, memory: Uint8Array, parts: PartUses, span: CellSpan, cell: number, marks: (sprite: number) => boolean, fill: string, line: string,
+  context: CanvasRenderingContext2D, memory: Uint8Array, uses: PartUses, span: CellSpan, cell: number, marks: (sprite: number) => boolean, fill: string, line: string,
 ): void {
   const width = ringWidth(cell / 8), cells = new Path2D(), edges = new Path2D();
-  const same = (column: number, row: number) => column >= 0 && column < 128 && row >= 0 && row < MAP_ROWS && isMapRow(parts, row) && marks(mapTile(memory, column, row));
+  const same = (column: number, row: number) => column >= 0 && column < 128 && row >= 0 && row < MAP_ROWS && isMapRow(uses, row) && marks(mapTile(memory, column, row));
   for (let row = span.top; row < span.bottom; row++) {
     for (let column = span.left; column < span.right; column++) {
       if (!same(column, row)) continue;

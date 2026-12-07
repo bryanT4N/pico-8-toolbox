@@ -108,7 +108,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
     const data = buildViewData({
       fileName: path.posix.basename(source.uri.path),
       cart: loaded.cart,
-      parts: deps.shared.get(source.uri),
+      uses: deps.shared.get(source.uri),
       mapFollows: deps.mapFollows.get(source.uri),
       png: loaded.png,
       notice: unreadableNotice,

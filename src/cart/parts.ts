@@ -55,11 +55,16 @@ export function partMapRows(part: number): [number, number] {
   return [first, first + PART_ROWS - 1];
 }
 
-// What belongs to a tab (m5 Call 3): a sprite below 128 or in a part used as sprites is a place for sprites, and a row
-// of the map below 32 or in a part used as map is a row of the map.
+// What belongs to a tab (m5 Call 3): a sprite below 128 or in a part used as sprites is a place for sprites, a row of
+// the sheet is sprites where its 16 sprites are, and a row of the map below 32 or in a part used as map is a row of the
+// map.
 export function isSpritePlace(uses: PartUses, sprite: number): boolean {
   const part = partOfSprite(sprite);
   return part === undefined || uses[part] === 'sprites';
+}
+
+export function isSpriteRow(uses: PartUses, row: number): boolean {
+  return isSpritePlace(uses, row * 16);
 }
 
 export function isMapRow(uses: PartUses, row: number): boolean {

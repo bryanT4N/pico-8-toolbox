@@ -110,7 +110,7 @@ describe('hover in the code', () => {
     assert.deepEqual(await hover(8), { texts: ['**Pattern 3**', 'empty'], target: pattern(3) });
     assert.equal(await hoverAt(basic, 9, 6), undefined);
   });
-  it('gives no link for a sprite in the shared memory set to Map, nor for a section it cannot read, and escapes the cart name', async () => {
+  it('gives no link for a sprite of the shared memory where every part is map, nor for a section it cannot read, and escapes the cart name', async () => {
     const shared = memento({ 'pico-8-toolbox.sharedRegion:file:///carts/basic.p8': [...ALL_MAP] });
     const basic = textDocument('/carts/basic.p8', BASIC.replace(BASIC_CODE, 'spr(200)'));
     assert.deepEqual(shown((await hoverAt(basic, 4, 4, { shared }))!),

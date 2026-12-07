@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import {
-  ALL_MAP, ALL_SPRITES, commonUse, isMapRow, isPartUse, isSpritePlace, MAP_ROWS, mapRowRuns, mapRowRunsOf, PART_COUNT, partMapRows,
+  ALL_MAP, ALL_SPRITES, commonUse, isMapRow, isPartUse, isSpritePlace, isSpriteRow, MAP_ROWS, mapRowRuns, mapRowRunsOf, PART_COUNT, partMapRows,
   partOfMapRow, partOfSprite, partRun, partsOfMapRows, partsOfSheetRows, partSprites, spriteRunsOf, usesFrom, withUse,
 } from '../src/cart/parts';
 import type { PartUse } from '../src/cart/parts';
@@ -31,6 +31,7 @@ describe('the eight parts of the shared memory', () => {
 
   it('says which sprites and which rows belong to a tab', () => {
     assert.deepStrictEqual([127, 192, 239, 128, 191, 240].map(sprite => isSpritePlace(SPLIT, sprite)), [true, true, true, false, false, false]);
+    assert.deepStrictEqual([7, 8, 11, 12, 14, 15].map(row => isSpriteRow(SPLIT, row)), [true, false, false, true, true, false]);
     assert.deepStrictEqual([31, 32, 47, 48, 60].map(row => isMapRow(SPLIT, row)), [true, true, true, false, false]);
   });
 

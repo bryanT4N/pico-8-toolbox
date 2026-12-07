@@ -39,7 +39,7 @@ const SQUARE = region(SOURCE, { x: 5, y: 6, w: 2, h: 2 });
 
 // A target with every sprite of 1–255 painted as another sprite but these.
 const fullBut = (...free: number[]) => others(...SPRITES.slice(1).filter(number => !free.includes(number)));
-// Every sprite of 1–127 painted and 128–255 zero: room only under the sprites use.
+// Every sprite of 1–127 painted and 128–255 zero: room only under all sprites.
 const LOW_FULL = others(...SPRITES.slice(1, 128));
 // R's place has a cell of content, and the only free sprites, 1, 2, 4, 5 and 6, cannot hold its group's arrangement.
 const CONTENT_NO_PLACE = withCells(fullBut(1, 2, 4, 5, 6), RECT, [[10]]);
@@ -82,7 +82,7 @@ function fieldsOf(outcome: ArtOutcome): object {
 }
 
 describe('running an operation on sprites or map under the uses of the shared memory', () => {
-  it('runs under the setting', () => {
+  it('runs under all sprites and where every part is map', () => {
     const blank = blankMemory();
     assert.deepEqual(run(paste(tree, sprite(115)), blank, ALL_MAP), stopped('paste', { kind: 'otherUse', tab: 'sprites', use: 'map', parts: [0] }));
     assert.deepEqual(run(paste(tree, sprite(115)), blank, ALL_SPRITES),
@@ -92,7 +92,7 @@ describe('running an operation on sprites or map under the uses of the shared me
   });
 
   // Only sprites 200, 201, 216 and 217 are free, all in the shared memory (m5 design 3.1).
-  it('runs under the cart\'s one use and asks nothing about it', () => {
+  it('pastes into the shared memory under all sprites, finds no place where every part is map, and asks nothing about the uses', () => {
     const target = crowded(200, 201, 216, 217);
     const asSprites = run(paste(tree), target, ALL_SPRITES);
     assert.deepEqual(asSprites, done('paste', pasteSprites(tree, W(target), { sameCart: false })));
@@ -182,7 +182,7 @@ describe('running an operation on sprites or map under the uses of the shared me
   });
 
   it('clears under either use', () => {
-    // Byte 0x1000 is cell 0, 32, which names sprite 9 under the map use only (m4 §3).
+    // Byte 0x1000 is cell 0, 32, which names sprite 9 only where every part is map (m4 §3).
     const target = sheet({ 9: 1 });
     target[SHARED] = 9;
     const cleared = [ALL_SPRITES, ALL_MAP].map(uses => {
@@ -202,7 +202,7 @@ describe('running an operation on sprites or map under the uses of the shared me
     }
   });
 
-  it('moves under the setting', () => {
+  it('moves under all sprites', () => {
     assert.deepEqual(run(move(TREE, 36), S, ALL_SPRITES), moved({ memory: treeAt36(), rect: TREE, to: 36, swapped: false, cells: 0, followed: true }));
   });
 });

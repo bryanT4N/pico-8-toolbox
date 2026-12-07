@@ -20,7 +20,7 @@ import { spriteCell } from './viewState';
 // refused, with the tab it was asked on and the answers that its button carries, none where it has none (Call 15).
 export type ArtWords =
   | { kind: 'copied'; clip: ArtClip }
-  | { kind: 'done'; action: ArtAction; done: ArtDone; uses: number; msetLeft?: number; code: CodeNote }
+  | { kind: 'done'; action: ArtAction; done: ArtDone; calls: number; msetLeft?: number; code: CodeNote }
   | { kind: 'stopped'; tab: EditTab; action: Action; stop: ArtStop | CopyRefusal; options: Answers[] };
 
 type Done = Extract<ArtWords, { kind: 'done' }>;
@@ -32,18 +32,17 @@ interface Shown { tab: EditTab; words: Words; select: ArtTarget; undo: boolean }
 const blockAt = (sprite: number, w: number, h: number): ArtTarget => ({ tab: 'sprites', rect: { ...spriteCell(sprite), w, h } });
 
 // Sprites named in a result, each run a link that selects it (design 2.6), except a run in a part that is not sprites,
-// which is plain text; or no part for none. partUses: the uses of the parts of the cart's shared memory, named so since
-// uses of ArtWords counts calls.
-function spriteList(one: string, many: string, sprites: readonly number[], partUses: PartUses): InfoPart[] {
-  return sprites.length === 0 ? [] : [{ kind: 'list', template: sprites.length === 1 ? one : many, items: spriteItems(sprites, partUses) }];
+// which is plain text; or no part for none. uses: those of the parts of the cart's shared memory.
+function spriteList(one: string, many: string, sprites: readonly number[], uses: PartUses): InfoPart[] {
+  return sprites.length === 0 ? [] : [{ kind: 'list', template: sprites.length === 1 ? one : many, items: spriteItems(sprites, uses) }];
 }
 
-function copiedWords(clip: ArtClip, partUses: PartUses, strings: ResultStrings): Words {
+function copiedWords(clip: ArtClip, uses: PartUses, strings: ResultStrings): Words {
   if (clip.kind === 'sprites') {
     const { sprites } = clip;
     return {
       summary: sprites.length === 1 ? format(strings.copiedSprite, sprites[0]) : format(strings.copiedSprites, sprites.length),
-      changed: spriteList(strings.pixelsOfSprite, strings.pixelsOfSprites, sprites, partUses),
+      changed: spriteList(strings.pixelsOfSprite, strings.pixelsOfSprites, sprites, uses),
       notes: [],
     };
   }
@@ -53,10 +52,10 @@ function copiedWords(clip: ArtClip, partUses: PartUses, strings: ResultStrings):
 }
 
 // Line 2 of a paste: what it added and what it reused (design 2.6).
-function placedParts(done: Placed, partUses: PartUses, strings: ResultStrings): InfoPart[] {
+function placedParts(done: Placed, uses: PartUses, strings: ResultStrings): InfoPart[] {
   return [
-    ...spriteList(format(strings.added, strings.spriteOne), format(strings.added, strings.spritesMany), done.added, partUses),
-    ...spriteList(strings.reusedSprite, strings.reusedSprites, done.reused, partUses),
+    ...spriteList(format(strings.added, strings.spriteOne), format(strings.added, strings.spritesMany), done.added, uses),
+    ...spriteList(strings.reusedSprite, strings.reusedSprites, done.reused, uses),
   ];
 }
 
@@ -87,15 +86,15 @@ export const mapCellsCount = (count: number, strings: ResultStrings) => format(c
 
 // What a replace or a clear of sprites affects (Call 20): the map cells that show a sprite it changed, then the places
 // in code that use one, as a link that lists them.
-function affected(id: number, cells: number, uses: number, strings: ResultStrings): InfoPart[] {
-  if (cells === 0) return placesInCode(id, uses, strings, strings.affected);
-  return [text(format(strings.affected, mapCellsCount(cells, strings))), ...placesInCode(id, uses, strings)];
+function affected(id: number, cells: number, calls: number, strings: ResultStrings): InfoPart[] {
+  if (cells === 0) return placesInCode(id, calls, strings, strings.affected);
+  return [text(format(strings.affected, mapCellsCount(cells, strings))), ...placesInCode(id, calls, strings)];
 }
 
 // Runs of numbers as a result names them: '0–31, 36–39'.
 const joined = (runs: [number, number][], strings: ResultStrings) => runs.map(runText).join(strings.listSeparator);
 
-// The two sentences of a move (m5 Call 17, design 3.5), each naming only what it has: what was updated with the
+// The two sentences of a move (m5 Call 17, m5 design 3.5), each naming only what it has: what was updated with the
 // sprites, the map's rows where its cells followed and the literals that changed in code, the link that lists them
 // standing inside the sentence; and what was left while the map does not follow, the map's rows where its cells name a
 // moved sprite and the mset calls. rows is undefined where the sentence names no row. Neither counts cells: a person
@@ -115,7 +114,7 @@ function notUpdated(rows: string | undefined, msetLeft: number, strings: ResultS
 // Line 1 has the call that draws what was placed or replaced, after its verb alone (design 2.6, 7.1); after one by one
 // there is no call. Line 3 ends with what was not checked in code, which every operation but a clear of a region read
 // (Call 19).
-function doneWords(id: number, { action, done, uses, msetLeft = 0, code }: Done, partUses: PartUses, strings: ResultStrings): Shown {
+function doneWords(id: number, { action, done, calls, msetLeft = 0, code }: Done, uses: PartUses, strings: ResultStrings): Shown {
   const verb = action === 'replace' ? strings.replaced : strings.pasted;
   const notChecked = codeNotes(code, strings);
   switch (done.kind) {
@@ -124,7 +123,7 @@ function doneWords(id: number, { action, done, uses, msetLeft = 0, code }: Done,
       // A block that added nothing found its equal in place and changed nothing: line 2 names the sprites equal to the
       // copy (design 2.6).
       const equal = done.added.length === 0;
-      const changed = equal ? spriteList(strings.sameAsCopyOne, strings.sameAsCopy, done.reused, partUses) : placedParts(done, partUses, strings);
+      const changed = equal ? spriteList(strings.sameAsCopyOne, strings.sameAsCopy, done.reused, uses) : placedParts(done, uses, strings);
       const notes = [...numbering(done, strings), ...notChecked];
       if (at === undefined) {
         const summary = format(mapping.length === 1 ? strings.pastedSprite : strings.pastedSprites, mapping.length);
@@ -136,25 +135,25 @@ function doneWords(id: number, { action, done, uses, msetLeft = 0, code }: Done,
       const { rect, overwritten } = done;
       const over = overwritten === 0 ? [] : [text(format(overwritten === 1 ? strings.overCell : strings.overCells, overwritten))];
       const notes = [...numbering(done, strings), ...over, ...notChecked];
-      return { tab: 'map', words: { summary: verb, call: mapCall(rect), changed: placedParts(done, partUses, strings), notes }, select: { tab: 'map', rect }, undo: true };
+      return { tab: 'map', words: { summary: verb, call: mapCall(rect), changed: placedParts(done, uses, strings), notes }, select: { tab: 'map', rect }, undo: true };
     }
     // The sprites it emptied come first, then the others it changed, then the flags (design 2.7).
     case 'spritesReplaced': {
       const { at, w, h, cleared, flags, cells } = done;
       const changed = [
-        ...spriteList(strings.clearedSpriteOne, strings.clearedSpritesMany, cleared, partUses),
-        ...spriteList(strings.changedSprite, strings.changedSprites, done.changed, partUses),
+        ...spriteList(strings.clearedSpriteOne, strings.clearedSpritesMany, cleared, uses),
+        ...spriteList(strings.changedSprite, strings.changedSprites, done.changed, uses),
         ...(flags === 0 ? [] : [text(format(flags === 1 ? strings.flagsChangedOne : strings.flagsChanged, flags))]),
       ];
-      const notes = [...affected(id, cells, uses, strings), ...notChecked];
+      const notes = [...affected(id, cells, calls, strings), ...notChecked];
       return { tab: 'sprites', words: { summary: strings.replaced, call: sprCall(at, w, h), changed, notes }, select: blockAt(at, w, h), undo: true };
     }
     // A clear keeps the selection it was asked on, its empty sprites included.
     case 'spritesCleared': {
       const { rect, sprites, cells } = done;
       const summary = sprites.length === 1 ? format(strings.clearedSprite, sprites[0]) : format(strings.clearedSprites, sprites.length);
-      const changed = spriteList(strings.pixelsOfSprite, strings.pixelsOfSprites, sprites, partUses);
-      return { tab: 'sprites', words: { summary, changed, notes: [...affected(id, cells, uses, strings), ...notChecked] }, select: { tab: 'sprites', rect }, undo: true };
+      const changed = spriteList(strings.pixelsOfSprite, strings.pixelsOfSprites, sprites, uses);
+      return { tab: 'sprites', words: { summary, changed, notes: [...affected(id, cells, calls, strings), ...notChecked] }, select: { tab: 'sprites', rect }, undo: true };
     }
     // A clear keeps the selection it was asked on, its empty cells included.
     case 'regionCleared': {
@@ -171,11 +170,11 @@ function doneWords(id: number, { action, done, uses, msetLeft = 0, code }: Done,
       const summary = swapped
         ? (count === 1 ? format(strings.swappedSprite, from, to) : format(strings.swappedSprites, from, to, count))
         : count === 1 ? format(strings.movedSprite, from, to) : format(strings.movedSprites, count, to);
-      const rows = cells === 0 ? undefined : joined(mapRowRuns(partUses), strings);
+      const rows = cells === 0 ? undefined : joined(mapRowRuns(uses), strings);
       const updated = alsoUpdated(id, followed ? rows : undefined, editCount(code), strings);
       const left = followed ? [] : notUpdated(rows, msetLeft, strings);
       const [changed, before] = updated.length > 0 ? [updated, left] : [left, []];
-      const partly: InfoPart[] = uses === 0 ? [] : [{ kind: 'code', text: format(uses === 1 ? strings.partlyMovedOne : strings.partlyMoved, uses), id }];
+      const partly: InfoPart[] = calls === 0 ? [] : [{ kind: 'code', text: format(calls === 1 ? strings.partlyMovedOne : strings.partlyMoved, calls), id }];
       return { tab: 'sprites', words: { summary, changed, notes: [...before, ...partly, ...notChecked] }, select: blockAt(to, rect.w, rect.h), undo: true };
     }
   }
@@ -184,7 +183,7 @@ function doneWords(id: number, { action, done, uses, msetLeft = 0, code }: Done,
 // Line 1 says why, line 2 gives the numbers and the places involved, and line 3 holds the button that goes on, where the
 // stop has an option: the host runs the operation again with the option's answers, and the stop's kind says what its
 // button adds (design 2.8, Call 15). A stop of a kind without a button has none.
-function stopWords(id: number, action: Action, stop: ArtStop | CopyRefusal, options: readonly Answers[], partUses: PartUses, strings: ResultStrings): Words {
+function stopWords(id: number, action: Action, stop: ArtStop | CopyRefusal, options: readonly Answers[], uses: PartUses, strings: ResultStrings): Words {
   const why = (reason: string) => refusalSummary(action, reason, strings);
   const only = (summary: string): Words => ({ summary, changed: [], notes: [] });
   const button = (label: string): InfoPart[] => (options.length > 0 ? [{ kind: 'fix', text: label, id }] : []);
@@ -239,7 +238,7 @@ function stopWords(id: number, action: Action, stop: ArtStop | CopyRefusal, opti
     case 'noFreeSprite': return only(strings.noFreeSprite);
     case 'anchorTaken': {
       const { at, w, h, taken } = stop;
-      return { summary: format(strings.noFreePlaceFrom, at, w, h), changed: spriteList(strings.spriteTaken, strings.spritesTaken, taken, partUses), notes: [] };
+      return { summary: format(strings.noFreePlaceFrom, at, w, h), changed: spriteList(strings.spriteTaken, strings.spritesTaken, taken, uses), notes: [] };
     }
     case 'pastSheet': return only(why(format(strings.pastSheet, stop.at, stop.w, stop.h)));
     case 'spriteZero': return only(why(strings.spriteZeroStays));
@@ -257,15 +256,15 @@ function stopWords(id: number, action: Action, stop: ArtStop | CopyRefusal, opti
 
 // The three lines of the info bar after an operation of the Sprites or Map tab (design 2.6–2.8, 7.6). A result that is
 // done shows on the tab of what it placed or changed, and a stop on the tab it was asked on (Call 22).
-export function wordArtResult(id: number, words: ArtWords, partUses: PartUses, strings: ResultStrings): OperationResult {
+export function wordArtResult(id: number, words: ArtWords, uses: PartUses, strings: ResultStrings): OperationResult {
   switch (words.kind) {
     case 'copied':
-      return { id, tab: tabOf(words.clip), outcome: 'done', ...copiedWords(words.clip, partUses, strings), undo: false };
+      return { id, tab: tabOf(words.clip), outcome: 'done', ...copiedWords(words.clip, uses, strings), undo: false };
     case 'done': {
-      const { tab, words: lines, select, undo } = doneWords(id, words, partUses, strings);
+      const { tab, words: lines, select, undo } = doneWords(id, words, uses, strings);
       return { id, tab, outcome: 'done', ...lines, undo, select };
     }
     case 'stopped':
-      return { id, tab: words.tab, outcome: 'refused', ...stopWords(id, words.action, words.stop, words.options, partUses, strings), undo: false };
+      return { id, tab: words.tab, outcome: 'refused', ...stopWords(id, words.action, words.stop, words.options, uses, strings), undo: false };
   }
 }

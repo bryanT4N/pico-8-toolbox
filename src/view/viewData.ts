@@ -26,20 +26,20 @@ function noticesOf(cart: Cart, notice: (unreadable: Unreadable) => string): View
 }
 
 // This module never imports vscode, so notice, from the host, words the notice of a section in the language of VS Code.
-// parts are the uses of the parts of the cart's shared memory, which the view draws and the analysis counts under.
+// uses are those of the parts of the cart's shared memory, which the view draws and the analysis counts under.
 export function buildViewData(input: {
-  fileName: string; cart: Cart; parts: PartUses; mapFollows: boolean; png?: Uint8Array;
+  fileName: string; cart: Cart; uses: PartUses; mapFollows: boolean; png?: Uint8Array;
   notice: (unreadable: Unreadable) => string;
 }): ViewData {
-  const { fileName, cart, parts, mapFollows, png, notice } = input;
+  const { fileName, cart, uses, mapFollows, png, notice } = input;
   return {
     fileName,
     format: cart.format,
     memory: base64(cart.memory),
     label: labelOf(cart, png),
     notices: noticesOf(cart, notice),
-    parts: [...parts],
+    uses: [...uses],
     mapFollows,
-    analysis: analyzeCart(cart, parts),
+    analysis: analyzeCart(cart, uses),
   };
 }

@@ -298,7 +298,7 @@ describe('pasting, replacing and clearing a map region under the uses of the par
       { rect, mapping: [[49, 3], [50, 4]], added: [3], reused: [], overwritten: 0, scattered: false });
   });
 
-  it('under the map use neither keeps nor gives sprites 128–255', () => {
+  it('where every part is map neither keeps nor gives sprites 128–255', () => {
     const painted = row({ 200: 6 }, 200);
     const { rect } = painted;
     const blank = blankMemory();
