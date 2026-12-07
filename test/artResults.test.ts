@@ -86,7 +86,7 @@ const TWO_EDITS: CodeNote = {
 };
 const ONE_EDIT: CodeNote = { kind: 'checked', edits: [{ file: GAME, range: range(3, 4, 6), text: '36' }], unnumbered: 0, partial: false };
 
-const stopped =(stop: ArtStop | CopyRefusal, more: { action?: Action; tab?: EditTab; options?: Answers[] } = {}): ArtWords =>
+const stopped = (stop: ArtStop | CopyRefusal, more: { action?: Action; tab?: EditTab; options?: Answers[] } = {}): ArtWords =>
   ({ kind: 'stopped', tab: more.tab ?? 'sprites', action: more.action ?? 'paste', stop, options: more.options ?? [] });
 
 function listPart(part: InfoPart | undefined): Extract<InfoPart, { kind: 'list' }> {
@@ -295,6 +295,9 @@ describe('the words of the results of sprites and map', () => {
       ['Moved 4 sprites to sprite 36', 'not updated: 2 mset calls', ''], ['已将 4 个精灵移至精灵 36', '未同时更新 2 处 mset 调用中的精灵编号', '']);
     saysMove(move(moved(BLOCK_32, 36, { followed: false }), { code: TWO_EDITS }),
       ['Moved 4 sprites to sprite 36', 'also updated: 2 places in code', ''], ['已将 4 个精灵移至精灵 36', '已同时更新代码中 2 处的精灵编号', '']);
+    saysMove(move(moved(BLOCK_32, 36, { followed: false }), { msetLeft: 2, code: TWO_EDITS }),
+      ['Moved 4 sprites to sprite 36', 'also updated: 2 places in code', 'not updated: 2 mset calls'],
+      ['已将 4 个精灵移至精灵 36', '已同时更新代码中 2 处的精灵编号', '未同时更新 2 处 mset 调用中的精灵编号']);
     saysMove(move(moved(BLOCK_32, 36, { followed: false })), ['Moved 4 sprites to sprite 36', '', ''], ['已将 4 个精灵移至精灵 36', '', '']);
 
     for (const line of shown) assert.doesNotMatch(line, /\d+ map cells?|地图中 \d+ 格/);

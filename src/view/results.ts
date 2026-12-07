@@ -90,7 +90,7 @@ const callPlace = (call: Call, slot: number): [number, string, number] =>
 // The words for count places in code, as a result and a question before a clear give them.
 export const placesCount = (count: number, strings: ResultStrings) => format(count === 1 ? strings.placeInCode : strings.placesInCode, count);
 
-// The link that lists the places in code, with words around it at {0} of template.
+// The link that lists the places in code. Its words are template with the count at {0}, and all of them are the link.
 export function placesInCode(id: number, count: number, strings: ResultStrings, template = '{0}'): InfoPart[] {
   return count > 0 ? [{ kind: 'code', text: format(template, placesCount(count, strings)), id }] : [];
 }
