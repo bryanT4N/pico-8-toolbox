@@ -74,14 +74,13 @@ describe('the info bar', () => {
     is(describeCells(one(0, 20), null, design), item('Cell 0, 20', 'mget(0, 20)', [link('sprite 18', { tab: 'sprites', sprite: 18 }), flags(0)], [text('1 cell uses it')]));
   });
 
-  it('names the sprite of a cell without a link when it is 128 or more and the shared region is the map, and links it otherwise', () => {
+  it('names the sprite of a cell without a link or a highlight toggle when it is 128 or more and the shared region is the map, and links it otherwise', () => {
     const cart = designCart();
     cart.memory[FLAGS + 128] = 2;
     cart.memory.set([128, 128, 127], MAP + 2 * 128 + 3);
-    const cells = [text('2 cells use it'), highlight(false)];
-    is(describeCells(one(3, 2), null, inputOf(cart, ALL_MAP)), item('Cell 3, 2', 'mget(3, 2)', [text('sprite 128'), flags(1)], cells));
+    is(describeCells(one(3, 2), null, inputOf(cart, ALL_MAP)), item('Cell 3, 2', 'mget(3, 2)', [text('sprite 128'), flags(1)], [text('2 cells use it')]));
     is(describeCells(one(3, 2), null, inputOf(cart, ALL_SPRITES)),
-      item('Cell 3, 2', 'mget(3, 2)', [link('sprite 128', { tab: 'sprites', sprite: 128 }), flags(1)], cells));
+      item('Cell 3, 2', 'mget(3, 2)', [link('sprite 128', { tab: 'sprites', sprite: 128 }), flags(1)], [text('2 cells use it'), highlight(false)]));
     is(describeCells(one(5, 2), null, inputOf(cart, ALL_MAP)), item('Cell 5, 2', 'mget(5, 2)', [link('sprite 127', { tab: 'sprites', sprite: 127 }), text('no flags')], [text('1 cell uses it')]));
   });
 
@@ -116,6 +115,17 @@ describe('the info bar', () => {
       return info.kind === 'item' ? info.properties[0] : info;
     };
     assert.deepStrictEqual([named(3), named(4)], [text('sprite 130'), link('sprite 200', { tab: 'sprites', sprite: 200 })]);
+  });
+
+  // Each of sprites 130 and 200 fills two cells of row 2, which is map under every setting.
+  it('offers the highlight toggle on a cell only where its sprite lies in a place for sprites', () => {
+    const cart = designCart();
+    cart.memory.set([130, 130, 200, 200], MAP + 2 * 128 + 3);
+    const relations = (x: number) => {
+      const info = describeCells(one(x, 2), null, inputOf(cart, SPLIT));
+      return info.kind === 'item' ? info.relations : info;
+    };
+    assert.deepStrictEqual([relations(3), relations(5)], [[text('2 cells use it')], [text('2 cells use it'), highlight(false)]]);
   });
 
   it('describes an sfx: its state and settings on line 2, its instruments, then the patterns that play it, on line 3', () => {

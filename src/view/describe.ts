@@ -198,22 +198,20 @@ export function spriteItems(sprites: readonly number[], uses: PartUses): ListIte
   }));
 }
 
-// A sprite of a part that is not sprites is named as plain text, as the Sprites tab cannot select it (m5 Call 3). The
-// toggle shows Clear highlight while the highlight is this cell's sprite alone.
+// A number in a part that is not sprites is no sprite to the tool: it is named as plain text, as the Sprites tab cannot
+// select it (m5 Call 3), and has no highlight toggle, as a highlight of it would hold a dimmed row, which the next show
+// drops (m5 Call 12). The toggle shows Clear highlight while the highlight is this cell's sprite alone.
 function describeCell(x: number, y: number, highlight: Rect | null, graphics: GraphicsAnalysis, { memory, parts, strings }: DescribeInput): Info {
   const sprite = mapTile(memory, x, y);
   const title = format(strings.cell, x, y);
   const code = `mget(${x}, ${y})`;
   if (sprite === 0) return { kind: 'item', title, code, properties: [text(strings.cellSpriteZero)], relations: [] };
-  const count = graphics.mapCells[sprite];
+  const count = graphics.mapCells[sprite], place = isSpritePlace(parts, sprite);
   const name = format(strings.cellSprite, sprite);
-  const properties = [
-    isSpritePlace(parts, sprite) ? link(name, { tab: 'sprites', sprite }) : text(name),
-    flagsPart(flagList(memory, sprite), strings),
-  ];
+  const properties = [place ? link(name, { tab: 'sprites', sprite }) : text(name), flagsPart(flagList(memory, sprite), strings)];
   const relations = [text(format(count === 1 ? strings.sameSpriteOne : strings.sameSpriteMany, count))];
   const on = highlightsOnly(highlight, sprite);
-  if (count > 1) relations.push({ kind: 'highlight', text: on ? strings.clearHighlight : strings.highlight, on });
+  if (count > 1 && place) relations.push({ kind: 'highlight', text: on ? strings.clearHighlight : strings.highlight, on });
   return { kind: 'item', title, code, properties, relations };
 }
 

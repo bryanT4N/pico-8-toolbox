@@ -776,9 +776,10 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       const { data, strings } = message;
       const memory = fromBase64(data.memory);
       // A drop names the version of the show that its drag started on, which the host ignores once the cart has another,
-      // so a show of another version ends the drag as Escape does, and the sheet and the tiles show at once that it drops
-      // nothing. A show of other uses ends a drag on the sheet too, one that moves or one that selects, and one that
-      // selects on the map, whose run of rows may be one no longer (m5 Call 12); nothing is posted for it.
+      // so a show of another version ends a drag of the tiles as Escape does, and they show at once that it drops nothing.
+      // A show of another version or of other uses ends a drag on the sheet of either kind, as SpriteTab.cancelDrag says:
+      // a move drops nothing, and a selection drag keeps what it has selected so far. A show of other uses also ends a
+      // drag that selects on the map, whose run of rows may be one no longer (m5 Call 12). Nothing is posted for any.
       const otherVersion = shown !== undefined && shown.version !== message.version;
       const otherParts = shown?.data.parts.some((use, part) => use !== data.parts[part]) ?? false;
       if (otherVersion || otherParts) ui.sprites.cancelDrag();
