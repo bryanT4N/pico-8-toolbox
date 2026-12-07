@@ -6,8 +6,8 @@ import {
 import * as assert from 'assert';
 import * as fs from 'fs';
 import type * as vscode from 'vscode';
-import { Cart, SharedRegion } from '../src/cart/cart';
-import type { Call, CallName, CartCode, Incomplete } from '../src/code/ls';
+import { Cart } from '../src/cart/cart';
+import type { CartCode } from '../src/code/ls';
 import { exportCommand, showCodeCommand } from '../src/commands/cartCommands';
 import type { ExportFormat } from '../src/pico8/export';
 import { CartClipboard } from '../src/view/cartClipboard';
@@ -19,7 +19,7 @@ import { loadCart, loadP8 } from '../src/view/providers';
 import { RecentCarts } from '../src/view/recent';
 import { ReloadNotice } from '../src/view/reloadNotice';
 import { SharedRegionStore } from '../src/view/sharedRegion';
-import { basicCart, cartText, codeOf, delay, FakePlayer, fixture, lsApi } from './helpers';
+import { basicCart, cartText, FakePlayer, fixture, lsApi } from './helpers';
 
 const uri = stubUri('/carts/basic.p8') as unknown as vscode.Uri;
 const imageUri = stubUri('/carts/basic.p8.png') as unknown as vscode.Uri;
@@ -117,19 +117,23 @@ describe('cart view host', () => {
     assert.deepEqual(layout.lines.map(line => text.slice(line.start, line.end)), text.split('\r\n').slice(0, -1));
     assert.equal(layout.bom, false);
   });
-  it('ignores a setShared message with a value other than sprites, map and undecided', async () => {
+  it('stores sprites or map and ignores any other value of setShared', async () => {
     const { stored, state } = memento();
     const { receive } = open(cartLoad, state);
-    receive.fire({ type: 'setShared', shared: 'bogus' as SharedRegion });
+    for (const shared of ['bogus', 'undecided', 64, undefined]) receive.fire({ type: 'setShared', shared } as unknown as ViewMessage);
     await flush();
     assert.equal(stored.has(KEY), false);
     receive.fire({ type: 'setShared', shared: 'map' });
     await flush();
     assert.equal(stored.get(KEY), 'map');
+    receive.fire({ type: 'setShared', shared: 'sprites' });
+    await flush();
+    assert.equal(stored.get(KEY), 'sprites');
   });
-  it('reads a stored shared region other than sprites, map and undecided as undecided', () => {
+  // The undecided of milestone 4 and a cart that never stored a use read as sprites (m5 design 3.1, 3.4).
+  it('reads a stored shared region other than map as sprites', () => {
     const read = (value: unknown) => new SharedRegionStore(memento({ [KEY]: value }).state).get(uri);
-    assert.deepEqual(['bogus', 64, undefined, 'map', 'sprites'].map(read), ['undecided', 'undecided', 'undecided', 'map', 'sprites']);
+    assert.deepEqual(['bogus', 64, undefined, 'undecided', 'sprites', 'map'].map(read), ['sprites', 'sprites', 'sprites', 'sprites', 'sprites', 'map']);
   });
   it('posts a file that cannot be read as readError, and a file that is not a cart as notCart with its format', async () => {
     const gone = stubUri('/carts/gone.p8.png') as unknown as vscode.Uri;
@@ -193,7 +197,7 @@ describe('cart view host', () => {
     await flush();
     receive.fire({ type: 'setShared', shared: 'map' });
     await flush();
-    assert.deepEqual(views(posted).map(m => m.type === 'show' ? m.data.shared : m.type), ['undecided', 'undecided']);
+    assert.deepEqual(views(posted).map(m => m.type === 'show' ? m.data.shared : m.type), ['sprites', 'sprites']);
   });
   it('sends the cart\'s switch with its data, on until off is stored', async () => {
     const opened = [{}, { [FOLLOWS_KEY]: 'no' }, { [FOLLOWS_KEY]: 0 }, { [FOLLOWS_KEY]: true }, { [FOLLOWS_KEY]: false }]
@@ -227,106 +231,23 @@ describe('cart view host', () => {
     both.forEach(({ posted }) => { posted.length = 0; });
     both[0].receive.fire({ type: 'setMapFollows', on: false });
     await flush();
-    assert.deepEqual(shows(), [[[false, 'undecided']], [[false, 'undecided']]]);
+    assert.deepEqual(shows(), [[[false, 'sprites']], [[false, 'sprites']]]);
     both.forEach(({ posted }) => { posted.length = 0; });
     both[1].receive.fire({ type: 'setShared', shared: 'map' });
     await flush();
     assert.deepEqual(shows(), [[[false, 'map']], [[false, 'map']]]);
   });
-});
-
-describe('the shared memory from the code', () => {
-  afterEach(resetHost);
-  const RANGE = { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
-  const certain = (name: CallName, values: number[]): Call =>
-    ({ name, file: uri.toString(), range: RANGE, certain: true, args: values.map(value => ({ range: RANGE, value })) });
-  const mapCall = certain('map', [0, 40]);
-  const sprCall = certain('spr', [200]);
-  const sharedOf = (posted: HostMessage[]) => posted.flatMap(m => (m.type === 'show' ? [[m.data.shared, m.data.sharedSetting, m.data.sharedFromCode]] : []));
-
-  it('shows the region from the code while the setting is Not set, and the setting once one is stored', async () => {
-    installLs(lsApi({ cartCode: async () => codeOf([uri.toString()], [mapCall]) }));
-    const notSet = open(cartLoad, memento().state);
-    await flush();
-    const set = open(cartLoad, memento({ [KEY]: 'sprites' }).state);
-    await flush();
-    assert.deepEqual([sharedOf(notSet.posted), sharedOf(set.posted)], [[['map', 'undecided', 'map']], [['sprites', 'sprites', 'map']]]);
-  });
-  it('posts the first view after 300 ms without the decision, and again once a late answer changes it', async () => {
-    let answer: (code: CartCode) => void = () => undefined;
-    installLs(lsApi({ cartCode: () => new Promise<CartCode>(resolve => { answer = resolve; }) }));
-    const view = open(cartLoad, memento().state);
-    await delay(350);
-    assert.deepEqual(sharedOf(view.posted), [['undecided', 'undecided', undefined]]);
-    answer(codeOf([uri.toString()], [sprCall]));
-    await flush();
-    assert.deepEqual(sharedOf(view.posted), [['undecided', 'undecided', undefined], ['sprites', 'undecided', 'sprites']]);
-  });
-  it('decides again when the cart changes and when a file of its code is saved, and not for another file', async () => {
-    let calls = [mapCall];
+  // Nothing reads the cart's code for its use of the shared memory (m5 design 3.1).
+  it('posts the first view at once and asks PICO-8-LS nothing for it', async () => {
+    // An answer that never comes would hold a view that waited for one.
     let asked = 0;
-    installLs(lsApi({ cartCode: async () => { asked++; return codeOf(['file:///carts/basic.p8', 'file:///carts/lib.lua'], calls); } }));
-    const view = open(cartLoad, memento().state);
-    await flush();
-    const last = () => sharedOf(view.posted).at(-1)?.[0];
-    calls = [sprCall];
-    view.change();
-    await flush();
-    assert.deepEqual([last(), asked], ['sprites', 2]);
-    host.saved.fire(textDocument(stubUri('/carts/other.lua'), ''));
-    await flush();
-    assert.equal(asked, 2);
-    calls = [mapCall];
-    host.saved.fire(textDocument(stubUri('/carts/lib.lua'), ''));
-    await flush();
-    assert.deepEqual([last(), asked], ['map', 3]);
-  });
-  it('asks PICO-8-LS nothing for a .p8.png, and decides nothing without PICO-8-LS; a cart without a document shows version 0', async () => {
-    const without = open(cartLoad, memento().state);
-    await flush();
-    let asked = 0;
-    installLs(lsApi({ cartCode: async () => { asked++; return codeOf([imageUri.toString()], [mapCall]); } }));
+    installLs(lsApi({ cartCode: () => { asked++; return new Promise<CartCode>(() => undefined); } }));
+    const p8 = open(cartLoad, memento().state);
     const image = open(cartLoad, memento().state, { format: 'p8png' });
     await flush();
-    assert.deepEqual([sharedOf(without.posted), asked], [[['undecided', 'undecided', undefined]], 0]);
+    // A cart without a document, as this .p8 and the .p8.png are here, shows version 0.
     const versions = (posted: HostMessage[]) => posted.flatMap(m => (m.type === 'show' ? [m.version] : []));
-    assert.deepEqual([versions(without.posted), versions(image.posted)], [[0], [0]]);
-  });
-  it('waits for an answer that comes within 300 ms, and posts the first view once', async () => {
-    installLs(lsApi({ cartCode: () => delay(100).then(() => codeOf([uri.toString()], [mapCall])) }));
-    const view = open(cartLoad, memento().state);
-    await delay(150);
-    assert.deepEqual(sharedOf(view.posted), [['map', 'undecided', 'map']]);
-  });
-  it('takes only the latest answer when an earlier one comes after it', async () => {
-    const answers: ((code: CartCode) => void)[] = [];
-    installLs(lsApi({ cartCode: () => new Promise<CartCode>(resolve => { answers.push(resolve); }) }));
-    const view = open(cartLoad, memento().state);
-    view.change();
-    await flush();
-    answers[1](codeOf([uri.toString()], [sprCall]));
-    await flush();
-    answers[0](codeOf([uri.toString()], [mapCall]));
-    await flush();
-    assert.deepEqual([answers.length, sharedOf(view.posted).at(-1)], [2, ['sprites', 'undecided', 'sprites']]);
-  });
-  it('decides again when the file of an #include that PICO-8-LS did not paste in is saved', async () => {
-    let asked = 0;
-    const missing: Incomplete = { kind: 'missing-include', file: uri.toString(), range: RANGE, name: 'enemies.lua' };
-    installLs(lsApi({
-      cartCode: async () => (++asked === 1 ? codeOf([uri.toString()], [], [missing]) : codeOf([uri.toString(), 'file:///carts/enemies.lua'], [mapCall])),
-    }));
-    const view = open(cartLoad, memento().state);
-    await flush();
-    host.saved.fire(textDocument(stubUri('/carts/enemies.lua'), ''));
-    await flush();
-    assert.deepEqual([asked, sharedOf(view.posted)], [2, [['undecided', 'undecided', undefined], ['map', 'undecided', 'map']]]);
-  });
-  it('takes an answer with a file that VS Code cannot parse as no answer, and posts the first view', async () => {
-    installLs(lsApi({ cartCode: async () => codeOf([uri.toString(), 'a b:x'], [mapCall]) }));
-    let view: ReturnType<typeof open> | undefined;
-    const rejected = await unhandledDuring(() => { view = open(cartLoad, memento().state); });
-    assert.deepEqual([rejected, sharedOf(view!.posted)], [[], [['undecided', 'undecided', undefined]]]);
+    assert.deepEqual([shown(p8.posted), versions(p8.posted), versions(image.posted), asked], [[['show']], [0], [0], 0]);
   });
 });
 

@@ -12,19 +12,16 @@ import {
 import { Minimap } from './minimap';
 import { artTools, ArtTools } from './tools';
 
-// sharedItem is the words of the menu's shared-memory item, which the notice under row 31 links with.
 export interface MapTabInput {
   memory: Uint8Array;
   rows: 32 | 64;
   state: ViewState['map'];
   flag: number | null;
   dpr: number;
-  sharedItem: string;
 }
 
 // scroll is in cells. menu opens the menu of the tab at a point of the window, after a right-click has selected the cell
-// under it where the selection did not hold it. shared opens the options of the shared memory, as the menu's item does,
-// and gives the focus to back when they close.
+// under it where the selection did not hold it.
 export interface MapTabEvents {
   zoom(zoom: number): void;
   grid(grid: boolean): void;
@@ -32,11 +29,7 @@ export interface MapTabEvents {
   select(selection: Rect): void;
   scroll(scroll: { x: number; y: number }): void;
   menu(at: { x: number; y: number }): void;
-  shared(back: HTMLElement): void;
 }
-
-// The room between the notice under row 31 and the minimap.
-const NOTICE_GAP = 8;
 
 // The sprites whose cells the highlight marks: those of its block but sprite 0, whose cells map() leaves empty.
 const highlighted = (block: Rect) => (sprite: number) => sprite !== 0 && rectHolds(block, spriteCell(sprite));
@@ -67,9 +60,6 @@ export class MapTab {
   private readonly canvas = element('canvas');
   private readonly world = element('div', 'world');
   private readonly cells = element('div', 'cells');
-  private readonly strip = element('div', 'strip');
-  private readonly stripLink = element('button', 'linkbtn');
-  private readonly stripText = element('div', 'stext');
   private readonly tag = element('div', 'htag');
   private readonly minimap = new Minimap((x, y) => this.centreOn(x, y));
   private readonly resize = new ResizeObserver(() => this.layout());
@@ -112,13 +102,7 @@ export class MapTab {
       fit: () => this.zoomTo(this.fitLevel),
     });
 
-    // The notice under row 31 says that the rows below are not shown, and links on a line of its own to the options of
-    // the shared memory, in the words of the menu's item (m4 design 7.7). A click with the mouse leaves the keys with the
-    // content, as the menu's item does (Call 12).
-    this.stripLink.addEventListener('click', event => events.shared(event.detail > 0 ? content : this.stripLink));
-    this.stripText.append(element('span', '', strings.rowsBelow), this.stripLink);
-    this.strip.append(this.stripText);
-    this.world.append(this.cells, this.strip);
+    this.world.append(this.cells);
     this.viewport.append(this.canvas, this.world);
     for (const decoration of [this.columnRuler, this.rowRuler, this.tag]) decoration.setAttribute('aria-hidden', 'true');
     this.tag.hidden = true;
@@ -200,8 +184,8 @@ export class MapTab {
     cancelAnimationFrame(this.frameRequest);
   }
 
-  // The world is the map, the strip under it while the map shows 32 rows, and room under both in which the minimap
-  // floats, so that every row can scroll clear of the minimap.
+  // The world is the map and room under it in which the minimap floats, so that every row can scroll clear of the
+  // minimap.
   private layout(): void {
     const input = this.input;
     if (!input || this.element.hidden) return;
@@ -219,12 +203,6 @@ export class MapTab {
     // The minimap is measured in the form it takes, with its caption in.
     this.showMinimap(input);
     const minimap = this.minimap.element.getBoundingClientRect(), offset = parseFloat(getComputedStyle(this.minimap.element).bottom);
-    this.strip.hidden = rows !== 32;
-    this.stripLink.textContent = input.sharedItem;
-    // The notice stays at the left of the view and ends a gap short of the minimap, so that the minimap covers none of
-    // it; its lines wrap inside that width.
-    const view = viewport.getBoundingClientRect(), margin = parseFloat(getComputedStyle(this.strip).paddingLeft);
-    this.stripText.style.width = px(Math.max(0, minimap.left - view.left - margin - NOTICE_GAP));
     this.world.style.width = px(128 * size);
     this.world.style.paddingBottom = px(minimap.height + 2 * offset);
     this.cells.style.height = px(rows * size);

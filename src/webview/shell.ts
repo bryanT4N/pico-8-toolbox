@@ -1,4 +1,4 @@
-import type { CodeRegion, SharedRegion } from '../cart/cart';
+import type { SharedRegion } from '../cart/cart';
 import type { SharedSettingShown, TabId, WebviewStrings } from '../view/protocol';
 import type { Info, InfoPart, InfoTarget } from '../view/describe';
 import type { TabCounts } from '../view/viewState';
@@ -17,14 +17,14 @@ export interface ShellEvents {
 }
 
 // places lists the places in code of a result's code part, undo undoes the operation of a result, fix answers the
-// refusal of a result with the button named by option and does the operation it refused, and install installs PICO-8-LS.
+// refusal of a result with its button and does the operation it refused, and install installs PICO-8-LS.
 export interface InfoEvents {
   link(target: InfoTarget): void;
   highlight(): void;
   copy(text: string): void;
   places(id: number): void;
   undo(id: number): void;
-  fix(id: number, option?: number): void;
+  fix(id: number): void;
   install(): void;
 }
 
@@ -90,37 +90,27 @@ export function noticePanel(notice: NoticeView): HTMLElement {
 }
 
 // The options of the shared memory, which the item below the separator of the menu of Sprites and Map opens above More;
-// the button of the menu stays hidden (m4 design 7.1). The description of Not set gives the region taken from the code,
-// if any, whatever the setting.
+// the button of the menu stays hidden (m4 design 7.1). Each option is the name of a use, with no description under it
+// (m5 design 3.3).
 function sharedOptions(strings: WebviewStrings, content: HTMLElement, pick: (shared: SharedRegion) => void) {
-  const regionText: Record<SharedRegion, string> = { undecided: strings.sharedUndecided, sprites: strings.sharedSprites, map: strings.sharedMap };
-  const choices: [SharedRegion, string, string][] = [
-    ['undecided', strings.sharedUndecidedItem, strings.sharedUndecidedDesc],
-    ['sprites', strings.sharedSpritesItem, strings.sharedSpritesDesc],
-    ['map', strings.sharedMapItem, strings.sharedMapDesc],
-  ];
+  const choices: [SharedRegion, string][] = [['sprites', strings.sharedSpritesItem], ['map', strings.sharedMapItem]];
   const button = element('button');
   button.hidden = true;
   const title = element('div', 'mtitle', strings.sharedMenuTitle);
   title.id = 'shared-menu-title';
-  const descriptions = choices.map(([, , description]) => element('span', 'd', description));
-  const [undecidedDescription] = descriptions;
-  const items = choices.map(([, name], index) => {
-    const item = element('button', 'mitem', element('span', 'ck', icon('check', 14)), element('span', '', name), descriptions[index]);
+  const items = choices.map(([, name]) => {
+    const item = element('button', 'mitem', element('span', 'ck', icon('check', 14)), element('span', '', name));
     item.setAttribute('role', 'menuitemradio');
     return item;
   });
 
-  // A pick shows the new setting with the region from the code that the view last gave.
-  let fromCode: CodeRegion | undefined;
   const show = (value: SharedSettingShown) => {
-    fromCode = value.fromCode;
-    undecidedDescription.textContent = fromCode === undefined ? strings.sharedUndecidedDesc : format(strings.sharedUndecidedFromCode, regionText[fromCode]);
     choices.forEach(([region], index) => items[index].setAttribute('aria-checked', String(region === value.setting)));
   };
+  // A pick shows the new setting at once, before the host shows the cart under it.
   const options = new PopupMenu('status', button, content, index => {
     const [region] = choices[index];
-    show({ setting: region, fromCode });
+    show({ setting: region });
     pick(region);
   });
   options.menu.setAttribute('aria-labelledby', title.id);
@@ -259,10 +249,10 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
   };
 
   // The fix runs an operation, whose result builds the bar again, so the keys go back to the content.
-  const fixButton = (text: string, id: number, option?: number) => {
+  const fixButton = (text: string, id: number) => {
     const button = element('button', 'lbtn fixbtn', text);
     button.addEventListener('click', () => {
-      infoEvents?.fix(id, option);
+      infoEvents?.fix(id);
       content.focus({ preventScroll: true });
     });
     return button;
@@ -295,7 +285,7 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
       case 'code':
         return element('span', 'part', actionLink(part.text, () => infoEvents?.places(part.id)));
       case 'fix':
-        return element('span', 'part', fixButton(part.text, part.id, part.option));
+        return element('span', 'part', fixButton(part.text, part.id));
       case 'install':
         return element('span', 'part', actionLink(part.text, () => infoEvents?.install()));
     }

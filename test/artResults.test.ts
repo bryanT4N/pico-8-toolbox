@@ -191,13 +191,6 @@ describe('the words of the results of sprites and map', () => {
     says(done(region(AT_16_0, [[1, 1], [3, 9], [25, 31]], [9, 31], [1], 0, true)),
       ['Pasted map(16, 0, x, y, 16, 16)', 'added sprites 9, 31 · reused sprite 1', 'renumbered: sprite 3 → 9 · 25 → 31'],
       ['已粘贴 map(16, 0, x, y, 16, 16)', '新增精灵 9、31 · 复用精灵 1', '编号变更：精灵 3 → 9 · 25 → 31']);
-    // A use set by a button comes first.
-    says(done(region(AT_16_0, same(VALUES), ADDED, REUSED), { setUse: 'sprites' }),
-      ['Pasted map(16, 0, x, y, 16, 16)', 'shared memory set to Sprites · added sprites 3, 25, 32–35, 48–49 · reused sprites 1, 16–18, 26', 'same numbers as in the source cart'],
-      ['已粘贴 map(16, 0, x, y, 16, 16)', '共享内存已设为“精灵” · 新增精灵 3、25、32–35、48–49 · 复用精灵 1、16–18、26', '编号与来源卡带一致']);
-    says(done(region(AT_16_0, same([1]), [], [1]), { setUse: 'map' }),
-      ['Pasted map(16, 0, x, y, 16, 16)', 'shared memory set to Map · reused sprite 1', 'same numbers as in the source cart'],
-      ['已粘贴 map(16, 0, x, y, 16, 16)', '共享内存已设为“地图” · 复用精灵 1', '编号与来源卡带一致'], 'map');
   });
 
   it('words a replace', () => {
@@ -275,10 +268,6 @@ describe('the words of the results of sprites and map', () => {
       ['已交换精灵 32 与 40 起的各 4 个精灵', '地图中 24 格未更新 · 1 处 mset 调用未更新 · 代码中 2 处', '']);
     says(move(moved(BLOCK_32, 36, { followed: false }), { msetLeft: 2, code: TWO_EDITS }),
       ['Moved 4 sprites to sprite 36', '2 mset calls not updated · 2 places in code', ''], ['已将 4 个精灵移至精灵 36', '2 处 mset 调用未更新 · 代码中 2 处', '']);
-
-    // A use set by a button comes first.
-    says(move(moved(BLOCK_32, 36, { cells: 8 }), { setUse: 'map' }), ['Moved 4 sprites to sprite 36', 'shared memory set to Map · 8 map cells', ''],
-      ['已将 4 个精灵移至精灵 36', '共享内存已设为“地图” · 地图中 8 格', ''], 'map');
   });
 
   // The places in code of line 2 list the literals that changed, and the link of line 3 the calls whose rectangle did
@@ -386,52 +375,6 @@ describe('the words of the results of sprites and map', () => {
         words: stopped({ kind: 'replaceNeedsCells' }, { tab: 'sfx', action: 'replace' }),
         en: alone('To replace map cells, select the place on the Map tab first'), zh: alone('请先在“地图”页选择要替换的位置'),
       },
-      {
-        words: stopped({ kind: 'sharedNotSet', reason: 'noRoomLow', uses: ['sprites'] }, { options: [{ use: 'sprites' }] }),
-        en: ['Can\'t paste: the use of the shared memory is not set', 'no room in sprites 1–127; the sprites would go into sprites 128–255, in the shared memory', 'Use as Sprites and Paste'],
-        zh: ['无法粘贴：共享内存的用途未设置', '精灵 1–127 中空位不足，须放入共享内存中的精灵 128–255', '用作精灵并粘贴'],
-      },
-      {
-        words: stopped({ kind: 'sharedNotSet', reason: 'spritesShared', uses: ['sprites'] }, { options: [{ use: 'sprites' }] }),
-        en: ['Can\'t paste: the use of the shared memory is not set', 'sprites 128–255 are in the shared memory', 'Use as Sprites and Paste'],
-        zh: ['无法粘贴：共享内存的用途未设置', '精灵 128–255 位于共享内存中', '用作精灵并粘贴'],
-      },
-      {
-        words: stopped({ kind: 'sharedNotSet', reason: 'rowsShared', rows: [32, 35], uses: ['map'] }, { tab: 'map', options: [{ use: 'map' }] }),
-        en: ['Can\'t paste: the use of the shared memory is not set', 'rows 32–35 are in the shared memory', 'Use as Map and Paste'],
-        zh: ['无法粘贴：共享内存的用途未设置', '第 32–35 行位于共享内存中', '用作地图并粘贴'],
-      },
-      {
-        words: stopped({ kind: 'sharedNotSet', reason: 'rowsShared', rows: [32, 32], uses: ['map'] }, { tab: 'map', options: [{ use: 'map' }] }),
-        en: ['Can\'t paste: the use of the shared memory is not set', 'row 32 is in the shared memory', 'Use as Map and Paste'],
-        zh: ['无法粘贴：共享内存的用途未设置', '第 32 行位于共享内存中', '用作地图并粘贴'],
-      },
-      // The map use has a question of its own, so no use completes.
-      {
-        words: stopped({ kind: 'sharedNotSet', reason: 'rowsShared', rows: [40, 41], uses: [] }, { tab: 'map' }),
-        en: ['Can\'t paste: the use of the shared memory is not set', 'rows 40–41 are in the shared memory', ''],
-        zh: ['无法粘贴：共享内存的用途未设置', '第 40–41 行位于共享内存中', ''],
-      },
-      {
-        words: stopped({ kind: 'sharedNotSet', reason: 'differ', uses: ['sprites', 'map'] }, { options: [{ use: 'sprites' }, { use: 'map' }] }),
-        en: ['Can\'t paste: the use of the shared memory is not set', 'the two uses give different results', 'Use as Sprites and Paste · Use as Map and Paste'],
-        zh: ['无法粘贴：共享内存的用途未设置', '两种用途下的结果不同', '用作精灵并粘贴 · 用作地图并粘贴'],
-      },
-      {
-        words: stopped({ kind: 'sharedNotSet', reason: 'differ', uses: ['sprites', 'map'] }, { action: 'replace', options: [{ use: 'sprites' }, { use: 'map' }] }),
-        en: ['Can\'t replace: the use of the shared memory is not set', 'the two uses give different results', 'Use as Sprites and Replace · Use as Map and Replace'],
-        zh: ['无法替换：共享内存的用途未设置', '两种用途下的结果不同', '用作精灵并替换 · 用作地图并替换'],
-      },
-      {
-        words: stopped({ kind: 'sharedNotSet', reason: 'differ', uses: ['sprites', 'map'] }, { action: 'clear', options: [{ use: 'sprites' }, { use: 'map' }] }),
-        en: ['Can\'t clear: the use of the shared memory is not set', 'the two uses give different results', 'Use as Sprites and Clear · Use as Map and Clear'],
-        zh: ['无法清空：共享内存的用途未设置', '两种用途下的结果不同', '用作精灵并清空 · 用作地图并清空'],
-      },
-      {
-        words: stopped({ kind: 'sharedNotSet', reason: 'differ', uses: ['map'] }, { tab: 'map', action: 'clear', options: [{ use: 'map' }] }),
-        en: ['Can\'t clear: the use of the shared memory is not set', 'the two uses give different results', 'Use as Map and Clear'],
-        zh: ['无法清空：共享内存的用途未设置', '两种用途下的结果不同', '用作地图并清空'],
-      },
       { words: stopped({ kind: 'emptySprites' }, { action: 'copy' }), en: alone('Can\'t copy: the selected sprites are empty'), zh: alone('无法复制：所选精灵均为空') },
       { words: stopped({ kind: 'emptyCells' }, { tab: 'map', action: 'copy' }), en: alone('Can\'t copy: the selected cells are empty'), zh: alone('无法复制：所选单元格均为空') },
       {
@@ -444,14 +387,6 @@ describe('the words of the results of sprites and map', () => {
       if (words.kind !== 'stopped') assert.fail('not a stop');
       assert.deepStrictEqual([r.tab, r.outcome, r.undo, r.call, 'select' in r], [words.tab, 'refused', false, undefined, false], JSON.stringify(words.stop));
     }
-    // The option's own use names its button, in the order of the options, whatever the order of the stop's uses.
-    const swapped = says(stopped({ kind: 'sharedNotSet', reason: 'differ', uses: ['sprites', 'map'] }, { options: [{ use: 'map' }, { use: 'sprites' }] }),
-      ['Can\'t paste: the use of the shared memory is not set', 'the two uses give different results', 'Use as Map and Paste · Use as Sprites and Paste'],
-      ['无法粘贴：共享内存的用途未设置', '两种用途下的结果不同', '用作地图并粘贴 · 用作精灵并粘贴']);
-    assert.deepStrictEqual(swapped.notes, [
-      { kind: 'fix', text: 'Use as Map and Paste', id: 7, option: 0 },
-      { kind: 'fix', text: 'Use as Sprites and Paste', id: 7, option: 1 },
-    ]);
   });
 
   it('words the stops of a move', () => {
@@ -460,18 +395,6 @@ describe('the words of the results of sprites and map', () => {
     assert.deepStrictEqual([zero.tab, zero.outcome, zero.undo, zero.notes], ['sprites', 'refused', false, []]);
     says(stopped({ kind: 'sharedIsMap' }, { action: 'move' }),
       ['Can\'t move: this cart uses sprites 128–255 as map rows', '', ''], ['无法移动：此卡带将精灵 128–255 用作地图', '', '']);
-    // The buttons set the use and go on with the move (move Call 5).
-    const differ = says(stopped({ kind: 'sharedNotSet', reason: 'differ', uses: ['sprites', 'map'] }, { action: 'move', options: [{ use: 'sprites' }, { use: 'map' }] }),
-      ['Can\'t move: the use of the shared memory is not set', 'the two uses give different results', 'Use as Sprites and Move · Use as Map and Move'],
-      ['无法移动：共享内存的用途未设置', '两种用途下的结果不同', '用作精灵并移动 · 用作地图并移动']);
-    assert.deepStrictEqual(differ.notes, [
-      { kind: 'fix', text: 'Use as Sprites and Move', id: 7, option: 0 },
-      { kind: 'fix', text: 'Use as Map and Move', id: 7, option: 1 },
-    ]);
-    const shared = says(stopped({ kind: 'sharedNotSet', reason: 'spritesShared', uses: ['sprites'] }, { action: 'move', options: [{ use: 'sprites' }] }),
-      ['Can\'t move: the use of the shared memory is not set', 'sprites 128–255 are in the shared memory', 'Use as Sprites and Move'],
-      ['无法移动：共享内存的用途未设置', '精灵 128–255 位于共享内存中', '用作精灵并移动']);
-    assert.deepStrictEqual(shared.notes, [{ kind: 'fix', text: 'Use as Sprites and Move', id: 7 }]);
   });
 
   it('links the cells and the largest free place', () => {
@@ -484,9 +407,9 @@ describe('the words of the results of sprites and map', () => {
     assert.deepStrictEqual(targets(noPlace.changed[1]), [{ tab: 'sprites', sprite: 100, w: 2, h: 1 }]);
   });
 
-  // The options are what the host runs the operation again with when a button is clicked (Call 15), so the buttons are
-  // the options, whatever the stop says.
-  it('gives a stop one button for each of its options, with option only where there are two', () => {
+  // The option is what the host runs the operation again with when the button is clicked (Call 15), so a stop has its
+  // button where it has an option, whatever the stop says.
+  it('gives a stop with an option its one button', () => {
     const notes = (words: ArtWords) => wordArtResult(7, words, 'sprites', en).notes;
     assert.deepStrictEqual(notes(stopped({ kind: 'cellsHaveContent', rect: AT_4_6, cells: 66 }, { tab: 'map', options: [{ replace: true }] })),
       [{ kind: 'fix', text: 'Replace These Cells', id: 7 }]);
@@ -494,27 +417,13 @@ describe('the words of the results of sprites and map', () => {
       [{ kind: 'fix', text: 'Place One by One', id: 7 }]);
     assert.deepStrictEqual(notes(stopped({ kind: 'noGroupPlace', need: 13, free: 16, scatter: true }, { tab: 'map', action: 'replace', options: [{ replace: true, scatter: true }] })),
       [{ kind: 'fix', text: 'Place the Sprites One by One', id: 7 }]);
-    assert.deepStrictEqual(notes(stopped({ kind: 'sharedNotSet', reason: 'rowsShared', rows: [32, 35], uses: ['map'] }, { tab: 'map', options: [{ use: 'map' }] })),
-      [{ kind: 'fix', text: 'Use as Map and Paste', id: 7 }]);
-    // The option's own use names its button, in the order of the options.
-    assert.deepStrictEqual(notes(stopped({ kind: 'sharedNotSet', reason: 'differ', uses: ['sprites', 'map'] }, { options: [{ use: 'sprites' }, { use: 'map' }] })), [
-      { kind: 'fix', text: 'Use as Sprites and Paste', id: 7, option: 0 },
-      { kind: 'fix', text: 'Use as Map and Paste', id: 7, option: 1 },
-    ]);
-    assert.deepStrictEqual(notes(stopped({ kind: 'sharedNotSet', reason: 'differ', uses: ['sprites', 'map'] },
-      { tab: 'map', action: 'replace', options: [{ replace: true, use: 'sprites' }, { replace: true, use: 'map' }] })), [
-      { kind: 'fix', text: 'Use as Sprites and Replace', id: 7, option: 0 },
-      { kind: 'fix', text: 'Use as Map and Replace', id: 7, option: 1 },
-    ]);
 
-    // No option, no button, though the stop could scatter or offer uses.
+    // No option, no button, though the stop could scatter.
     assert.deepStrictEqual(notes(stopped({ kind: 'noPlace', w: 2, h: 2, free: 16, scatter: true })), []);
     assert.deepStrictEqual(notes(stopped({ kind: 'noGroupPlace', need: 13, free: 16, scatter: true }, { tab: 'map' })), []);
-    assert.deepStrictEqual(notes(stopped({ kind: 'sharedNotSet', reason: 'differ', uses: ['sprites', 'map'] })), []);
-    assert.deepStrictEqual(notes(stopped({ kind: 'sharedNotSet', reason: 'rowsShared', rows: [40, 41], uses: ['map'] }, { tab: 'map' })), []);
     // A stop of a kind without a button, and a copy refused, have none whatever options holds.
     assert.deepStrictEqual(notes(stopped({ kind: 'anchorTaken', at: 100, w: 2, h: 2, taken: [101] }, { options: [{ scatter: true }] })), []);
-    assert.deepStrictEqual(notes(stopped({ kind: 'emptyCells' }, { tab: 'map', action: 'copy', options: [{ use: 'map' }] })), []);
+    assert.deepStrictEqual(notes(stopped({ kind: 'emptyCells' }, { tab: 'map', action: 'copy', options: [{ replace: true }] })), []);
   });
 
   it('notes what was not checked in code after the numbers', () => {

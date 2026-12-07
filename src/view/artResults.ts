@@ -1,7 +1,6 @@
 import type { ArtClip, CopyRefusal } from '../art/clip';
 import type { Answers, ArtAction } from '../art/operate';
 import { topLeft } from '../art/sheet';
-import type { Use } from '../art/sheet';
 import type { ArtDone, ArtStop } from '../art/stops';
 import type { SharedRegion } from '../cart/cart';
 import type { Action } from '../cart/refusal';
@@ -14,19 +13,17 @@ import type { CodeNote, ResultStrings, Words } from './results';
 import { spriteCell } from './viewState';
 
 // What an operation of the Sprites or Map tab did or why it did not, for wordArtResult. A copy; an operation done, with
-// the use that the button it answered set, the count of the calls that its result's own list names, which use what a
-// replace or a clear changed (Call 20) or whose rectangle a move did not move as a whole (move Call 8), for a move the
-// count of the mset calls that it left while the map does not follow, none where absent (move Call 6), and what it
-// found in code; or a stop, or a copy refused, with the tab it was asked on and the answers that its buttons carry
-// (Call 15).
+// the count of the calls that its result's own list names, which use what a replace or a clear changed (Call 20) or
+// whose rectangle a move did not move as a whole (move Call 8), for a move the count of the mset calls that it left
+// while the map does not follow, none where absent (move Call 6), and what it found in code; or a stop, or a copy
+// refused, with the tab it was asked on and the answers that its button carries, none where it has none (Call 15).
 export type ArtWords =
   | { kind: 'copied'; clip: ArtClip }
-  | { kind: 'done'; action: ArtAction; done: ArtDone; setUse?: Use; uses: number; msetLeft?: number; code: CodeNote }
+  | { kind: 'done'; action: ArtAction; done: ArtDone; uses: number; msetLeft?: number; code: CodeNote }
   | { kind: 'stopped'; tab: EditTab; action: Action; stop: ArtStop | CopyRefusal; options: Answers[] };
 
 type Done = Extract<ArtWords, { kind: 'done' }>;
 type Placed = Extract<ArtDone, { kind: 'sprites' | 'region' }>;
-type NotSet = Extract<ArtStop, { kind: 'sharedNotSet' }>;
 
 // The words of a result that is done, the tab it shows on and what it selects.
 interface Shown { tab: EditTab; words: Words; select: ArtTarget; undo: boolean }
@@ -163,40 +160,13 @@ function doneWords(id: number, { action, done, uses, msetLeft = 0, code }: Done,
   }
 }
 
-// Where the two uses differ (design 2.8 item 4).
-function sharedReason(stop: NotSet, strings: ResultStrings): string {
-  switch (stop.reason) {
-    case 'noRoomLow': return strings.noRoomLow;
-    case 'spritesShared': return strings.sharedSpritesIn;
-    case 'rowsShared': {
-      const [first, last] = stop.rows;
-      return first === last ? format(strings.sharedRowIn, first) : format(strings.sharedRowsIn, first, last);
-    }
-    case 'differ': return strings.usesDiffer;
-  }
-}
-
-// A button that sets the use goes on with the operation that stopped, and says so (design 2.8 item 4).
-function useButton(use: Use | undefined, action: Action, strings: ResultStrings): string {
-  if (use === undefined) throw new Error('an option of sharedNotSet names its use');
-  switch (action) {
-    case 'paste': return use === 'sprites' ? strings.useSpritesPaste : strings.useMapPaste;
-    case 'replace': return use === 'sprites' ? strings.useSpritesReplace : strings.useMapReplace;
-    case 'clear': return use === 'sprites' ? strings.useSpritesClear : strings.useMapClear;
-    case 'move': return use === 'sprites' ? strings.useSpritesMove : strings.useMapMove;
-    default: throw new Error(`no use is set to go on with ${action}`);
-  }
-}
-
-// Line 1 says why, line 2 gives the numbers and the places involved, and line 3 holds a button for each way to go on
-// (design 2.8). The buttons are the stop's options, one for each in their order, since the host runs the operation again
-// with the answers of the option clicked; the stop's kind says what its button adds, and option names a button only
-// where there are two (Call 15). A stop of a kind without a button has none.
+// Line 1 says why, line 2 gives the numbers and the places involved, and line 3 holds the button that goes on, where the
+// stop has an option: the host runs the operation again with the option's answers, and the stop's kind says what its
+// button adds (design 2.8, Call 15). A stop of a kind without a button has none.
 function stopWords(id: number, action: Action, stop: ArtStop | CopyRefusal, options: readonly Answers[], shared: SharedRegion, strings: ResultStrings): Words {
   const why = (reason: string) => refusalSummary(action, reason, strings);
   const only = (summary: string): Words => ({ summary, changed: [], notes: [] });
-  const buttons = (label: (answers: Answers) => string): InfoPart[] =>
-    options.map((answers, i) => ({ kind: 'fix', text: label(answers), id, ...(options.length > 1 ? { option: i } : {}) }));
+  const button = (label: string): InfoPart[] => (options.length > 0 ? [{ kind: 'fix', text: label, id }] : []);
   switch (stop.kind) {
     case 'pastMapEdge': {
       const { rect: { x, y, w, h }, edge, last } = stop;
@@ -211,7 +181,7 @@ function stopWords(id: number, action: Action, stop: ArtStop | CopyRefusal, opti
       return {
         summary: why(strings.cellsHaveContent),
         changed: [{ kind: 'list', template, items: [{ text: range, target: { tab: 'map', region: rect } }] }],
-        notes: buttons(() => strings.replaceCells),
+        notes: button(strings.replaceCells),
       };
     }
     // The sprite of the largest free place selects that place.
@@ -225,7 +195,7 @@ function stopWords(id: number, action: Action, stop: ArtStop | CopyRefusal, opti
       return {
         summary: format(strings.noFreePlace, w, h),
         changed: [text(format(free === 1 ? strings.freeSprite : strings.freeSprites, free)), ...place],
-        notes: buttons(() => strings.placeOneByOne),
+        notes: button(strings.placeOneByOne),
       };
     }
     case 'noGroupPlace': {
@@ -233,7 +203,7 @@ function stopWords(id: number, action: Action, stop: ArtStop | CopyRefusal, opti
       return {
         summary: why(strings.cannotKeepArrangement),
         changed: [text(format(need === 1 ? strings.spriteToPlace : strings.spritesToPlace, need, free))],
-        notes: buttons(() => strings.placeSpritesOneByOne),
+        notes: button(strings.placeSpritesOneByOne),
       };
     }
     case 'noFreeSprite': return only(strings.noFreeSprite);
@@ -246,13 +216,6 @@ function stopWords(id: number, action: Action, stop: ArtStop | CopyRefusal, opti
     case 'spriteZero': return only(why(strings.spriteZeroStays));
     case 'replaceNeedsSprites': return only(strings.replaceNeedsSprites);
     case 'replaceNeedsCells': return only(strings.replaceNeedsCells);
-    // Each option names the use that its button sets (design 2.8 item 4).
-    case 'sharedNotSet':
-      return {
-        summary: why(strings.sharedNotSet),
-        changed: [text(sharedReason(stop, strings))],
-        notes: buttons(answers => useButton(answers.use, action, strings)),
-      };
     case 'emptySprites': return only(why(strings.emptySprites));
     case 'emptyCells': return only(why(strings.emptyCells));
     case 'cellsNameMapRows': return only(why(strings.cellsNameMapRows));
@@ -260,16 +223,14 @@ function stopWords(id: number, action: Action, stop: ArtStop | CopyRefusal, opti
 }
 
 // The three lines of the info bar after an operation of the Sprites or Map tab (design 2.6–2.8, 7.6). A result that is
-// done shows on the tab of what it placed or changed, and a stop on the tab it was asked on (Call 22). A use that a
-// button set leads line 2 (design 2.8 item 4).
+// done shows on the tab of what it placed or changed, and a stop on the tab it was asked on (Call 22).
 export function wordArtResult(id: number, words: ArtWords, shared: SharedRegion, strings: ResultStrings): OperationResult {
   switch (words.kind) {
     case 'copied':
       return { id, tab: tabOf(words.clip), outcome: 'done', ...copiedWords(words.clip, shared, strings), undo: false };
     case 'done': {
       const { tab, words: lines, select, undo } = doneWords(id, words, shared, strings);
-      const set = words.setUse === undefined ? [] : [text(words.setUse === 'sprites' ? strings.sharedSetSprites : strings.sharedSetMap)];
-      return { id, tab, outcome: 'done', ...lines, changed: [...set, ...lines.changed], undo, select };
+      return { id, tab, outcome: 'done', ...lines, undo, select };
     }
     case 'stopped':
       return { id, tab: words.tab, outcome: 'refused', ...stopWords(id, words.action, words.stop, words.options, shared, strings), undo: false };

@@ -257,10 +257,10 @@ export function openTarget(state: ViewState, target: InfoTarget | RevealTarget):
   }
 }
 
-// A new shared region, from the setting or from the code, a shorter map or fewer songs can leave a saved selection on
-// something the cart no longer shows, and describe would read past the end of the analysis. The sfx are checked by the
-// same rule: of a selection of several, those the analysis has stay selected. A section that cannot be read has no
-// analysis to check its selections against, and keeps them.
+// A new use of the shared memory, a shorter map or fewer songs can leave a saved selection on something the cart no
+// longer shows, and describe would read past the end of the analysis. The sfx are checked by the same rule: of a
+// selection of several, those the analysis has stay selected. A section that cannot be read has no analysis to check its
+// selections against, and keeps them.
 export function dropStaleSelections(state: ViewState, { graphics, sound }: CartAnalysis, shared: SharedRegion): void {
   const { sprites, map, sfx, music } = state;
   const selected = selectedSfx(sfx);

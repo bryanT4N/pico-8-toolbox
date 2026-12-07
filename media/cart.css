@@ -678,7 +678,7 @@ body.vscode-reduce-motion .abtn.starting svg {
 .mitem {
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr);
-  gap: 1px 8px;
+  gap: 0 8px;
   width: 100%;
   padding: 6px 10px 7px 8px;
   border-radius: 4px;
@@ -693,21 +693,11 @@ body.vscode-reduce-motion .abtn.starting svg {
 }
 
 .mitem .ck {
-  grid-row: 1 / span 2;
   padding-top: 2px;
 }
 
 .mitem[aria-checked="false"] .ck svg {
   visibility: hidden;
-}
-
-.mitem .d {
-  color: var(--fg2);
-  font-size: 12px;
-}
-
-.mitem:hover .d, .mitem:focus-visible .d {
-  color: inherit;
 }
 
 /* The menu of a sound tab lies over the whole view, where menu.ts places it, and holds the words of each item at its
@@ -769,7 +759,6 @@ body.vscode-reduce-motion .abtn.starting svg {
 
 .actions .mitem .ck {
   display: inline-flex;
-  grid-row: auto;
   padding-top: 0;
 }
 
@@ -1132,27 +1121,6 @@ canvas {
   grid-area: 1 / 1;
   align-self: start;
   justify-self: start;
-}
-
-.strip {
-  padding: 13px 16px;
-  border-top: 1px dashed var(--shared);
-  background: repeating-linear-gradient(135deg, var(--well) 0 6px, color-mix(in srgb, var(--fg) 6%, var(--well)) 6px 12px);
-  color: var(--fg2);
-  font-size: 12px;
-  cursor: default;
-}
-
-/* The notice stays at the left of the view while the strip scrolls with the map; map.ts gives it the width left of the
-   minimap. Its fact and its link take a line each, and wrap inside that width. */
-.strip .stext {
-  position: sticky;
-  left: 16px;
-  line-height: 18px;
-}
-
-.strip .stext > * {
-  display: block;
 }
 
 .minimap {

@@ -2,8 +2,7 @@
 import { disk, host, installLs, Range, stubUri } from './vscodeStub';
 import * as assert from 'assert';
 import * as vscode from 'vscode';
-import type { SharedRegion } from '../src/cart/cart';
-import { blankMemory, SHARED } from '../src/cart/memory';
+import { blankMemory } from '../src/cart/memory';
 import { readP8 } from '../src/cart/p8';
 import type { Incomplete } from '../src/code/ls';
 import type { CartViewDeps } from '../src/view/cartView';
@@ -159,51 +158,18 @@ describe('the art tools in the host', () => {
     assert.deepStrictEqual([host.workspaceEdits.length, results(b.posted).length], [1, 3]);
   });
 
-  it('saves the use that a button names, then pastes', async () => {
+  // A cart that never stored a use has the shared memory as sprites (m5 design 3.1).
+  it('pastes into sprites 128–255 of a cart that never stored a use, with no question', async () => {
     const { deps } = world();
-    const text = target(LOW_FULL);
-    const b = open(deps, B, text);
-    await copyFrom(deps, TREE);
-    await b.act({ type: 'paste', tab: 'sprites', replace: false });
-    const asked = lastResult(b.posted)!;
-    assert.deepStrictEqual([asked.outcome, lines(asked)[2]], ['refused', 'Use as Sprites and Paste']);
-    // The use that the setting holds when the edit is made.
-    const atEdit: SharedRegion[] = [];
-    host.changed.event(event => { if (event.document === b.document) atEdit.push(deps.shared.get(uriOf(B))); });
-    await b.act({ type: 'fix', id: asked.id });
-    const pasted = lastResult(b.posted)!;
-    assert.deepStrictEqual([deps.shared.get(uriOf(B)), atEdit, host.workspaceEdits.length], ['sprites', ['sprites'], 1]);
-    assert.ok(lines(pasted)[1].startsWith('shared memory set to Sprites'), lines(pasted)[1]);
-    // Worded under the use it ran under, the sprites it added in 128–255 are links that select them.
-    assert.deepStrictEqual(pasted.changed, [{ kind: 'text', text: 'shared memory set to Sprites' }, {
-      kind: 'list', template: 'added sprites {0}',
-      items: [{ text: '128–129', target: { tab: 'sprites', sprite: 128, w: 2, h: 1 } }, { text: '144–145', target: { tab: 'sprites', sprite: 144, w: 2, h: 1 } }],
-    }]);
-    await b.act({ type: 'undo', id: pasted.id });
-    assert.deepStrictEqual([b.document.getText(), deps.shared.get(uriOf(B))], [text, 'sprites']);
-
-    // Of two buttons the second saves its own use. Byte 0x1000 is cell 0, 32, which names sprite 9 under the map use only.
-    const nine = blankMemory();
-    nine[SHARED] = 9;
-    const d = open(deps, D, target(nine));
-    await copyFrom(deps, { tab: 'sprites', rect: { x: 9, y: 0, w: 1, h: 1 } }, C, cartOf(sheet({ 9: 5 })));
-    await d.act({ type: 'paste', tab: 'sprites', replace: false });
-    const two = lastResult(d.posted)!;
-    assert.equal(lines(two)[2], 'Use as Sprites and Paste · Use as Map and Paste');
-    await d.act({ type: 'fix', id: two.id, option: 1 });
-    const onMap = lastResult(d.posted)!;
-    assert.deepStrictEqual([deps.shared.get(uriOf(D)), lines(onMap).slice(0, 2)], ['map', ['Pasted spr(1, x, y)', 'shared memory set to Map · added sprite 1']]);
-  });
-
-  it('runs under the use that the code shows while the setting is not set', async () => {
-    installLs(lsApi({ cartCode: async () => answer([B], callsIn(B, textOf(B), ['spr'])) }));
-    const { deps } = world();
-    const b = open(deps, B, target(LOW_FULL, ['spr(200, 0, 0)']));
-    await copyFrom(deps, TREE);
+    const stored: string[] = [];
+    deps.shared.onDidChange(uri => stored.push(uri.toString()));
+    const b = open(deps, B, target(LOW_FULL));
+    await copyFrom(deps, { tab: 'sprites', rect: { x: 0, y: 2, w: 1, h: 1 } });
     await b.act({ type: 'paste', tab: 'sprites', replace: false });
     const pasted = lastResult(b.posted)!;
-    assert.deepStrictEqual([pasted.outcome, lines(pasted)[0], results(b.posted).length, deps.shared.get(uriOf(B))],
-      ['done', 'Pasted spr(128, x, y, 2, 2)', 1, 'undecided']);
+    assert.deepStrictEqual([pasted.outcome, lines(pasted).slice(0, 2), pasted.select, results(b.posted).length, host.workspaceEdits.length],
+      ['done', ['Pasted spr(128, x, y)', 'added sprite 128'], { tab: 'sprites', rect: { x: 0, y: 8, w: 1, h: 1 } }, 1, 1]);
+    assert.deepStrictEqual([[...pasted.changed, ...pasted.notes].filter(part => part.kind === 'fix'), stored, deps.shared.get(uriOf(B))], [[], [], 'sprites']);
   });
 
   it('gives no sprite that a call in code uses', async () => {
@@ -593,42 +559,6 @@ describe('the move of sprites in the host', () => {
     await c.act(moveTree(36));
     assert.deepStrictEqual([luaOf(c), firstDiff(memoryIn(c), movedTree([32, 49]))], [['spr(36, x, y, 2, 2)', 'mset(1, 1, 33)'], undefined]);
     assert.equal(lines(lastResult(c.posted)!)[1], '2 map cells not updated · 1 mset call not updated · 1 place in code');
-  });
-
-  // Byte 0x1000 is cell 0, 32, which names sprite 32 under the map use only.
-  const sharedNamesTree = () => {
-    const memory = treeCart();
-    memory[SHARED] = 32;
-    return memory;
-  };
-
-  it('asks for the use when the two uses move differently, and the button saves it', async () => {
-    answerCalls();
-    const { deps } = world();
-    const c = open(deps, C, target(sharedNamesTree(), CODE));
-    await flush();
-    await c.act(moveTree(36));
-    const stopped = lastResult(c.posted)!;
-    assert.deepStrictEqual([lines(stopped), stopped.notes.map(part => part.kind), host.workspaceEdits.length], [[
-      'Can\'t move: the use of the shared memory is not set', 'the two uses give different results', 'Use as Sprites and Move · Use as Map and Move'], ['fix', 'fix'], 0]);
-    await c.act({ type: 'fix', id: stopped.id, option: 1 });
-    assert.deepStrictEqual([deps.shared.get(uriOf(C)), lines(lastResult(c.posted)!)[1], memoryIn(c)[SHARED], host.workspaceEdits.length],
-      ['map', 'shared memory set to Map · 3 map cells · 2 places in code', 36, 1]);
-  });
-
-  it('reads the switch again when a button runs the move', async () => {
-    answerCalls();
-    const { deps } = world();
-    const c = open(deps, C, target(sharedNamesTree(), CODE));
-    await flush();
-    await c.act(moveTree(36));
-    const stopped = lastResult(c.posted)!;
-    await deps.mapFollows.set(uriOf(C), false);
-    await c.act({ type: 'fix', id: stopped.id, option: 1 });
-    const left = movedTree([32, 49]);
-    left[SHARED] = 32;
-    assert.deepStrictEqual([firstDiff(memoryIn(c), left), luaOf(c), lines(lastResult(c.posted)!)[1]], [undefined, ['spr(36, x, y, 2, 2)', 'mset(1, 1, 33)'],
-      'shared memory set to Map · 3 map cells not updated · 1 mset call not updated · 1 place in code']);
   });
 
   it('answers a move of sprite 0 with its reason', async () => {

@@ -1,4 +1,4 @@
-import { Cart, CodeRegion, DataSection, firstUnreadable, GRAPHICS_SECTIONS, SharedRegion, SOUND_SECTIONS, Unreadable } from '../cart/cart';
+import { Cart, DataSection, firstUnreadable, GRAPHICS_SECTIONS, SharedRegion, SOUND_SECTIONS, Unreadable } from '../cart/cart';
 import { analyzeCart } from '../analysis/usage';
 import { LabelData, ViewData } from './protocol';
 
@@ -25,24 +25,20 @@ function noticesOf(cart: Cart, notice: (unreadable: Unreadable) => string): View
 }
 
 // This module never imports vscode, so notice, from the host, words the notice of a section in the language of VS Code.
-// shared is the setting, and fromCode the region that the code shows, which the view draws only while the setting is Not
-// set.
+// shared is the cart's use of the shared memory, which the view draws.
 export function buildViewData(input: {
-  fileName: string; cart: Cart; shared: SharedRegion; fromCode?: CodeRegion; mapFollows: boolean; png?: Uint8Array;
+  fileName: string; cart: Cart; shared: SharedRegion; mapFollows: boolean; png?: Uint8Array;
   notice: (unreadable: Unreadable) => string;
 }): ViewData {
-  const { fileName, cart, shared, fromCode, mapFollows, png, notice } = input;
-  const drawn = shared === 'undecided' ? fromCode ?? 'undecided' : shared;
+  const { fileName, cart, shared, mapFollows, png, notice } = input;
   return {
     fileName,
     format: cart.format,
     memory: base64(cart.memory),
     label: labelOf(cart, png),
     notices: noticesOf(cart, notice),
-    shared: drawn,
-    sharedSetting: shared,
-    sharedFromCode: fromCode,
+    shared,
     mapFollows,
-    analysis: analyzeCart(cart, drawn),
+    analysis: analyzeCart(cart, shared),
   };
 }

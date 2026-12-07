@@ -5,15 +5,13 @@ import { runArt } from '../src/art/operate';
 import type { Answers, ArtAction, ArtOp, ArtOutcome } from '../src/art/operate';
 import { clearRegion, pasteRegion } from '../src/art/region';
 import { worldOf } from '../src/art/sheet';
-import type { Use } from '../src/art/sheet';
-import { pasteSprites, replaceSprites } from '../src/art/sprites';
+import { clearSprites, pasteSprites, replaceSprites } from '../src/art/sprites';
 import type { ArtDone, ArtStop, Step } from '../src/art/stops';
 import type { ArtTarget, Rect } from '../src/art/target';
 import type { SharedRegion } from '../src/cart/cart';
 import { blankMemory, SHARED } from '../src/cart/memory';
-import { others, sheet, SPRITES, W, withCells } from './artHelpers';
+import { crowded, others, sheet, SPRITES, W, withCells } from './artHelpers';
 
-type NotSet = Extract<ArtStop, { kind: 'sharedNotSet' }>;
 type Moved = Extract<ArtDone, { kind: 'spritesMoved' }>;
 
 // The SpriteClip and the MapClip of makeArtClip.
@@ -21,8 +19,8 @@ function spriteClip(memory: Uint8Array, rect: Rect): SpriteClip {
   const made = makeArtClip('file:///carts/source.p8', 'source.p8', memory, 'sprites', { tab: 'sprites', rect });
   return made.kind === 'clip' && made.clip.kind === 'sprites' ? made.clip : assert.fail('no copy of sprites');
 }
-function region(memory: Uint8Array, rect: Rect, use: Use = 'sprites'): MapClip {
-  const made = makeArtClip('file:///carts/source.p8', 'source.p8', memory, use, { tab: 'map', rect });
+function region(memory: Uint8Array, rect: Rect): MapClip {
+  const made = makeArtClip('file:///carts/source.p8', 'source.p8', memory, 'sprites', { tab: 'map', rect });
   return made.kind === 'clip' && made.clip.kind === 'map' ? made.clip : assert.fail('no copy of a region');
 }
 
@@ -65,8 +63,6 @@ function done(action: ArtAction, step: Step | undefined): ArtOutcome {
   return step?.kind === 'done' ? { kind: 'done', action, done: step.done } : assert.fail('the expected step is not done');
 }
 const stopped = (action: ArtAction, stop: ArtStop, options: Answers[] = []): ArtOutcome => ({ kind: 'stopped', action, stop, options });
-const notSet = (reason: Exclude<NotSet['reason'], 'rowsShared'>, uses: Use[]): ArtStop => ({ kind: 'sharedNotSet', reason, uses });
-const rowsShared = (rows: [number, number], uses: Use[]): ArtStop => ({ kind: 'sharedNotSet', reason: 'rowsShared', rows, uses });
 const NOTHING: ArtOutcome = { kind: 'nothing' };
 
 // The outcome of a move that is done, with every field of the move written out.
@@ -91,88 +87,14 @@ describe('running an operation on sprites or map under the use of the shared mem
     assert.deepEqual(run(paste(tree), LOW_FULL, 'map'), stopped('paste', { kind: 'noPlace', w: 2, h: 2, free: 0, scatter: false }));
   });
 
-  it('not set: runs when both uses write the same bytes and report the same', () => {
-    const blank = blankMemory();
-    assert.deepEqual(run(paste(R), blank, 'undecided'), done('paste', pasteRegion(R, W(blank), {})));
-  });
-
-  it('not set: asks when only the sprites use has room', () => {
-    const noRoomLow = stopped('paste', notSet('noRoomLow', ['sprites']), [{ use: 'sprites' }]);
-    assert.deepEqual(run(paste(tree), LOW_FULL, 'undecided'), noRoomLow);
-    // The map use stops as well without a free sprite for one sprite, and without a place for a region's group.
-    assert.deepEqual(run(paste(one), LOW_FULL, 'undecided'), noRoomLow);
-    assert.deepEqual(run(paste(R), LOW_FULL, 'undecided'), noRoomLow);
-    // Cells name an empty sprite 200, which keeps its number under the sprites use only, while sprite 5 goes on 60, the
-    // one free sprite of 1–127 (Call 11).
-    const withEmpty = region(withCells(sheet({ 5: 6 }), { x: 0, y: 0 }, [[5, 200]]), { x: 0, y: 0, w: 2, h: 1 });
-    const free60 = others(...SPRITES.slice(1, 128).filter(number => number !== 60));
-    assert.deepEqual(run(paste(withEmpty), free60, 'undecided'), noRoomLow);
-  });
-
-  it('not set: asks when the selected place is in sprites 128–255', () => {
-    assert.deepEqual(run(paste(tree, sprite(130)), blankMemory(), 'undecided'),
-      stopped('paste', notSet('spritesShared', ['sprites']), [{ use: 'sprites' }]));
-  });
-
-  it('not set: asks when a replace or a clear changes sprites 128–255', () => {
-    // From 120 the tree replaces 120, 121, 136 and 137; the map use stops at 136 and 137.
-    assert.deepEqual(run(replace(tree, sprite(120)), blankMemory(), 'undecided'),
-      stopped('replace', notSet('spritesShared', ['sprites']), [{ use: 'sprites' }]));
-    assert.deepEqual(run(clear(sprite(130)), sheet({ 130: 1 }), 'undecided'),
-      stopped('clear', notSet('spritesShared', ['sprites']), [{ use: 'sprites' }]));
-  });
-
-  it('not set: asks when the region reaches rows 32–63', () => {
-    assert.deepEqual(run(paste(R, cell(0, 31)), blankMemory(), 'undecided'),
-      stopped('paste', rowsShared([32, 32], ['map']), [{ use: 'map' }]));
-    assert.deepEqual(run(replace(R, cell(0, 31)), blankMemory(), 'undecided'),
-      stopped('replace', rowsShared([32, 32], ['map']), [{ use: 'map' }]));
-    // Under the map use cell 0, 31 has content, a question of its own: no use completes without it, so no button.
-    const content = withCells(blankMemory(), { x: 0, y: 31 }, [[7]]);
-    assert.deepEqual(run(paste(R, cell(0, 31)), content, 'undecided'), stopped('paste', rowsShared([32, 32], [])));
-    // A region copied from rows 40–41 of a cart that uses the shared memory as map goes to its own rows.
-    const low = region(withCells(sheet({ 3: 1, 5: 2 }), { x: 4, y: 40 }, [[3, 5], [5, 3]]), { x: 4, y: 40, w: 2, h: 2 }, 'map');
-    assert.deepEqual(run(paste(low), blankMemory(), 'undecided'),
-      stopped('paste', rowsShared([40, 41], ['map']), [{ use: 'map' }]));
-  });
-
-  it('not set: asks when both uses complete with different results', () => {
-    // Byte 0x1000 is cell 0, 32, which names sprite 9 under the map use only (m4 §3).
-    const target = blankMemory();
-    target[SHARED] = 9;
-    const nine = spriteClip(sheet({ 9: 5 }), { x: 9, y: 0, w: 1, h: 1 });
-    assert.deepEqual(run(paste(nine), target, 'undecided'),
-      stopped('paste', notSet('differ', ['sprites', 'map']), [{ use: 'sprites' }, { use: 'map' }]));
-  });
-
-  it('not set: asks with the reason differ when the one use that completes does so for another cause', () => {
-    // Cell 0, 32 names sprite 50, so 50 is free under the sprites use only.
-    const free50 = withCells(others(...SPRITES.slice(1, 128).filter(number => number !== 50)), { x: 0, y: 32 }, [[50]]);
-    // The sprites use puts sprite 32 on 50, in 1–127, while the map use has no free sprite.
-    assert.deepEqual(run(paste(one), free50, 'undecided'), stopped('paste', notSet('differ', ['sprites']), [{ use: 'sprites' }]));
-    // At the selected 50 the block finds 51 taken; under the map use 50 is no selected place, and the block keeps its own.
-    const taken51 = withCells(others(51), { x: 0, y: 32 }, [[50]]);
-    assert.deepEqual(run(paste(tree, sprite(50)), taken51, 'undecided'), stopped('paste', notSet('differ', ['map']), [{ use: 'map' }]));
-  });
-
-  it('not set: asks for the arrangement first when both uses stop there', () => {
-    const target = fullBut(130, 140, 150, 160);
-    assert.deepEqual(run(paste(tree), target, 'undecided'),
-      stopped('paste', { kind: 'noPlace', w: 2, h: 2, free: 4, largest: { w: 1, h: 1, at: 130 }, scatter: true }, [{ scatter: true }]));
-    assert.deepEqual(run(paste(tree), target, 'undecided', { scatter: true }),
-      stopped('paste', notSet('noRoomLow', ['sprites']), [{ scatter: true, use: 'sprites' }]));
-  });
-
-  it('not set: gives the stop of the sprites use when both stop otherwise', () => {
-    assert.deepEqual(run(paste(R, cell(126, 31)), blankMemory(), 'undecided'),
-      stopped('paste', { kind: 'pastMapEdge', rect: { x: 126, y: 31, w: 4, h: 2 }, edge: 'column', last: 31 }));
-  });
-
-  it('runs under the use of an answer', () => {
-    const outcome = run(paste(tree), LOW_FULL, 'undecided', { use: 'sprites' });
-    assert.deepEqual(outcome, done('paste', pasteSprites(tree, W(LOW_FULL), { sameCart: false })));
-    assert.deepEqual(fieldsOf(outcome),
-      { kind: 'sprites', at: 128, w: 2, h: 2, mapping: [[32, 128], [33, 129], [48, 144], [49, 145]], added: [128, 129, 144, 145], reused: [] });
+  // Only sprites 200, 201, 216 and 217 are free, all in the shared memory (m5 design 3.1).
+  it('runs under the cart\'s one use and asks nothing about it', () => {
+    const target = crowded(200, 201, 216, 217);
+    const asSprites = run(paste(tree), target, 'sprites');
+    assert.deepEqual(asSprites, done('paste', pasteSprites(tree, W(target), { sameCart: false })));
+    assert.deepEqual(fieldsOf(asSprites),
+      { kind: 'sprites', at: 200, w: 2, h: 2, mapping: [[32, 200], [33, 201], [48, 216], [49, 217]], added: [200, 201, 216, 217], reused: [] });
+    assert.deepEqual(run(paste(tree), target, 'map'), stopped('paste', { kind: 'noPlace', w: 2, h: 2, free: 0, scatter: false }));
   });
 
   it('asks one question at a time and goes on with the answers', () => {
@@ -182,10 +104,6 @@ describe('running an operation on sprites or map under the use of the shared mem
       stopped('replace', { kind: 'noGroupPlace', need: 5, free: 5, scatter: true }, [{ replace: true, scatter: true }]));
     assert.deepEqual(run(paste(R), CONTENT_NO_PLACE, 'sprites', { replace: true, scatter: true }),
       done('replace', pasteRegion(R, W(CONTENT_NO_PLACE), { replace: true, scatter: true })));
-    // Content found after a use was named, as where cell 1, 32 was written before the button was used, keeps the use.
-    const reaching = withCells(blankMemory(), { x: 1, y: 32 }, [[7]]);
-    assert.deepEqual(run(paste(R, cell(0, 31)), reaching, 'map', { use: 'map' }),
-      stopped('paste', { kind: 'cellsHaveContent', rect: { x: 0, y: 31, w: 4, h: 2 }, cells: 1 }, [{ use: 'map', replace: true }]));
   });
 
   it('a paste answered with replace is a replace from then on', () => {
@@ -239,67 +157,43 @@ describe('running an operation on sprites or map under the use of the shared mem
   });
 
   it('gives no sprite that a call in code uses', () => {
-    // A call uses sprite 32, so the copy of sprite 32 goes on 1, under the setting and under both uses alike.
+    // A call uses sprite 32, so the copy of sprite 32 goes on 1.
     const blank = blankMemory();
-    for (const shared of ['sprites', 'undecided'] as const) {
-      const outcome = run(paste(one), blank, shared, {}, [32]);
-      assert.deepEqual(outcome, done('paste', pasteSprites(one, worldOf(blank, 'sprites', new Set([32])), { sameCart: false })));
-      assert.deepEqual(fieldsOf(outcome), { kind: 'sprites', at: 1, w: 1, h: 1, mapping: [[32, 1]], added: [1], reused: [] });
-    }
+    const outcome = run(paste(one), blank, 'sprites', {}, [32]);
+    assert.deepEqual(outcome, done('paste', pasteSprites(one, worldOf(blank, 'sprites', new Set([32])), { sameCart: false })));
+    assert.deepEqual(fieldsOf(outcome), { kind: 'sprites', at: 1, w: 1, h: 1, mapping: [[32, 1]], added: [1], reused: [] });
   });
 
   it('does nothing for a clear of nothing', () => {
     const blank = blankMemory();
-    for (const shared of ['sprites', 'map', 'undecided'] as const) {
+    for (const shared of ['sprites', 'map'] as const) {
       assert.deepEqual(run(clear({ tab: 'sprites', rect: { x: 4, y: 4, w: 2, h: 2 } }), blank, shared), NOTHING);
       assert.deepEqual(run(clear({ tab: 'map', rect: { x: 20, y: 20, w: 3, h: 3 } }), blank, shared), NOTHING);
     }
   });
 
-  it('clears under both uses', () => {
+  it('clears under either use', () => {
     // Byte 0x1000 is cell 0, 32, which names sprite 9 under the map use only (m4 §3).
     const target = sheet({ 9: 1 });
     target[SHARED] = 9;
-    assert.deepEqual(run(clear(sprite(9)), target, 'undecided'),
-      stopped('clear', notSet('differ', ['sprites', 'map']), [{ use: 'sprites' }, { use: 'map' }]));
-    // Cells of rows 0–31 are the same map under both uses.
+    const cleared = (['sprites', 'map'] as const).map(use => {
+      const outcome = run(clear(sprite(9)), target, use);
+      assert.deepEqual(outcome, done('clear', clearSprites(W(target, use), sprite(9).rect)));
+      return fieldsOf(outcome);
+    });
+    assert.deepEqual(cleared, [
+      { kind: 'spritesCleared', rect: sprite(9).rect, sprites: [9], cells: 0 },
+      { kind: 'spritesCleared', rect: sprite(9).rect, sprites: [9], cells: 1 },
+    ]);
+    // Cells of rows 0–31 are the same map under either use.
     const cells = withCells(blankMemory(), { x: 2, y: 3 }, [[5, 6]]);
     const rect = { x: 2, y: 3, w: 2, h: 1 };
-    assert.deepEqual(run(clear({ tab: 'map', rect }), cells, 'undecided'), done('clear', clearRegion(W(cells), rect)));
+    for (const use of ['sprites', 'map'] as const) {
+      assert.deepEqual(run(clear({ tab: 'map', rect }), cells, use), done('clear', clearRegion(W(cells, use), rect)));
+    }
   });
 
   it('moves under the setting', () => {
     assert.deepEqual(run(move(TREE, 36), S, 'sprites'), moved({ memory: treeAt36(), rect: TREE, to: 36, swapped: false, cells: 0, followed: true }));
-  });
-
-  it('not set: moves when both uses give the same', () => {
-    // The shared memory is 0, which names no sprite under the map use, and cells of rows 0–31 are the same map under both.
-    const named = withCells(S.slice(), { x: 3, y: 4 }, [[32, 49]]);
-    assert.deepEqual(run(move(TREE, 36), named, 'undecided'),
-      moved({ memory: withCells(treeAt36(), { x: 3, y: 4 }, [[36, 53]]), rect: TREE, to: 36, swapped: false, cells: 2, followed: true }));
-  });
-
-  it('not set: asks when a byte of the shared memory equals a moved number', () => {
-    // Byte 0x1000 is cell 0, 32, which names sprite 32 under the map use only (m4 §3).
-    const target = S.slice();
-    target[SHARED] = 32;
-    const differ = stopped('move', notSet('differ', ['sprites', 'map']), [{ use: 'sprites' }, { use: 'map' }]);
-    assert.deepEqual(run(move(TREE, 36), target, 'undecided'), differ);
-    // With the switch off both uses write the same bytes, but only the map use counts the cell it leaves.
-    assert.deepEqual(run(move(TREE, 36, false), target, 'undecided'), differ);
-    // Under the map use cell 0, 32 follows the sprite to 36.
-    const after = treeAt36();
-    after[SHARED] = 36;
-    assert.deepEqual(run(move(TREE, 36), target, 'undecided', { use: 'map' }),
-      moved({ memory: after, rect: TREE, to: 36, swapped: false, cells: 1, followed: true }));
-  });
-
-  it('not set: asks when the move reaches sprites 128–255', () => {
-    assert.deepEqual(run(move({ x: 0, y: 7, w: 1, h: 1 }, 128), sheet({ 112: 1 }), 'undecided'),
-      stopped('move', notSet('spritesShared', ['sprites']), [{ use: 'sprites' }]));
-  });
-
-  it('not set: gives the stop of sprite 0', () => {
-    assert.deepEqual(run(move({ x: 0, y: 0, w: 2, h: 1 }, 5), sheet({ 0: 1, 1: 2 }), 'undecided'), stopped('move', { kind: 'spriteZero' }));
   });
 });

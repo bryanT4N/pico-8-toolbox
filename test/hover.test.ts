@@ -113,8 +113,8 @@ describe('hover in the code', () => {
     const basic = textDocument('/carts/basic.p8', BASIC.replace(BASIC_CODE, 'spr(200)'));
     assert.deepEqual(shown((await hoverAt(basic, 4, 4, { shared }))!),
       ['Sprite 200 is in the shared memory, which is set to Map for this cart (map rows 32–63).']);
-    const undecided = shown((await hoverAt(basic, 4, 4))!);
-    assert.deepEqual([undecided[0], undecided[2]], ['**Sprite 200**', 'x 64, y 96 · no flags · not on the map · same memory as map rows 48–51']);
+    const neverSet = shown((await hoverAt(basic, 4, 4))!);
+    assert.deepEqual([neverSet[0], neverSet[2]], ['**Sprite 200**', 'x 64, y 96 · no flags · not on the map']);
     const bad = textDocument('/carts/[x]_y*.p8', BASIC.replace('0001800000c07', '0001800000C07'));
     const deaf = 'The \\_\\_sfx\\_\\_ section of \\[x\\]\\_y\\*\\.p8 has a line that PICO\\-8 Toolbox cannot read \\(line 303\\)\\.';
     assert.deepEqual([(await hoverAt(bad, 5, 4))!.contents.value, (await hoverAt(bad, 6, 6))!.contents.value], [deaf, deaf]);

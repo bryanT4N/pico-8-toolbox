@@ -1,5 +1,5 @@
 import type { ArtTarget, Rect } from '../art/target';
-import type { CodeRegion, SharedRegion } from '../cart/cart';
+import type { SharedRegion } from '../cart/cart';
 import type { CartAnalysis } from '../analysis/usage';
 import type { MusicSelection, SoundTarget } from '../sound/target';
 import type { InfoPart } from './describe';
@@ -90,9 +90,9 @@ export type LabelData = { kind: 'indexes'; data: string } | { kind: 'image'; dat
 // Why a section cannot be read, and its line in the .p8, counted from 1.
 export type Notice = { text: string; line: number };
 
-// memory and the indexes of a label are base64. shared is the region that the view draws: the setting, or while the
-// setting is Not set, the region that the code shows, if any. mapFollows is the cart's switch Update the Map When
-// Sprites Move, which the view shows as the host sends it and never keeps (m4 move Call 6).
+// memory and the indexes of a label are base64. shared is the cart's use of the shared memory, sprites unless map is
+// stored, which the view draws (m5 design 3.1). mapFollows is the cart's switch Update the Map When Sprites Move, which
+// the view shows as the host sends it and never keeps (m4 move Call 6).
 export interface ViewData {
   fileName: string;
   format: 'p8' | 'p8png';
@@ -100,20 +100,15 @@ export interface ViewData {
   label: LabelData;
   notices: { graphics?: Notice; sound?: Notice; label?: Notice };
   shared: SharedRegion;
-  sharedSetting: SharedRegion;
-  sharedFromCode?: CodeRegion;
   mapFollows: boolean;
   analysis: CartAnalysis;
 }
 
 // What the shared-memory item of the menu and the options it opens show.
-export interface SharedSettingShown { setting: SharedRegion; fromCode?: CodeRegion }
+export interface SharedSettingShown { setting: SharedRegion }
 
 // A string with {0}, {1}, … gets its values in the webview.
 export type StringKey =
-  | 'sharedSprites'
-  | 'sharedMap'
-  | 'sharedUndecided'
   | 'tabSprites'
   | 'tabMap'
   | 'tabSfx'
@@ -161,7 +156,6 @@ export type StringKey =
   | 'notOnMap'
   | 'empty'
   | 'spriteZero'
-  | 'sharedRows'
   | 'boundaryTitle'
   | 'boundaryShared'
   | 'boundaryMap'
@@ -177,7 +171,6 @@ export type StringKey =
   | 'hoverCell'
   | 'visibleCells'
   | 'mapSize'
-  | 'rowsBelow'
   | 'filterAll'
   | 'patternOne'
   | 'patternMany'
@@ -208,15 +201,9 @@ export type StringKey =
   | 'loopStartFact'
   | 'loopEndFact'
   | 'stopFact'
-  | 'sharedFromCode'
   | 'sharedMenuTitle'
-  | 'sharedUndecidedItem'
-  | 'sharedUndecidedDesc'
-  | 'sharedUndecidedFromCode'
   | 'sharedSpritesItem'
-  | 'sharedSpritesDesc'
   | 'sharedMapItem'
-  | 'sharedMapDesc'
   | 'labelTitle'
   | 'cartImageTitle'
   | 'noLabel'
@@ -347,7 +334,7 @@ export type ViewMessage =
   | { type: 'clearSfx'; sfx: number[]; version: number }
   | { type: 'deleteSong'; song: number; version: number }
   | { type: 'undo'; id: number }
-  | { type: 'fix'; id: number; option?: number; version: number }
+  | { type: 'fix'; id: number; version: number }
   | { type: 'showPlaces'; id: number }
   | { type: 'installLs' }
   | { type: 'play'; target: SoundTarget; version: number }

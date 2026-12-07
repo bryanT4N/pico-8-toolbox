@@ -312,13 +312,10 @@ function soundActions(target: SoundTarget | undefined, strings: WebviewStrings, 
   return groups.map(group => group.filter(item => !png || !item.writes)).filter(group => group.length > 0);
 }
 
-// The words of the shared-memory setting in the menu of Sprites and Map: the name of its option, or while it is Not set
-// the region that the code shows, if any.
+// The words of the shared-memory setting in the menu of Sprites and Map: the name of the option of the cart's use.
 function sharedWords(strings: WebviewStrings): string {
   if (!shown) return '';
-  const { sharedSetting: setting, sharedFromCode: fromCode } = shown.data;
-  const names = { undecided: strings.sharedUndecidedItem, sprites: strings.sharedSpritesItem, map: strings.sharedMapItem };
-  return setting === 'undecided' && fromCode ? format(strings.sharedFromCode, names[fromCode]) : names[setting];
+  return shown.data.shared === 'map' ? strings.sharedMapItem : strings.sharedSpritesItem;
 }
 
 // Select All takes every sprite that can be selected, or the whole map as shown.
@@ -457,7 +454,6 @@ function buildUi(strings: WebviewStrings): Ui {
       save();
     },
     menu: openMenu,
-    shared: back => ui?.shell.openShared(back),
   });
   // A drop names the version of the show that its drag started on, as a key names that of the show it was pressed on.
   const sfx = new SfxTab(strings, shell.content, {
@@ -515,10 +511,7 @@ function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: 
       if (data.notices.graphics || !graphics) return unreadable(strings.graphicsUnreadable, data.notices.graphics, shown);
       return () => {
         ui.map.element.hidden = false;
-        ui.map.render({
-          memory, rows: graphics.mapRows, state: state.map, flag: state.flag, dpr: devicePixelRatio,
-          sharedItem: format(strings.sharedMemoryItem, sharedWords(strings)),
-        });
+        ui.map.render({ memory, rows: graphics.mapRows, state: state.map, flag: state.flag, dpr: devicePixelRatio });
         if (scroll.region) ui.map.showRegion(scroll.region);
         else if (scroll.highlight) ui.map.scrollToHighlight();
       };
@@ -579,7 +572,7 @@ function render(): void {
   // the tools keep their row, so that the content keeps its size.
   shell.tools.classList.toggle('idle', notice !== undefined || (state.tab === 'label' && shown.data.label.kind === 'none'));
   shell.showInfo(notice === undefined ? infoOf(shown) : undefined, infoEvents);
-  shell.showShared({ setting: shown.data.sharedSetting, fromCode: shown.data.sharedFromCode });
+  shell.showShared({ setting: shown.data.shared });
   // Undo shows with a result that can be undone, grey once the host no longer offers to undo its operation.
   const shownResult = result?.tab === state.tab ? result : undefined;
   shell.showButtons(buttonsShown() ? {
@@ -627,7 +620,7 @@ const infoEvents: InfoEvents = {
   copy: text => vscode.postMessage({ type: 'copy', text }),
   places: id => vscode.postMessage({ type: 'showPlaces', id }),
   undo: id => operate({ type: 'undo', id }),
-  fix: (id, option) => operate({ type: 'fix', id, option, version: shown?.version ?? 0 }),
+  fix: id => operate({ type: 'fix', id, version: shown?.version ?? 0 }),
   install: () => vscode.postMessage({ type: 'installLs' }),
 };
 

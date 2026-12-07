@@ -77,8 +77,8 @@ export function analyzeSound(memory: Uint8Array): SoundAnalysis {
   return { songs, sfx, songSfx, songInstruments };
 }
 
-// The map has the rows that mapRowsUnder gives for the region it is given: the cart's setting, or in the cart view, while
-// the setting is Not set, the region taken from the code. The analysis does not guess the region from the data.
+// The map has the rows that mapRowsUnder gives for the cart's use of the shared memory. The analysis does not guess the
+// use from the data (m5 design 3.1).
 function analyzeGraphics(memory: Uint8Array, shared: SharedRegion): GraphicsAnalysis {
   const mapRows = mapRowsUnder(shared);
   const mapCells: number[] = Array(256).fill(0);

@@ -123,7 +123,7 @@ describe('a selection of sfx', () => {
   it('keeps the picked sfx and the run that the analysis has, and drops the numbers past it', () => {
     const kept = (sfx: ViewState['sfx']) => {
       const state = stateWith(s => { s.sfx = sfx; });
-      dropStaleSelections(state, analyzeCart(designCart(), 'undecided'), 'undecided');
+      dropStaleSelections(state, analyzeCart(designCart(), 'sprites'), 'sprites');
       return state.sfx;
     };
     assert.deepStrictEqual(kept({ filter: 'all', selection: 9, picked: [3, 9, 40] }), { filter: 'all', selection: 9, picked: [3, 9, 40] });
@@ -139,7 +139,7 @@ describe('a selection of sfx', () => {
 describe('a selection of songs', () => {
   it('adds a song with Ctrl+click or takes it out, with a selected pattern standing for its song, down to one song and none', () => {
     // designCart has songs at patterns 0–3, 4 and 8–11.
-    const { songs } = analyzeCart(designCart(), 'undecided').sound!;
+    const { songs } = analyzeCart(designCart(), 'sprites').sound!;
     const music: ViewState['music'] = { selection: { kind: 'pattern', pattern: 9 } };
     const steps: [number, ViewState['music']['selection']][] = [
       [0, { kind: 'songs', songs: [0, 2] }],
@@ -218,7 +218,7 @@ describe('selections the cart no longer has', () => {
   };
 
   it('drops a song past the last song of the cart, and keeps the songs and patterns it has', () => {
-    const music = (selection: ViewState['music']['selection']) => after('undecided', s => { s.music.selection = selection; }).music.selection;
+    const music = (selection: ViewState['music']['selection']) => after('sprites', s => { s.music.selection = selection; }).music.selection;
     assert.deepStrictEqual([music({ kind: 'song', song: 2 }), music({ kind: 'song', song: 3 }), music({ kind: 'pattern', pattern: 63 })],
       [{ kind: 'song', song: 2 }, undefined, { kind: 'pattern', pattern: 63 }]);
     assert.deepStrictEqual([music({ kind: 'songs', songs: [0, 2] }), music({ kind: 'songs', songs: [1, 3] })], [{ kind: 'songs', songs: [0, 2] }, undefined]);
@@ -226,8 +226,8 @@ describe('selections the cart no longer has', () => {
 
   it('drops a map selection that reaches past the last row of the map, 31, or 63 while the shared region is the map', () => {
     const map = (shared: SharedRegion, selection: Rect) => after(shared, s => { s.map.selection = selection; }).map.selection;
-    assert.deepStrictEqual([map('undecided', { x: 0, y: 30, w: 4, h: 2 }), map('sprites', one(127, 31))], [{ x: 0, y: 30, w: 4, h: 2 }, one(127, 31)]);
-    assert.deepStrictEqual([map('undecided', { x: 0, y: 31, w: 1, h: 2 }), map('sprites', one(0, 32))], [undefined, undefined]);
+    assert.deepStrictEqual([map('sprites', { x: 0, y: 30, w: 4, h: 2 }), map('sprites', one(127, 31))], [{ x: 0, y: 30, w: 4, h: 2 }, one(127, 31)]);
+    assert.deepStrictEqual([map('sprites', { x: 0, y: 31, w: 1, h: 2 }), map('sprites', one(0, 32))], [undefined, undefined]);
     assert.deepStrictEqual([map('map', { x: 0, y: 31, w: 1, h: 2 }), map('map', one(0, 63))], [{ x: 0, y: 31, w: 1, h: 2 }, one(0, 63)]);
   });
 
@@ -236,14 +236,14 @@ describe('selections the cart no longer has', () => {
     const highlight = (shared: SharedRegion, block: Rect) => after(shared, s => { s.map.highlight = block; }).map.highlight;
     assert.deepStrictEqual([sprites('map', { x: 0, y: 6, w: 2, h: 2 }), sprites('map', { x: 0, y: 7, w: 1, h: 2 }), sprites('map', one(3, 8))],
       [{ x: 0, y: 6, w: 2, h: 2 }, undefined, undefined]);
-    assert.deepStrictEqual([sprites('undecided', one(3, 8)), sprites('sprites', { x: 0, y: 7, w: 1, h: 2 })], [one(3, 8), { x: 0, y: 7, w: 1, h: 2 }]);
+    assert.deepStrictEqual([sprites('sprites', one(3, 8)), sprites('sprites', { x: 0, y: 7, w: 1, h: 2 })], [one(3, 8), { x: 0, y: 7, w: 1, h: 2 }]);
     assert.deepStrictEqual([highlight('map', one(15, 7)), highlight('map', one(0, 8)), highlight('map', { x: 0, y: 7, w: 2, h: 2 })], [one(15, 7), null, null]);
-    assert.deepStrictEqual([highlight('undecided', one(8, 12)), highlight('sprites', { x: 0, y: 7, w: 2, h: 2 })], [one(8, 12), { x: 0, y: 7, w: 2, h: 2 }]);
+    assert.deepStrictEqual([highlight('sprites', one(8, 12)), highlight('sprites', { x: 0, y: 7, w: 2, h: 2 })], [one(8, 12), { x: 0, y: 7, w: 2, h: 2 }]);
   });
 
   it('keeps the song and the map selection while their section cannot be read, since there is nothing to check them against', () => {
     const unreadable: Unreadable[] = [{ section: 'map', line: 40, reason: 'length' }, { section: 'music', line: 50, reason: 'character' }];
-    const state = after('undecided', s => { s.music.selection = { kind: 'song', song: 7 }; s.map.selection = one(0, 40); }, { ...designCart(), unreadable });
+    const state = after('sprites', s => { s.music.selection = { kind: 'song', song: 7 }; s.map.selection = one(0, 40); }, { ...designCart(), unreadable });
     assert.deepStrictEqual([state.music.selection, state.map.selection], [{ kind: 'song', song: 7 }, one(0, 40)]);
   });
 });
@@ -290,7 +290,7 @@ describe('a selection of sprites or cells, moved and grown by the arrows', () =>
   });
 
   it('bounds a selection of sprites to rows 0–7 while the shared region is the map', () => {
-    assert.deepStrictEqual([spriteBound('undecided'), spriteBound('sprites'), spriteBound('map')], [sheet, sheet, mapShared]);
+    assert.deepStrictEqual([spriteBound('sprites'), spriteBound('map')], [sheet, mapShared]);
   });
 });
 
@@ -301,19 +301,19 @@ describe('the counts of the tabs', () => {
     // designCart draws sprites 3, 18, 32, 33, 48 and 49; sprite 5 gets a flag and no pixel.
     const cart = designCart();
     cart.memory[FLAGS + 5] = 0x10;
-    assert.deepStrictEqual(counts(cart, 'undecided'), { sprites: 7, sfx: 9, music: 3 });
+    assert.deepStrictEqual(counts(cart, 'sprites'), { sprites: 7, sfx: 9, music: 3 });
   });
 
   it('leaves out sprites 128–255 while the shared region is the map, since they are map data there', () => {
     const cart = designCart();
     cart.memory[SHARED + 8] = 0x70;
     cart.memory[FLAGS + 200] = 1;
-    assert.deepStrictEqual([counts(cart, 'undecided').sprites, counts(cart, 'sprites').sprites, counts(cart, 'map').sprites], [8, 8, 6]);
+    assert.deepStrictEqual([counts(cart, 'sprites').sprites, counts(cart, 'map').sprites], [8, 6]);
   });
 
   it('gives no count for a section that cannot be read', () => {
     const unreadable = (section: DataSection): Cart => ({ ...designCart(), unreadable: [{ section, line: 3, reason: 'length' }] });
-    assert.deepStrictEqual(counts(unreadable('gff'), 'undecided'), { sprites: undefined, sfx: 9, music: 3 });
-    assert.deepStrictEqual(counts(unreadable('sfx'), 'undecided'), { sprites: 6, sfx: undefined, music: undefined });
+    assert.deepStrictEqual(counts(unreadable('gff'), 'sprites'), { sprites: undefined, sfx: 9, music: 3 });
+    assert.deepStrictEqual(counts(unreadable('sfx'), 'sprites'), { sprites: 6, sfx: undefined, music: undefined });
   });
 });

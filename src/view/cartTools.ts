@@ -1,6 +1,5 @@
 import type * as vscode from 'vscode';
 import type { ArtClip } from '../art/clip';
-import type { CodeRegion } from '../cart/cart';
 import { openCart } from '../commands/openCartView';
 import type { SoundClip } from '../sound/paste';
 import { ArtTools } from './artTools';
@@ -23,12 +22,11 @@ export class CartTools implements vscode.Disposable {
   private readonly sound: SoundTools;
   private readonly art: ArtTools;
 
-  constructor(private readonly source: CartSource, private readonly deps: CartViewDeps, private readonly post: (message: HostMessage) => void,
-    fromCode: () => CodeRegion | undefined) {
+  constructor(private readonly source: CartSource, private readonly deps: CartViewDeps, private readonly post: (message: HostMessage) => void) {
     this.key = source.uri.toString();
     this.operations = new Operations(source, deps, post);
     this.sound = new SoundTools(source, deps, this.operations);
-    this.art = new ArtTools(source, deps, this.operations, fromCode);
+    this.art = new ArtTools(source, deps, this.operations);
   }
 
   // false: the message is not one of the tools. A paste takes the family of what the clipboard holds, whichever tab it
@@ -50,15 +48,13 @@ export class CartTools implements vscode.Disposable {
         if (writes && valid) await this.operations.written(version, tab, () => this.pasteFromClipboard(tab, at?.tab === tab ? at : undefined, message.replace));
         return true;
       }
-      case 'fix': {
-        const { option } = value;
-        if (writes && id !== undefined && (option === undefined || isIndex(option, Number.MAX_SAFE_INTEGER))) {
+      case 'fix':
+        if (writes && id !== undefined) {
           await this.operations.written(version, this.operations.resultTab(id), async () => {
-            if (!await this.art.fix(id, option)) await this.sound.fix(id);
+            if (!await this.art.fix(id)) await this.sound.fix(id);
           });
         }
         return true;
-      }
       case 'copyToCart': {
         const target = soundTarget(message.target) ?? artTarget(message.target);
         if (target !== undefined) await this.operations.queued(() => this.copyToCart(target), target.tab, 'copy');

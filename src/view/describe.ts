@@ -24,9 +24,8 @@ export interface ListItem { text: string; target?: InfoTarget; template?: string
 
 // A list holds its items, joined by listSeparator, at {0} of its template. A highlight part is the map's toggle for the
 // cells that use the same sprite. A code part of a result is a link that lists the places in code that operation id
-// changed or that play what it replaced, a fix part of a refused result a button that answers the refusal and then does
-// operation id (design 2.7), with option naming which of the buttons of one result it is, and an install part the link
-// that installs PICO-8-LS (design 5).
+// changed or that play what it replaced, a fix part of a refused result the one button that answers the refusal and then
+// does operation id (design 2.7), and an install part the link that installs PICO-8-LS (design 5).
 export type InfoPart =
   | { kind: 'text'; text: string }
   | { kind: 'flags'; text: string; flags: number[] }
@@ -35,7 +34,7 @@ export type InfoPart =
   | { kind: 'list'; template: string; items: ListItem[] }
   | { kind: 'highlight'; text: string; on: boolean }
   | { kind: 'code'; text: string; id: number }
-  | { kind: 'fix'; text: string; id: number; option?: number }
+  | { kind: 'fix'; text: string; id: number }
   | { kind: 'install'; text: string };
 
 // An item fills the three lines of the info bar: its title and call, its properties, and its relations with the actions
@@ -147,7 +146,7 @@ function patternsText(patterns: readonly number[], strings: WebviewStrings): str
 }
 
 // Sprite 0 and an empty sprite say what they are rather than which flags and map cells they lack.
-function describeSprite(sprite: number, graphics: GraphicsAnalysis, { memory, shared, strings }: DescribeInput): Info {
+function describeSprite(sprite: number, graphics: GraphicsAnalysis, { memory, strings }: DescribeInput): Info {
   const flags = flagList(memory, sprite);
   const empty = sprite !== 0 && flags.length === 0 && blankSprite(memory, sprite);
   const cells = graphics.mapCells[sprite];
@@ -158,10 +157,6 @@ function describeSprite(sprite: number, graphics: GraphicsAnalysis, { memory, sh
   if (sprite === 0) relations.push(text(strings.spriteZero));
   else if (cells > 0) relations.push(link(format(cells === 1 ? strings.mapCellsOne : strings.mapCellsMany, cells), { tab: 'map', highlight: spriteRect(sprite) }));
   else if (!empty) relations.push(text(strings.notOnMap));
-  if (sprite >= FIRST_SHARED_SPRITE && shared === 'undecided') {
-    const row = 32 + ((sprite - FIRST_SHARED_SPRITE) >> 4) * 4;
-    relations.push(text(format(strings.sharedRows, row, row + 3)));
-  }
   return { kind: 'item', title: format(strings.sprite, sprite), code: sprCall(sprite), properties, relations };
 }
 

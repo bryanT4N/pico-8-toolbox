@@ -10,7 +10,7 @@ import { webviewStrings } from '../src/view/strings';
 import { basicCart, designCart, memoryOf, sfxLine, sfxRows } from './helpers';
 
 const strings = webviewStrings();
-const previewOf = (cart: Cart, kind: CallKind, value: number, shared: SharedRegion = 'undecided') =>
+const previewOf = (cart: Cart, kind: CallKind, value: number, shared: SharedRegion = 'sprites') =>
   previewFor(cart, { kind, value, start: 0, end: 1 }, shared, strings);
 
 describe('hover previews', () => {

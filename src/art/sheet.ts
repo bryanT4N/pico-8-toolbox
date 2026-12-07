@@ -4,7 +4,7 @@ import { cellAddress, FLAGS, mapTile, spriteRowAddress } from '../cart/memory';
 import type { Rect } from './target';
 
 // The use of the shared memory that an operation on sprites or map runs under: sprites 128–255, or map rows 32–63.
-export type Use = Exclude<SharedRegion, 'undecided'>;
+export type Use = SharedRegion;
 
 // The addresses of a sprite: the four bytes of each of its eight pixel rows, then its flag byte. A sprite is copied,
 // compared and cleared as these 33 bytes together (design 3.1).
