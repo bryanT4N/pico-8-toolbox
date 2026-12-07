@@ -27,14 +27,16 @@ describe('the picture of an image file', () => {
     view.setUint16(18, 8, true);
     view.setUint16(20, 6, true);
     assert.deepEqual([bmpHeader(8, 6), bmpHeader(8, -6), core].map(imageHeader), Array(3).fill({ type: 'image/bmp', width: 8, height: 6 }));
-    // Every size of header after BITMAPCOREHEADER has the sides of BITMAPINFOHEADER.
-    const sizes = [40, 52, 56, 64, 108, 124];
-    const later = sizes.map(size => {
+    // Every other size of header that the platform's decoder takes has the sides of BITMAPINFOHEADER; a size between them
+    // is no BMP.
+    const withHeader = (size: number) => {
       const bytes = bmpHeader(8, 6, 160);
       new DataView(bytes.buffer).setUint32(14, size, true);
       return imageHeader(bytes);
-    });
-    assert.deepEqual(later, Array(sizes.length).fill({ type: 'image/bmp', width: 8, height: 6 }));
+    };
+    const sizes = [16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 60, 64, 42, 46, 108, 124];
+    assert.deepEqual(sizes.map(withHeader), Array(sizes.length).fill({ type: 'image/bmp', width: 8, height: 6 }));
+    assert.deepEqual([14, 18, 41, 66, 68, 100, 128].map(withHeader), Array(7).fill(undefined));
     assert.deepEqual(imageHeader(pngHeader(2 ** 31, 8)), { type: 'image/png', width: 2147483648, height: 8 });
     // The bytes of a file that a view of a larger buffer holds, as Node gives them.
     const shared = new Uint8Array(40);
@@ -50,6 +52,9 @@ describe('the picture of an image file', () => {
     const unknown = [jpeg, new Uint8Array(0), pngHeader(8, 8, 8), notIhdr, bmpHeader(8, 6, 20), ascii('PNG, GIF and BMP images.\n'), bmText];
     assert.deepEqual(unknown.map(imageHeader), Array(unknown.length).fill(undefined));
     assert.deepEqual([pngHeader(0, 8), gifHeader(8, 0), bmpHeader(-8, 6)].map(imageHeader), Array(3).fill(undefined));
+    // A file cut one byte short of the sides gives undefined and does not throw.
+    const cut = [pngHeader(8, 8, 23), gifHeader(8, 6, 9), bmpHeader(8, 6, 17), bmpHeader(8, 6, 25), core.slice(0, 21)];
+    assert.deepEqual(cut.map(imageHeader), Array(cut.length).fill(undefined));
   });
 
   it('finds the scale an image was enlarged by', () => {

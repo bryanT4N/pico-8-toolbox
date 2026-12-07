@@ -3,7 +3,7 @@ import type { Pixels } from './fit';
 export type ImageType = 'image/png' | 'image/gif' | 'image/bmp';
 export interface ImageHeader { type: ImageType; width: number; height: number }
 
-// The host reads no image wider or higher (m5 design 5.2, m5 image Call 2).
+// The host refuses an image wider or higher (m5 design 5.2, m5 image Call 2).
 export const MAX_IMAGE_SIDE = 4096;
 
 const ascii = (text: string) => [...text].map(c => c.charCodeAt(0));
@@ -11,9 +11,9 @@ const PNG = [0x89, ...ascii('PNG\r\n'), 0x1a, 0x0a];
 const IHDR = ascii('IHDR');
 const GIFS = [ascii('GIF87a'), ascii('GIF89a')];
 const BM = ascii('BM');
-// The sizes of the headers after BITMAPCOREHEADER: BITMAPINFOHEADER, its two extensions with masks, OS/2's second
-// header, and the headers of versions 4 and 5.
-const BMP_HEADERS = [40, 52, 56, 64, 108, 124];
+// The sizes of header other than 12 that the platform's decoder takes: 16 to 64 in steps of 4, and 42, 46, 108 and 124
+// (m5 image Call 2).
+const BMP_HEADERS = [...Array.from({ length: 13 }, (_, i) => 16 + 4 * i), 42, 46, 108, 124];
 
 const holds = (bytes: Uint8Array, at: number, expected: readonly number[]) =>
   bytes.length >= at + expected.length && expected.every((byte, i) => bytes[at + i] === byte);
@@ -30,9 +30,10 @@ function readGif(bytes: Uint8Array, view: DataView): ImageHeader | undefined {
   return { type: 'image/gif', width: view.getUint16(6, true), height: view.getUint16(8, true) };
 }
 
-// The size of the header at byte 14 tells the sides: a BITMAPCOREHEADER of 12 bytes has them of 16 bits, the later
-// headers signed of 32 bits, low byte first, with a negative height where the rows run from the top. Any other size is
-// no BMP, so that a text that begins with BM is not refused for its size (m5 image Call 2).
+// The size of the header at byte 14 tells the sides: a BITMAPCOREHEADER of 12 bytes has them of 16 bits, and every other
+// size that the platform's decoder takes has them signed of 32 bits, low byte first, with a negative height where the
+// rows run from the top. Any other size is no BMP, so that a text that begins with BM is not refused for its size
+// (m5 image Call 2).
 function readBmp(bytes: Uint8Array, view: DataView): ImageHeader | undefined {
   if (!holds(bytes, 0, BM) || bytes.length < 18) return undefined;
   const size = view.getUint32(14, true);

@@ -23,6 +23,39 @@ const fits = (palette: readonly number[], hexes: string[]) => {
 // A block of one row, a pixel for each colour given.
 const row = (colours: readonly (readonly number[])[]) => pixels(colours.length, 1, x => colours[x]);
 
+// The entry of a colour under a palette by the formulas of the fit (m5 image Call 5), written out here apart from the
+// module.
+function byFormulas(palette: readonly number[]): (colour: readonly number[]) => number {
+  const linear = (c: number) => {
+    const v = c / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  const oklab = ([red, green, blue]: readonly number[]) => {
+    const r = linear(red), g = linear(green), b = linear(blue);
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    return [
+      0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+      1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+      0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+    ];
+  };
+  const entries = palette.map(value => oklab(shown(value)));
+  return colour => {
+    const [l, a, b] = oklab(colour);
+    let best = 0, least = Infinity;
+    entries.forEach(([l2, a2, b2], entry) => {
+      const distance = (l - l2) ** 2 + (a - a2) ** 2 + (b - b2) ** 2;
+      if (distance < least) {
+        least = distance;
+        best = entry;
+      }
+    });
+    return best;
+  };
+}
+
 // What fitPixels counts of a block.
 function counts(block: Pixels, palette: readonly number[]) {
   const { colours, replaced, transparent, opaque } = fitPixels(block, palette);
@@ -88,6 +121,24 @@ describe('the fit of a picture to a palette', () => {
     assert.deepEqual(counts(row([[...rgb('#3a9d4a'), 200], rgb('#3a9d4a')]), GARDEN), { colours: 1, replaced: 1, transparent: false, opaque: true });
     assert.deepEqual(counts(row([[...rgb('#ff004d'), 200]]), STANDARD), { colours: 1, replaced: 0, transparent: false, opaque: true });
     assert.deepEqual(counts(row(GARDEN.map(shown)), GARDEN), { colours: 16, replaced: 0, transparent: false, opaque: true });
+  });
+
+  it('fits a picture of many colours as it fits each colour alone', () => {
+    // The 262144 colours whose red, green and blue are multiples of 4, each once: a picture larger than any block of a
+    // selection, and a block of 16 × 16 pixels cut from it.
+    const colourAt = (x: number, y: number) => {
+      const i = y * 512 + x;
+      return [(i >> 12) * 4, ((i >> 6) & 63) * 4, (i & 63) * 4];
+    };
+    const picture = fitPixels(pixels(512, 512, colourAt), GARDEN);
+    const entry = byFormulas(GARDEN);
+    const wrong = picture.values.findIndex((value, i) => value !== entry(colourAt(i % 512, Math.floor(i / 512))));
+    assert.equal(wrong, -1, `the pixel ${wrong} has another entry`);
+    const inGarden = GARDEN.map(shown).filter(colour => colour.every(channel => channel % 4 === 0)).length;
+    assert.deepEqual([picture.colours, picture.replaced], [262144, 262144 - inGarden]);
+    const block = fitPixels(pixels(16, 16, (x, y) => colourAt(200 + x, 300 + y)), GARDEN);
+    const there = Array.from({ length: 256 }, (_, i) => picture.values[(300 + Math.floor(i / 16)) * 512 + 200 + i % 16]);
+    assert.deepEqual([...block.values], there);
   });
 
   it('tells the squares that are not empty', () => {
