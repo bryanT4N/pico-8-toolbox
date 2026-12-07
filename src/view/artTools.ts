@@ -36,9 +36,10 @@ type MoveOp = Extract<ArtOp, { kind: 'move' }>;
 type Asked = Exclude<ArtOp, MoveOp> | Omit<MoveOp, 'mapFollows'>;
 
 // A target lies in rows that the view can select (m5 Call 8): every row of a sprites target holds places for sprites,
-// and every row of a map target is map. The view selects nothing else, and the operations take the rectangle as given,
-// so a target with any other row, which only a stale or forged message names, would read or write a part against its
-// use: map rows or other data as sprites, or sprites or other data as map cells.
+// and every row of a map target is map. The view selects nothing else, and a copy takes the rectangle as given, so a
+// target with any other row, which only a stale or forged message names, would read a part against its use: map rows or
+// other data as sprites, or sprites or other data as map cells. The operations that write keep to the parts of their
+// tab by themselves (m5 Call 4).
 function inShownRows({ tab, rect }: ArtTarget, uses: PartUses): boolean {
   for (let row = rect.y; row < rect.y + rect.h; row++) {
     if (!(tab === 'sprites' ? isSpritePlace(uses, row * 16) : isMapRow(uses, row))) return false;

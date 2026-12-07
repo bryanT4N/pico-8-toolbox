@@ -88,7 +88,8 @@ function save(): void {
   vscode.setState(state);
 }
 
-// A selection, a click on a tile, Escape and the next operation close the result (design 7.6).
+// A selection, a click on a tile, Escape and the next operation close the result (design 7.6), and a show of other uses
+// closes a refusal (m5 Call 10).
 function dismiss(): void {
   result = undefined;
   resultIsCopy = false;
@@ -467,8 +468,8 @@ const menuOpen = () => document.querySelector('.menu:not([hidden])') !== null;
 function buildUi(strings: WebviewStrings): Ui {
   const shell = createShell(strings, {
     tab: tab => change(() => { state.tab = tab; }),
-    // A pick sets the use of the parts that the options act on, without closing a result, as the switch does (m5 Calls
-    // 10, 11).
+    // A pick sets the use of the parts that the options act on and closes no result itself, as the switch does; the
+    // show of the new uses closes a refusal (m5 Calls 10, 11).
     shared: use => vscode.postMessage({ type: 'setParts', parts: [...sharedScope], use }),
     play: pressPlay,
     more: openMenu,
@@ -814,7 +815,9 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       // tiles show at once that it drops nothing. A drag that selects posts nothing and names no version, and goes on
       // through it. A show of other uses ends a drag of either kind on the sheet and a drag that selects on the map, whose
       // run of rows may be one no longer (m5 Call 12): a move drops nothing, and a drag that selects keeps what it has
-      // selected so far. Nothing is posted for any.
+      // selected so far. Nothing is posted for any. A show of other uses also closes a result that is a refusal, whose
+      // words and button were made under the uses before, and keeps one that is done, whose Undo is why a result stays
+      // (m5 Call 10).
       const otherVersion = shown !== undefined && shown.version !== message.version;
       const otherParts = shown?.data.parts.some((use, part) => use !== data.parts[part]) ?? false;
       if (otherParts) {
@@ -829,6 +832,7 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       // An open menu names what it acts on and the version of the last show, which this one replaces.
       ui.menu.close();
       change(() => {
+        if (otherParts && result?.outcome === 'refused') dismiss();
         if (pending && message.version >= pending.version) {
           applySelect(pending.tab, pending.select);
           pending = undefined;

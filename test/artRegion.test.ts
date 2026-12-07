@@ -349,4 +349,17 @@ describe('pasting, replacing and clearing a map region under the uses of the par
     assert.deepEqual(sharedFields, { kind: 'regionCleared', rect: across, cells: 2 });
     assert.deepEqual(cleared, blankMemory());
   });
+
+  it('stops a clear where the rectangle holds a row that is not map', () => {
+    // Under all sprites row 32 is the bytes of sprites 128–143, though only cell 0, 31 has content (m5 Call 4).
+    const content = withCells(blankMemory(), { x: 0, y: 31 }, [[1]]);
+    assert.deepEqual(clear(W(content), { x: 0, y: 31, w: 2, h: 2 }), otherUse('sprites', [0]));
+    // Under SPLIT rows 46–49 lie in part 3, of the map, and in part 4, of sprites.
+    const cells = withCells(blankMemory(), { x: 0, y: 46 }, [[1], [2], [3], [4]]);
+    assert.deepEqual(clear(W(cells, SPLIT), { x: 0, y: 46, w: 1, h: 4 }), otherUse('sprites', [4]));
+    // The rows come before the cells: a rectangle with no content stops as well. Rows 58–63 lie in parts 6, of sprites,
+    // and 7, of other data, and the lower part names the stop.
+    assert.deepEqual(clear(W(blankMemory(), SPLIT), { x: 0, y: 58, w: 3, h: 6 }), otherUse('sprites', [6]));
+    assert.deepEqual(clear(W(blankMemory(), SPLIT), { x: 0, y: 60, w: 3, h: 4 }), otherUse('other', [7]));
+  });
 });

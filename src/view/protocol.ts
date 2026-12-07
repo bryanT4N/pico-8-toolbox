@@ -275,11 +275,12 @@ export type Playback =
 
 // The result of an operation of the sound tabs or of the Sprites and Map tabs, which the host words. It takes the place
 // of the three lines of the info bar of its tab until the next selection, a click on a tile, Escape or the next
-// operation: line 1 the summary, after a check for an operation done or a warning for one refused, line 2 what changed
-// with it and line 3 the numbering and what was not checked. id names the operation for Undo, for the places in code
-// that a part of kind code lists and for the button of a part of kind fix. call, if any, follows the summary as a button
-// that copies it. select is what the selection becomes, as it follows what moved or what a paste placed, and the view
-// shows its tab; null selects nothing, as after Delete Song, and none keeps the selection (design 7.6, Call 27).
+// operation, or for a refusal a show of other uses (m5 Call 10): line 1 the summary, after a check for an operation
+// done or a warning for one refused, line 2 what changed with it and line 3 the numbering and what was not checked. id
+// names the operation for Undo, for the places in code that a part of kind code lists and for the button of a part of
+// kind fix. call, if any, follows the summary as a button that copies it. select is what the selection becomes, as it
+// follows what moved or what a paste placed, and the view shows its tab; null selects nothing, as after Delete Song,
+// and none keeps the selection (design 7.6, Call 27).
 // version, on the result of an operation that could edit the cart, is the version of the cart's document that select
 // names: the one the edit gave it, or the one it had where the edit changed only other files or nothing; the view
 // applies select once it shows that version or a later one, and at once without a version.

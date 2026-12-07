@@ -228,9 +228,12 @@ export function pasteRegion(clip: MapClip, world: World, into: { at?: { x: numbe
 }
 
 // Writes 0 to every cell of the rectangle (design 4.1); with no cell of content it does nothing (Call 13). cells: those
-// that had content. The rectangle lies in the rows that are map: a view selects only those, and the host ignores a map
-// target with any other row (m5 Call 8), so no stop is built here.
+// that had content. A rectangle that holds a row that is not map, whose bytes are sprites or other data, stops before
+// its cells are counted, as a clear of sprites stops for its sprites (m5 Call 4); the host ignores such a target before
+// it comes here (m5 Call 8).
 export function clearRegion(world: World, rect: Rect): Step | undefined {
+  const other = otherUse(world.uses, 'map', partsOfMapRows(rect.y, rect.y + rect.h - 1));
+  if (other !== undefined) return stopped(other);
   const cells = cellsWithContent(world, rect);
   if (cells === 0) return undefined;
   const memory = world.memory.slice();

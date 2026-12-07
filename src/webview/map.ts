@@ -280,15 +280,19 @@ export class MapTab {
     if (!this.frameRequest) this.frameRequest = requestAnimationFrame(() => this.draw());
   }
 
-  // A cell of a row that is not map under the pointer shows no outline and no tag, and the viewport is locked, whose
-  // cursor alone marks the cell; the mark follows the pointer while no drag goes on (m5 Calls 13, 20).
+  // A cell of a row that is not map under the pointer shows no outline and no tag. The viewport is locked wherever the
+  // pointer is in it and not over a cell of a row that is map, where a left press does nothing: over a row that is not
+  // map, whose cursor alone marks the cell, beside a map narrower than the view and in the room under row 63. The mark
+  // follows the pointer while no drag goes on, and the cursors of Space held and of a pan win over it (m5 design 2.2,
+  // m5 Calls 13, 20).
   private draw(): void {
     cancelAnimationFrame(this.frameRequest);
     this.frameRequest = 0;
     const input = this.input;
     if (!input || this.element.hidden || this.scale === undefined) return;
     const hovered = this.hovered(), outlined = hovered && isMapRow(input.parts, hovered.y) ? hovered : undefined;
-    if (this.pointer && !this.drag) this.viewport.classList.toggle('locked', hovered !== undefined && outlined === undefined);
+    const pointed = this.pointedCell(), selects = pointed !== undefined && this.onMap(pointed) && isMapRow(input.parts, pointed.y);
+    if (this.pointer && !this.drag) this.viewport.classList.toggle('locked', pointed !== undefined && !selects);
     this.drawView(input, outlined);
     this.drawRing(input);
     const { scrollLeft, scrollTop } = this.viewport, size = 8 * this.scale;
@@ -363,12 +367,18 @@ export class MapTab {
 
   // The cell under the pointer, while the pointer is over the map in the viewport and neither selects nor pans.
   private hovered(): Cell | undefined {
+    if (this.drag || this.spaceHeld) return undefined;
+    const cell = this.pointedCell();
+    return cell !== undefined && this.onMap(cell) ? cell : undefined;
+  }
+
+  // The cell under the pointer while the pointer is in the viewport, which may lie outside the map.
+  private pointedCell(): Cell | undefined {
     const pointer = this.pointer;
-    if (!pointer || this.drag || this.spaceHeld) return undefined;
+    if (!pointer) return undefined;
     const box = this.viewport.getBoundingClientRect();
     if (pointer.x < box.left || pointer.x >= box.right || pointer.y < box.top || pointer.y >= box.bottom) return undefined;
-    const cell = this.cellAt(pointer.x, pointer.y);
-    return this.onMap(cell) ? cell : undefined;
+    return this.cellAt(pointer.x, pointer.y);
   }
 
   // The cell under a point of the window, which may lie outside the map.

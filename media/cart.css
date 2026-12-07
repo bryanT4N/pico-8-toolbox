@@ -1116,7 +1116,8 @@ canvas {
   display: none;
 }
 
-/* Over a row that is not map (m5 Call 20). The rules of Space held and of a pan come after it, so that their cursors
+/* Where a left press does nothing: over a row that is not map, beside a map narrower than the view and in the room
+   under row 63 (m5 design 2.2, m5 Call 20). The rules of Space held and of a pan come after it, so that their cursors
    win over it. */
 .vp.locked {
   cursor: default;
