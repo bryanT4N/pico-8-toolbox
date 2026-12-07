@@ -87,7 +87,8 @@ describe('running an operation on sprites or map under the uses of the shared me
     assert.deepEqual(run(paste(tree, sprite(115)), blank, ALL_MAP), stopped('paste', { kind: 'otherUse', tab: 'sprites', use: 'map', parts: [0] }));
     assert.deepEqual(run(paste(tree, sprite(115)), blank, ALL_SPRITES),
       done('paste', pasteSprites(tree, W(blank), { anchor: 115, sameCart: false })));
-    // Set to map, a target with no room in 1–127 stops for want of a place, and without one by one it has no button.
+    // Where every part is map, a target with no room in 1–127 stops for want of a place, and without one by one it has no
+    // button.
     assert.deepEqual(run(paste(tree), LOW_FULL, ALL_MAP), stopped('paste', { kind: 'noPlace', w: 2, h: 2, free: 0, scatter: false }));
   });
 
@@ -181,7 +182,7 @@ describe('running an operation on sprites or map under the uses of the shared me
     }
   });
 
-  it('clears under either use', () => {
+  it('clears under all sprites and under all map', () => {
     // Byte 0x1000 is cell 0, 32, which names sprite 9 only where every part is map (m4 §3).
     const target = sheet({ 9: 1 });
     target[SHARED] = 9;
@@ -194,7 +195,7 @@ describe('running an operation on sprites or map under the uses of the shared me
       { kind: 'spritesCleared', rect: sprite(9).rect, sprites: [9], cells: 0 },
       { kind: 'spritesCleared', rect: sprite(9).rect, sprites: [9], cells: 1 },
     ]);
-    // Cells of rows 0–31 are the same map under either use.
+    // Cells of rows 0–31 are the same map whatever the uses of the parts.
     const cells = withCells(blankMemory(), { x: 2, y: 3 }, [[5, 6]]);
     const rect = { x: 2, y: 3, w: 2, h: 1 };
     for (const uses of [ALL_SPRITES, ALL_MAP]) {

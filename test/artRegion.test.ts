@@ -342,7 +342,7 @@ describe('pasting, replacing and clearing a map region under the uses of the par
     assert.equal(mapTile(memory, 8, 6), 7);
     assert.equal(clear(W(target), { x: 20, y: 20, w: 3, h: 3 }), undefined);
 
-    // Under the map use row 32 is cells in the shared memory.
+    // Where every part is map, row 32 is cells in the shared memory.
     const shared = withCells(blankMemory(), { x: 0, y: 31 }, [[0, 4], [5, 0]]);
     const across = { x: 0, y: 31, w: 2, h: 2 };
     const { memory: cleared, ...sharedFields } = doneOf(clear(W(shared, ALL_MAP), across));
