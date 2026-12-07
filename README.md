@@ -131,13 +131,13 @@ The Label tab shows the label of a `.p8`, from its `__label__` section, or the w
 
 Sprites 128 to 255 and map rows 32 to 63 are the same memory. PICO-8 keeps no record of what a cart uses it for, and a cart may use one stretch of it for sprites and another for the map. PICO-8 Toolbox takes this memory in eight parts, one for each row of the sprite sheet in it. A row of 16 sprites is 4 rows of the map: the first part is sprites 128 to 143, which are map rows 32 to 35, and the last is sprites 240 to 255, which are map rows 60 to 63. For each cart, every part has one of three uses: sprites, map, or other data, which marks a part that the cart uses in a way of its own.
 
-A cart whose parts were never set is treated as using all eight for sprites. PICO-8 Toolbox guesses nothing from a cart's code or its map, and asks nothing. A cart that uses some of this memory as map therefore sets that first; until then the Map tab shows those rows dimmed, and no operation counts or changes their cells.
+A cart whose parts were never set is treated as using all eight for sprites. PICO-8 Toolbox guesses nothing from a cart's code or its map, and asks nothing. A cart that uses some of this memory as map therefore sets that first. Until then the tools take all of it as sprites: the Map tab shows those rows dimmed, and its operations neither count nor change them, while an operation of the Sprites tab can write there, as a paste that finds its free sprites among 128 to 255.
 
-A part shows as usual only on the tab it belongs to: on the Sprites tab where it is used as sprites, and on the Map tab where it is used as map. On the other tab it is dimmed and hatched, and a part used for other data is dimmed on both. The tools leave what is dimmed alone:
+A part shows as usual only on the tab it belongs to: on the Sprites tab where it is used as sprites, and on the Map tab where it is used as map. On the other tab it is dimmed and hatched, and a part used for other data is dimmed on both. On a tab where a part is dimmed:
 
 - It cannot be selected: a click there does nothing, and pointing at it shows nothing.
 - It is not counted. The Sprites tab counts only sprites 0 to 127 and those of the parts used as sprites, and the map cells that use a sprite are those of rows 0 to 31 and of the parts used as map.
-- No operation writes there or changes a number there. One that would is refused, and line 1 names the part, as in Can't paste: this cart uses sprites 128–143 as map rows.
+- Nothing is pasted, replaced, cleared or moved there on that tab. An operation that would reach it is refused, and line 1 names the part, as in Can't paste: this cart uses sprites 128–143 as map rows.
 
 The dimmed parts divide the rows of the sheet and of the map into runs, and a selection stays inside one run (see [Sprites](#sprites) and [Map](#map)). Neither tab changes its size with the uses: the sheet always shows its 16 rows of sprites, and the map its 64 rows.
 
