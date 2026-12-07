@@ -71,16 +71,23 @@ function itemPreview(info: Info, png: Buffer | undefined, target: RevealTarget, 
   return { kind: 'item', title: info.title, png, facts, target };
 }
 
-// uses are those of the parts of the cart's shared memory, and palette is the cart's current palette, in which the
-// picture of a sprite shows. A sprite call is previewed by its first sprite: one of a part used as map or for other
-// data gives the words of its use and no picture (m5 Call 9, m5 design 3.6).
-export function previewFor(cart: Cart, call: CallAt, uses: PartUses, strings: WebviewStrings, palette: readonly number[]): HoverPreview {
+// The note that a hover shows in place of an item, or undefined where the call names an item: the section of the call
+// that cannot be read, or for a sprite of a part used as map or for other data the words of its use, with no picture
+// (m5 Call 9, m5 design 3.6). uses are those of the parts of the cart's shared memory.
+export function previewNote(cart: Cart, call: CallAt, uses: PartUses): HoverPreview | undefined {
   const unreadable = firstUnreadable(cart, call.kind === 'spr' ? GRAPHICS_SECTIONS : SOUND_SECTIONS);
   if (unreadable) return { kind: 'unreadable', section: unreadable.section, line: unreadable.line };
-  const n = call.value;
-  const part = call.kind === 'spr' ? partOfSprite(n) : undefined;
+  const part = call.kind === 'spr' ? partOfSprite(call.value) : undefined;
   const use = part === undefined ? 'sprites' : uses[part];
-  if (use !== 'sprites') return { kind: 'spriteShared', sprite: n, use };
+  return use === 'sprites' ? undefined : { kind: 'spriteShared', sprite: call.value, use };
+}
+
+// The note of the call, else its item. palette is the cart's current palette, in which the picture of a sprite shows,
+// and a sprite call is previewed by its first sprite.
+export function previewFor(cart: Cart, call: CallAt, uses: PartUses, strings: WebviewStrings, palette: readonly number[]): HoverPreview {
+  const note = previewNote(cart, call, uses);
+  if (note) return note;
+  const n = call.value;
   const { memory } = cart;
   const input: DescribeInput = { memory, analysis: analyzeCart(cart, uses), uses, strings };
   switch (call.kind) {

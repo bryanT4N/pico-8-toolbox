@@ -58,18 +58,18 @@ function globMatches(pattern: string, file: string): boolean {
   return new RegExp(`^${source}$`).test(file);
 }
 
-// The provider gets the settings of the carts from the states given, or from empty ones, and reads the code with the
-// service given, or with one of its own that it disposes after the hover.
+// The provider gets the settings of the carts from the states given, or from empty ones, and reads the code with a
+// service of its own, which is disposed after the hover.
 async function hoverAt(document: ReturnType<typeof textDocument>, line: number, character: number,
-  options: { shared?: vscode.Memento; palette?: vscode.Memento; codePalettes?: CodePalettes; recent?: RecentCarts } = {}): Promise<Hover | undefined> {
-  const codePalettes = options.codePalettes ?? new CodePalettes();
+  options: { shared?: vscode.Memento; palette?: vscode.Memento; recent?: RecentCarts } = {}): Promise<Hover | undefined> {
+  const codePalettes = new CodePalettes();
   const provider = new CartHoverProvider(new PartUsesStore(options.shared ?? memento()), new PaletteStore(options.palette ?? memento()),
     codePalettes, options.recent ?? new RecentCarts());
   try {
     const hover = await provider.provideHover(document as unknown as vscode.TextDocument, { line, character } as vscode.Position);
     return hover as unknown as Hover | undefined;
   } finally {
-    if (!options.codePalettes) codePalettes.dispose();
+    codePalettes.dispose();
   }
 }
 
@@ -150,9 +150,9 @@ describe('hover in the code', () => {
   });
   it('previews a sprite in the cart\'s current palette', async function () {
     this.timeout(3000);
-    // The cart A, whose code holds spr(1) on line 3, counted from 0, and includes game.lua, and whose sprite 1 starts with
-    // a pixel of 11.
-    const text = cartText([['__lua__', ['spr(1)', '#include game.lua']], ['__gfx__', ['0'.repeat(8) + 'b'.repeat(8) + '0'.repeat(112)]]]);
+    // The cart A, whose code holds spr(1) on line 3, counted from 0, includes game.lua, and holds spr(130) and sfx(8) on
+    // lines 5 and 6, and whose sprite 1 starts with a pixel of 11.
+    const text = cartText([['__lua__', ['spr(1)', '#include game.lua', 'spr(130)', 'sfx(8)']], ['__gfx__', ['0'.repeat(8) + 'b'.repeat(8) + '0'.repeat(112)]]]);
     const cart = textDocument('/carts/a.p8', text);
     disk.set(A, Buffer.from(text));
     const lua = textDocument('/carts/game.lua', 'spr(1)\n');
@@ -182,12 +182,23 @@ describe('hover in the code', () => {
     uninstallLs();
     const withoutLs = first(await hoverAt(cart, 3, 4));
     answering(1000);
-    const start = Date.now();
-    const slow = first(await hoverAt(cart, 3, 4));
-    const waited = Date.now() - start;
+    // Under SPLIT sprite 130 lies in part 0, map, so its hover shows a note; neither the note nor the item of sfx(8) draws
+    // a palette, and each comes at once without a request. The milliseconds that each hover took, and what it shows.
+    const shared = memento({ ['pico-8-toolbox.sharedRegion:' + A]: [...SPLIT] });
+    const timed = async (hovering: Promise<Hover | undefined>) => {
+      const from = Date.now(), hover = await hovering;
+      return { ms: Date.now() - from, hover: hover! };
+    };
+    const askedBefore = asked;
+    const note = await timed(hoverAt(cart, 5, 4, { shared })), sfx = await timed(hoverAt(cart, 6, 4));
+    const askedForNone = asked - askedBefore;
+    const slow = await timed(hoverAt(cart, 3, 4));
     await Promise.all(answers);
-    assert.deepStrictEqual([tried, askedWhenTried, read, withoutLs, slow], [['#a8e72e', '#a8e72e'], 0, '#00b543', '#00e436', '#00e436']);
-    assert.ok(waited >= 290 && waited < 700, `the hover came ${waited} ms after it was asked for`);
+    assert.deepStrictEqual([tried, askedWhenTried, read, withoutLs, first(slow.hover)], [['#a8e72e', '#a8e72e'], 0, '#00b543', '#00e436', '#00e436']);
+    assert.deepStrictEqual([shown(note.hover), shown(sfx.hover)[0], askedForNone],
+      [['Sprite 130 is in the shared memory, which this cart uses as map.'], '**SFX 8**', 0]);
+    assert.ok(note.ms < 250 && sfx.ms < 250, `the note came ${note.ms} ms and the sfx ${sfx.ms} ms after they were asked for`);
+    assert.ok(slow.ms >= 290 && slow.ms < 700, `the picture came ${slow.ms} ms after it was asked for`);
   });
   it('passes the cart uri to the command as it is, whatever characters it holds', async () => {
     const link = shown((await hoverAt(textDocument('/carts/a (1) 100%25.p8', BASIC), 4, 4))!).at(-1)!;

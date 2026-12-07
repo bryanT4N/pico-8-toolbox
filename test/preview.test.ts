@@ -8,7 +8,7 @@ import { HIDDEN_COLOURS, STANDARD_PALETTE } from '../src/cart/palette';
 import { ALL_MAP, ALL_SPRITES } from '../src/cart/parts';
 import type { PartUses } from '../src/cart/parts';
 import { CallKind } from '../src/code/calls';
-import { previewFor, sfxPng, spritePng } from '../src/hover/preview';
+import { previewFor, previewNote, sfxPng, spritePng } from '../src/hover/preview';
 import { webviewStrings } from '../src/view/strings';
 import { SPLIT } from './artHelpers';
 import { basicCart, designCart, memoryOf, sfxLine, sfxRows } from './helpers';
@@ -99,6 +99,14 @@ describe('hover previews', () => {
       [{ kind: 'spriteShared', sprite: 130, use: 'map' }, { kind: 'spriteShared', sprite: 250, use: 'other' }]);
     const sprite200 = previewOf(cart, 'spr', 200, SPLIT);
     assert.deepStrictEqual(sprite200.kind === 'item' ? [sprite200.title, sprite200.png] : sprite200, ['Sprite 200', spritePng(cart.memory, 200, STANDARD_PALETTE)]);
+  });
+  // The hover asks for no palette where the call gets a note, so the note is the one previewFor gives.
+  it('gives the note of a call that names no item, and none for one that does', () => {
+    const cart = basicCart(), deaf = { ...cart, unreadable: [{ section: 'gfx' as const, line: 20, reason: 'length' as const }] };
+    const note = (of: Cart, kind: CallKind, value: number) => previewNote(of, { kind, value, start: 0, end: 1 }, SPLIT);
+    assert.deepStrictEqual([note(cart, 'spr', 130), note(cart, 'spr', 250), note(deaf, 'spr', 200)],
+      [previewOf(cart, 'spr', 130, SPLIT), previewOf(cart, 'spr', 250, SPLIT), { kind: 'unreadable', section: 'gfx', line: 20 }]);
+    assert.deepStrictEqual([note(cart, 'spr', 200), note(cart, 'sfx', 8), note(deaf, 'music', 0)], [undefined, undefined, undefined]);
   });
   it('previews the song from every pattern that starts it, and a pattern inside a song that does not start it as the pattern', () => {
     // Pattern 20 has a loop start and pattern 24 a loop end; 21 and 22 keep the default 41 42 43 44, so that

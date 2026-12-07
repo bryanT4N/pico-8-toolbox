@@ -12,7 +12,7 @@ import type { PaletteStore } from '../view/paletteStore';
 import type { PartUsesStore } from '../view/partUses';
 import { RecentCarts } from '../view/recent';
 import { webviewStrings } from '../view/strings';
-import { HoverPreview, previewFor } from './preview';
+import { HoverPreview, previewFor, previewNote } from './preview';
 
 // The languages are those of PICO-8-LS; the file patterns give the hover without it. VS Code matches a pattern
 // against the path in its case, so each letter of an extension takes both cases.
@@ -83,13 +83,15 @@ export class CartHoverProvider implements vscode.HoverProvider {
     if (!cart) return undefined;
     const read = readP8(cart.text);
     if (read.kind !== 'cart') return undefined;
-    const preview = previewFor(read.cart, call, this.shared.get(cart.uri), webviewStrings(), await this.paletteOf(cart.uri, call));
+    const uses = this.shared.get(cart.uri);
+    const preview = previewNote(read.cart, call, uses) ?? previewFor(read.cart, call, uses, webviewStrings(), await this.paletteOf(cart.uri, call));
     return new vscode.Hover(hoverMarkdown(preview, cart), new vscode.Range(position.line, call.start, position.line, call.end));
   }
 
-  // The cart's current palette: the one tried, else what its code sets (m5 palette Call 1). Only the picture of a sprite
-  // shows it, so only a spr call asks PICO-8-LS, and waits 300 ms at most for the answer; another call takes the latest
-  // reading as it is (m5 palette Call 6).
+  // The cart's current palette: the one tried, else what its code sets (m5 palette Call 1). The picture of a sprite is
+  // the one part of a hover that shows a palette (m5 palette Call 20), so only a hover that shows that picture asks
+  // PICO-8-LS, and waits 300 ms at most for the answer (m5 palette Call 6): a note asks for no palette, and the item of
+  // another call, which draws none, gets the reading that the host has, without a request.
   private async paletteOf(cart: vscode.Uri, call: CallAt): Promise<readonly number[]> {
     const tried = this.palette.get(cart);
     if (tried !== undefined) return tried;
