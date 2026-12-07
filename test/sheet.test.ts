@@ -75,7 +75,7 @@ describe('sprites, map cells and free sprites', () => {
     setCell(named, 32, 48, 1);
     assert.equal(unused(worldOf(named, ALL_MAP, new Set()), 200), false);
 
-    // Under SPLIT row 40 is map, and cell 0, 50 is the first pixels of sprite 192, which is a place for sprites.
+    // Under SPLIT row 40 is map, and cell 0, 50 is a byte of sprite 192, which is a place for sprites.
     const split = blankMemory();
     setCell(split, 0, 40, 5);
     setCell(split, 0, 50, 6);

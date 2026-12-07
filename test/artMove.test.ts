@@ -140,7 +140,8 @@ describe('moving a block of sprites under the uses of the parts', () => {
   it('a move and the move back give the first memory, for 300 random moves', function () {
     this.timeout(60000);
     const random = randomOf(SEED);
-    let stoppedMoves = 0, doneUnderMixedUses = 0;
+    // doneThroughShared: the moves done through a part of the shared memory, which is then sprites, under uses that differ.
+    let stoppedMoves = 0, doneThroughShared = 0;
     for (let n = 0; n < 300;) {
       const memory = randomMemory(random);
       const { rect, to } = randomMove(random);
@@ -172,10 +173,11 @@ describe('moving a block of sprites under the uses of the parts', () => {
         assert.equal(diff, undefined, `${where}, moved back: ${diff}`);
       }
       if (others.length > 0) stoppedMoves++;
-      else if (new Set(uses).size > 1) doneUnderMixedUses++;
+      else if (touched.length > 0 && new Set(uses).size > 1) doneThroughShared++;
       n++;
     }
-    assert.ok(stoppedMoves > 0 && doneUnderMixedUses > 0, `${doneUnderMixedUses} moves were done under uses that differ and ${stoppedMoves} stopped`);
+    assert.ok(stoppedMoves > 0 && doneThroughShared > 0,
+      `${doneThroughShared} moves through the shared memory were done under uses that differ and ${stoppedMoves} stopped`);
   });
 
   it('the cells of the rows that are map follow, and no other byte of the shared memory', () => {

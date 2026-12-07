@@ -32,8 +32,8 @@ interface Shown { tab: EditTab; words: Words; select: ArtTarget; undo: boolean }
 const blockAt = (sprite: number, w: number, h: number): ArtTarget => ({ tab: 'sprites', rect: { ...spriteCell(sprite), w, h } });
 
 // Sprites named in a result, each run a link that selects it (design 2.6), except a run in a part that is not sprites,
-// which is plain text; or no part for none. partUses: the uses of the parts of the cart's shared memory, apart from the
-// count uses of ArtWords.
+// which is plain text; or no part for none. partUses: the uses of the parts of the cart's shared memory, named so since
+// uses of ArtWords counts calls.
 function spriteList(one: string, many: string, sprites: readonly number[], partUses: PartUses): InfoPart[] {
   return sprites.length === 0 ? [] : [{ kind: 'list', template: sprites.length === 1 ? one : many, items: spriteItems(sprites, partUses) }];
 }
