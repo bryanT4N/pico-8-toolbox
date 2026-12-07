@@ -41,6 +41,16 @@ describe('runtime strings', () => {
   it('separates list items with the Chinese enumeration comma', () => {
     assert.equal(bundleZh[', '], '、');
   });
+  // The rows of the String table of the import from an image, English and Chinese, that its tasks have built.
+  it('gives the Chinese of the import\'s strings as the String table has it', () => {
+    const rows: [string, string][] = [
+      ['The image cannot be read', '无法读取该图片'],
+      ['The image is larger than 4096 × 4096 pixels', '图片超过 4096 × 4096 像素'],
+      ['The image file is larger than 16 MB', '图片文件超过 16 MB'],
+      ['Images', '图片'],
+    ];
+    assert.deepStrictEqual(rows.map(([english]) => bundleZh[english]), rows.map(([, chinese]) => chinese));
+  });
   // A key in quotes does not count, since the same words name message types, icons, classes and tabs in these files.
   it('uses every webview string by name in the webview or in describe.ts', () => {
     const texts = [...sourceFiles(path.join('src', 'webview')), repoFile('src', 'view', 'describe.ts')].map(file => fs.readFileSync(file, 'utf8'));

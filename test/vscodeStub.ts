@@ -233,6 +233,9 @@ export const host = {
   clipboardText: '',
   // The files that workspace.findFiles gives.
   files: [] as StubUri[],
+  // The uris that workspace.fs.readFile was asked for, and what happens while it reads one, before it gives the bytes.
+  fileReads: [] as StubUri[],
+  reading: (uri: StubUri): void => undefined,
   // What workspace.applyEdit answers, and every edit it was given.
   applyResult: true,
   workspaceEdits: [] as WorkspaceEdit[],
@@ -276,6 +279,8 @@ export function resetHost(): void {
   host.clipboard = [];
   host.clipboardText = '';
   host.files = [];
+  host.fileReads = [];
+  host.reading = () => undefined;
   host.applyResult = true;
   host.workspaceEdits = [];
   host.changed.dispose();
@@ -445,6 +450,8 @@ const vscode = {
     }),
     fs: {
       readFile: async (uri: StubUri) => {
+        host.fileReads.push(uri);
+        await host.reading(uri);
         const bytes = disk.get(uri.toString());
         if (!bytes) throw new Error('no file ' + uri.toString());
         return bytes;
@@ -454,6 +461,12 @@ const vscode = {
         return [...disk.keys()]
           .filter(key => key.startsWith(prefix) && !key.slice(prefix.length).includes('/'))
           .map(key => [key.slice(prefix.length), FILE]);
+      },
+      // The size of the bytes that the disk holds for the uri; a uri it holds none for cannot be read, as by readFile.
+      stat: async (uri: StubUri) => {
+        const bytes = disk.get(uri.toString());
+        if (!bytes) throw new Error('no file ' + uri.toString());
+        return { type: FILE, ctime: 0, mtime: 0, size: bytes.length };
       },
     },
   },

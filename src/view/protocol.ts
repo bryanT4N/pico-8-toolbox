@@ -364,6 +364,9 @@ export type HostMessage =
   | { type: 'result'; result: OperationResult }
   | { type: 'clipboard'; holds: Clip | null }
   | { type: 'undoable'; id: number | null }
+  // The image last chosen in the view, which the host keeps while the view lives and posts again after the show that
+  // answers a ready: id is that of its choice, name the file's name and data the file's bytes in base64 (m5 image Call 3).
+  | { type: 'image'; id: number; name: string; data: string }
   | { type: 'playback'; playback: Playback };
 
 // setParts comes from the options of the shared memory and sets the use of the parts it names (m5 Call 10). run,
@@ -400,6 +403,10 @@ export type ViewMessage =
   | { type: 'run' }
   | { type: 'goToLine'; line: number }
   | { type: 'openAsText' }
+  // chooseImage opens the dialog of Choose Image…, and imageFailed names an image that the view could not decode, which
+  // the host forgets (m5 image Calls 2 and 3).
+  | { type: 'chooseImage' }
+  | { type: 'imageFailed'; id: number }
   | { type: 'copySound'; target: SoundTarget }
   | { type: 'paste'; tab: EditTab; at?: SoundTarget | ArtTarget; replace: boolean; version: number }
   | { type: 'copyToCart'; target: SoundTarget | ArtTarget }

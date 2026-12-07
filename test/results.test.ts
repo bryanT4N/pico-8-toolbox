@@ -15,8 +15,8 @@ import { codeSlots } from '../src/sound/slots';
 import { format, partText } from '../src/view/describe';
 import type { InfoPart } from '../src/view/describe';
 import type { OperationResult, SoundTarget } from '../src/view/protocol';
-import { wordEditRefusal, wordPaletteResult, wordResult } from '../src/view/results';
-import type { CodeNote, Outcome, PaletteOutcome, ResultStrings } from '../src/view/results';
+import { wordEditRefusal, wordImageRefusal, wordPaletteResult, wordResult } from '../src/view/results';
+import type { CodeNote, ImageRefusal, Outcome, PaletteOutcome, ResultStrings } from '../src/view/results';
 import { resultStrings } from '../src/view/strings';
 import { codeOf, memoryOf, musicRows, repoFile, sfxLine, sfxRows, span } from './helpers';
 
@@ -502,6 +502,19 @@ describe('the words of results', () => {
     const copied = palette({ kind: 'copied', call });
     assert.deepStrictEqual([lines(copied.en, en), lines(copied.zh, zh)], [['Copied the call', call, ''], ['已复制调用', call, '']]);
     assert.deepStrictEqual([copied.en.tab, copied.en.outcome, copied.en.undo, copied.en.call, 'select' in copied.en], ['sprites', 'done', false, undefined, false]);
+  });
+
+  it('words the refusals of an image', () => {
+    const rows: [ImageRefusal, string, string][] = [
+      ['unreadable', 'The image cannot be read', '无法读取该图片'],
+      ['tooLarge', 'The image is larger than 4096 × 4096 pixels', '图片超过 4096 × 4096 像素'],
+      ['tooManyBytes', 'The image file is larger than 16 MB', '图片文件超过 16 MB'],
+    ];
+    for (const [why, english, chinese] of rows) {
+      const r = wordImageRefusal(7, why, en);
+      assert.deepStrictEqual([lines(r, en), lines(wordImageRefusal(7, why, zh), zh)], [[english, '', ''], [chinese, '', '']], why);
+      assert.deepStrictEqual([r.id, r.tab, r.outcome, r.undo, r.call, r.select], [7, 'sprites', 'refused', false, undefined, undefined]);
+    }
   });
 
   it('words every other refusal', () => {

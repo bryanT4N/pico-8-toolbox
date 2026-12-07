@@ -4,6 +4,7 @@ import { openCart } from '../commands/openCartView';
 import type { SoundClip } from '../sound/paste';
 import { ArtTools } from './artTools';
 import type { CartSource, CartViewDeps } from './cartView';
+import { ImageTools } from './imageTools';
 import { Operations, writable } from './operations';
 import { PaletteTools } from './paletteTools';
 import { artTarget, fields, isIndex, isVersion, soundTarget } from './protocol';
@@ -24,6 +25,7 @@ export class CartTools implements vscode.Disposable {
   private readonly sound: SoundTools;
   private readonly art: ArtTools;
   private readonly palette: PaletteTools;
+  private readonly image: ImageTools;
 
   constructor(private readonly source: CartSource, private readonly deps: CartViewDeps, private readonly post: (message: HostMessage) => void) {
     this.key = source.uri.toString();
@@ -31,6 +33,7 @@ export class CartTools implements vscode.Disposable {
     this.sound = new SoundTools(source, deps, this.operations);
     this.art = new ArtTools(source, deps, this.operations);
     this.palette = new PaletteTools(source, deps, this.operations);
+    this.image = new ImageTools(source, deps, this.operations, post);
   }
 
   // false: the message is not one of the tools. A paste takes the family of what the clipboard holds, whichever tab it
@@ -75,7 +78,8 @@ export class CartTools implements vscode.Disposable {
         await this.operations.installLs().then(undefined, error => this.operations.report(error));
         return true;
       default:
-        return await this.palette.handle(message) || await this.art.handle(message) || this.sound.handle(message);
+        return await this.palette.handle(message) || await this.image.handle(message) || await this.art.handle(message)
+          || this.sound.handle(message);
     }
   }
 
@@ -86,6 +90,11 @@ export class CartTools implements vscode.Disposable {
 
   undoable(): number | null {
     return this.operations.undoable();
+  }
+
+  // The image kept for the view, posted after the show that answers a ready (m5 image Call 3).
+  imageAgain(): void {
+    this.image.again();
   }
 
   dispose(): void {

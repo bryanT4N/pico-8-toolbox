@@ -314,6 +314,10 @@ export function resultStrings() {
     keptSfx: vscode.l10n.t('kept SFX {0} (code not checked)'),
     // Undo of the last operation, from its result.
     undone: vscode.l10n.t('Undid the change'),
+    // Why the host refuses an image that a view chose, or forgets one that the view could not decode (m5 image Call 2).
+    imageUnreadable: vscode.l10n.t('The image cannot be read'),
+    imageTooLarge: vscode.l10n.t('The image is larger than 4096 × 4096 pixels'),
+    imageTooManyBytes: vscode.l10n.t('The image file is larger than 16 MB'),
     // The operations of the Sprites and Map tabs: a copy.
     copiedSprite: vscode.l10n.t('Copied sprite {0}'),
     copiedSprites: vscode.l10n.t('Copied {0} sprites'),

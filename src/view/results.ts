@@ -331,6 +331,15 @@ export function wordEditRefusal(id: number, tab: EditTab, action: Action, refusa
   }
 }
 
+// Why the host refuses an image that a view chose, or forgets one that the view could not decode (m5 image Call 2).
+export type ImageRefusal = 'unreadable' | 'tooLarge' | 'tooManyBytes';
+
+// A refused image is a result of the Sprites tab with its sentence as line 1 and nothing else (m5 image Call 2).
+export function wordImageRefusal(id: number, why: ImageRefusal, strings: ResultStrings): OperationResult {
+  const summary = { unreadable: strings.imageUnreadable, tooLarge: strings.imageTooLarge, tooManyBytes: strings.imageTooManyBytes }[why];
+  return { id, tab: 'sprites', outcome: 'refused', summary, changed: [], notes: [], undo: false };
+}
+
 // Line 1 says why, line 2 gives the numbers involved, and line 3 holds the button that makes room (design 2.7, 7.6). A
 // refusal of the edit has the words it has on every tab.
 function refusedResult(id: number, tab: EditTab, action: Action, refusal: Refusal, strings: ResultStrings): OperationResult {

@@ -185,6 +185,8 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
     const playback = audition.playback();
     if (playback.state !== 'stopped') post({ type: 'playback', playback });
     postClipboard();
+    // A webview built again has lost the image chosen in the view, which the host keeps (m5 image Call 3).
+    tools.imageAgain();
     // The paste of Copy to Another Cart, whose result this view shows (design 2.8).
     if (clip) void tools.pasteClip(clip);
   };
