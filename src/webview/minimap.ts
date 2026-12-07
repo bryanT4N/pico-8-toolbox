@@ -31,11 +31,16 @@ export class Minimap {
       const box = this.canvas.getBoundingClientRect();
       centre(clamp((event.clientX - box.left) / box.width, 0, 1), clamp((event.clientY - box.top) / box.height, 0, 1));
     };
-    const release = () => { this.dragging = false; };
+    // The minimap is held while it is pressed, which shows the closed hand (m5 Call 20).
+    const hold = (held: boolean) => {
+      this.dragging = held;
+      this.element.classList.toggle('held', held);
+    };
+    const release = () => hold(false);
     picture.addEventListener('pointerdown', event => {
       if (event.button !== 0) return;
       picture.setPointerCapture(event.pointerId);
-      this.dragging = true;
+      hold(true);
       jump(event);
     });
     picture.addEventListener('pointermove', event => {

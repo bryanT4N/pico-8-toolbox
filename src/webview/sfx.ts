@@ -155,6 +155,8 @@ export class SfxTab {
     const selected = new Set(selectedSfx(state));
     this.slots.tiles.forEach((tile, n) => {
       tile.setAttribute('aria-selected', String(selected.has(n)));
+      // A selected tile of a cart that can be written is one that a drag would move (m5 Call 20).
+      tile.toggleAttribute('data-grab', input.writable && selected.has(n));
       tile.classList.toggle('dim', state.filter !== 'all' && state.filter !== sound.sfx[n].state);
     });
     this.showPlaying(input.playback);

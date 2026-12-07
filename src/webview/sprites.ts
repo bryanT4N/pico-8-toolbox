@@ -96,12 +96,14 @@ export class SpriteTab {
   private dragging = false;
   private move: Move | undefined;
   // Escape ends a move from the press on and does nothing else then, so it neither closes the result nor clears the
-  // selection, and goes no further, as the view's other keys (move Call 11; main.ts).
+  // selection, and goes no further, as the view's other keys (move Call 11; main.ts). The hover and the cursor then
+  // follow the pointer again, as after a release.
   private readonly onEscape = (event: KeyboardEvent) => {
     if (event.key !== 'Escape' || !this.move) return;
     event.preventDefault();
     event.stopPropagation();
     this.endMove(false);
+    this.showHover();
   };
   // The last place of the pointer over the sheet, in the coordinates of the window.
   private pointer: { x: number; y: number } | undefined;
@@ -325,11 +327,18 @@ export class SpriteTab {
     return { sprite: cell.y * 16 + cell.x, left, top, size, pane };
   }
 
-  // A dimmed sprite under the pointer shows no outline and no tag; the cursor alone marks it (m5 Call 13).
+  // A dimmed sprite under the pointer shows no outline and no tag; the cursor alone marks it (m5 Call 13). The canvas is
+  // locked over a dimmed sprite, and grab over the selection of a cart that can be written, where a press moves the
+  // block. The marks follow the pointer while nothing is held, and stay as they were at the press through a drag or a
+  // move (m5 Call 20).
   private showHover(): void {
     const hovered = this.hovered(), input = this.input;
     const shown = hovered && input && spriteSelectable(hovered.sprite, input.parts) ? hovered : undefined;
-    if (hovered) this.canvas.classList.toggle('locked', !shown);
+    if (hovered && input && !this.move) {
+      const selection = input.state.selection, cell = { x: hovered.sprite & 15, y: hovered.sprite >> 4 };
+      this.canvas.classList.toggle('locked', !shown);
+      this.canvas.classList.toggle('grab', !!shown && input.writable && !!selection && rectHolds(selection, cell));
+    }
     this.hoverCell.hidden = !shown;
     this.tag.hidden = !shown;
     if (!shown) return;

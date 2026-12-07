@@ -986,9 +986,15 @@ canvas {
   user-select: none;
 }
 
+/* The cursor says what a press would do: a drag selects, a press on the selection of a .p8 moves the block, and a press
+   on a dimmed row does nothing. sprites.ts marks the canvas with grab and locked (m5 design 2.2, Call 20). */
 .sheet canvas {
-  cursor: pointer;
+  cursor: crosshair;
   touch-action: none;
+}
+
+.sheet canvas.grab {
+  cursor: grab;
 }
 
 .sheet canvas.locked {
@@ -1176,10 +1182,16 @@ canvas {
   padding: 4px;
 }
 
+/* A press or a drag on the minimap moves the view, with the hands of a pan; minimap.ts marks it held while it is pressed
+   (m5 design 2.2, Call 20). */
 .mmimg {
   position: relative;
-  cursor: pointer;
+  cursor: grab;
   touch-action: none;
+}
+
+.minimap.held .mmimg {
+  cursor: grabbing;
 }
 
 .mmframe {
@@ -1237,7 +1249,9 @@ canvas {
    of the tile itself would take its room in whole device pixels, less than 1 CSS px above a pixel ratio of 1 and more
    below it. The box lies under what the tile holds, in the tile's own stacking context, so that no background of the
    pane covers it, and the tile clips 4 px outside it, so that the clip cuts neither the frame's rounded edge nor the
-   ring of a selected tile, which reaches 4 px past the frame. */
+   ring of a selected tile, which reaches 4 px past the frame.
+   A tile shows the arrow, as a press selects it, and the open hand where it is selected and a drag would move it, which
+   sfx.ts and music.ts mark with data-grab (m5 design 2.2, Call 20). */
 .tile {
   container: tile / size;
   position: relative;
@@ -1248,6 +1262,11 @@ canvas {
   overflow: clip;
   overflow-clip-margin: 4px;
   border-radius: 5px;
+  cursor: default;
+}
+
+.tile[data-grab] {
+  cursor: grab;
 }
 
 .tile::before {
@@ -1332,12 +1351,15 @@ canvas {
   box-shadow: 0 0 0 1px #000000, 0 0 0 3px var(--error), 0 0 0 4px #000000;
 }
 
+/* A drag that moves sprites, sfx or a song shows the closed hand, or no entry where it cannot land, wherever the pointer
+   goes. The marks of the sheet and of the tiles stay through the drag, and their rules are more specific than these,
+   which are therefore important (m5 Call 20). */
 body[data-drag], body[data-drag] * {
-  cursor: grabbing;
+  cursor: grabbing !important;
 }
 
 body[data-drag="no"], body[data-drag="no"] * {
-  cursor: not-allowed;
+  cursor: not-allowed !important;
 }
 
 /* The padding is the same at every size, 4 px above and below and 5 px at the sides, 1 px of each under the frame, so

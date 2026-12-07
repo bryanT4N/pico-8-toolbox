@@ -207,13 +207,17 @@ export class MusicTab {
   }
 
   private showSelection(sound: SoundAnalysis): void {
-    const selection = this.input?.state.selection, selected = new Set(selectedSongs(selection));
+    const selection = this.input?.state.selection, selected = new Set(selectedSongs(selection)), writable = this.input?.writable ?? false;
     this.chips.forEach((chip, k) => chip.setAttribute('aria-pressed', String(selected.has(k))));
     this.moreChip.setAttribute('aria-pressed', String([...selected].some(k => k >= this.shown)));
     this.moreItems.forEach((item, i) => item.setAttribute('aria-checked', String(selected.has(this.shown + i))));
     this.slots.tiles.forEach((tile, p) => {
-      const outlined = selection?.kind === 'pattern' ? selection.pattern === p : selected.has(songIndexOf(sound.songs, p));
+      const song = songIndexOf(sound.songs, p);
+      const outlined = selection?.kind === 'pattern' ? selection.pattern === p : selected.has(song);
       tile.setAttribute('aria-selected', String(outlined));
+      // A selected pattern of a song, in a cart that can be written, is one that a drag would move, with its song; a
+      // drag on a pattern of no song moves nothing (m5 Call 20).
+      tile.toggleAttribute('data-grab', writable && outlined && song >= 0);
     });
   }
 
