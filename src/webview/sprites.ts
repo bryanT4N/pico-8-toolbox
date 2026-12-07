@@ -107,6 +107,14 @@ export class SpriteTab {
   };
   // The last place of the pointer over the sheet, in the coordinates of the window.
   private pointer: { x: number; y: number } | undefined;
+  // Whether Shift is held, with which a press selects from the anchor and moves nothing (m5 design 2.2). The pointer's
+  // events on the canvas and the keys on the document tell it, and a window that loses the focus takes it as let go, as
+  // the map takes Space, so that a Shift released elsewhere does not stay held.
+  private shiftHeld = false;
+  private readonly onShift = (event: KeyboardEvent) => {
+    if (event.key === 'Shift') this.holdShift(event.type === 'keydown');
+  };
+  private readonly onBlur = () => this.holdShift(false);
 
   constructor(strings: WebviewStrings, content: HTMLElement, events: SpriteTabEvents) {
     this.content = content;
@@ -137,7 +145,10 @@ export class SpriteTab {
     this.tag.setAttribute('aria-hidden', 'true');
     this.element.append(this.scroller.element, this.hoverCell, this.tag);
 
-    this.canvas.addEventListener('pointerdown', event => this.press(event));
+    this.canvas.addEventListener('pointerdown', event => {
+      this.shiftHeld = event.shiftKey;
+      this.press(event);
+    });
     // A release drops a block that a move holds; a cancel, or the loss of the pointer, drops nothing.
     const release = (drop: boolean) => {
       this.dragging = false;
@@ -147,6 +158,7 @@ export class SpriteTab {
     this.canvas.addEventListener('pointermove', event => {
       const pointer = { x: event.clientX, y: event.clientY };
       this.pointer = pointer;
+      this.shiftHeld = event.shiftKey;
       // A release that the canvas did not see, outside the webview, shows as a move with no button down.
       if ((this.dragging || this.move) && event.buttons === 0) release(false);
       else if (this.move) this.moveTo(this.move, pointer);
@@ -169,6 +181,9 @@ export class SpriteTab {
     });
     content.addEventListener('keydown', this.onKey);
     document.addEventListener('keydown', this.onEscape, true);
+    document.addEventListener('keydown', this.onShift, true);
+    document.addEventListener('keyup', this.onShift, true);
+    window.addEventListener('blur', this.onBlur);
     this.resize.observe(content);
   }
 
@@ -186,10 +201,16 @@ export class SpriteTab {
     if (selection) this.bringIntoView(selection);
   }
 
+  // A drag or a move held when the tab goes ends first, as SlotGrid.dispose ends its drag: the canvas, taken out of the
+  // page, hears no loss of its pointer, and the page would keep the cursors of a move.
   dispose(): void {
+    this.cancelDrag();
     this.resize.disconnect();
     this.content.removeEventListener('keydown', this.onKey);
     document.removeEventListener('keydown', this.onEscape, true);
+    document.removeEventListener('keydown', this.onShift, true);
+    document.removeEventListener('keyup', this.onShift, true);
+    window.removeEventListener('blur', this.onBlur);
     this.scroller.dispose();
   }
 
@@ -328,16 +349,16 @@ export class SpriteTab {
   }
 
   // A dimmed sprite under the pointer shows no outline and no tag; the cursor alone marks it (m5 Call 13). The canvas is
-  // locked over a dimmed sprite, and grab over the selection of a cart that can be written, where a press moves the
-  // block. The marks follow the pointer while nothing is held, and stay as they were at the press through a drag or a
-  // move (m5 Call 20).
+  // locked over a dimmed sprite, and grab over the selection of a cart that can be written, without Shift, where a press
+  // moves the block. The marks follow the pointer and Shift while nothing is held, and stay as they were at the press
+  // through a drag or a move (m5 Call 20).
   private showHover(): void {
     const hovered = this.hovered(), input = this.input;
     const shown = hovered && input && spriteSelectable(hovered.sprite, input.parts) ? hovered : undefined;
     if (hovered && input && !this.move) {
       const selection = input.state.selection, cell = { x: hovered.sprite & 15, y: hovered.sprite >> 4 };
       this.canvas.classList.toggle('locked', !shown);
-      this.canvas.classList.toggle('grab', !!shown && input.writable && !!selection && rectHolds(selection, cell));
+      this.canvas.classList.toggle('grab', !!shown && input.writable && !this.shiftHeld && !!selection && rectHolds(selection, cell));
     }
     this.hoverCell.hidden = !shown;
     this.tag.hidden = !shown;
@@ -356,6 +377,13 @@ export class SpriteTab {
     this.tag.style.top = px(top);
     const cut = pane.top - this.tag.getBoundingClientRect().top;
     if (cut > 0) this.tag.style.top = px(top + cut);
+  }
+
+  // A hidden tab has no pointer over it to follow.
+  private holdShift(held: boolean): void {
+    if (this.shiftHeld === held) return;
+    this.shiftHeld = held;
+    if (!this.element.hidden) this.showHover();
   }
 
   // A press selects the sprite under it, and a drag from there selects a block. Shift+click selects the block from where

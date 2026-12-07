@@ -986,8 +986,9 @@ canvas {
   user-select: none;
 }
 
-/* The cursor says what a press would do: a drag selects, a press on the selection of a .p8 moves the block, and a press
-   on a dimmed row does nothing. sprites.ts marks the canvas with grab and locked (m5 design 2.2, Call 20). */
+/* The cursor says what a press would do: a drag selects, a press on the selection of a .p8 without Shift moves the
+   block, and a press on a dimmed row does nothing. sprites.ts marks the canvas with grab and locked (m5 design 2.2, Call
+   20). */
 .sheet canvas {
   cursor: crosshair;
   touch-action: none;
