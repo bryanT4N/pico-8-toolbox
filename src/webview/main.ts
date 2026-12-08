@@ -23,7 +23,7 @@ import {
 } from '../view/viewState';
 import { decodeImage } from './decode';
 import { MAC, primaryKey } from './dom';
-import { fromBase64 } from './draw';
+import { fromBase64, toBase64 } from './draw';
 import type { Picture } from './imagePanel';
 import { LabelTab } from './label';
 import { MapTab } from './map';
@@ -302,6 +302,21 @@ function posting(message: ViewMessage): () => void {
   return () => operate(message);
 }
 
+// The block of a selection in the image, as a copy and a drop name it: the image's id, the selection's place and size,
+// and its pixels of the source picture, 8 a square, in base64, as the source picture has them (m5 image Calls 12 and 14).
+function imageBlock({ id, source }: Picture, { x, y, w, h }: ImageSelection): { id: number; x: number; y: number; w: number; h: number; pixels: string } {
+  return { id, x, y, w, h, pixels: toBase64(blockOf(source, x, y, 8 * w, 8 * h).data) };
+}
+
+// The run of Copy where operand gives the image for it, which nothing else decides: it posts the selection as it was
+// when the run was made, with the pixels read when it runs; undefined where the info bar shows something else, or the
+// image with nothing selected in it (m5 image Calls 10 and 12).
+function imageCopy(): (() => void) | undefined {
+  const shown = picture, selection = state.image.selection;
+  if (operand(state, there(), 'copy') !== 'image' || !shown || !selection) return undefined;
+  return () => operate({ type: 'copyImage', ...imageBlock(shown, selection) });
+}
+
 // The key of an item of a tab's menu acts where its item would. That of Paste and Replace acts also where its item is
 // grey for want of a selection that the copy could replace, whenever the clipboard holds a copy: the host then says on
 // which tab to select first (design 2.8, last item). A .p8.png has no such item.
@@ -404,19 +419,23 @@ function selectAll(): void {
 // selection to replace; its key acts there all the same, so that the host says where to select first (keyActs). A
 // .p8.png, which cannot be written, has Copy, Copy to Another Cart…, Select All and the shared memory: its sprites do
 // not move, so it has no switch either.
-// On Sprites, Copy, Copy to Another Cart… and Clear act on the selected sprites only where operand gives them, so that
-// they are grey, and their keys post nothing, while the info bar shows a cell of the palette or the image, Copy too
-// where operand gives the image; Paste and Paste and Replace take their place from the selected sprites whatever the bar
-// shows (m5 palette Call 12, m5 image Call 10).
+// On Sprites, Copy, Copy to Another Cart… and Clear act on what the info bar shows, as operand gives it: on the selected
+// sprites, and on nothing while the bar shows a cell of the palette, so that they are grey and their keys post nothing;
+// while it shows the image, Copy copies the image's selection, grey where it has none, and the other two are grey.
+// Paste and Paste and Replace take their place from the selected sprites whatever the bar shows (m5 palette Call 12, m5
+// image Call 10).
 // The switch shows what the host sent and posts its change without operate, so that it closes no result; the host keeps
 // it for the cart and shows every view of the cart again (m4 move Call 6).
 function artActions(tab: 'sprites' | 'map', strings: WebviewStrings, png: boolean): TabAction[][] {
   const target = artTarget(), version = shown?.version ?? 0, mapFollows = shown?.data.mapFollows ?? true;
   const shownTarget = (operation: ShownOperation) => (tab === 'map' || operand(state, there(), operation) === 'sprites' ? target : undefined);
-  const copied = shownTarget('copy'), toCart = shownTarget('copyToCart'), cleared = shownTarget('clear');
+  const copied = shownTarget('copy'), image = tab === 'sprites' ? imageCopy() : undefined, toCart = shownTarget('copyToCart'), cleared = shownTarget('clear');
   const groups: TabAction[][] = [
     [
-      menuItem(strings.copy, copied !== undefined, () => { if (copied) operate({ type: 'copyArt', target: copied }); }, 'copy'),
+      menuItem(strings.copy, copied !== undefined || image !== undefined, () => {
+        if (copied) operate({ type: 'copyArt', target: copied });
+        else image?.();
+      }, 'copy'),
       menuItem(clipboard ? format(strings.pasteWhat, clipWords(clipboard, strings), clipboard.file) : strings.paste, clipboard !== null,
         posting({ type: 'paste', tab, at: target, replace: false, version }), 'paste', true),
       menuItem(strings.pasteReplace, clipboard !== null && target !== undefined, posting({ type: 'paste', tab, at: target, replace: true, version }), 'replace', true),
@@ -511,6 +530,21 @@ function openArtMenu(at: { x: number; y: number }, part?: number): void {
   openMenu(at, undefined, part);
 }
 
+// A right-click on the picture is a turn to the image, as one on the sheet is a turn to the sprites: the image is the
+// latest selection of the tab before its menu opens, also where the right-click selected nothing, so that the menu is
+// its own. That menu has the one item Copy, which copies the image's selection as its key does, and opens through the
+// menu of the view, not through openMenu, whose items are those of the tab and which works out the parts of the shared
+// memory. It gives the focus back to what had it, the viewport of the picture, so that the arrows act on the picture
+// again (m5 image Call 10).
+function openImageMenu(at: { x: number; y: number }): void {
+  if (!ui || !shown) return;
+  const strings = shown.strings;
+  change(() => { state.sprites.latest = 'image'; });
+  const copy = imageCopy(), focused = document.activeElement;
+  const back = focused instanceof HTMLElement && focused !== document.body ? focused : ui.shell.content;
+  ui.menu.show([[menuItem(strings.copy, copy !== undefined, () => copy?.(), 'copy')]], at, back);
+}
+
 // A menu of the view that is open takes the keys: the menu of a tab, the options of the shared memory, or that of +N.
 const menuOpen = () => document.querySelector('.menu:not([hidden])') !== null;
 
@@ -584,7 +618,9 @@ function buildUi(strings: WebviewStrings): Ui {
     // source picture, whose pixels the selection and the grid's origin no longer name, so it clears the one and puts the
     // other back at 0, 0; the zoom stays (m5 image Call 4). A selection in the picture keeps the grid's origin that it
     // brings, makes the image the latest of the tab's three and closes a result, and leaves the selection of sprites that
-    // a result is still waiting to apply, as a click on a cell does (m5 image Calls 9 and 10).
+    // a result is still waiting to apply, as a click on a cell does (m5 image Calls 9 and 10). A right-click on the
+    // picture opens its menu. A drop on the sheet asks the host to paste the block of the selection from the sprite
+    // named, in the cart at the version that its drag started on; the host pastes it there or stops (m5 image Call 14).
     image: {
       toggle: () => vscode.postMessage({ type: 'setPanel', panel: 'image', expanded: !bodies.includes('image') }),
       choose: () => vscode.postMessage({ type: 'chooseImage' }),
@@ -608,6 +644,11 @@ function buildUi(strings: WebviewStrings): Ui {
         state.image.origin = origin;
         state.sprites.latest = 'image';
       }),
+      menu: openImageMenu,
+      drop: (to, version) => {
+        const selection = state.image.selection;
+        if (picture && selection) operate({ type: 'pasteImage', ...imageBlock(picture, selection), to, version });
+      },
     },
     // The tab says this when its sheet starts or stops showing, as it lays itself out inside a render or at a new size,
     // and the tools follow it without a render of their own.
@@ -686,8 +727,8 @@ function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: 
       return () => {
         ui.sprites.element.hidden = false;
         ui.sprites.render({
-          memory, uses: data.uses, palette: data.palette, expanded: data.expanded, state: state.sprites, picture, image: state.image, flag: state.flag,
-          dpr: devicePixelRatio, version, writable,
+          memory, uses: data.uses, mapCells: graphics.mapCells, palette: data.palette, expanded: data.expanded, state: state.sprites, picture, image: state.image,
+          flag: state.flag, dpr: devicePixelRatio, version, writable,
         });
         if (scroll.selection) ui.sprites.scrollToSelected();
       };

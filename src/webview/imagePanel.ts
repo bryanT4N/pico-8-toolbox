@@ -25,7 +25,9 @@ export interface Picture { id: number; name: string; file: Pixels; found: number
 // and 6). The tools change the settings of the image: scale sets the scale by hand, undefined for the one found, snap
 // and fitted press or release the two switches, zoom sets the zoom, and scroll saves the scroll, in source pixels (m5
 // image Calls 4, 7 and 8). select selects in the picture, with the grid's origin that the selection brings (m5 image
-// Call 9).
+// Call 9). menu opens the menu of the picture at a point of the window, after a right-click has selected what it
+// selects (m5 image Call 10). drop asks to paste the selection onto the sheet from sprite to, in the cart at version,
+// which the Sprites tab calls at a release where the block can land (m5 image Call 14).
 export interface ImageEvents {
   toggle(): void;
   choose(): void;
@@ -35,6 +37,8 @@ export interface ImageEvents {
   zoom(zoom: ZoomSetting): void;
   scroll(scroll: { x: number; y: number }): void;
   select(selection: ImageSelection, origin: Cell): void;
+  menu(at: { x: number; y: number }): void;
+  drop(to: number, version: number): void;
 }
 
 // picture is the image, once decoded, and state its settings; palette is the cart's current palette; shows and height
@@ -64,12 +68,14 @@ let scaleGroups = 0;
 const gridOf = ({ source }: Picture, { origin }: ViewState['image']): ImageGrid => ({ origin, size: source });
 
 const covers = ({ x, y, w, h }: ImageSelection, pixel: Cell) => pixel.x >= x && pixel.x < x + 8 * w && pixel.y >= y && pixel.y < y + 8 * h;
-const sameSelection = (a: ImageSelection, b: ImageSelection) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+export const sameSelection = (a: ImageSelection, b: ImageSelection) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
 
 // The panel Import from Image under the Palette panel (m5 design 5.1, 7.1): a header row with the title, the file's name
 // once its picture shows and Choose Image… while the body shows, and a body that holds a line while no image is chosen,
 // and with one the row of tools over the viewport, a PixelScroller of the source picture, which pans and zooms as the
-// map does, and in which the pointer and the arrows select squares of the picture (m5 image Calls 7 to 9).
+// map does, and in which the pointer and the arrows select squares of the picture (m5 image Calls 7 to 9). grab takes
+// each press of the main button inside a selection that can be dragged, with the source pixel pressed: the Sprites tab
+// holds the drag of the selection onto the sheet from that press on (m5 image Call 14).
 export class ImagePanel {
   readonly element: HTMLElement;
   readonly head: HTMLElement;
@@ -98,11 +104,12 @@ export class ImagePanel {
   private readonly wheelStep = wheelSteps();
   private input: ImagePanelInput | undefined;
   private anchor: Anchor | undefined;
-  // The source pixel pressed of a drag that selects; that pressed inside a selection that can be dragged, where the
-  // release selects (m5 image Call 9); the last place of the pointer in the viewport, in the coordinates of the window;
-  // and whether the next layout brings the selection into view, as after an arrow.
+  // The source pixel pressed of a drag that selects; whether a press has been handed to the tab, until its release, which
+  // the panel then leaves alone with the moves before it (m5 image Call 14); the last place of the pointer in the
+  // viewport, in the coordinates of the window; and whether the next layout brings the selection into view, as after an
+  // arrow.
   private selecting: Cell | undefined;
-  private held: Cell | undefined;
+  private handed = false;
   private pointer: { x: number; y: number } | undefined;
   private follow = false;
   // The id and the scale of the picture that the viewport last laid out, none before the first.
@@ -114,7 +121,7 @@ export class ImagePanel {
   private own: { source: Pixels; image: HTMLCanvasElement } | undefined;
   private drawn: { image: HTMLCanvasElement; zoom: number; origin: Cell } | undefined;
 
-  constructor(private readonly strings: WebviewStrings, private readonly events: ImageEvents) {
+  constructor(private readonly strings: WebviewStrings, private readonly events: ImageEvents, private readonly grab: (event: PointerEvent, pixel: Cell) => void) {
     this.frame = panelFrame(strings.importFromImage, () => events.toggle(), this.name);
     this.element = this.frame.element;
     this.element.classList.add('image');
@@ -171,10 +178,10 @@ export class ImagePanel {
     });
     viewport.addEventListener('pointerdown', event => this.press(event));
     viewport.addEventListener('pointermove', event => this.move(event));
-    // A release ends a drag or a pan, and selects where a press inside a selection that can be dragged was held; a cancel,
-    // or the loss of the pointer, selects nothing.
-    viewport.addEventListener('pointerup', () => this.release(true));
-    for (const type of ['pointercancel', 'lostpointercapture'] as const) viewport.addEventListener(type, () => this.release(false));
+    // A release, a cancel or the loss of the pointer ends a drag that selects or a pan, and what the panel kept of a press
+    // handed to the tab.
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) viewport.addEventListener(type, () => this.release());
+    viewport.addEventListener('contextmenu', event => this.rightClick(event));
     viewport.addEventListener('pointerleave', () => { this.pointer = undefined; });
     viewport.addEventListener('scroll', () => this.scrolled());
     viewport.addEventListener('keydown', event => this.key(event));
@@ -308,41 +315,65 @@ export class ImagePanel {
   }
 
   // A press selects the square under it, or without Snap the squares from the pixel under it, and a drag the squares
-  // from there to the pointer; a press for which dragImage gives nothing does nothing at all. A press inside a selection
-  // that can be dragged selects nothing yet, and its release selects what a press there selects (m5 image Call 9). A
-  // press of the middle button, or of the main one with Space held, pans. On macOS a press of the main button with Ctrl
-  // held is the secondary click, which starts nothing here, as on the sheet and on the map: the menu event that follows
-  // it is the right-click.
+  // from there to the pointer; a press for which dragImage gives nothing does nothing at all (m5 image Call 9). A press
+  // of the main button inside a selection that can be dragged goes to the tab, which holds it from then on: the panel
+  // does nothing with it, nor with the moves and the release after it, and no longer knows where the pointer is (m5
+  // image Call 14). A press of the middle button, or of the main one with Space held, pans. On macOS a press of the main
+  // button with Ctrl held is the secondary click, which starts nothing here, as on the sheet and on the map: the menu
+  // event that follows it is the right-click.
   private press(event: PointerEvent): void {
     const input = this.input, picture = input?.picture;
-    if (!input || !picture || this.selecting || this.held || this.pan.panning || (MAC && event.ctrlKey && event.button === 0)) return;
+    if (!input || !picture || this.selecting || this.handed || this.pan.panning || (MAC && event.ctrlKey && event.button === 0)) return;
     if (this.pan.press(event) || event.button !== 0) return;
     const pixel = this.pixelAt({ x: event.clientX, y: event.clientY }, picture), { selection, snap } = input.state;
-    if (!dragImage(pixel, pixel, gridOf(picture, input.state), snap)) return;
-    this.scroller.element.setPointerCapture(event.pointerId);
     if (input.draggable && selection && covers(selection, pixel)) {
-      this.held = pixel;
+      this.handed = true;
+      this.pointer = undefined;
+      this.grab(event, pixel);
       return;
     }
+    if (!dragImage(pixel, pixel, gridOf(picture, input.state), snap)) return;
+    this.scroller.element.setPointerCapture(event.pointerId);
     this.selecting = pixel;
     this.selectAt(pixel);
   }
 
   // A release that the viewport did not see, outside the webview, shows as a move with no button down.
   private move(event: PointerEvent): void {
+    if (this.handed) {
+      if (event.buttons === 0) this.release();
+      return;
+    }
     this.pointer = { x: event.clientX, y: event.clientY };
     if (this.pan.move(event)) return;
-    if ((this.selecting || this.held) && event.buttons === 0) this.release(false);
+    if (this.selecting && event.buttons === 0) this.release();
     else if (this.selecting) this.extend();
-    else if (!this.held) this.mark();
+    else this.mark();
   }
 
-  private release(selects: boolean): void {
+  private release(): void {
+    if (this.handed) {
+      this.handed = false;
+      return;
+    }
     if (this.pan.release()) return;
-    const held = this.held;
-    this.selecting = this.held = undefined;
-    if (selects && held) this.selectAt(held);
+    this.selecting = undefined;
     this.mark();
+  }
+
+  // A right-click outside the selection first selects what a press there selects, which is nothing where a press does
+  // nothing; inside it, it keeps the selection. The menu of the picture then opens at the pointer, with the focus on the
+  // viewport, as a press gives it, so that the arrows act on the picture once the menu closes (m5 image Calls 9 and 10).
+  // One during a drag that selects, a press handed to the tab or a pan selects nothing and opens nothing, and the
+  // browser's own menu stays shut either way, as on the sheet and the map.
+  private rightClick(event: MouseEvent): void {
+    event.preventDefault();
+    const input = this.input, picture = input?.picture;
+    if (!input || !picture || this.selecting || this.handed || this.pan.panning) return;
+    const pixel = this.pixelAt({ x: event.clientX, y: event.clientY }, picture), selection = input.state.selection;
+    this.scroller.element.focus({ preventScroll: true });
+    if (!(selection && covers(selection, pixel))) this.selectAt(pixel);
+    this.events.menu({ x: event.clientX, y: event.clientY });
   }
 
   // A scroll under a pointer that stays put, as by the wheel, brings another pixel under it, which a drag reaches and the
@@ -360,8 +391,9 @@ export class ImagePanel {
     if (selection && !(now && sameSelection(now, selection))) this.events.select(selection, originOf(selection));
   }
 
-  // What a press at a source pixel selects outside a selection.
-  private selectAt(pixel: Cell): void {
+  // What a press at a source pixel selects outside a selection, which a release before the pointer has gone 4 px from a
+  // press handed to the tab selects as well (m5 image Calls 9 and 14).
+  selectAt(pixel: Cell): void {
     const input = this.input, picture = input?.picture;
     if (!input || !picture) return;
     const selection = dragImage(pixel, pixel, gridOf(picture, input.state), input.state.snap);
@@ -377,11 +409,11 @@ export class ImagePanel {
   // The cursor says what a press would do (m5 design 2.2, m5 image Call 9). The viewport is locked wherever the pointer
   // is in it and a press there selects nothing, off the picture as on a square that does not lie wholly inside it, and
   // marked grab over a selection that can be dragged, also with Shift held, which has no part in a press here. The marks
-  // follow the pointer while nothing is held, and stay as they were at the press through a drag or a pan, as those of
-  // the sheet and the map do (m5 Call 20).
+  // follow the pointer while nothing is held, and stay as they were at the press through a drag, a press handed to the
+  // tab or a pan, as those of the sheet and the map do (m5 Call 20).
   private mark(): void {
     const input = this.input, picture = input?.picture, pointer = this.pointer, viewport = this.scroller.element;
-    if (!input || !picture || !pointer || this.selecting || this.held || this.pan.panning) return;
+    if (!input || !picture || !pointer || this.selecting || this.handed || this.pan.panning) return;
     const pixel = this.pixelAt(pointer, picture), { selection, snap } = input.state;
     viewport.classList.toggle('locked', !dragImage(pixel, pixel, gridOf(picture, input.state), snap));
     viewport.classList.toggle('grab', input.draggable && !!selection && covers(selection, pixel));
@@ -391,9 +423,11 @@ export class ImagePanel {
   // select the first whole square in view, else the first of the picture; the viewport takes them, so that a picture
   // zoomed past Fit does not scroll as well, and brings the selection into view, as the sheet does. Every other key goes
   // on to the document, Alt with an arrow among them, as a grid of the Palette panel lets it go (m5 image Calls 9 and 10).
+  // While a press handed to the tab is held, they leave the selection alone, so that the block the tab carries stays the
+  // one it was pressed in.
   private key(event: KeyboardEvent): void {
     const step = ARROW_STEPS[event.key], input = this.input, picture = input?.picture;
-    if (!step || !input || !picture || event.altKey || event.ctrlKey || event.metaKey || this.selecting || this.held || this.pan.panning) return;
+    if (!step || !input || !picture || event.altKey || event.ctrlKey || event.metaKey || this.selecting || this.handed || this.pan.panning) return;
     event.preventDefault();
     event.stopPropagation();
     const grid = gridOf(picture, input.state), { selection, snap } = input.state;

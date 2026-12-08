@@ -1,4 +1,5 @@
 import type { PartUses } from '../cart/parts';
+import type { ImageSelection } from '../view/imageSelect';
 import type { PaletteData, Rect, SheetPanel, WebviewStrings } from '../view/protocol';
 import type { Cell, Corners, ViewState, ZoomSetting } from '../view/viewState';
 import { spriteMoveAllowed } from '../art/moves';
@@ -7,25 +8,27 @@ import { paletteIndex } from '../cart/palette';
 import { isSpritePlace, isSpriteRow, partOfSprite } from '../cart/parts';
 import { ringBands, ringMargin } from '../view/ring';
 import {
-  ARROW_STEPS, clampCell, cornersRect, growSelection, moveSelection, rectCorners, rectHolds, selectionCorners, spriteRun,
+  ARROW_STEPS, clampCell, cornersRect, growSelection, imageLanding, moveSelection, rectCorners, rectHolds, selectionCorners, spriteRun,
 } from '../view/viewState';
 import { imageBody, SHEET, sheetLayout, stackLayout, zoomPercent } from '../view/zoom';
 import { clamp, element, MAC, px } from './dom';
 import { DIM, GRID, hatchTile, PixelImage, RING_MIDDLE, scrollBoxIntoView, selectionRing, themeColour } from './draw';
-import { ImageEvents, ImagePanel, Picture } from './imagePanel';
+import { ImageEvents, ImagePanel, Picture, sameSelection } from './imagePanel';
 import { PaletteEvents, PalettePanel } from './palettePanel';
 import { PixelScroller } from './pixelScroller';
 import { artTools, ArtTools } from './tools';
 
-// uses are those of the parts of the shared memory; palette is the cart's palette, whose current one the sheet and the
-// picture show; expanded are the panels under the sheet that the host shows expanded, in the order in which they were
-// expanded; state holds the selected cell of the current palette beside the selection of sprites, and the panel shows
-// it; picture is the image last chosen in the view, once decoded, and image its settings (m5 image Call 3); version is
-// that of the show the sheet was drawn from, which a move names; writable is false for a .p8.png, whose sprites do not
-// move.
+// uses are those of the parts of the shared memory, and mapCells the count of the cells of the map that name each sprite,
+// from the view data's analysis; palette is the cart's palette, whose current one the sheet and the picture show;
+// expanded are the panels under the sheet that the host shows expanded, in the order in which they were expanded; state
+// holds the selected cell of the current palette beside the selection of sprites, and the panel shows it; picture is
+// the image last chosen in the view, once decoded, and image its settings (m5 image Call 3); version is that of the show
+// the sheet was drawn from, which a move and a drop from the image name; writable is false for a .p8.png, whose sprites
+// do not move and which takes no drop.
 export interface SpriteTabInput {
   memory: Uint8Array;
   uses: PartUses;
+  mapCells: readonly number[];
   palette: PaletteData;
   expanded: readonly SheetPanel[];
   state: ViewState['sprites'];
@@ -64,10 +67,27 @@ const MOVE_START = 4;
 // (m4 design 7.5).
 const MOVE_VEIL = 0.6;
 
+// The top left where a held block would land, and whether it can land there.
+interface Landing { at: Cell; allowed: boolean }
+
 // A move of the selected block under way: the block, the sprite pressed, where the pointer went down and the version of
-// the show it started on; once the pointer has gone MOVE_START px, the top left where the block would land and whether
-// it can land there.
-interface Move { from: Rect; pressed: Cell; start: { x: number; y: number }; version: number; landing?: { at: Cell; allowed: boolean } }
+// the show it started on; once the pointer has gone MOVE_START px, where the block would land.
+interface Move { from: Rect; pressed: Cell; start: { x: number; y: number }; version: number; landing?: Landing }
+
+// A drag of the image's selection onto the sheet under way (m5 image Call 14): the selection pressed in, the source pixel
+// pressed and the square of the block under it, where the pointer went down, the version of the show it started on and
+// the last place of the pointer; once the pointer has gone MOVE_START px, going, and where the block would land, which
+// is nowhere off the sheet.
+interface ImageDrag {
+  selection: ImageSelection;
+  pixel: Cell;
+  pressed: Cell;
+  start: { x: number; y: number };
+  version: number;
+  pointer: { x: number; y: number };
+  going: boolean;
+  landing?: Landing;
+}
 
 const BOUNDARY_ROW = FIRST_SHARED_SPRITE >> 4;
 // The blue of a light theme is too dark to see on black art, so the boundary over the sheet is PICO-8 blue, with a
@@ -116,19 +136,28 @@ export class SpriteTab {
   private corners: Corners | undefined;
   private dragging = false;
   private move: Move | undefined;
+  private imageDrag: ImageDrag | undefined;
   // Whether the sheet showed at the last layout, which the room event follows, and the panels whose bodies showed, none
   // before the first, which the bodies event follows.
   private shows = true;
   private bodies: readonly SheetPanel[] = [];
-  // Escape ends a move from the press on and does nothing else then, so it neither closes the result nor clears the
-  // selection, and goes no further, as the view's other keys (move Call 11; main.ts). The hover and the cursor then
-  // follow the pointer again, as after a release.
+  // Escape ends a move, or a drag from the image, from the press on and does nothing else then, so it neither closes the
+  // result nor clears a selection, and goes no further, as the view's other keys (move Call 11, m5 image Call 14;
+  // main.ts). The hover and the cursor then follow the pointer again, as after a release.
   private readonly onEscape = (event: KeyboardEvent) => {
-    if (event.key !== 'Escape' || !this.move) return;
+    if (event.key !== 'Escape' || (!this.move && !this.imageDrag)) return;
     event.preventDefault();
     event.stopPropagation();
     this.endMove(false);
+    this.endImageDrag(false);
     this.showHover();
+  };
+  // A right-click while a block of the image is held, wherever it falls, selects nothing and opens no menu, the
+  // browser's neither, as one during a drag on the sheet (m5 image Call 14).
+  private readonly onMenu = (event: MouseEvent) => {
+    if (!this.imageDrag) return;
+    event.preventDefault();
+    event.stopPropagation();
   };
   // The last place of the pointer over the sheet, in the coordinates of the window.
   private pointer: { x: number; y: number } | undefined;
@@ -154,7 +183,7 @@ export class SpriteTab {
     });
     this.scroller = new PixelScroller(this.sheet, scroll => events.scroll(scroll));
     this.palette = new PalettePanel(strings, content, events.palette);
-    this.imagePanel = new ImagePanel(strings, events.image);
+    this.imagePanel = new ImagePanel(strings, events.image, (event, pixel) => this.grab(event, pixel));
 
     const columns = element('div', 'colnums', ...Array.from({ length: 16 }, (_, x) => element('span', '', x.toString(16).toUpperCase())));
     const rows = element('div', 'rownums', ...Array.from({ length: 16 }, (_, y) => element('span', y >= BOUNDARY_ROW ? 'sh' : '', String(y * 16))));
@@ -203,14 +232,21 @@ export class SpriteTab {
       this.pointer = undefined;
       this.showHover();
     });
+    // A drag from the image comes to the pane from the picture's viewport, which holds the pointer's capture: a release
+    // drops the block, and a cancel or the loss of the pointer drops nothing (m5 image Call 14).
+    this.element.addEventListener('pointermove', event => this.carry(event));
+    this.element.addEventListener('pointerup', () => this.endImageDrag(true));
+    for (const type of ['pointercancel', 'lostpointercapture'] as const) this.element.addEventListener(type, () => this.endImageDrag(false));
     // The sheet does not scroll by itself during a move, but a scroll by the wheel or the keys places the block under the
-    // pointer again (move Call 11).
+    // pointer again (move Call 11), and so the block held from the image.
     this.scroller.element.addEventListener('scroll', () => {
       if (this.move?.landing && this.pointer) this.place(this.move, this.pointer);
+      else if (this.imageDrag?.going) this.land(this.imageDrag);
       else this.showHover();
     });
     content.addEventListener('keydown', this.onKey);
     document.addEventListener('keydown', this.onEscape, true);
+    document.addEventListener('contextmenu', this.onMenu, true);
     document.addEventListener('keydown', this.onShift, true);
     document.addEventListener('keyup', this.onShift, true);
     window.addEventListener('blur', this.onBlur);
@@ -221,8 +257,12 @@ export class SpriteTab {
     return this.toolbar.elements;
   }
 
+  // A drag from the image ends where its block is no longer the image's selection, as after its panel collapsed in
+  // another view of the cart: it has nothing left to drop.
   render(input: SpriteTabInput): void {
     this.input = input;
+    const drag = this.imageDrag, selection = input.image.selection;
+    if (drag && !(selection && sameSelection(selection, drag.selection))) this.endImageDrag(false);
     this.layout();
   }
 
@@ -231,13 +271,14 @@ export class SpriteTab {
     if (selection) this.bringIntoView(selection);
   }
 
-  // A drag or a move held when the tab goes ends first, as SlotGrid.dispose ends its drag: the canvas, taken out of the
-  // page, hears no loss of its pointer, and the page would keep the cursors of a move.
+  // A drag, a move or a block of the image held when the tab goes ends first, as SlotGrid.dispose ends its drag: the
+  // canvas, taken out of the page, hears no loss of its pointer, and the page would keep the cursors of a move.
   dispose(): void {
     this.cancelDrag();
     this.resize.disconnect();
     this.content.removeEventListener('keydown', this.onKey);
     document.removeEventListener('keydown', this.onEscape, true);
+    document.removeEventListener('contextmenu', this.onMenu, true);
     document.removeEventListener('keydown', this.onShift, true);
     document.removeEventListener('keyup', this.onShift, true);
     window.removeEventListener('blur', this.onBlur);
@@ -245,26 +286,31 @@ export class SpriteTab {
     this.imagePanel.dispose();
   }
 
-  // Ends a move as Escape ends it, dropping nothing, for a show of another version, whose host would ignore the drop
-  // (main.ts). A drag that selects posts nothing and names no version, and goes on.
+  // Ends a move, or a drag from the image, as Escape ends it, dropping nothing, for a show of another version, whose host
+  // would ignore the drop (main.ts, m5 image Call 14). A drag that selects posts nothing and names no version, and goes
+  // on.
   cancelMove(): void {
     this.endMove(false);
+    this.endImageDrag(false);
   }
 
-  // Ends a drag of either kind for a show of other uses, whose runs of rows may differ (m5 Call 12), and where the sheet
-  // stops showing (m5 palette Call 11): a move drops nothing, and a drag that selects keeps what it has selected so far.
+  // Ends a drag of any kind for a show of other uses, whose runs of rows may differ and under which a block of the image
+  // may land elsewhere (m5 Call 12, m5 image Call 14), and where the sheet stops showing (m5 palette Call 11): a move and
+  // a drag from the image drop nothing, and a drag that selects keeps what it has selected so far.
   cancelDrag(): void {
     this.dragging = false;
     this.endMove(false);
+    this.endImageDrag(false);
   }
 
   // stackLayout says which bodies of the panels show, by the pane's height alone, and the sheet has the room that the two
   // header rows and those bodies keep, in which sheetLayout gives its zoom and the height of its area, its numbers taking
   // the padding of its box; where that room does not hold it at zoom 1, the row takes its place. The image's body takes
   // what the pane has left, so that with an image the stack ends at the pane's bottom (m5 palette Call 11, m5 image Call
-  // 6). A sheet that stops showing first ends a drag or a move that it holds, as a show of other uses does, so that no
-  // block lands on a sheet that is not shown and the page keeps no cursor of a move: a hidden canvas has no size by which
-  // a release could tell where it drops the block, and no pointer over it. A change of zoom keeps the selection in view.
+  // 6). A sheet that stops showing first ends a drag, a move or a drag from the image that it holds, as a show of other
+  // uses does, so that no block lands on a sheet that is not shown and the page keeps no cursor of a drag: a hidden
+  // canvas has no size by which a release could tell where it drops the block, and no pointer over it (m5 image Call
+  // 14). A change of zoom keeps the selection in view.
   // The panels measure what they may cut at their width.
   private layout(): void {
     const input = this.input;
@@ -368,7 +414,8 @@ export class SpriteTab {
 
   // The ring's canvas is drawn from the art's top left, ringMargin device pixels in. The block that a move holds fades
   // with its ring, and a frame shows where it would land, the ring of a selection with its middle band in the accent
-  // colour where it can land and in the error colour where it cannot (m4 design 7.5, m5 Call 18).
+  // colour where it can land and in the error colour where it cannot (m4 design 7.5, m5 Call 18). A block held from the
+  // image has the frame alone, with no veil: it is copied, and stays where it is in the picture (m5 image Call 14).
   private drawRing(selection: Rect | undefined, cell: number, dpr: number): void {
     const ring = this.ring, margin = ringMargin(dpr), size = 16 * cell + 2 * margin;
     if (ring.width !== size || ring.height !== size) {
@@ -380,15 +427,18 @@ export class SpriteTab {
     context.clearRect(0, 0, size, size);
     context.setTransform(1, 0, 0, 1, margin, margin);
     const box = ({ x, y, w, h }: Rect) => ({ x: x * cell, y: y * cell, w: w * cell, h: h * cell });
+    const frame = ({ at, allowed }: Landing, { w, h }: { w: number; h: number }) =>
+      selectionRing(context, box({ ...at, w, h }), bands, allowed ? themeColour('--accent', '#0078d4') : themeColour('--error', '#f85149'));
     if (selection) selectionRing(context, box(selection), bands, RING_MIDDLE);
-    const landing = this.move?.landing;
-    if (!this.move || !landing) return;
-    const { from } = this.move, { reach } = bands, held = box(from);
-    context.globalAlpha = MOVE_VEIL;
-    context.fillStyle = themeColour('--bg', '#1f1f1f');
-    context.fillRect(held.x - reach, held.y - reach, held.w + 2 * reach, held.h + 2 * reach);
-    context.globalAlpha = 1;
-    selectionRing(context, box({ ...landing.at, w: from.w, h: from.h }), bands, landing.allowed ? themeColour('--accent', '#0078d4') : themeColour('--error', '#f85149'));
+    const move = this.move, held = this.imageDrag;
+    if (move?.landing) {
+      const { reach } = bands, from = box(move.from);
+      context.globalAlpha = MOVE_VEIL;
+      context.fillStyle = themeColour('--bg', '#1f1f1f');
+      context.fillRect(from.x - reach, from.y - reach, from.w + 2 * reach, from.h + 2 * reach);
+      context.globalAlpha = 1;
+      frame(move.landing, move.from);
+    } else if (held?.landing) frame(held.landing, held.selection);
   }
 
   // The container query hides the note in a narrow content; it is also left out where it would make the sheet scroll.
@@ -407,9 +457,9 @@ export class SpriteTab {
   }
 
   // The sprite under the pointer and its box in the sheet's area, while no drag goes on, nor a move that has left its
-  // press, and the sprite is in view.
+  // press, nor a drag from the image, and the sprite is in view.
   private hovered(): { sprite: number; left: number; top: number; size: number; area: DOMRect } | undefined {
-    if (!this.pointer || !this.input || this.dragging || this.move?.landing) return undefined;
+    if (!this.pointer || !this.input || this.dragging || this.move?.landing || this.imageDrag) return undefined;
     const cell = this.cellAt(this.pointer.x, this.pointer.y);
     if (cell.x < 0 || cell.x > 15 || cell.y < 0 || cell.y > 15) return undefined;
     const area = this.area.getBoundingClientRect(), sheet = this.canvas.getBoundingClientRect(), size = sheet.width / 16;
@@ -513,6 +563,60 @@ export class SpriteTab {
       this.events.move(move.from, landing.at.y * 16 + landing.at.x, move.version);
     }
     if (this.input) this.draw(this.input);
+  }
+
+  // A press of the main button inside the selection of the image where it can be dragged, which the panel hands over:
+  // the tab holds it from here on, as it holds a move, with the pointer's capture on the viewport pressed, and keeps the
+  // square of the block under the press and the version of the show for the drop (m5 image Call 14).
+  private grab(event: PointerEvent, pixel: Cell): void {
+    const input = this.input, selection = input?.image.selection;
+    if (!input || !selection) return;
+    if (event.currentTarget instanceof Element) event.currentTarget.setPointerCapture(event.pointerId);
+    const start = { x: event.clientX, y: event.clientY };
+    const pressed = { x: Math.floor((pixel.x - selection.x) / 8), y: Math.floor((pixel.y - selection.y) / 8) };
+    this.imageDrag = { selection, pixel, pressed, start, version: input.version, pointer: start, going: false };
+  }
+
+  // The block goes nowhere until the pointer has gone MOVE_START px from the press, and then follows it. A move with no
+  // button down is a release that the page did not see, outside the webview, which drops nothing.
+  private carry(event: PointerEvent): void {
+    const drag = this.imageDrag;
+    if (!drag) return;
+    if (event.buttons === 0) {
+      this.endImageDrag(false);
+      return;
+    }
+    drag.pointer = { x: event.clientX, y: event.clientY };
+    if (drag.going || Math.hypot(drag.pointer.x - drag.start.x, drag.pointer.y - drag.start.y) > MOVE_START) this.land(drag);
+  }
+
+  // Over the sheet in view the block lands with its square pressed under the pointer, kept inside the sheet, and off it
+  // nowhere (imageLanding). The cursor is the closed hand wherever the pointer is, and no entry over a place of the sheet
+  // where the block cannot land (m5 design 2.2, m5 image Call 14).
+  private land(drag: ImageDrag): void {
+    const input = this.input;
+    if (!input) return;
+    drag.going = true;
+    const { pointer } = drag, area = this.area.getBoundingClientRect();
+    const over = pointer.x >= area.left && pointer.x < area.right && pointer.y >= area.top && pointer.y < area.bottom;
+    drag.landing = over ? imageLanding(this.cellAt(pointer.x, pointer.y), drag.pressed, drag.selection, input.memory, input.uses, input.mapCells) : undefined;
+    document.body.dataset.drag = drag.landing?.allowed === false ? 'no' : 'move';
+    this.drawRing(input.state.selection, 8 * this.scroller.zoom, input.dpr);
+    this.showHover();
+  }
+
+  // Ends a drag from the image, if any. A release before the pointer has gone MOVE_START px is a click, which selects
+  // what a press at that pixel selects (m5 image Call 9); a release where the block can land asks to paste it there,
+  // from the sprite of the landing's top left, in the cart at the version it started on. Every other end drops nothing,
+  // and leaves no frame and no mark of a drag (m5 image Call 14).
+  private endImageDrag(drop: boolean): void {
+    const drag = this.imageDrag;
+    if (!drag) return;
+    this.imageDrag = undefined;
+    delete document.body.dataset.drag;
+    if (drag.landing && this.input) this.drawRing(this.input.state.selection, 8 * this.scroller.zoom, this.input.dpr);
+    if (drop && !drag.going) this.imagePanel.selectAt(drag.pixel);
+    else if (drop && drag.landing?.allowed) this.events.image.drop(drag.landing.at.y * 16 + drag.landing.at.x, drag.version);
   }
 
   // A right-click outside the selection selects the sprite under it first; then the menu opens at the pointer. On a

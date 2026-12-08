@@ -91,6 +91,16 @@ export function fromBase64(text: string): Uint8Array {
   return bytes;
 }
 
+// The bytes that fromBase64 reads back, as the view sends the pixels of a block of the image (m5 image Calls 12 and 14).
+// String.fromCharCode takes them in runs, since a call takes a limited number of arguments and a block can have 64 KB.
+const BASE64_RUN = 0x2000;
+
+export function toBase64(bytes: Uint8Array | Uint8ClampedArray): string {
+  let binary = '';
+  for (let at = 0; at < bytes.length; at += BASE64_RUN) binary += String.fromCharCode(...bytes.subarray(at, at + BASE64_RUN));
+  return btoa(binary);
+}
+
 // Chromium 114, which the UI check runs as a stricter bound than the Chromium 122 of VS Code 1.90, floors a scroll offset
 // to the grid of device pixels, where Chromium 148 rounds it to the nearest device pixel. A zoom or a rebuilt view that
 // keeps a point in place reads the scroll back, and would move up and left there by up to a device pixel each time. The

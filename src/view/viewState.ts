@@ -333,6 +333,19 @@ export function blockInRun(rect: Rect, uses: PartUses): Rect | undefined {
   return { ...rect, y: first, h: Math.min(rect.y + rect.h, bottom) - first };
 }
 
+// Where a block of w × h squares from the image lands with its square pressed under cell of the sheet, kept inside the
+// sheet, and whether it can land there: every sprite of the landing is a place for sprites under uses, is not sprite
+// 0, has no pixel and no flag, and is named by no cell of the map, whose count for each sprite mapCells gives (m5 design
+// 5.6, m4 design 3.2). The uses in code are the host's to refuse, and so is a block that is empty under the palette (m5
+// image Call 14). undefined: cell is not on the sheet.
+export function imageLanding(cell: Cell, pressed: Cell, block: { w: number; h: number }, memory: Uint8Array, uses: PartUses,
+  mapCells: readonly number[]): { at: Cell; allowed: boolean } | undefined {
+  if (cell.x < 0 || cell.x > 15 || cell.y < 0 || cell.y > 15) return undefined;
+  const { w, h } = block, at = { x: Math.max(0, Math.min(16 - w, cell.x - pressed.x)), y: Math.max(0, Math.min(16 - h, cell.y - pressed.y)) };
+  const free = (sprite: number) => sprite !== 0 && isSpritePlace(uses, sprite) && blankSprite(memory, sprite) && spriteFlags(memory, sprite) === 0 && mapCells[sprite] === 0;
+  return { at, allowed: Array.from({ length: w * h }, (_, i) => (at.y + Math.floor(i / w)) * 16 + at.x + i % w).every(free) };
+}
+
 // The parts that the options of the shared memory act on (m5 Call 11, m5 design 3.3): under a right-click on a dimmed
 // row, clicked, the run of adjacent parts with its use; else the whole parts that the selection of the tab touches;
 // else, with nothing selected or a selection outside the shared memory, all eight.

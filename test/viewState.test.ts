@@ -7,9 +7,9 @@ import type { PartUses } from '../src/cart/parts';
 import type { InfoTarget } from '../src/view/describe';
 import type { Rect, RevealTarget, SheetPanel } from '../src/view/protocol';
 import {
-  blockInRun, clampCell, clearShown, clickSfx, cornersRect, defaultViewState, dropStaleSelections, growSelection, mapRun, moveSelection, openTarget,
-  operand, parseViewState, rectCorners, rectHolds, selectedSfx, selectedSongs, selectionCorners, selectSfx, settingScope, shownSelection, spriteRun,
-  tabCounts, toggleSong, ViewState,
+  blockInRun, Cell, clampCell, clearShown, clickSfx, cornersRect, defaultViewState, dropStaleSelections, growSelection, imageLanding, mapRun, moveSelection,
+  openTarget, operand, parseViewState, rectCorners, rectHolds, selectedSfx, selectedSongs, selectionCorners, selectSfx, settingScope, shownSelection,
+  spriteRun, tabCounts, toggleSong, ViewState,
 } from '../src/view/viewState';
 import { others, SPLIT } from './artHelpers';
 import { designCart } from './helpers';
@@ -223,6 +223,31 @@ describe('the three selections of the Sprites tab', () => {
     const roomless = state('image', { sprites: false, image: false });
     assert.deepStrictEqual([clearShown(roomless, noImage), roomless.sprites.entry, roomless.sprites.latest, shownSelection(roomless, all)],
       [true, undefined, 'image', 'image']);
+  });
+});
+
+describe('a block from the image dropped on the sheet', () => {
+  // Sprites 3 and 65 are painted and sprite 70 has a flag; no cell of the map names a sprite, unless the counts given do.
+  const memory = others(3, 65);
+  memory[FLAGS + 70] = 1;
+  const none: readonly number[] = Array(256).fill(0);
+  const block = { w: 2, h: 2 }, square = { w: 1, h: 1 }, first = { x: 0, y: 0 }, last = { x: 1, y: 1 };
+  const over = (x: number, y: number, pressed: Cell, size: { w: number; h: number }, uses: PartUses = ALL_SPRITES, mapCells = none) =>
+    imageLanding({ x, y }, pressed, size, memory, uses, mapCells);
+  const at = (x: number, y: number, allowed: boolean) => ({ at: { x, y }, allowed });
+
+  // Sprite 64 is column 0 of row 4: a block of 2 × 2 there takes sprites 64, 65, 80 and 81. Under SPLIT rows 8–11 of
+  // the sheet are map and rows 12–14 sprites.
+  it('gives the landing of a block from the image', () => {
+    assert.deepStrictEqual([[0, 4], [2, 4], [5, 4], [15, 4], [0, 0], [1, 0]].map(([x, y]) => over(x, y, first, block)),
+      [at(0, 4, false), at(2, 4, true), at(5, 4, false), at(14, 4, true), at(0, 0, false), at(1, 0, true)]);
+    assert.deepStrictEqual([over(5, 5, last, block), over(0, 0, last, block)], [at(4, 4, true), at(0, 0, false)]);
+    assert.deepStrictEqual([over(3, 0, first, square), over(4, 0, first, square)], [at(3, 0, false), at(4, 0, true)]);
+    const named = none.map((count, sprite) => (sprite === 34 ? 2 : count));
+    assert.deepStrictEqual([over(2, 2, first, square, ALL_SPRITES, named), over(3, 2, first, square, ALL_SPRITES, named), over(1, 1, first, block, ALL_SPRITES, named)],
+      [at(2, 2, false), at(3, 2, true), at(1, 1, false)]);
+    assert.deepStrictEqual([over(0, 7, first, block, SPLIT), over(0, 12, first, block, SPLIT)], [at(0, 7, false), at(0, 12, true)]);
+    assert.deepStrictEqual([over(16, 3, first, block), over(-1, 0, first, block)], [undefined, undefined]);
   });
 });
 
