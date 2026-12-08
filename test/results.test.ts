@@ -4,6 +4,7 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import { detectSongs } from '../src/analysis/music';
 import { analyzeSound } from '../src/analysis/usage';
+import type { ImageClip } from '../src/art/clip';
 import type { Call, CartCode } from '../src/code/ls';
 import { deleteSong, moveSfx, moveSong, orphans, swapSongs } from '../src/sound/arrange';
 import type { ArrangeResult, Arranged } from '../src/sound/arrange';
@@ -15,7 +16,7 @@ import { codeSlots } from '../src/sound/slots';
 import { format, partText } from '../src/view/describe';
 import type { InfoPart } from '../src/view/describe';
 import type { OperationResult, SoundTarget } from '../src/view/protocol';
-import { wordEditRefusal, wordImageRefusal, wordPaletteResult, wordResult } from '../src/view/results';
+import { wordEditRefusal, wordImageCopy, wordImageRefusal, wordPaletteResult, wordResult } from '../src/view/results';
 import type { CodeNote, ImageRefusal, Outcome, PaletteOutcome, ResultStrings } from '../src/view/results';
 import { resultStrings } from '../src/view/strings';
 import { codeOf, memoryOf, musicRows, repoFile, sfxLine, sfxRows, span } from './helpers';
@@ -515,6 +516,26 @@ describe('the words of results', () => {
       assert.deepStrictEqual([lines(r, en), lines(wordImageRefusal(7, why, zh), zh)], [[english, '', ''], [chinese, '', '']], why);
       assert.deepStrictEqual([r.id, r.tab, r.outcome, r.undo, r.call, r.select], [7, 'sprites', 'refused', false, undefined, undefined]);
     }
+  });
+
+  // Line 1 counts the sprites that are not empty, and line 2 has the words of line 1 of the info bar for the selection
+  // (m5 image Call 12). Each Chinese line is built from its row of the String table, with the values of the English line
+  // in its places.
+  it('words a copy from an image', () => {
+    const copy = (x: number, y: number, w: number, h: number, sprites: number) => {
+      const clip: ImageClip = { kind: 'image', uri: '', file: 'tiles-x4.png', x, y, w, h, pixels: new Uint8Array(256 * w * h), sprites };
+      const r = { en: wordImageCopy(7, clip, en), zh: wordImageCopy(7, clip, zh) };
+      assert.deepStrictEqual([r.en.id, r.en.tab, r.en.outcome, r.en.undo, r.en.call, 'select' in r.en], [7, 'sprites', 'done', false, undefined, false]);
+      return [lines(r.en, en), lines(r.zh, zh)];
+    };
+    const copied = (count: number) => format('已从图片复制 {0} 个精灵', count);
+    const square = '{0}：自像素 {1}，{2} 起的 1 个精灵', squares = '{0}：自像素 {3}，{4} 起的 {1} × {2} 个精灵';
+    assert.deepStrictEqual(copy(16, 0, 2, 2, 4), [['Copied 4 sprites from the image', 'tiles-x4.png: 2 × 2 sprites from pixel 16, 0', ''],
+      [copied(4), format(squares, 'tiles-x4.png', 2, 2, 16, 0), '']]);
+    assert.deepStrictEqual(copy(19, 34, 1, 1, 1), [['Copied 1 sprite from the image', 'tiles-x4.png: 1 sprite from pixel 19, 34', ''],
+      [copied(1), format(square, 'tiles-x4.png', 19, 34), '']]);
+    assert.deepStrictEqual(copy(16, 32, 2, 2, 2), [['Copied 2 sprites from the image', 'tiles-x4.png: 2 × 2 sprites from pixel 16, 32', ''],
+      [copied(2), format(squares, 'tiles-x4.png', 2, 2, 16, 32), '']]);
   });
 
   it('words every other refusal', () => {

@@ -136,12 +136,14 @@ function noPlace(p: Placing, scatter: boolean): Step {
 }
 
 // Pastes a block of sprites as a whole, in its columns and rows (design 2.4): on the selected place, else at the first
-// place of the steps, else the stop of Call 9 or, once agreed, one by one.
-export function pasteSprites(clip: SpriteClip, world: World, into: { anchor?: number; sameCart: boolean; scatter?: boolean }): Step {
+// place of the steps, else the stop of Call 9 or, once agreed, one by one. exact: the anchor is the place named by a drop
+// from an image, where the block goes or stops whatever the sprite there holds (m5 image Call 14).
+export function pasteSprites(clip: SpriteClip, world: World, into: { anchor?: number; sameCart: boolean; scatter?: boolean; exact?: true }): Step {
   const p = placingOf(clip, world, into.sameCart);
   // The selected place is a free sprite, or an unused one in a part that is not sprites, where the block then stops
-  // (Call 8, Call 10, m5 Call 4). Any other selection, such as one with content, is no selected place.
-  if (into.anchor !== undefined && unused(world, into.anchor)) return selectedPlace(p, into.anchor);
+  // (Call 8, Call 10, m5 Call 4). Any other selection, such as one with content, is no selected place, unless named
+  // exactly.
+  if (into.anchor !== undefined && (into.exact === true || unused(world, into.anchor))) return selectedPlace(p, into.anchor);
   const place = equalBlock(p) ?? ownPlace(p) ?? lowestPlace(p);
   return place !== undefined ? placed(p, place.landed, place.at) : noPlace(p, into.scatter === true);
 }

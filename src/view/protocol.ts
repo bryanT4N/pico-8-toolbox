@@ -279,6 +279,7 @@ export type StringKey =
   | 'sharedByRow'
   | 'updateMap'
   | 'spritesCount'
+  | 'oneSprite'
   | 'mapCellsClip'
   | 'usesSprite'
   | 'usesSprites'
@@ -319,7 +320,10 @@ export type Clip =
   | { id: number; kind: 'sfx'; sfx: number[]; file: string }
   // The sprites of a copied rectangle that are not empty, and the size of a copied map region.
   | { id: number; kind: 'sprites'; sprites: number[]; file: string }
-  | { id: number; kind: 'map'; w: number; h: number; file: string };
+  | { id: number; kind: 'map'; w: number; h: number; file: string }
+  // A copy from an image: how many of its squares are not empty under the palette of the cart it was copied in, and the
+  // name of the image's file (m5 image Call 12).
+  | { id: number; kind: 'image'; sprites: number; file: string };
 
 // The playback state of a cart view, which comes only from the host. starting covers a play only until the
 // ready line of a player that was not yet ready; a ready player says playing at once (Call 10). pattern is
@@ -408,6 +412,11 @@ export type ViewMessage =
   // the host forgets (m5 image Calls 2 and 3).
   | { type: 'chooseImage' }
   | { type: 'imageFailed'; id: number }
+  // A copy of a selection of the image, and its drop on the sheet, which pastes it at the sprite to: each names the image
+  // by its id, the source pixel of the block's top left, its size in squares, 1–16 each way, and its 8w × 8h pixels of
+  // red, green, blue and alpha in base64, as the source picture has them (m5 image Calls 12 and 14).
+  | { type: 'copyImage'; id: number; x: number; y: number; w: number; h: number; pixels: string }
+  | { type: 'pasteImage'; id: number; x: number; y: number; w: number; h: number; pixels: string; to: number; version: number }
   | { type: 'copySound'; target: SoundTarget }
   | { type: 'paste'; tab: EditTab; at?: SoundTarget | ArtTarget; replace: boolean; version: number }
   | { type: 'copyToCart'; target: SoundTarget | ArtTarget }

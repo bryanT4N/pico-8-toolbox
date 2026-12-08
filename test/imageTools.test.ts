@@ -1,12 +1,18 @@
 // The stub goes first, so that the glue below finds it in place of the vscode module.
-import { disk, host, StubUri, stubUri } from './vscodeStub';
+import { disk, host, installLs, StubUri, stubUri } from './vscodeStub';
 import * as assert from 'assert';
 import * as path from 'path';
+import type * as vscode from 'vscode';
+import { blankMemory, spriteFlags, spritePixel } from '../src/cart/memory';
+import { readP8 } from '../src/cart/p8';
 import type { CartViewDeps, LoadedCart } from '../src/view/cartView';
 import type { HostMessage, OperationResult, ViewMessage } from '../src/view/protocol';
-import { basicCart, cartText } from './helpers';
-import { A, B, flush, hostHooks, lines, open, results, View, ViewOptions, waitFor, world } from './hostHarness';
-import { gifHeader, pngHeader } from './imageHelpers';
+import { crowded, others, SPLIT, withCells } from './artHelpers';
+import { basicCart, cartText, gffRows, gfxRows, lsApi, mapRows } from './helpers';
+import {
+  A, answer, B, C, clipboards, D, flush, hostHooks, lastResult, lines, open, palCallsIn, results, rowLines, textOf, View, ViewOptions, waitFor, world,
+} from './hostHarness';
+import { block, FLOWERS, GARDEN, gifHeader, HIDDEN, KEY, pngHeader, rgb, STANDARD } from './imageHelpers';
 
 const TEXT = cartText([]);
 const TILES = pngHeader(16, 8, 200);
@@ -36,9 +42,9 @@ const dialogGives = (uri: StubUri | undefined) => { host.openDialog = () => (uri
 // The clipboard's message is the last that answers a ready which brings a show.
 const answered = (view: View) => waitFor(() => view.posted.some(m => m.type === 'clipboard') || undefined);
 
-// A view of the cart, A unless named, once it has answered its ready, with nothing posted since.
-async function shownView(deps: CartViewDeps, uri = A, options: ViewOptions = {}): Promise<View> {
-  const view = open(deps, uri, TEXT, options);
+// A view of the cart, A and TEXT unless named, once it has answered its ready, with nothing posted since.
+async function shownView(deps: CartViewDeps, uri = A, options: ViewOptions = {}, text = TEXT): Promise<View> {
+  const view = open(deps, uri, text, options);
   await answered(view);
   view.posted.length = 0;
   return view;
@@ -215,5 +221,292 @@ describe('the image of a cart view', () => {
     };
     const got = await choose(view, tiles);
     assert.deepStrictEqual([got, host.dialogs.length - before, await readyAgain(view)], [{ images: [], results: [] }, 2, ['show']]);
+  });
+});
+
+// A cart in CRLF whose rows of __gfx__, __gff__ and __map__ hold the memory, all of them, after the code given, so that
+// each edit of its sprites, flags or map replaces whole row lines.
+const cartWith = (memory: Uint8Array, lua: string[] = []) =>
+  cartText([['__lua__', lua], ['__gfx__', gfxRows(memory)], ['__gff__', gffRows(memory)], ['__map__', mapRows(memory)]]).replace(/\n/g, '\r\n');
+const BLANK = cartWith(blankMemory());
+// The image of the copies and the drops, of 256 × 192 pixels.
+const IMAGE = pngHeader(256, 192);
+// Line 3 of a paste of FLOWERS under the standard palette.
+const COLOURS = '3 of 5 colours replaced by the nearest in the palette';
+const EMPTY_COPY = refusal('Can\'t copy: the selected sprites are empty');
+// A palette whose entry 0 shows colour 129, #111d35.
+const DARK = STANDARD.map((value, entry) => (entry === 0 ? 129 : value));
+
+const uriOf = (uri: StubUri) => uri as unknown as vscode.Uri;
+const memoryIn = (view: View) => {
+  const read = readP8(view.document.getText());
+  return read.kind === 'cart' ? read.cart.memory : assert.fail('not a cart');
+};
+// The 64 pixels of a sprite, row by row.
+const pixelsOf = (memory: Uint8Array, sprite: number) => Array.from({ length: 64 }, (_, i) => spritePixel(memory, sprite, i % 8, Math.floor(i / 8)));
+// A block of one square of one colour.
+const square = (hex: string) => block(1, 1, () => rgb(hex));
+// The pixels of the square of FLOWERS at the column and row given under the standard palette, which gives its five
+// colours entries 3, 11, 8, 10 and 7.
+const flowerSquare = (column: number, row: number) =>
+  Array.from({ length: 64 }, (_, i) => [3, 11, 8, 10, 7][(8 * (column + row) + i % 8 + Math.floor(i / 8)) % 5]);
+
+describe('a copy from the image of a cart view, and its paste', () => {
+  hostHooks();
+  // PICO-8-LS answers each cart with the pal calls of its text, which only one cart of these tests has, so that line 3
+  // of a result holds nothing about code.
+  beforeEach(() => {
+    installLs(lsApi({
+      apiVersion: 2,
+      cartCode: async (cart: string) => {
+        const uri = stubUri(cart.slice('file://'.length));
+        return answer([uri], palCallsIn(uri, textOf(uri)));
+      },
+    }));
+  });
+
+  // A view of the cart, blank unless given, with IMAGE chosen in it as tiles.png, and the id of that image.
+  async function withImage(deps: CartViewDeps, uri: StubUri, text = BLANK, options: ViewOptions = {}): Promise<{ view: View; id: number }> {
+    const view = await shownView(deps, uri, options, text);
+    const [image] = (await choose(view, file('/art/tiles.png', IMAGE))).images;
+    return { view, id: image.id };
+  }
+
+  it('copies a selection of the image with its pixels', async function () {
+    this.timeout(4000);
+    const { deps } = world();
+    const b = await shownView(deps, B, {}, BLANK);
+    const { view: a, id } = await withImage(deps, A);
+    await a.act({ type: 'copyImage', id, x: 16, y: 0, ...FLOWERS });
+    const copied = lastResult(a.posted)!;
+    await waitFor(() => (clipboards(a.posted).length > 0 && clipboards(b.posted).length > 0) || undefined);
+    const holds = { id: copied.id, kind: 'image', sprites: 4, file: 'tiles.png' };
+    assert.deepStrictEqual([said(copied), host.clipboardText, clipboards(a.posted), clipboards(b.posted)], [
+      ['sprites', 'done', false, 'Copied 4 sprites from the image', 'tiles.png: 2 × 2 sprites from pixel 16, 0', ''],
+      'PICO-8 Toolbox: 4 sprites at pixel 16,0 from tiles.png', [holds], [holds]]);
+    // The copy holds the pixels as the view sent them, not fitted.
+    const held = await deps.clipboard.current();
+    assert.deepStrictEqual(held?.kind === 'image' ? { ...held, pixels: Buffer.from(held.pixels).toString('base64') } : held,
+      { kind: 'image', uri: '', file: 'tiles.png', x: 16, y: 0, ...FLOWERS, sprites: 4 });
+    await a.act({ type: 'copyImage', id, x: 19, y: 34, ...KEY });
+    assert.equal(host.clipboardText, 'PICO-8 Toolbox: 1 sprite at pixel 19,34 from tiles.png');
+    // A .p8.png, which takes no paste, gives a copy as well.
+    const { view: png, id: pngId } = await withImage(deps, stubUri('/carts/c.p8.png'), BLANK, { format: 'p8png' });
+    await png.act({ type: 'copyImage', id: pngId, x: 16, y: 0, ...FLOWERS });
+    assert.deepStrictEqual([lines(lastResult(png.posted)!)[0], host.clipboardText], ['Copied 4 sprites from the image', 'PICO-8 Toolbox: 4 sprites at pixel 16,0 from tiles.png']);
+  });
+
+  it('counts the squares that are not empty under the palette of its cart', async function () {
+    this.timeout(4000);
+    const { deps } = world();
+    const { view: a, id } = await withImage(deps, A);
+    // The squares at the top left and at the bottom right are #00e436, and the other two are transparent.
+    await a.act({ type: 'copyImage', id, x: 0, y: 0, ...block(2, 2, (x, y) => ((x < 8) === (y < 8) ? rgb('#00e436') : [0, 0, 0, 0])) });
+    assert.deepStrictEqual([lines(lastResult(a.posted)!), host.clipboardText],
+      [['Copied 2 sprites from the image', 'tiles.png: 2 × 2 sprites from pixel 0, 0', ''], 'PICO-8 Toolbox: 2 sprites at pixel 0,0 from tiles.png']);
+    // A square of #111d35 is empty under the palette tried in B, whose entry 0 shows it, and not under A's.
+    await deps.palette.set(uriOf(B), DARK);
+    const { view: b, id: other } = await withImage(deps, B);
+    const halves = block(2, 1, x => rgb(x < 8 ? '#111d35' : '#00e436'));
+    await b.act({ type: 'copyImage', id: other, x: 0, y: 0, ...halves });
+    await a.act({ type: 'copyImage', id, x: 0, y: 0, ...halves });
+    assert.deepStrictEqual([lines(lastResult(b.posted)!)[0], lines(lastResult(a.posted)!)[0]], ['Copied 1 sprite from the image', 'Copied 2 sprites from the image']);
+  });
+
+  it('refuses a copy of nothing', async function () {
+    this.timeout(4000);
+    const { deps } = world();
+    const { view: a, id } = await withImage(deps, A);
+    await a.act({ type: 'copyImage', id, x: 16, y: 0, ...FLOWERS });
+    const held = await deps.clipboard.current();
+    await flush();
+    a.posted.length = 0;
+    // No pixel is opaque, and an opaque black takes colour 0 of the standard palette.
+    await a.act({ type: 'copyImage', id, x: 0, y: 0, ...block(1, 1, () => [255, 0, 77, 127]) });
+    await a.act({ type: 'copyImage', id, x: 0, y: 0, ...square('#000000') });
+    await flush();
+    assert.deepStrictEqual([results(a.posted).map(said), clipboards(a.posted), host.clipboardText, await deps.clipboard.current() === held],
+      [[EMPTY_COPY, EMPTY_COPY], [], 'PICO-8 Toolbox: 4 sprites at pixel 16,0 from tiles.png', true]);
+  });
+
+  it('ignores a copy without an image and a block that is none', async function () {
+    this.timeout(4000);
+    const { deps } = world();
+    const b = await shownView(deps, B, {}, BLANK);
+    const { view: a, id } = await withImage(deps, A);
+    await a.act({ type: 'copyImage', id, x: 19, y: 34, ...KEY });
+    const held = await deps.clipboard.current();
+    await flush();
+    a.posted.length = 0;
+    b.posted.length = 0;
+    // B's view has no image.
+    await b.act({ type: 'copyImage', id, x: 16, y: 0, ...FLOWERS });
+    const green = () => rgb('#00e436');
+    const cannot: object[] = [
+      { id: id + 1, x: 16, y: 0, ...FLOWERS },
+      ...[0, 17, 1.5].map(w => ({ id, x: 0, y: 0, ...block(w, 1, green) })),
+      { id, x: -1, y: 0, ...KEY },
+      { id, x: 1e21, y: 0, ...KEY },
+      // FLOWERS is 2 squares wide and 2 high, and the image 256 × 192 pixels.
+      { id, x: 241, y: 0, ...FLOWERS },
+      { id, x: 0, y: 177, ...FLOWERS },
+      { id, x: 16, y: 0, ...FLOWERS, pixels: KEY.pixels },
+      // As long as the base64 of the pixels of one square, with no character of base64.
+      { id, x: 0, y: 0, ...KEY, pixels: '*'.repeat(KEY.pixels.length) },
+      { id, x: 0, y: 0, ...KEY, pixels: [...Buffer.from(KEY.pixels, 'base64')] },
+    ];
+    for (const message of cannot) await a.act({ type: 'copyImage', ...message } as unknown as ViewMessage);
+    await flush();
+    assert.deepStrictEqual([results(a.posted), results(b.posted), clipboards(a.posted), host.clipboardText, await deps.clipboard.current() === held],
+      [[], [], [], 'PICO-8 Toolbox: 1 sprite at pixel 19,34 from tiles.png', true]);
+  });
+
+  it('pastes a copy as sprites fitted to the palette of the cart it goes into', async function () {
+    this.timeout(4000);
+    const { deps } = world();
+    await deps.palette.set(uriOf(B), [...HIDDEN]);
+    const b = await shownView(deps, B, {}, BLANK);
+    const { view: a, id } = await withImage(deps, A);
+    await a.act({ type: 'copyImage', id, x: 0, y: 0, ...square('#00e436') });
+    await b.act({ type: 'paste', tab: 'sprites', replace: false });
+    const pasted = lastResult(b.posted)!;
+    // One edit, of B's rows alone.
+    const rows = rowLines(BLANK, ['gfx', 'gff', 'map']);
+    const entries = host.workspaceEdits[0]?.entries() ?? [];
+    assert.deepStrictEqual([host.workspaceEdits.length, entries.map(([uri]) => uri.toString())], [1, [B.toString()]]);
+    for (const { range } of entries[0][1]) {
+      assert.ok(range.start.line === range.end.line && range.start.character === 0 && rows.has(range.start.line), `${JSON.stringify(range)} is no row`);
+    }
+    const memory = memoryIn(b);
+    assert.deepStrictEqual([pixelsOf(memory, 1), spriteFlags(memory, 1)], [Array(64).fill(10), 0]);
+    assert.deepStrictEqual([said(pasted), pasted.select], [
+      ['sprites', 'done', true, 'Pasted spr(1, x, y)', 'added sprite 1', 'its only colour is replaced by the nearest in the palette'],
+      { tab: 'sprites', rect: { x: 1, y: 0, w: 1, h: 1 } }]);
+    await b.act({ type: 'undo', id: pasted.id });
+    assert.equal(b.document.getText(), BLANK);
+    // Nothing is tried in C, whose code sets GARDEN by one table call: #3a9d4a takes its entry 11, where the standard
+    // palette gives it 3.
+    const c = await shownView(deps, C, {}, cartWith(blankMemory(), [`pal({[0]=${GARDEN.join(',')}},1)`]));
+    await a.act({ type: 'copyImage', id, x: 0, y: 0, ...square('#3a9d4a') });
+    await c.act({ type: 'paste', tab: 'sprites', replace: false });
+    assert.deepStrictEqual([lines(lastResult(c.posted)!)[0], pixelsOf(memoryIn(c), 1)], ['Pasted spr(1, x, y)', Array(64).fill(11)]);
+  });
+
+  it('places a block as a paste of sprites does', async function () {
+    this.timeout(6000);
+    const { deps } = world();
+    const { view: a, id } = await withImage(deps, A);
+    await a.act({ type: 'copyImage', id, x: 16, y: 0, ...FLOWERS });
+    const paste = async (view: View, more: Partial<Pick<Extract<ViewMessage, { type: 'paste' }>, 'at' | 'replace'>> = {}) => {
+      await view.act({ type: 'paste', tab: 'sprites', replace: false, ...more });
+      return lastResult(view.posted)!;
+    };
+    const b = await shownView(deps, B, {}, BLANK);
+    const placed = await paste(b);
+    const again = await paste(b);
+    const at64 = await paste(b, { at: { tab: 'sprites', rect: { x: 0, y: 4, w: 1, h: 1 } } });
+    assert.deepStrictEqual([lines(placed), lines(again), lines(at64), host.workspaceEdits.length], [
+      ['Pasted spr(1, x, y, 2, 2)', 'added sprites 1–2, 17–18', COLOURS],
+      ['Already here spr(1, x, y, 2, 2)', 'sprites 1–2, 17–18 are the same as the copy; nothing changed', COLOURS],
+      ['Pasted spr(64, x, y, 2, 2)', 'added sprites 64–65, 80–81', COLOURS], 2]);
+    // Sprites 3 and 4 of C are painted, and its cell 0, 0 names sprite 3.
+    const c = await shownView(deps, C, {}, cartWith(withCells(others(3, 4), { x: 0, y: 0 }, [[3]])));
+    const replaced = await paste(c, { at: { tab: 'sprites', rect: { x: 3, y: 0, w: 1, h: 1 } }, replace: true });
+    assert.deepStrictEqual(lines(replaced), ['Replaced spr(3, x, y, 2, 2)', 'changed sprites 3–4, 19–20', `${COLOURS} · affected: 1 map cell`]);
+    // D has four free sprites and no free place of 2 × 2. Its palette is the standard one when the paste stops, and the
+    // hidden colours are tried there before the button, which places the four as the stop's fit had them.
+    const d = await shownView(deps, D, {}, cartWith(crowded(15, 16, 31, 32)));
+    const stop = await paste(d);
+    assert.deepStrictEqual(said(stop), ['sprites', 'refused', false, 'No room: no free place of 2 × 2', '4 free sprites · the largest free place is 1 × 2, at sprite 15', 'Place One by One']);
+    await deps.palette.set(uriOf(D), [...HIDDEN]);
+    await d.act({ type: 'fix', id: stop.id });
+    const memory = memoryIn(d);
+    assert.deepStrictEqual([lines(lastResult(d.posted)!), [15, 16, 31, 32].map(sprite => pixelsOf(memory, sprite))], [
+      ['Pasted 4 sprites', 'added sprites 15, 16, 31, 32', COLOURS], [flowerSquare(0, 0), flowerSquare(1, 0), flowerSquare(0, 1), flowerSquare(1, 1)]]);
+    // A copy from an image is no copy of the cart it was made in, which finds the block the second time.
+    const own = [await paste(a), await paste(a)];
+    assert.deepStrictEqual(own.map(r => lines(r)[0]), ['Pasted spr(1, x, y, 2, 2)', 'Already here spr(1, x, y, 2, 2)']);
+  });
+
+  it('stops a paste of a block that is empty under the palette it meets', async function () {
+    this.timeout(4000);
+    const { deps } = world();
+    await deps.palette.set(uriOf(B), DARK);
+    const b = await shownView(deps, B, {}, BLANK);
+    const { view: a, id } = await withImage(deps, A);
+    // #111d35 takes entry 1 under A's standard palette, and entry 0, which shows it, under B's.
+    await a.act({ type: 'copyImage', id, x: 0, y: 0, ...square('#111d35') });
+    await b.act({ type: 'paste', tab: 'sprites', replace: false });
+    assert.deepStrictEqual([lines(lastResult(a.posted)!)[0], said(lastResult(b.posted)!), host.workspaceEdits.length, b.document.getText()],
+      ['Copied 1 sprite from the image', refusal('Can\'t paste: the selected sprites are empty'), 0, BLANK]);
+  });
+
+  it('pastes on any tab, and not into a .p8.png', async function () {
+    this.timeout(4000);
+    const { deps } = world();
+    const b = await shownView(deps, B, {}, BLANK);
+    const png = await shownView(deps, stubUri('/carts/b.p8.png'), { format: 'p8png' }, BLANK);
+    const { view: a, id } = await withImage(deps, A);
+    await a.act({ type: 'copyImage', id, x: 16, y: 0, ...FLOWERS });
+    await b.act({ type: 'paste', tab: 'sfx', replace: false });
+    const pasted = lastResult(b.posted)!;
+    await png.act({ type: 'paste', tab: 'sprites', replace: false });
+    assert.deepStrictEqual([lines(pasted)[0], pasted.tab, results(png.posted), host.workspaceEdits.length], ['Pasted spr(1, x, y, 2, 2)', 'sprites', [], 1]);
+  });
+
+  it('drops a block at the sprite named', async function () {
+    this.timeout(6000);
+    const { deps } = world();
+    const drop = async (view: View, id: number, to: number) => {
+      await view.act({ type: 'pasteImage', id, x: 16, y: 0, ...FLOWERS, to });
+      return lastResult(view.posted)!;
+    };
+    const { view: a, id } = await withImage(deps, A);
+    const dropped = await drop(a, id, 64);
+    assert.deepStrictEqual([said(dropped), dropped.select, host.workspaceEdits.length], [
+      ['sprites', 'done', true, 'Pasted spr(64, x, y, 2, 2)', 'added sprites 64–65, 80–81', COLOURS], { tab: 'sprites', rect: { x: 0, y: 4, w: 2, h: 2 } }, 1]);
+    await a.act({ type: 'undo', id: dropped.id });
+    assert.equal(a.document.getText(), BLANK);
+    const edits = host.workspaceEdits.length;
+    // Each cart has a view of its own with the image. Sprite 65 of B is painted. Sprite 64 of C is empty and cell 3, 0 of
+    // its map names it, which keeps a paste that names no exact place from it. D's parts are split, so that the block
+    // from sprite 120 comes on sprites 136 and 137 as well, which are map rows.
+    const stopAt = async (uri: StubUri, text: string, to: number) => {
+      const { view, id: own } = await withImage(deps, uri, text);
+      return said(await drop(view, own, to));
+    };
+    await deps.shared.set(uriOf(D), SPLIT);
+    assert.deepStrictEqual([
+      await stopAt(B, cartWith(others(65)), 64),
+      await stopAt(C, cartWith(withCells(blankMemory(), { x: 3, y: 0 }, [[64]])), 64),
+      await stopAt(D, BLANK, 120),
+      host.workspaceEdits.length - edits,
+    ], [
+      ['sprites', 'refused', false, 'No room: no free place of 2 × 2 from sprite 64', 'sprite 65 is taken', ''],
+      ['sprites', 'refused', false, 'No room: no free place of 2 × 2 from sprite 64', 'sprite 64 is taken', ''],
+      refusal('Can\'t paste: this cart uses sprites 128–143 as map rows'),
+      0,
+    ]);
+  });
+
+  it('ignores a drop that a view cannot ask for', async function () {
+    this.timeout(6000);
+    const { deps } = world();
+    await deps.shared.set(uriOf(B), SPLIT);
+    const { view: a, id } = await withImage(deps, A);
+    const { view: b, id: split } = await withImage(deps, B);
+    const { view: png, id: fromPng } = await withImage(deps, stubUri('/carts/a.p8.png'), BLANK, { format: 'p8png' });
+    const c = await shownView(deps, C, {}, BLANK);
+    const drop = (view: View, to: number, more: object = {}) => view.act({ type: 'pasteImage', id, x: 16, y: 0, ...FLOWERS, to, ...more });
+    // FLOWERS is 2 squares wide and 2 high.
+    for (const to of [15, 240, 256, -1, 1.5]) await drop(a, to);
+    await drop(a, 64, { id: id + 1 });
+    await drop(a, 64, { version: a.document.version + 1 });
+    // Sprite 136 lies in a row that is map under SPLIT, which no view can select.
+    await drop(b, 136, { id: split });
+    await drop(png, 64, { id: fromPng });
+    // C's view has no image.
+    await drop(c, 64);
+    assert.deepStrictEqual([[a, b, png, c].map(view => results(view.posted)), host.workspaceEdits.length], [[[], [], [], []], 0]);
   });
 });

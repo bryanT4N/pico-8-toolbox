@@ -11,6 +11,8 @@ function markerWords(clip: CartClip): string {
     // The sprites that are not empty, and the first sprite of the rectangle.
     case 'sprites': return clip.sprites.length === 1 ? `sprite ${clip.sprites[0]}` : `${clip.sprites.length} sprites at ${topLeft(clip.rect)}`;
     case 'map': return `${clip.rect.w} x ${clip.rect.h} map cells at ${clip.rect.x},${clip.rect.y}`;
+    // The squares that are not empty, and the source pixel of the block's top left (m5 image Call 12).
+    case 'image': return `${clip.sprites === 1 ? '1 sprite' : `${clip.sprites} sprites`} at pixel ${clip.x},${clip.y}`;
   }
 }
 
@@ -26,12 +28,13 @@ function summaryOf(clip: CartClip, id: number): Clip {
     case 'sfx': return { id, kind: 'sfx', sfx: [...clip.sfx], file: clip.file };
     case 'sprites': return { id, kind: 'sprites', sprites: [...clip.sprites], file: clip.file };
     case 'map': return { id, kind: 'map', w: clip.rect.w, h: clip.rect.h, file: clip.file };
+    case 'image': return { id, kind: 'image', sprites: clip.sprites, file: clip.file };
   }
 }
 
-// The last copy of the window, of sound or of art, which a paste takes only while the system clipboard still holds its
-// line: a later copy of anything else, here or in another program, leaves nothing to paste (design 2.3, m4 Call 22). id
-// is that of the copy's result, which every view closes once the clipboard holds something else.
+// The last copy of the window, of sound, of art or from an image, which a paste takes only while the system clipboard
+// still holds its line: a later copy of anything else, here or in another program, leaves nothing to paste (design 2.3,
+// m4 Call 22). id is that of the copy's result, which every view closes once the clipboard holds something else.
 export class CartClipboard implements vscode.Disposable {
   private last: { clip: CartClip; holds: Clip } | undefined;
   private readonly changed = new vscode.EventEmitter<void>();

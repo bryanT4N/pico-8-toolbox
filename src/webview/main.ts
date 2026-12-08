@@ -226,13 +226,15 @@ function nothingToPlay(nothing: Extract<Playable, { kind: 'nothing' }>, strings:
 }
 
 // What the clipboard holds, in the words of the menu's Paste: one song by its first pattern, one sfx or a run by number,
-// several songs or scattered sfx by count, one sprite by number, several by count, and map cells by their size.
+// several songs or scattered sfx by count, one sprite by number, several by count, map cells by their size, and a copy
+// from an image by the count of its sprites, which have no numbers (m5 image Call 12).
 function clipWords(clip: Clip, strings: WebviewStrings): string {
   switch (clip.kind) {
     case 'songs': return clip.songs.length === 1 ? format(strings.songAt, clip.songs[0]) : format(strings.songCount, clip.songs.length);
     case 'sfx': return sfxTitle(clip.sfx, strings);
     case 'sprites': return clip.sprites.length === 1 ? format(strings.cellSprite, clip.sprites[0]) : format(strings.spritesCount, clip.sprites.length);
     case 'map': return format(strings.mapCellsClip, clip.w, clip.h);
+    case 'image': return clip.sprites === 1 ? strings.oneSprite : format(strings.spritesCount, clip.sprites);
   }
 }
 

@@ -1,11 +1,13 @@
 import * as assert from 'assert';
-import { makeArtClip } from '../src/art/clip';
+import { imageSprites, makeArtClip } from '../src/art/clip';
+import type { ImageClip } from '../src/art/clip';
 import { setCell } from '../src/art/sheet';
 import type { ArtTarget, Rect } from '../src/art/target';
-import { blankMemory } from '../src/cart/memory';
+import { blankMemory, spriteRowAddress } from '../src/cart/memory';
 import { ALL_MAP, ALL_SPRITES } from '../src/cart/parts';
 import type { PartUses } from '../src/cart/parts';
 import { paint, sheet, SPLIT } from './artHelpers';
+import { HIDDEN, pixels, rgb, STANDARD } from './imageHelpers';
 
 const SRC = 'file:///carts/source.p8';
 const TREE: Rect = { x: 0, y: 2, w: 2, h: 2 };
@@ -63,5 +65,25 @@ describe('copying sprites and map regions', () => {
     assert.deepEqual(copy(sprite200, region, SPLIT), mapClip(sprite200.slice(), REGION, [200]));
     assert.deepEqual(copy(sprite200, region, ALL_MAP), refused('map', [4]));
     assert.deepEqual(copy(sprite200, region, ALL_SPRITES), mapClip(sprite200.slice(), REGION, [200]));
+  });
+
+  // The copy of sprites is that of a blank memory whose sprite 0 alone has every pixel at the value, and flags 0. Its uri
+  // is the image's, the empty string, which is no cart's (m5 image Calls 12 and 13).
+  it('makes sprites of a block of an image under a palette', () => {
+    const image = (w: number, h: number, at: (x: number, y: number) => readonly number[]): ImageClip =>
+      ({ kind: 'image', uri: '', file: 'tiles.png', x: 8, y: 16, w, h, pixels: new Uint8Array(pixels(8 * w, 8 * h, at).data), sprites: 1 });
+    const spriteZeroAt = (value: number) => {
+      const memory = blankMemory();
+      for (let y = 0; y < 8; y++) memory.fill(value * 17, spriteRowAddress(0, y), spriteRowAddress(0, y) + 4);
+      return memory;
+    };
+    const made = (memory: Uint8Array, colours: number, replaced: number) =>
+      ({ clip: { kind: 'sprites', uri: '', file: 'tiles.png', memory, rect: { x: 0, y: 0, w: 2, h: 1 }, sprites: [0] }, colours, replaced });
+    // The left square is #00e436, colour 11 of the standard palette, and the right one is transparent.
+    const green = image(2, 1, x => (x < 8 ? rgb('#00e436') : [0, 0, 0, 0]));
+    assert.deepEqual(imageSprites(green, STANDARD), made(spriteZeroAt(11), 1, 0));
+    assert.deepEqual(imageSprites(green, HIDDEN), made(spriteZeroAt(10), 1, 1));
+    assert.equal(imageSprites(image(2, 1, () => [255, 0, 77, 127]), STANDARD), undefined);
+    assert.equal(imageSprites(image(1, 1, () => rgb('#000000')), STANDARD), undefined);
   });
 });

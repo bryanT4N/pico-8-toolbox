@@ -145,12 +145,14 @@ export function webviewStrings(): WebviewStrings {
     playAllOff: vscode.l10n.t('Nothing to play: all four channels of pattern {0} are off'),
     // The menu of the Sprites and Map tabs: the shared-memory setting below its separator, which opens the options of the
     // shared memory and names the use of the parts that they act on, or Set by Row where their uses differ, the switch of
-    // the Sprites tab, and what Paste names when the clipboard holds sprites or map cells.
+    // the Sprites tab, and what Paste names when the clipboard holds sprites, map cells or one sprite copied from an image
+    // (m5 image Call 12).
     selectAll: vscode.l10n.t('Select All'),
     sharedMemoryItem: vscode.l10n.t('Shared Memory: {0}'),
     sharedByRow: vscode.l10n.t('Set by Row'),
     updateMap: vscode.l10n.t('Update the Map When Sprites Move'),
     spritesCount: vscode.l10n.t('{0} sprites'),
+    oneSprite: vscode.l10n.t('1 sprite'),
     mapCellsClip: vscode.l10n.t('{0} × {1} map cells'),
     // Line 3 of a selected map region: the sprites its cells use, each run a link.
     usesSprite: vscode.l10n.t('uses sprite {0}'),
@@ -318,6 +320,15 @@ export function resultStrings() {
     imageUnreadable: vscode.l10n.t('The image cannot be read'),
     imageTooLarge: vscode.l10n.t('The image is larger than 4096 × 4096 pixels'),
     imageTooManyBytes: vscode.l10n.t('The image file is larger than 16 MB'),
+    // A copy from an image: line 1, formatted with the count, which the Chinese writes at {0} for one sprite as well, and
+    // line 2, the words of line 1 of the info bar for the selection, the file's name at {0} (m5 image Call 12). The
+    // sentence of the colours that the palette lacks, which starts line 3 of a paste from an image (m5 image Call 13).
+    copiedImageSprite: vscode.l10n.t('Copied 1 sprite from the image'),
+    copiedImageSprites: vscode.l10n.t('Copied {0} sprites from the image'),
+    imageSprite: vscode.l10n.t('{0}: 1 sprite from pixel {1}, {2}'),
+    imageSprites: vscode.l10n.t('{0}: {1} × {2} sprites from pixel {3}, {4}'),
+    coloursReplaced: vscode.l10n.t('{0} of {1} colours replaced by the nearest in the palette'),
+    onlyColourReplaced: vscode.l10n.t('its only colour is replaced by the nearest in the palette'),
     // The operations of the Sprites and Map tabs: a copy.
     copiedSprite: vscode.l10n.t('Copied sprite {0}'),
     copiedSprites: vscode.l10n.t('Copied {0} sprites'),

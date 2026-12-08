@@ -16,12 +16,17 @@ import { spriteCell } from './viewState';
 // What an operation of the Sprites or Map tab did or why it did not, for wordArtResult. A copy; an operation done, with
 // the count of the calls that its result's own list names, which use what a replace or a clear changed (Call 20) or
 // whose rectangle a move did not move as a whole (move Call 8), for a move the count of the mset calls that it left
-// while the map does not follow, none where absent (move Call 6), and what it found in code; or a stop, or a copy
-// refused, with the tab it was asked on and the answers that its button carries, none where it has none (Call 15).
+// while the map does not follow, none where absent (move Call 6), what it found in code, and for a paste or a replace
+// from an image the colours of its fit; or a stop, or a copy refused, with the tab it was asked on and the answers that
+// its button carries, none where it has none (Call 15).
 export type ArtWords =
   | { kind: 'copied'; clip: ArtClip }
-  | { kind: 'done'; action: ArtAction; done: ArtDone; calls: number; msetLeft?: number; code: CodeNote }
+  | { kind: 'done'; action: ArtAction; done: ArtDone; calls: number; msetLeft?: number; code: CodeNote; image?: ImageColours }
   | { kind: 'stopped'; tab: EditTab; action: Action; stop: ArtStop | CopyRefusal; options: Answers[] };
+
+// The colours of the opaque pixels of a block from an image, and how many of them no entry of the palette that it was
+// fitted to shows (m5 image Call 13).
+export interface ImageColours { colours: number; replaced: number }
 
 type Done = Extract<ArtWords, { kind: 'done' }>;
 type Placed = Extract<ArtDone, { kind: 'sprites' | 'region' }>;
@@ -81,6 +86,13 @@ function numbering(done: Placed, strings: ResultStrings): InfoPart[] {
   });
 }
 
+// The sentence of the colours of a paste from an image that the palette lacks, each replaced by its nearest entry, or
+// none where it lacks none (m5 image Call 13, design 5.5).
+function coloursReplaced({ colours, replaced }: ImageColours, strings: ResultStrings): InfoPart[] {
+  if (replaced === 0) return [];
+  return [text(colours === 1 ? strings.onlyColourReplaced : format(strings.coloursReplaced, replaced, colours))];
+}
+
 // The words for count map cells, as a result and a question before a clear give them.
 export const mapCellsCount = (count: number, strings: ResultStrings) => format(count === 1 ? strings.mapCell : strings.mapCells, count);
 
@@ -113,10 +125,12 @@ function notUpdated(rows: string | undefined, msetLeft: number, strings: ResultS
 
 // Line 1 has the call that draws what was placed or replaced, after its verb alone (design 2.6, 7.1); after one by one
 // there is no call. Line 3 ends with what was not checked in code, which every operation but a clear of a region read
-// (Call 19).
-function doneWords(id: number, { action, done, calls, msetLeft = 0, code }: Done, uses: PartUses, strings: ResultStrings): Shown {
+// (Call 19). An image has no sprite numbers, so line 3 of a paste from one has the sentence of its colours in place of
+// the part about numbers, and that of a replace has it before what the replace affects (m5 image Call 13).
+function doneWords(id: number, { action, done, calls, msetLeft = 0, code, image }: Done, uses: PartUses, strings: ResultStrings): Shown {
   const verb = action === 'replace' ? strings.replaced : strings.pasted;
   const notChecked = codeNotes(code, strings);
+  const colours = image === undefined ? [] : coloursReplaced(image, strings);
   switch (done.kind) {
     case 'sprites': {
       const { at, w, h, mapping } = done;
@@ -124,7 +138,7 @@ function doneWords(id: number, { action, done, calls, msetLeft = 0, code }: Done
       // copy (design 2.6).
       const equal = done.added.length === 0;
       const changed = equal ? spriteList(strings.sameAsCopyOne, strings.sameAsCopy, done.reused, uses) : placedParts(done, uses, strings);
-      const notes = [...numbering(done, strings), ...notChecked];
+      const notes = [...(image === undefined ? numbering(done, strings) : colours), ...notChecked];
       if (at === undefined) {
         const summary = format(mapping.length === 1 ? strings.pastedSprite : strings.pastedSprites, mapping.length);
         return { tab: 'sprites', words: { summary, changed, notes }, select: blockAt(Math.min(...mapping.map(([, sprite]) => sprite)), 1, 1), undo: true };
@@ -145,7 +159,7 @@ function doneWords(id: number, { action, done, calls, msetLeft = 0, code }: Done
         ...spriteList(strings.changedSprite, strings.changedSprites, done.changed, uses),
         ...(flags === 0 ? [] : [text(format(flags === 1 ? strings.flagsChangedOne : strings.flagsChanged, flags))]),
       ];
-      const notes = [...affected(id, cells, calls, strings), ...notChecked];
+      const notes = [...colours, ...affected(id, cells, calls, strings), ...notChecked];
       return { tab: 'sprites', words: { summary: strings.replaced, call: sprCall(at, w, h), changed, notes }, select: blockAt(at, w, h), undo: true };
     }
     // A clear keeps the selection it was asked on, its empty sprites included.

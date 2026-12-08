@@ -1,6 +1,7 @@
 import { detectSongs, songIndexOf } from '../analysis/music';
 import { isEmptySfx } from '../analysis/sfx';
 import { analyzeSound } from '../analysis/usage';
+import type { ImageClip } from '../art/clip';
 import type { Action, EditRefusal } from '../cart/refusal';
 import type { CodeEdit } from '../code/codeEdit';
 import type { Call } from '../code/ls';
@@ -49,8 +50,8 @@ export type Words = Pick<OperationResult, 'summary' | 'call' | 'changed' | 'note
 const isRun = (numbers: readonly number[]) => numbers.every((n, i) => n === numbers[0] + i);
 // A map of a move holds only the slots that moved.
 const after = (map: ReadonlyMap<number, number>, slot: number) => map.get(slot) ?? slot;
-// The tab of what a copy of either family holds.
-export const tabOf = (clip: { kind: Clip['kind'] }): EditTab => (clip.kind === 'songs' ? 'music' : clip.kind);
+// The tab of what a copy of either family holds; a copy from an image holds sprites (m5 image Call 12).
+export const tabOf = (clip: { kind: Clip['kind'] }): EditTab => (clip.kind === 'songs' ? 'music' : clip.kind === 'image' ? 'sprites' : clip.kind);
 
 // A link to an sfx of a group selects the whole group (design 7.6, Call 25).
 const sfxGroup = (all: readonly number[]) => (sfx: number): InfoTarget => (all.length > 1 ? { tab: 'sfx', sfx, all: [...all] } : { tab: 'sfx', sfx });
@@ -338,6 +339,15 @@ export type ImageRefusal = 'unreadable' | 'tooLarge' | 'tooManyBytes';
 export function wordImageRefusal(id: number, why: ImageRefusal, strings: ResultStrings): OperationResult {
   const summary = { unreadable: strings.imageUnreadable, tooLarge: strings.imageTooLarge, tooManyBytes: strings.imageTooManyBytes }[why];
   return { id, tab: 'sprites', outcome: 'refused', summary, changed: [], notes: [], undo: false };
+}
+
+// A copy from an image is a result of the Sprites tab, which changes nothing and selects nothing: line 1 counts the
+// sprites that are not empty, and line 2 names the selection in the words of line 1 of the info bar (m5 image Call 12).
+export function wordImageCopy(id: number, clip: ImageClip, strings: ResultStrings): OperationResult {
+  const { file, x, y, w, h, sprites } = clip;
+  const summary = format(sprites === 1 ? strings.copiedImageSprite : strings.copiedImageSprites, sprites);
+  const selection = w === 1 && h === 1 ? format(strings.imageSprite, file, x, y) : format(strings.imageSprites, file, w, h, x, y);
+  return { id, tab: 'sprites', outcome: 'done', summary, changed: [text(selection)], notes: [], undo: false };
 }
 
 // Line 1 says why, line 2 gives the numbers involved, and line 3 holds the button that makes room (design 2.7, 7.6). A

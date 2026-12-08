@@ -24,6 +24,22 @@ export function pixels(width: number, height: number, at: (x: number, y: number)
   return { width, height, data };
 }
 
+// The fields w, h and pixels of a copyImage message: a block of w × h squares whose pixels are those of
+// pixels(8 * w, 8 * h, at), in base64.
+export function block(w: number, h: number, at: (x: number, y: number) => readonly number[]): { w: number; h: number; pixels: string } {
+  return { w, h, pixels: Buffer.from(pixels(8 * w, 8 * h, at).data).toString('base64') };
+}
+
+// The five colours of the tile of flowers of tiles-x4.png, at 16, 0. Under the standard palette the first three take
+// entries 3, 11 and 8, which show other colours, and the last two are entries 10 and 7 themselves.
+const FLOWER_COLOURS = ['#3a9d4a', '#6cc24a', '#d8343a', '#ffec27', '#fff1e8'].map(rgb);
+// A block of 2 × 2 squares, each of which holds all five, along its diagonals.
+export const FLOWERS = block(2, 2, (x, y) => FLOWER_COLOURS[(x + y) % 5]);
+
+// A block of one square with the colours of the key of tiles-x4.png, at 19, 34: black, yellow, orange and transparent.
+const KEY_PIXELS: (readonly number[])[] = [rgb('#000000'), rgb('#ffec27'), rgb('#e88a2c'), [0, 0, 0, 0]];
+export const KEY = block(1, 1, (x, y) => KEY_PIXELS[(x + y) % 4]);
+
 const ascii = (view: DataView, at: number, text: string) => [...text].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
 
 // The first length bytes of a header of size bytes that write fills, with zeros after it.

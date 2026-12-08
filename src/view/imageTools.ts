@@ -1,14 +1,22 @@
 import { randomInt } from 'crypto';
 import * as path from 'path';
 import * as vscode from 'vscode';
+import type { ImageClip } from '../art/clip';
+import { filledSquares, fitPixels } from '../art/fit';
 import { imageHeader, MAX_IMAGE_SIDE } from '../art/picture';
+import { wordArtResult } from './artResults';
+import type { ArtWords } from './artResults';
+import { currentPalette } from './artTools';
+import type { ArtTools } from './artTools';
 import type { CartSource, CartViewDeps } from './cartView';
-import { nextId } from './operations';
+import { nextId, writable } from './operations';
 import type { Operations } from './operations';
-import type { HostMessage, ViewMessage } from './protocol';
-import { wordImageRefusal } from './results';
+import { fields, isIndex, isVersion } from './protocol';
+import type { ArtTarget, HostMessage, ViewMessage } from './protocol';
+import { wordImageCopy, wordImageRefusal } from './results';
 import type { ImageRefusal } from './results';
 import { resultStrings } from './strings';
+import { spriteCell } from './viewState';
 
 // The host refuses an image file of more bytes, and does not read it (m5 image Call 2).
 export const MAX_IMAGE_BYTES = 16 * 1024 * 1024;
@@ -17,9 +25,27 @@ export const MAX_IMAGE_BYTES = 16 * 1024 * 1024;
 // two sides that its header gives (m5 image Call 3).
 interface KeptImage { id: number; name: string; data: string; width: number; height: number }
 
+// A block of the image kept, as a copy or a drop names it, with the name of the image's file.
+type Block = Pick<ImageClip, 'file' | 'x' | 'y' | 'w' | 'h' | 'pixels'>;
+
 const base64 = (bytes: Uint8Array) => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
 
 const imageMessage = ({ id, name, data }: KeptImage): HostMessage => ({ type: 'image', id, name, data });
+
+// A count of the squares of a block, each way (m5 image Call 9).
+const isSquares = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 16;
+
+// A whole number of pixels from 0 where a run of length pixels starts and ends inside a side of the image.
+const startsInside = (value: unknown, length: number, side: number): value is number =>
+  Number.isInteger(value) && (value as number) >= 0 && (value as number) + length <= side;
+
+// The sprites target of 1 × 1 at the sprite that a drop names, as a selected sprite is, where the block from there lies
+// inside the sheet; undefined for any other sprite (m5 image Call 14). A target in rows that are no places for sprites
+// is ignored when the paste runs, as every target that a view cannot select is (m5 Call 8).
+function dropTarget(to: unknown, { w, h }: Block): ArtTarget | undefined {
+  if (!isIndex(to, 256) || to % 16 + w > 16 || Math.floor(to / 16) + h > 16) return undefined;
+  return { tab: 'sprites', rect: { ...spriteCell(to), w: 1, h: 1 } };
+}
 
 // The bytes of the file with the sides of its image, or why the host refuses it (m5 image Call 2). Its size is asked
 // first, so that a file over the limit is never read, and the bytes read are counted as well, since the file can change
@@ -39,19 +65,23 @@ async function readImage(uri: vscode.Uri): Promise<{ bytes: Uint8Array; width: n
   return { bytes, width: header.width, height: header.height };
 }
 
-// The image of one cart view (m5 image Call 3). It keeps the image last chosen there for as long as the view lives and
-// stores nothing of it, so that a webview built again gets it back and a view opened later has none.
+// The image of one cart view (m5 image Call 3), and what is copied and pasted from it. It keeps the image last chosen
+// there for as long as the view lives and stores nothing of it, so that a webview built again gets it back and a view
+// opened later has none.
 export class ImageTools {
   private image: KeptImage | undefined;
   // How many choices the view has begun, the latest of which alone counts (m5 image Call 3).
   private choices = 0;
 
   constructor(private readonly source: CartSource, private readonly deps: CartViewDeps, private readonly operations: Operations,
-    private readonly post: (message: HostMessage) => void) {}
+    private readonly art: ArtTools, private readonly post: (message: HostMessage) => void) {}
 
   // false: the message is not one of the image's. A choice runs outside the queue of the operations: it reads and writes
   // nothing of the cart, and a dialog left open must not hold up a paste. An image that the view could not decode is
-  // forgotten and refused (m5 image Call 2); one that names another image changes nothing.
+  // forgotten and refused (m5 image Call 2); one that names another image changes nothing. A copy and a drop are checked
+  // when they come and do nothing unless they name a block of the image kept (m5 image Calls 3 and 12). A copy is taken
+  // from any view, as a copy of sprites is; a drop pastes, so only a cart that can be written takes it, and it names the
+  // version of the show it was sent from, at which it pastes from the sprite named or stops (m5 image Call 14).
   async handle(message: ViewMessage): Promise<boolean> {
     switch (message.type) {
       case 'chooseImage':
@@ -63,6 +93,20 @@ export class ImageTools {
           this.refuse('unreadable');
         }
         return true;
+      case 'copyImage': {
+        const block = this.blockOf(message);
+        if (block !== undefined) await this.operations.queued(() => this.copy(block), 'sprites', 'copy');
+        return true;
+      }
+      case 'pasteImage': {
+        const block = this.blockOf(message);
+        const at = block === undefined ? undefined : dropTarget(message.to, block);
+        const version = isVersion(message.version) ? message.version : undefined;
+        if (writable(this.source) && block !== undefined && at !== undefined) {
+          await this.operations.written(version, 'sprites', () => this.art.pasteImage(this.clipOf(block), 'sprites', at, false, true));
+        }
+        return true;
+      }
       default:
         return false;
     }
@@ -99,5 +143,42 @@ export class ImageTools {
 
   private refuse(why: ImageRefusal): void {
     this.operations.show(wordImageRefusal(nextId(), why, resultStrings()));
+  }
+
+  // The block that a copyImage or a pasteImage names, where it is one of the image kept (m5 image Calls 3 and 12): w and
+  // h whole numbers from 1 to 16; x and y whole numbers from 0 that keep the block inside the sides of the image's file,
+  // which no source picture of it passes; and pixels the base64 of exactly its 8w × 8h pixels of four bytes, whose length
+  // is checked before it is decoded. undefined for any other, as for one sent from a picture that a new choice has
+  // replaced.
+  private blockOf(message: ViewMessage): Block | undefined {
+    const { id, x, y, w, h, pixels } = fields(message);
+    const image = this.image;
+    if (image === undefined || id !== image.id || !isSquares(w) || !isSquares(h)) return undefined;
+    if (!startsInside(x, 8 * w, image.width) || !startsInside(y, 8 * h, image.height)) return undefined;
+    const bytes = 8 * w * 8 * h * 4;
+    if (typeof pixels !== 'string' || pixels.length !== 4 * Math.ceil(bytes / 3)) return undefined;
+    const data = Buffer.from(pixels, 'base64');
+    return data.length === bytes ? { file: image.name, x, y, w, h, pixels: new Uint8Array(data) } : undefined;
+  }
+
+  // The copy of a block, with how many of its squares are not empty under the current palette of this cart. Its uri is
+  // the empty string, which is no cart's (m5 image Call 12).
+  private clipOf(block: Block): ImageClip {
+    const fitted = fitPixels({ width: 8 * block.w, height: 8 * block.h, data: block.pixels }, currentPalette(this.source, this.deps));
+    return { kind: 'image', uri: '', ...block, sprites: filledSquares(fitted).length };
+  }
+
+  // A copy that the window's clipboard then holds, with its result; or, where every square is empty under the current
+  // palette of this cart, its refusal, and the clipboard keeps what it held (m5 image Call 12).
+  private async copy(block: Block): Promise<void> {
+    const clip = this.clipOf(block);
+    if (clip.sprites === 0) {
+      const words: ArtWords = { kind: 'stopped', tab: 'sprites', action: 'copy', stop: { kind: 'emptySprites' }, options: [] };
+      this.operations.show(wordArtResult(nextId(), words, this.deps.shared.get(this.source.uri), resultStrings()));
+      return;
+    }
+    const id = nextId();
+    await this.deps.clipboard.set(clip, id);
+    this.operations.show(wordImageCopy(id, clip, resultStrings()));
   }
 }

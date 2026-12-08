@@ -1,7 +1,7 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { makeArtClip } from '../art/clip';
-import type { ArtClip } from '../art/clip';
+import { imageSprites, makeArtClip } from '../art/clip';
+import type { ArtClip, ImageClip } from '../art/clip';
 import { renumberSpriteCalls } from '../art/codeEdits';
 import { movedPieces } from '../art/moves';
 import { actionOf, runArt } from '../art/operate';
@@ -13,9 +13,10 @@ import { isMapRow, isSpriteRow } from '../cart/parts';
 import type { PartUses } from '../cart/parts';
 import { writeGraphics } from '../cart/write';
 import type { Call, CartCode } from '../code/ls';
+import { givenPalette } from '../code/palette';
 import { callsUsing, codeSprites, unreadSpriteCalls } from '../code/spriteCalls';
 import { mapCellsCount, wordArtResult } from './artResults';
-import type { ArtWords } from './artResults';
+import type { ArtWords, ImageColours } from './artResults';
 import type { CartSource, CartViewDeps } from './cartView';
 import { ranges } from './describe';
 import { askClear, codeNote, codeOf, nextId, placeList, writable } from './operations';
@@ -47,6 +48,12 @@ function inShownRows({ tab, rect }: ArtTarget, uses: PartUses): boolean {
   return true;
 }
 
+// The current palette of a cart (m5 palette Call 1): the one tried, else the one that the code sets as last read, else
+// the standard one. A .p8.png has no reading of its code (m5 palette Call 9).
+export function currentPalette(source: CartSource, deps: Pick<CartViewDeps, 'palette' | 'codePalettes'>): readonly number[] {
+  return deps.palette.get(source.uri) ?? givenPalette(writable(source) ? deps.codePalettes.last(source.uri) : undefined);
+}
+
 // The sprites that a replace or a clear of sprites changed, whose uses its result names (Call 20); the other operations
 // name none.
 function changedSprites(done: ArtDone): number[] {
@@ -73,8 +80,8 @@ async function confirmPartial(partial: readonly Call[]): Promise<boolean> {
 export class ArtTools {
   private readonly key: string;
   // The last stop whose result has a button, with the operation, the tab it was asked on and the answers that the button
-  // carries (Call 15).
-  private stop: { id: number; asked: Asked; tab: EditTab; answers: Answers } | undefined;
+  // carries (Call 15), and for a paste from an image the colours of the fit that the operation holds (m5 image Call 13).
+  private stop: { id: number; asked: Asked; tab: EditTab; answers: Answers; image?: ImageColours } | undefined;
 
   constructor(private readonly source: CartSource, private readonly deps: CartViewDeps, private readonly operations: Operations) {
     this.key = source.uri.toString();
@@ -159,19 +166,41 @@ export class ArtTools {
     await this.run({ kind: replacing ? 'replace' : 'paste', clip, at: place, sameCart: clip.uri === this.key }, tab, {});
   }
 
+  // A paste from an image, as a paste runs one (m5 image Call 13). When its turn comes the clip is fitted to the current
+  // palette of this cart, and where every square is empty under it the paste stops. Else the fitted copy is pasted or
+  // replaces as one from another cart, with the colours of the fit beside the operation, so that the button of a stop
+  // places what this fit gave. exact: a drop, which goes to the sprite of at or stops there (m5 image Call 14). A target
+  // that the view cannot select does nothing, whatever the fit (m5 Call 8).
+  async pasteImage(clip: ImageClip, tab: EditTab, at: SoundTarget | ArtTarget | undefined, replacing: boolean, exact?: boolean): Promise<void> {
+    const place = at !== undefined && (at.tab === 'sprites' || at.tab === 'map') ? at : undefined;
+    const uses = this.uses();
+    if (place !== undefined && !inShownRows(place, uses)) return;
+    const fitted = imageSprites(clip, currentPalette(this.source, this.deps));
+    if (fitted === undefined) {
+      const words: ArtWords = { kind: 'stopped', tab, action: replacing ? 'replace' : 'paste', stop: { kind: 'emptySprites' }, options: [] };
+      this.operations.show(wordArtResult(nextId(), words, uses, resultStrings()));
+      return;
+    }
+    const { clip: sprites, colours, replaced } = fitted;
+    const asked: Asked = replacing ? { kind: 'replace', clip: sprites, at: place, sameCart: false }
+      : { kind: 'paste', clip: sprites, at: place, sameCart: false, ...(exact === true ? { exact } : {}) };
+    await this.run(asked, tab, {}, { colours, replaced });
+  }
+
   // The button of the last stop runs its operation again with the answers that it carries (Call 15). false: the id is not
   // that of the last stop, as for the result of a sound operation.
   async fix(id: number): Promise<boolean> {
     const stop = this.stop;
     if (stop?.id !== id) return false;
     this.stop = undefined;
-    await this.run(stop.asked, stop.tab, stop.answers);
+    await this.run(stop.asked, stop.tab, stop.answers, stop.image);
     return true;
   }
 
-  // One operation as one edit. A stop with a button is kept for it. A move reads the switch from the store when its plan
-  // runs, after the operations queued before it, so that it moves under the switch as it is then (move Call 6).
-  private async run(asked: Asked, tab: EditTab, answers: Answers): Promise<void> {
+  // One operation as one edit. A stop with a button is kept for it, with the colours of the fit of a paste from an image.
+  // A move reads the switch from the store when its plan runs, after the operations queued before it, so that it moves
+  // under the switch as it is then (move Call 6).
+  private async run(asked: Asked, tab: EditTab, answers: Answers, image?: ImageColours): Promise<void> {
     const ended = await this.operations.edit<Stopped>({
       tab,
       action: actionOf(asked, answers),
@@ -179,20 +208,21 @@ export class ArtTools {
       write: writeGraphics,
       plan: ({ memory }, answer) => {
         const op = asked.kind === 'move' ? { ...asked, mapFollows: this.deps.mapFollows.get(this.source.uri) } : asked;
-        return this.plan(op, answers, memory, answer);
+        return this.plan(op, answers, memory, answer, image);
       },
       refused: (id, { action, stop, options, uses }) => wordArtResult(id, { kind: 'stopped', tab, action, stop, options }, uses, resultStrings()),
     });
     const [option] = ended?.refusal.kind === 'stopped' ? ended.refusal.options : [];
-    if (ended !== undefined && option !== undefined) this.stop = { id: ended.id, asked, tab, answers: option };
+    if (ended !== undefined && option !== undefined) this.stop = { id: ended.id, asked, tab, answers: option, image };
   }
 
   // The operation under the uses of the cart's parts, which its words name sprites under; a target of either tab that the
   // view cannot select does nothing (m5 Call 8). A move names no target, and stops where it would cross into a part of
   // another use (m5 Call 4). A clear of sprites in use asks first. The result names the calls that use a sprite the
   // operation changed, and counts the sprite calls whose needed arguments have no value as not checked (Calls 19, 20);
-  // that of a clear of a region says nothing about code. A move rewrites its literals in code (planMove).
-  private async plan(op: ArtOp, answers: Answers, memory: Uint8Array, answer: FreshAnswer): Promise<Plan | { refusal: Stopped } | undefined> {
+  // that of a clear of a region says nothing about code. A move rewrites its literals in code (planMove). image: the
+  // colours of the fit of a paste from an image, which its result names (m5 image Call 13).
+  private async plan(op: ArtOp, answers: Answers, memory: Uint8Array, answer: FreshAnswer, image: ImageColours | undefined): Promise<Plan | { refusal: Stopped } | undefined> {
     const code = codeOf(answer);
     const uses = this.uses();
     const target = op.kind === 'clear' ? op.target : op.kind === 'move' ? undefined : op.at;
@@ -206,7 +236,7 @@ export class ArtTools {
     const calls = callsUsing(code, new Set(changedSprites(done)));
     if (done.kind === 'spritesCleared' && !await this.confirmClear(done, memory, uses, sprites, code, calls.length)) return undefined;
     const note = done.kind === 'regionCleared' ? { kind: 'none' as const } : codeNote(answer, [], read => unreadSpriteCalls(read).length);
-    const words: ArtWords = { kind: 'done', action, done, calls: calls.length, code: note };
+    const words: ArtWords = { kind: 'done', action, done, calls: calls.length, code: note, image };
     return {
       next: done.memory,
       edits: [],

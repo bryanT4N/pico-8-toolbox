@@ -9,11 +9,13 @@ import { stopped } from './stops';
 import type { ArtDone, ArtStop, Step } from './stops';
 import type { ArtTarget, Rect } from './target';
 
-// An operation of the Sprites or Map tab as a view asks for it. at: the selection of the tab it was asked on. A move
+// An operation of the Sprites or Map tab as a view asks for it. at: the selection of the tab it was asked on. exact: a
+// paste of sprites goes to the sprite of at or stops there, as a drop from an image does (m5 image Call 14). A move
 // takes the block rect so that its top left lands on sprite to; mapFollows: the cart's switch as the host read it when
 // the move runs (move Call 6).
 export type ArtOp =
-  | { kind: 'paste' | 'replace'; clip: ArtClip; at?: ArtTarget; sameCart: boolean }
+  | { kind: 'paste'; clip: ArtClip; at?: ArtTarget; sameCart: boolean; exact?: true }
+  | { kind: 'replace'; clip: ArtClip; at?: ArtTarget; sameCart: boolean }
   | { kind: 'clear'; target: ArtTarget }
   | { kind: 'move'; rect: Rect; to: number; mapFollows: boolean };
 
@@ -41,7 +43,7 @@ function stepOf(op: ArtOp, world: World, answers: Answers): Step | undefined {
   const { clip, at } = op;
   if (clip.kind === 'sprites') {
     const anchor = at?.tab === 'sprites' ? topLeft(at.rect) : undefined;
-    if (op.kind === 'paste') return pasteSprites(clip, world, { anchor, sameCart: op.sameCart, scatter: answers.scatter });
+    if (op.kind === 'paste') return pasteSprites(clip, world, { anchor, sameCart: op.sameCart, scatter: answers.scatter, exact: op.exact });
     return anchor === undefined ? stopped({ kind: 'replaceNeedsSprites' }) : replaceSprites(clip, world, anchor);
   }
   const cell = at?.tab === 'map' ? { x: at.rect.x, y: at.rect.y } : undefined;

@@ -30,7 +30,7 @@ const treeWithout49 = clipOf(sheet({ 32: 1, 33: 2, 48: 3 }), TREE);
 const tall = clipOf(sheet({ 120: 5, 136: 6 }), { x: 8, y: 7, w: 1, h: 2 });
 
 // Each runs an operation and checks that it left the memory of its world as it was.
-const paste = (clip: SpriteClip, world: World, into: { anchor?: number; sameCart?: boolean; scatter?: boolean } = {}) =>
+const paste = (clip: SpriteClip, world: World, into: { anchor?: number; sameCart?: boolean; scatter?: boolean; exact?: true } = {}) =>
   keeping(world, w => pasteSprites(clip, w, { sameCart: false, ...into }));
 const replace = (clip: SpriteClip, world: World, at: number) => keeping(world, w => replaceSprites(clip, w, at));
 const clear = (world: World, rect: Rect) => keeping(world, w => clearSprites(w, rect));
@@ -126,6 +126,18 @@ describe('pasting, replacing and clearing sprites under the uses of the parts', 
     setCell(named, 3, 3, 100);
     assertPasted(paste(tree, W(named), { anchor: 100 }), tree, named, kept);
     assertPasted(paste(tree, W(blank, ALL_SPRITES, [100]), { anchor: 100 }), tree, blank, kept);
+  });
+
+  // A drop from an image names its place, whatever the sprite there holds (m5 image Call 14).
+  it('puts a block at the place named, or stops there', () => {
+    // The tree's own place is taken, and so is the anchor.
+    const target = others(32, 100);
+    assert.deepEqual(paste(tree, W(target), { anchor: 100, exact: true }), stopped({ kind: 'anchorTaken', at: 100, w: 2, h: 2, taken: [100] }));
+    assertPasted(paste(tree, W(target), { anchor: 100 }), tree, target,
+      { at: 1, w: 2, h: 2, mapping: [[32, 1], [33, 2], [48, 17], [49, 18]], added: [1, 2, 17, 18], reused: [] });
+    const blank = blankMemory();
+    assertPasted(paste(tree, W(blank), { anchor: 100, exact: true }), tree, blank,
+      { at: 100, w: 2, h: 2, mapping: [[32, 100], [33, 101], [48, 116], [49, 117]], added: [100, 101, 116, 117], reused: [] });
   });
 
   it('where every part is map keeps out of sprites 128–255', () => {

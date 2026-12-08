@@ -1,5 +1,5 @@
 import type * as vscode from 'vscode';
-import type { ArtClip } from '../art/clip';
+import type { ArtClip, ImageClip } from '../art/clip';
 import { openCart } from '../commands/openCartView';
 import type { SoundClip } from '../sound/paste';
 import { ArtTools } from './artTools';
@@ -13,8 +13,9 @@ import { CART_VIEW } from './providers';
 import { tabOf } from './results';
 import { SoundTools } from './soundTools';
 
-// A copy of either family, which a paste and Copy to Another Cart… place.
-export type CartClip = SoundClip | ArtClip;
+// A copy of either family, which a paste and Copy to Another Cart… place, or a copy from an image, which a paste places as
+// sprites (m5 image Call 13).
+export type CartClip = SoundClip | ArtClip | ImageClip;
 
 // The tools of one cart view: the operations that every tab's tools share, with their one order and their one Undo
 // (m4 Call 21), the tools of each family and those of the Palette panel, and what goes through them by the family of a
@@ -33,7 +34,7 @@ export class CartTools implements vscode.Disposable {
     this.sound = new SoundTools(source, deps, this.operations);
     this.art = new ArtTools(source, deps, this.operations);
     this.palette = new PaletteTools(source, deps, this.operations);
-    this.image = new ImageTools(source, deps, this.operations, post);
+    this.image = new ImageTools(source, deps, this.operations, this.art, post);
   }
 
   // false: the message is not one of the tools. A paste takes the family of what the clipboard holds, whichever tab it
@@ -109,6 +110,7 @@ export class CartTools implements vscode.Disposable {
   }
 
   private paste(clip: CartClip, tab: EditTab, at: SoundTarget | ArtTarget | undefined, replacing: boolean): Promise<void> {
+    if (clip.kind === 'image') return this.art.pasteImage(clip, tab, at, replacing);
     return clip.kind === 'sprites' || clip.kind === 'map' ? this.art.paste(clip, tab, at, replacing) : this.sound.paste(clip, tab, at, replacing);
   }
 

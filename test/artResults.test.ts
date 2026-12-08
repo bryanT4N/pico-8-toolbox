@@ -12,7 +12,7 @@ import type { PartUses } from '../src/cart/parts';
 import type { Action } from '../src/cart/refusal';
 import { wordArtResult } from '../src/view/artResults';
 import type { ArtWords } from '../src/view/artResults';
-import { partText } from '../src/view/describe';
+import { format, partText } from '../src/view/describe';
 import type { InfoPart, InfoTarget } from '../src/view/describe';
 import type { EditTab, OperationResult } from '../src/view/protocol';
 import type { CodeNote, ResultStrings } from '../src/view/results';
@@ -158,6 +158,36 @@ describe('the words of the results of sprites and map', () => {
     says(done(block(undefined, 2, 2, [[32, 9], [33, 33], [48, 37]], [9, 33, 37])),
       ['Pasted 3 sprites', 'added sprites 9, 33, 37', 'renumbered: sprite 32 → 9 · 33 → 33 · 48 → 37'],
       ['已粘贴 3 个精灵', '新增精灵 9、33、37', '编号变更：精灵 32 → 9 · 33 → 33 · 48 → 37']);
+  });
+
+  // An image has no sprite numbers: line 3 of a paste from one starts with the sentence of the colours that the palette
+  // replaced, where the part about numbers stands for a paste between carts, and before what a replace affects (m5 image
+  // Call 13). Each Chinese sentence of the colours is built from its row of the String table, with the values of the
+  // English line in its places.
+  it('words a paste from an image by its colours, without numbers', () => {
+    const sentence = '3 of 5 colours replaced by the nearest in the palette', zhSentence = format('{1} 种颜色中有 {0} 种以最接近的颜色代替', 3, 5);
+    const image = (colours: number, replaced: number) => ({ image: { colours, replaced } });
+    // The squares of a block of 2 × 2 are sprites 0, 1, 16 and 17 of the copy.
+    const at64 = block(64, 2, 2, [[0, 64], [1, 65], [16, 80], [17, 81]], [64, 65, 80, 81]);
+    const placed = ['Pasted spr(64, x, y, 2, 2)', 'added sprites 64–65, 80–81'], zhPlaced = ['已粘贴 spr(64, x, y, 2, 2)', '新增精灵 64–65、80–81'];
+    const shown: string[] = [];
+    const saysImage = (words: ArtWords, english: string[], chinese: string[]) => {
+      says(words, english, chinese);
+      shown.push(...english, ...chinese);
+    };
+    saysImage(done(at64, image(5, 3)), [...placed, sentence], [...zhPlaced, zhSentence]);
+    saysImage(done(at64, image(1, 1)), [...placed, 'its only colour is replaced by the nearest in the palette'], [...zhPlaced, '其中唯一的颜色以最接近的颜色代替']);
+    saysImage(done(at64, image(3, 0)), [...placed, ''], [...zhPlaced, '']);
+    saysImage(done(at64, { ...image(5, 3), code: { ...CHECKED, unnumbered: 1 } }),
+      [...placed, `${sentence} · Not checked: 1 call with an argument that is not a number`], [...zhPlaced, `${zhSentence} · 未检查：1 处调用的参数不是字面量`]);
+    saysImage(done(replacedSprites(64, 2, 2, { cleared: [], changed: [64, 65, 80, 81], flags: 0, cells: 8 }), { action: 'replace', calls: 2, ...image(5, 3) }),
+      ['Replaced spr(64, x, y, 2, 2)', 'changed sprites 64–65, 80–81', `${sentence} · affected: 8 map cells · 2 places in code`],
+      ['已替换 spr(64, x, y, 2, 2)', '更改精灵 64–65、80–81', `${zhSentence} · 受影响：地图中 8 格 · 代码中 2 处`]);
+    saysImage(done(block(undefined, 2, 2, [[0, 9], [1, 20], [16, 37], [17, 54]], [9, 20, 37, 54]), image(5, 3)),
+      ['Pasted 4 sprites', 'added sprites 9, 20, 37, 54', sentence], ['已粘贴 4 个精灵', '新增精灵 9、20、37、54', zhSentence]);
+    for (const line of shown) assert.doesNotMatch(line, /renumbered|same numbers|编号/);
+    // The same paste without image is one of sprites between carts.
+    says(done(at64), [...placed, 'renumbered: sprite 0 → 64 (each number plus 64)'], [...zhPlaced, '编号变更：精灵 0 → 64（各编号加 64）']);
   });
 
   it('words an equal block', () => {

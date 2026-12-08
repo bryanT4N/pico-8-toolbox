@@ -48,6 +48,13 @@ describe('runtime strings', () => {
       ['The image is larger than 4096 × 4096 pixels', '图片超过 4096 × 4096 像素'],
       ['The image file is larger than 16 MB', '图片文件超过 16 MB'],
       ['Images', '图片'],
+      ['Copied 1 sprite from the image', '已从图片复制 {0} 个精灵'],
+      ['Copied {0} sprites from the image', '已从图片复制 {0} 个精灵'],
+      ['{0}: 1 sprite from pixel {1}, {2}', '{0}：自像素 {1}，{2} 起的 1 个精灵'],
+      ['{0}: {1} × {2} sprites from pixel {3}, {4}', '{0}：自像素 {3}，{4} 起的 {1} × {2} 个精灵'],
+      ['{0} of {1} colours replaced by the nearest in the palette', '{1} 种颜色中有 {0} 种以最接近的颜色代替'],
+      ['its only colour is replaced by the nearest in the palette', '其中唯一的颜色以最接近的颜色代替'],
+      ['1 sprite', '1 个精灵'],
     ];
     assert.deepStrictEqual(rows.map(([english]) => bundleZh[english]), rows.map(([, chinese]) => chinese));
   });
