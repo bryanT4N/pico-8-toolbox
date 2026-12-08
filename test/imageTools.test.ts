@@ -102,6 +102,10 @@ describe('the image of a cart view', () => {
     // A file that grows past the limit after its size was asked is refused for the bytes read.
     host.reading = uri => { disk.set(uri.toString(), pngHeader(8, 8, MB16 + 1)); };
     assert.deepStrictEqual(await choose(view, file('/art/growing.png', pngHeader(8, 8))), { images: [], results: [TOO_MANY_BYTES] });
+    // A file whose size can be asked and whose bytes cannot be read, as one that another program locks on Windows, is
+    // refused as one that cannot be read, and nothing is logged.
+    host.reading = uri => { disk.delete(uri.toString()); };
+    assert.deepStrictEqual(await choose(view, file('/art/locked.png', TILES)), { images: [], results: [UNREADABLE] });
   });
 
   it('keeps the image it has where the next choice is refused or cancelled', async function () {
@@ -119,22 +123,29 @@ describe('the image of a cart view', () => {
   it('gives the image again to a view that is built again', async function () {
     this.timeout(4000);
     const { deps } = world();
-    // Its webview built again can find the cart unreadable, and the reply is then no show.
+    // Its webview built again can find the cart unreadable, and the reply to its ready is then no show.
     let unreadable = false;
     const load = async (): Promise<LoadedCart> => (unreadable ? { kind: 'readError', message: 'disk gone' } : { kind: 'cart', cart: basicCart() });
     const view = await shownView(deps, A, { load });
     const [chosen] = (await choose(view, file('/art/tiles.png', TILES))).images;
     const again = await readyAgain(view);
+    // What a step brings once a reply of the kind given has come: the replies by their kinds, and the image messages.
+    const brings = async (step: () => void, reply: HostMessage['type']) => {
+      view.posted.length = 0;
+      step();
+      await waitFor(() => view.posted.some(m => m.type === reply) || undefined);
+      await flush();
+      return view.posted.flatMap((m): unknown[] => (m.type === 'image' ? [m] : m.type === 'show' || m.type === 'readError' ? [m.type] : []));
+    };
+    // A change of the cart, as the editor tells it.
+    const change = () => host.changed.fire({ document: view.document, contentChanges: [] });
     unreadable = true;
-    view.posted.length = 0;
-    view.receive.fire({ type: 'ready' });
-    await waitFor(() => view.posted.some(m => m.type === 'readError') || undefined);
-    await flush();
-    const afterError = view.posted.map(m => m.type);
+    const notices = [await brings(() => view.receive.fire({ type: 'ready' }), 'readError'), await brings(change, 'readError')];
     unreadable = false;
-    const once = await readyAgain(view);
+    const shows = [await brings(change, 'show'), await brings(change, 'show')];
     const other = await shownView(deps, B);
-    assert.deepStrictEqual([again, afterError, once, await readyAgain(other)], [['show', chosen], ['readError'], ['show', chosen], ['show']]);
+    assert.deepStrictEqual([again, notices, shows, await readyAgain(other)],
+      [['show', chosen], [['readError'], ['readError']], [['show', chosen], ['show']], ['show']]);
   });
 
   it('forgets an image that the view could not decode', async function () {
@@ -167,10 +178,12 @@ describe('the image of a cart view', () => {
     const [other] = await waitFor(() => (images(first.posted).length > 0 ? images(first.posted) : undefined));
     assert.deepStrictEqual([other.name, [...second.posted], await readyAgain(second)], ['other.png', [], ['show']]);
 
+    // The first choice of this view has an id other than the first of the view of A, which a count of each view's choices
+    // would give it.
     const png = await shownView(deps, stubUri('/carts/a.p8.png'), { format: 'p8png' });
     const fromPng = await choose(png, tiles);
     const startsIn = path.posix.normalize(host.dialogs.at(-1)!.options.defaultUri.path);
-    assert.deepStrictEqual([fromPng.images.map(m => m.name), fromPng.results, startsIn], [['tiles.png'], [], '/carts']);
+    assert.deepStrictEqual([fromPng.images.map(m => m.name), fromPng.results, startsIn, fromPng.images[0]?.id !== ids[0]], [['tiles.png'], [], '/carts', true]);
   });
 
   it('counts only the later of two choices under way', async function () {

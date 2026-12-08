@@ -43,7 +43,7 @@ async function readImage(uri: vscode.Uri): Promise<{ bytes: Uint8Array; width: n
 // stores nothing of it, so that a webview built again gets it back and a view opened later has none.
 export class ImageTools {
   private image: KeptImage | undefined;
-  // How many choices the view has begun, the latest of which alone counts.
+  // How many choices the view has begun, the latest of which alone counts (m5 image Call 3).
   private choices = 0;
 
   constructor(private readonly source: CartSource, private readonly deps: CartViewDeps, private readonly operations: Operations,
@@ -68,8 +68,8 @@ export class ImageTools {
     }
   }
 
-  // Posts the image kept, if any. The cart view calls this after the show that answers a ready, which a webview built
-  // again sends.
+  // Posts the image kept, if any. The cart view calls this after the first show that follows a ready, which a webview
+  // built again sends (m5 image Call 3).
   again(): void {
     if (this.image !== undefined) this.post(imageMessage(this.image));
   }

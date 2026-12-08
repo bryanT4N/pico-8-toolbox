@@ -119,6 +119,9 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
 
   let ready = false;
   let answeringReady = false;
+  // A ready sets it, and the first show posted after it clears it and brings the image kept for the view (m5 image
+  // Call 3).
+  let imageDue = false;
   let disposed = false;
   let latest = 0;
   // The code of a cart is read where the cart can be written, a .p8 open as a document. A .p8.png has no reading, and
@@ -174,6 +177,13 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
     post(reply);
     // A change of the cart can leave Undo nothing to undo (Call 21).
     if (reply.type === 'show') post({ type: 'undoable', id: tools.undoable() });
+    // A webview built again has lost the image chosen in the view, which the host keeps. It comes after the first show
+    // that follows the ready: the answer to it, or, where that is the notice of a file that is not a cart or cannot be
+    // read, the show that a later change brings (m5 image Call 3).
+    if (reply.type === 'show' && imageDue) {
+      imageDue = false;
+      tools.imageAgain();
+    }
     // The first reply posted after a ready answers it, even when it comes from a later load.
     if (!answeringReady) return;
     answeringReady = false;
@@ -185,8 +195,6 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
     const playback = audition.playback();
     if (playback.state !== 'stopped') post({ type: 'playback', playback });
     postClipboard();
-    // A webview built again has lost the image chosen in the view, which the host keeps (m5 image Call 3).
-    tools.imageAgain();
     // The paste of Copy to Another Cart, whose result this view shows (design 2.8).
     if (clip) void tools.pasteClip(clip);
   };
@@ -234,6 +242,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
       switch (message.type) {
         case 'ready':
           answeringReady = true;
+          imageDue = true;
           void firstShow();
           break;
         // The store keeps the uses it has with the parts named changed, and every view of the cart shows them

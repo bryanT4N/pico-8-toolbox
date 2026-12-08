@@ -364,8 +364,9 @@ export type HostMessage =
   | { type: 'result'; result: OperationResult }
   | { type: 'clipboard'; holds: Clip | null }
   | { type: 'undoable'; id: number | null }
-  // The image last chosen in the view, which the host keeps while the view lives and posts again after the show that
-  // answers a ready: id is that of its choice, name the file's name and data the file's bytes in base64 (m5 image Call 3).
+  // The image last chosen in the view, which the host keeps while the view lives and posts again after the first show
+  // that follows a ready: id is that of its choice, name the file's name and data the file's bytes in base64 (m5 image
+  // Call 3).
   | { type: 'image'; id: number; name: string; data: string }
   | { type: 'playback'; playback: Playback };
 

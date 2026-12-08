@@ -92,7 +92,7 @@ export class CartTools implements vscode.Disposable {
     return this.operations.undoable();
   }
 
-  // The image kept for the view, posted after the show that answers a ready (m5 image Call 3).
+  // The image kept for the view, posted after the first show that follows a ready (m5 image Call 3).
   imageAgain(): void {
     this.image.again();
   }
