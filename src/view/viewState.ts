@@ -22,9 +22,10 @@ export type SfxFilter = 'all' | SfxState;
 // an arrow starts, to end, which they move; without end the selection is the one sfx. picked, which Ctrl+click makes,
 // holds two sfx or more in order and is then the selection, with selection the one clicked last. The map's highlight is
 // a sprite or a block of sprites, in columns and rows of the sprite sheet, whose cells the map marks. image holds the
-// settings of the image last chosen in the view, with id, the id of its choice, which a new image sets back: the scale
-// set by hand, absent while it is the one found, the switches Snap to the 8-Pixel Grid and Show in the Cart's Palette,
-// the zoom, the scroll in source pixels, the origin of the grid, 0–7 each way, and the selection (m5 image Call 3).
+// settings of the image last chosen in the view, with id, the id of its choice: the scale set by hand, absent while it
+// is the one found, the switches Snap to the 8-Pixel Grid and Show in the Cart's Palette, the zoom, the scroll in
+// source pixels, the origin of the grid, 0–7 each way, and the selection, which a new image sets back, but the two
+// switches (m5 image Call 3).
 export interface ViewState {
   tab: TabId;
   flag: number | null;

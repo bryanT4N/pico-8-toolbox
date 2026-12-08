@@ -4,8 +4,9 @@ import { element, icon } from './dom';
 // toggle is the button in it that holds the chevron, the title and what else is given, and fills the row's free width,
 // so that a click anywhere on the row but on its controls toggles the panel; Enter and Space press it as they press any
 // focused button, and it has no key handler of its own. controls, after the toggle, is the place for controls that are
-// no part of it, empty unless a panel fills it. show gives the panel the state that the host shows, which a click on
-// the toggle only asks for (m5 palette Call 10).
+// no part of it, empty unless a panel fills it. show says whether the body shows, which the tab's layout decides from
+// the panels expanded and the room of the pane; a click on the toggle only asks the host to expand or collapse the
+// panel (m5 palette Call 10, m5 image Call 6).
 export interface PanelFrame {
   readonly element: HTMLElement;
   readonly head: HTMLElement;

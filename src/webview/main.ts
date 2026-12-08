@@ -89,7 +89,8 @@ let sheetShows = true;
 // go by them (m5 image Calls 6 and 10).
 let bodies: readonly SheetPanel[] = [];
 // The image last chosen in the view once it is decoded, which the view keeps in memory and saves nothing of, and the
-// count of the image messages, of which only the latest is decoded to the end (m5 image Calls 1 and 3).
+// count of the image messages: every message is decoded, and the count drops the result of a decode that a later
+// message overtook (m5 image Calls 1 and 3).
 let picture: Picture | undefined;
 let images = 0;
 
