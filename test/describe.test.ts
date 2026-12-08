@@ -3,19 +3,21 @@ import './vscodeStub';
 import * as assert from 'assert';
 import * as fs from 'fs';
 import { Cart } from '../src/cart/cart';
-import { FLAGS, MAP, MUSIC, SFX, SFX_SIZE } from '../src/cart/memory';
+import { blankMemory, FLAGS, MAP, MUSIC, SFX, SFX_SIZE, spriteRowAddress } from '../src/cart/memory';
 import { PNG_HEIGHT, PNG_WIDTH } from '../src/cart/p8png';
+import { STANDARD_PALETTE } from '../src/cart/palette';
 import { analyzeCart, SfxState } from '../src/analysis/usage';
 import { ALL_MAP, ALL_SPRITES } from '../src/cart/parts';
 import type { PartUses } from '../src/cart/parts';
 import {
-  describeCells, DescribeInput, describeLabel, describeMusic, describeSfx, describeSfxSet, describeSprites, Info, InfoPart, InfoTarget, ListItem,
-  listItems, partText, ranges, spriteItems,
+  describeCells, describeColour, DescribeInput, describeLabel, describeMusic, describeSfx, describeSfxSet, describeSprites, format, Info, InfoPart,
+  InfoTarget, ListItem, listItems, partText, ranges, spriteItems,
 } from '../src/view/describe';
-import type { WebviewStrings } from '../src/view/protocol';
+import type { CodePaletteShown, PaletteData, WebviewStrings } from '../src/view/protocol';
 import { webviewStrings } from '../src/view/strings';
 import { SPLIT } from './artHelpers';
 import { designCart, memoryOf, musicRows, repoFile, sfxLine, sfxRows } from './helpers';
+import { GARDEN } from './paletteHelpers';
 
 const strings = webviewStrings();
 const bundleZh: Record<string, string> = JSON.parse(fs.readFileSync(repoFile('l10n', 'bundle.l10n.zh-cn.json'), 'utf8'));
@@ -39,6 +41,27 @@ const sfx = (run: string, template?: string): ListItem => ({ text: run, target: 
 const pattern = (run: string): ListItem => ({ text: run, target: { tab: 'music', selection: { kind: 'pattern', pattern: first(run) } } });
 const item = (title: string, code: string, properties: InfoPart[], relations: InfoPart[]): Info => ({ kind: 'item', title, code, properties, relations });
 const highlight = (on: boolean): InfoPart => ({ kind: 'highlight', text: on ? 'Clear highlight' : 'Highlight them', on });
+
+// A memory where sprite 5 holds pixels of 11 and of 3 and sprite 130, which SPLIT uses as map, a pixel of 13, and the
+// palette data of a code that sets GARDEN by one table call on line 6 of garden.p8, with the current palette given, which
+// is GARDEN where nothing is tried (m5 palette Call 13).
+const colours = (() => {
+  const memory = blankMemory();
+  memory[spriteRowAddress(5, 0)] = 0x3b;
+  memory[spriteRowAddress(130, 0)] = 0x0d;
+  return memory;
+})();
+const coloursInput = (uses: PartUses = ALL_SPRITES, words: WebviewStrings = strings): DescribeInput => ({
+  memory: colours, analysis: analyzeCart({ format: 'p8', memory: colours, label: undefined, hasLabel: false, unreadable: [], layout: undefined }, uses), uses,
+  strings: words,
+});
+const sixth = { file: 'garden.p8', line: 6 };
+const gardenCode: CodePaletteShown = { kind: 'set', values: [...GARDEN], first: sixth, places: GARDEN.map(() => sixth) };
+const paletteOf = (code: CodePaletteShown, current: readonly number[] = GARDEN): PaletteData => ({ current: [...current], tried: false, canWrite: false, code });
+const tried = (entry: number, colour: number) => GARDEN.map((value, at) => (at === entry ? colour : value));
+// The three lines of an item as the info bar words them.
+const linesOf = (info: Info, words: WebviewStrings = strings) =>
+  (info.kind === 'item' ? [info.title, ...[info.properties, info.relations].map(parts => parts.map(part => partText(part, words)).join(' · '))] : info);
 
 describe('the info bar', () => {
   it('describes one sprite: its place and flags on line 2, its map cells on line 3', () => {
@@ -286,6 +309,35 @@ describe('the info bar', () => {
       [none, none, none, none]);
   });
 
+  it('describes a cell of the current palette', () => {
+    const garden = paletteOf(gardenCode), place = (words: string, colour: number): InfoPart => ({ kind: 'place', text: words, colour });
+    is(describeColour(11, garden, coloursInput()),
+      { kind: 'item', title: 'Colour 11 shown as colour 139 (#00b543)', properties: [text('used on the sprite sheet')], relations: [place('set in garden.p8, line 6', 11)] });
+    assert.deepStrictEqual(linesOf(describeColour(4, garden, coloursInput())), ['Colour 4 (#ab5236)', 'not used on the sprite sheet', 'set in garden.p8, line 6']);
+    assert.deepStrictEqual([ALL_SPRITES, SPLIT].map(uses => linesOf(describeColour(13, garden, coloursInput(uses)))),
+      [['Colour 13 (#83769c)', 'used on the sprite sheet', 'set in garden.p8, line 6'], ['Colour 13 (#83769c)', 'not used on the sprite sheet', 'set in garden.p8, line 6']]);
+    is(describeColour(0, garden, coloursInput()), { kind: 'item', title: 'Colour 0 (#000000)', properties: [], relations: [place('set in garden.p8, line 6', 0)] });
+    // Entry 11 tried at 11, where the code sets 139.
+    is(describeColour(11, { ...paletteOf(gardenCode, tried(11, 11)), tried: true }, coloursInput()),
+      { kind: 'item', title: 'Colour 11 (#00e436)', properties: [text('used on the sprite sheet')], relations: [place('the code sets colour 139 in garden.p8, line 6', 11)] });
+
+    // The code sets colours 1 and 11 by a call each, on lines 4 and 7.
+    const fourth = { file: 'garden.p8', line: 4 }, seventh = { file: 'garden.p8', line: 7 };
+    const values = STANDARD_PALETTE.map(value => (value === 1 ? 129 : value === 11 ? 139 : value));
+    const entries: CodePaletteShown = { kind: 'set', values, first: fourth, places: values.map((_, at) => (at === 1 ? fourth : at === 11 ? seventh : null)) };
+    const relations = (entry: number, palette: PaletteData) => {
+      const info = describeColour(entry, palette, coloursInput());
+      return info.kind === 'item' ? info.relations : info;
+    };
+    assert.deepStrictEqual([1, 5, 11].map(entry => relations(entry, paletteOf(entries, values))),
+      [[place('set in garden.p8, line 4', 1)], [text('no pal call sets this colour')], [place('set in garden.p8, line 7', 11)]]);
+    for (let entry = 0; entry < 16; entry++) {
+      assert.deepStrictEqual(relations(entry, paletteOf({ kind: 'none' }, STANDARD_PALETTE)), [text('no pal call sets this colour')], `entry ${entry} under none`);
+      for (const kind of ['unreadable', 'needsLs', 'notRead'] as const) assert.deepStrictEqual(relations(entry, paletteOf({ kind }, STANDARD_PALETTE)), [], `entry ${entry} under ${kind}`);
+    }
+    assert.equal(partText(place('set in garden.p8, line 6', 11), strings), 'set in garden.p8, line 6');
+  });
+
   it('gives the Label tab its size, the size of the cart image for a .p8.png, and No label without one', () => {
     is(describeLabel('indexes', strings), { kind: 'item', title: 'Label 128 × 128', properties: [], relations: [] });
     is(describeLabel('image', strings), { kind: 'item', title: `Cart image ${PNG_WIDTH} × ${PNG_HEIGHT}`, properties: [], relations: [] });
@@ -327,5 +379,15 @@ describe('the Chinese of the info bar', () => {
   it('gives the same English as on main with the new templates', () => {
     assert.equal(parts(describeSfx(9, enInput), strings), 'instruments SFX 6 · patterns 0–3, channel 1');
     assert.equal(parts(describeMusic({ kind: 'song', song: 0 }, enInput), strings), 'instruments SFX 6 · SFX 8–11');
+  });
+
+  // Each line built from its row of the String table, with the values of the English line in its places.
+  it('describes a cell of the current palette', () => {
+    const input = coloursInput(ALL_SPRITES, zhStrings), garden = paletteOf(gardenCode), zh = (info: Info) => linesOf(info, zhStrings);
+    assert.deepStrictEqual(zh(describeColour(11, garden, input)),
+      [format('颜色 {0} 显示为颜色 {1}（{2}）', 11, 139, '#00b543'), '精灵表中使用了此颜色', format('在 {0} 第 {1} 行设置', 'garden.p8', 6)]);
+    assert.deepStrictEqual(zh(describeColour(0, garden, input)), [format('颜色 {0}（{1}）', 0, '#000000'), '', format('在 {0} 第 {1} 行设置', 'garden.p8', 6)]);
+    assert.deepStrictEqual(zh(describeColour(11, { ...paletteOf(gardenCode, tried(11, 11)), tried: true }, input)),
+      [format('颜色 {0}（{1}）', 11, '#00e436'), '精灵表中使用了此颜色', format('代码在 {1} 第 {2} 行将其设为颜色 {0}', 139, 'garden.p8', 6)]);
   });
 });

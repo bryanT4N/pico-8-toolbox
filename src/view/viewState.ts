@@ -2,7 +2,7 @@ import type { PartUses } from '../cart/parts';
 import type { Song } from '../analysis/music';
 import type { CartAnalysis, SfxState } from '../analysis/usage';
 import type { InfoTarget } from './describe';
-import type { MusicSelection, Rect, RevealTarget, TabId } from './protocol';
+import type { MusicSelection, Rect, RevealTarget, SheetPanel, TabId } from './protocol';
 import { blankSprite, spriteFlags } from '../cart/memory';
 import { isMapRow, isSpritePlace, isSpriteRow, MAP_ROWS, PART_COUNT, partRun, partsOfMapRows, partsOfSheetRows } from '../cart/parts';
 import { songIndexOf } from '../analysis/music';
@@ -16,14 +16,15 @@ export type SfxFilter = 'all' | SfxState;
 
 // flag is the flag filter that Sprites and Map share. A map zoom is one of MAP_LEVELS, and null is the level nearest
 // 200 %. The scroll of the sprite sheet and of the label counts their pixels, and that of the map counts cells. The
-// selected sfx run from selection, where a Shift+click or Shift with an arrow starts, to end, which they move; without
-// end the selection is the one sfx. picked, which Ctrl+click makes, holds two sfx or more in order and is then the
-// selection, with selection the one clicked last. The map's highlight is a sprite or a block of sprites, in columns and
-// rows of the sprite sheet, whose cells the map marks.
+// Sprites tab keeps beside its selection of sprites the selected cell of the current palette, entry, and which of the
+// two was made last, latest (m5 palette Call 12). The selected sfx run from selection, where a Shift+click or Shift with
+// an arrow starts, to end, which they move; without end the selection is the one sfx. picked, which Ctrl+click makes,
+// holds two sfx or more in order and is then the selection, with selection the one clicked last. The map's highlight is
+// a sprite or a block of sprites, in columns and rows of the sprite sheet, whose cells the map marks.
 export interface ViewState {
   tab: TabId;
   flag: number | null;
-  sprites: { zoom: ZoomSetting; grid: boolean; selection?: Rect; scroll: { x: number; y: number } };
+  sprites: { zoom: ZoomSetting; grid: boolean; selection?: Rect; entry?: number; latest: 'sprites' | 'entry'; scroll: { x: number; y: number } };
   map: { zoom: number | null; grid: boolean; selection?: Rect; highlight: Rect | null; scroll: { x: number; y: number } };
   sfx: { filter: SfxFilter; selection?: number; end?: number; picked?: number[] };
   music: { selection?: MusicSelection };
@@ -37,7 +38,7 @@ export function defaultViewState(): ViewState {
   return {
     tab: 'sprites',
     flag: null,
-    sprites: { zoom: 'fit', grid: true, scroll: { x: 0, y: 0 } },
+    sprites: { zoom: 'fit', grid: true, latest: 'sprites', scroll: { x: 0, y: 0 } },
     map: { zoom: null, grid: false, highlight: null, scroll: { x: 0, y: 0 } },
     sfx: { filter: 'all' },
     music: {},
@@ -81,6 +82,8 @@ export function parseViewState(saved: unknown): ViewState {
   if (typeof sprites.grid === 'boolean') parsed.sprites.grid = sprites.grid;
   const spriteSelection = rectIn(sprites.selection, 16, 16);
   if (spriteSelection) parsed.sprites.selection = spriteSelection;
+  if (isIndex(sprites.entry, 16)) parsed.sprites.entry = sprites.entry;
+  if (sprites.latest === 'entry') parsed.sprites.latest = 'entry';
   parsed.sprites.scroll = scrollOffset(sprites.scroll);
 
   if (isOneOf(MAP_LEVELS, map.zoom)) parsed.map.zoom = map.zoom;
@@ -165,6 +168,29 @@ export function toggleSong(music: ViewState['music'], song: number, songs: reado
   else chosen.add(song);
   const list = [...chosen].sort((a, b) => a - b);
   music.selection = list.length === 0 ? undefined : list.length === 1 ? { kind: 'song', song: list[0] } : { kind: 'songs', songs: list };
+}
+
+// What the info bar of the Sprites tab shows: the selection made last, of sprites or of a cell of the current palette,
+// or the other where that one is gone, and undefined where neither is selected. While a result stands in the bar, it is
+// the selection that shows again once the result is closed (m5 palette Call 12).
+export function shownSelection({ selection, entry, latest }: ViewState['sprites']): 'sprites' | 'entry' | undefined {
+  if (selection !== undefined && entry !== undefined) return latest;
+  if (selection !== undefined) return 'sprites';
+  return entry === undefined ? undefined : 'entry';
+}
+
+// The operations of the Sprites tab that act on what the info bar shows; Paste, Paste and Replace and Select All belong
+// to the tab (m5 palette Call 12).
+export type ShownOperation = 'copy' | 'copyToCart' | 'clear' | 'move';
+
+// Sprites have all four, and a cell of the palette has none (m5 design 7.2).
+const SPRITE_OPERATIONS: readonly ShownOperation[] = ['copy', 'copyToCart', 'clear', 'move'];
+
+// What such an operation acts on: the selection that the info bar shows, where a selection of its kind has the
+// operation, and undefined where it has none, so that while the bar shows a cell the keys post nothing and the items of
+// the menu are grey, though sprites are selected. The keys and the menu ask this and nothing else (m5 palette Call 12).
+export function operand(sprites: ViewState['sprites'], operation: ShownOperation): 'sprites' | undefined {
+  return shownSelection(sprites) === 'sprites' && SPRITE_OPERATIONS.includes(operation) ? 'sprites' : undefined;
 }
 
 // Whether rows first to last of the sheet hold a row that is not sprites, which the Sprites tab dims (m5 Call 13).
@@ -278,13 +304,15 @@ export function growSelection({ anchor, end }: Corners, step: Cell, bound: Bound
 
 // A link in the info bar or a hover in code opens the tab it names and selects its sprite or block, sfx, song or pattern
 // there, or the group of sfx that a link to one of them names; a link to the map highlights every cell of a sprite or of
-// a block of sprites, or selects a region.
+// a block of sprites, or selects a region. Sprites that it selects are the latest selection of their tab (m5 palette
+// Call 12).
 export function openTarget(state: ViewState, target: InfoTarget | RevealTarget): void {
   state.tab = target.tab;
   switch (target.tab) {
     case 'sprites': {
       const size = 'w' in target ? { w: target.w ?? 1, h: target.h ?? 1 } : { w: 1, h: 1 };
       state.sprites.selection = { x: target.sprite % 16, y: target.sprite >> 4, ...size };
+      state.sprites.latest = 'sprites';
       break;
     }
     case 'map':
@@ -305,9 +333,15 @@ export function openTarget(state: ViewState, target: InfoTarget | RevealTarget):
 // several, those the analysis has stay selected. A selection of sprites, and the map's highlight, which is a block of
 // the sheet, go where they hold a row whose part is not sprites, and a selection of cells where it holds a row that is
 // not map (m5 Call 12); these read the uses alone. Only the sfx and the songs are checked against the analysis, so only
-// they wait, while their section cannot be read, for a show in which it can.
-export function dropStaleSelections(state: ViewState, { sound }: CartAnalysis, uses: PartUses): void {
+// they wait, while their section cannot be read, for a show in which it can. The selected cell of the current palette
+// goes with its panel, once the cart shows the panel collapsed, and the sprites are then the latest selection (m5
+// palette Call 12).
+export function dropStaleSelections(state: ViewState, { sound }: CartAnalysis, uses: PartUses, expanded: readonly SheetPanel[]): void {
   const { sprites, map, sfx, music } = state;
+  if (sprites.entry !== undefined && !expanded.includes('palette')) {
+    delete sprites.entry;
+    sprites.latest = 'sprites';
+  }
   const selected = selectedSfx(sfx);
   if (sound && selected.some(n => n >= sound.sfx.length)) {
     const last = sfx.selection;

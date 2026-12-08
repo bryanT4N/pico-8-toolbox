@@ -289,7 +289,24 @@ export type StringKey =
   | 'hiddenColours'
   | 'colour'
   | 'colourShown'
-  | 'noRoomForSheet';
+  | 'noRoomForSheet'
+  | 'applyAll'
+  | 'applyStandard'
+  | 'applyHidden'
+  | 'colourUsed'
+  | 'colourNotUsed'
+  | 'setIn'
+  | 'codeSetsColour'
+  | 'noPalCall'
+  | 'selectColourFirst'
+  | 'setByCode'
+  | 'codeSetsNone'
+  | 'codeUnreadable'
+  | 'paletteNeedsLs'
+  | 'differsFromCode'
+  | 'revert'
+  | 'revertToCode'
+  | 'revertToStandard';
 
 export type WebviewStrings = Record<StringKey, string>;
 

@@ -157,8 +157,9 @@ export function webviewStrings(): WebviewStrings {
     usesSprites: vscode.l10n.t('uses {0} sprites: {1}'),
     allCellsEmpty: vscode.l10n.t('all cells are empty'),
     // The panels under the sprite sheet: the title of Palette and the labels of its three grids; the label of a cell,
-    // with its number and the #rrggbb of the colour that it shows, and that colour's number where it is another; and the
-    // row in the sheet's place where the room that the panels leave does not hold it (m5 palette Calls 11 and 16).
+    // which is line 1 of its info as well, with its number and the #rrggbb of the colour that it shows, and that colour's
+    // number where it is another; and the row in the sheet's place where the room that the panels leave does not hold it
+    // (m5 palette Calls 11, 13 and 16).
     palette: vscode.l10n.t('Palette'),
     currentPalette: vscode.l10n.t('Current Palette'),
     standardColours: vscode.l10n.t('Standard Colours'),
@@ -166,6 +167,26 @@ export function webviewStrings(): WebviewStrings {
     colour: vscode.l10n.t('Colour {0} ({1})'),
     colourShown: vscode.l10n.t('Colour {0} shown as colour {1} ({2})'),
     noRoomForSheet: vscode.l10n.t('Sprite sheet: no room to show it'),
+    // Apply All beside the standard and the hidden colours, with their tooltips; lines 2 and 3 of a selected cell, and
+    // the refusal of a colour clicked with no cell selected; the panel's last line, which says where the current palette
+    // stands against the code, and Revert with its tooltip (m5 palette Calls 13 to 15).
+    applyAll: vscode.l10n.t('Apply All'),
+    applyStandard: vscode.l10n.t('Set the current palette to colours 0–15'),
+    applyHidden: vscode.l10n.t('Set the current palette to colours 128–143'),
+    colourUsed: vscode.l10n.t('used on the sprite sheet'),
+    colourNotUsed: vscode.l10n.t('not used on the sprite sheet'),
+    setIn: vscode.l10n.t('set in {0}, line {1}'),
+    codeSetsColour: vscode.l10n.t('the code sets colour {0} in {1}, line {2}'),
+    noPalCall: vscode.l10n.t('no pal call sets this colour'),
+    selectColourFirst: vscode.l10n.t('Select a colour of the current palette first'),
+    setByCode: vscode.l10n.t('Set by the code: {0}, line {1}'),
+    codeSetsNone: vscode.l10n.t('No pal call in the code sets the display palette.'),
+    codeUnreadable: vscode.l10n.t('The display palette that the code sets cannot be read.'),
+    paletteNeedsLs: vscode.l10n.t('Reading the palette from the code needs PICO-8-LS 0.8.3 or later.'),
+    differsFromCode: vscode.l10n.t('Differs from the code.'),
+    revert: vscode.l10n.t('Revert'),
+    revertToCode: vscode.l10n.t('Show the palette that the code sets'),
+    revertToStandard: vscode.l10n.t('Show the standard palette'),
   };
 }
 

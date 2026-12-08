@@ -17,7 +17,8 @@ import { PixelScroller } from './pixelScroller';
 import { artTools, ArtTools } from './tools';
 
 // uses are those of the parts of the shared memory; palette is the cart's palette, whose current one the sheet shows;
-// expanded are the panels under the sheet that the host shows expanded; version is that of the show the sheet was drawn
+// expanded are the panels under the sheet that the host shows expanded; state holds the selected cell of the current
+// palette beside the selection of sprites, and the panel shows it; version is that of the show the sheet was drawn
 // from, which a move names; writable is false for a .p8.png, whose sprites do not move.
 export interface SpriteTabInput {
   memory: Uint8Array;
@@ -210,7 +211,7 @@ export class SpriteTab {
   // The panels show first, as their heights set the room of the sheet.
   render(input: SpriteTabInput): void {
     this.input = input;
-    this.palette.show({ palette: input.palette, expanded: input.expanded.includes('palette') });
+    this.palette.show({ palette: input.palette, expanded: input.expanded.includes('palette'), entry: input.state.entry });
     this.layout();
   }
 
@@ -250,10 +251,11 @@ export class SpriteTab {
   // not hold it at zoom 1, the row takes its place (m5 palette Call 11). A sheet that stops showing first ends a drag or
   // a move that it holds, as a show of other uses does, so that no block lands on a sheet that is not shown and the page
   // keeps no cursor of a move: a hidden canvas has no size by which a release could tell where it drops the block, and
-  // no pointer over it. A change of zoom keeps the selection in view.
+  // no pointer over it. A change of zoom keeps the selection in view. The panel measures its last line at its width.
   private layout(): void {
     const input = this.input;
     if (!input || this.element.hidden) return;
+    this.palette.fit();
     const { state, dpr } = input, { selection } = state;
     const pane = this.element.getBoundingClientRect(), box = getComputedStyle(this.sheetbox);
     const padding = {

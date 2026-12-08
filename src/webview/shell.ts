@@ -18,7 +18,8 @@ export interface ShellEvents {
 }
 
 // places lists the places in code of a result's code part, undo undoes the operation of a result, fix answers the
-// refusal of a result with its button and does the operation it refused, and install installs PICO-8-LS.
+// refusal of a result with its button and does the operation it refused, install installs PICO-8-LS, and place opens
+// the code where it sets a colour of the palette (m5 palette Call 13).
 export interface InfoEvents {
   link(target: InfoTarget): void;
   highlight(): void;
@@ -27,6 +28,7 @@ export interface InfoEvents {
   undo(id: number): void;
   fix(id: number): void;
   install(): void;
+  place(colour: number): void;
 }
 
 // The buttons at the right of line 1: Play on the SFX and Music tabs, and More, and Undo left of them while a result
@@ -212,10 +214,10 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
   let shownNotice = '';
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 
-  // A click with the mouse on a call's copy button, or on a link that lists places in code or opens the page of
-  // PICO-8-LS, leaves the keys with the content, as a click on Play does (Call 12). A click copies the whole call, however
-  // much of it the button shows; while line 1 is cut, the button's tooltip is the whole line, which fitInfo keeps in
-  // data-title.
+  // A click with the mouse on a call's copy button, or on a link that lists places in code, that opens the code where it
+  // sets a colour or that opens the page of PICO-8-LS, leaves the keys with the content, as a click on Play does (Call
+  // 12). A click copies the whole call, however much of it the button shows; while line 1 is cut, the button's tooltip
+  // is the whole line, which fitInfo keeps in data-title.
   const codeButton = (code: string) => {
     const mark = element('span', 'cp', icon('copy'));
     const button = element('button', 'codebtn', element('span', 'ctext', code), mark);
@@ -294,6 +296,8 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
         return element('span', 'part', fixButton(part.text, part.id));
       case 'install':
         return element('span', 'part', actionLink(part.text, () => infoEvents?.install()));
+      case 'place':
+        return element('span', 'part', actionLink(part.text, () => infoEvents?.place(part.colour)));
     }
   };
 

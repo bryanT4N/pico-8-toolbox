@@ -1,7 +1,8 @@
 import type { CartAnalysis, GraphicsAnalysis, SfxState, SfxUsage, SoundAnalysis } from '../analysis/usage';
 import { isPlaceholder } from '../analysis/usage';
-import type { MusicSelection, OperationResult, Rect, StringKey, WebviewStrings } from './protocol';
-import { blankSprite, mapTile, spriteFlags } from '../cart/memory';
+import type { MusicSelection, OperationResult, PaletteData, Rect, StringKey, WebviewStrings } from './protocol';
+import { blankSprite, mapTile, spriteFlags, spritePixel } from '../cart/memory';
+import { colourHex } from '../cart/palette';
 import { isSpritePlace } from '../cart/parts';
 import type { PartUses } from '../cart/parts';
 import { isEmptySfx, sfxHeader, sfxLoop } from '../analysis/sfx';
@@ -27,7 +28,9 @@ export interface ListItem { text: string; target?: InfoTarget; template?: string
 // cells that use the same sprite. A code part of a result is a link that lists the places in code that operation id
 // changed or that play what it replaced, with the words of its template, if any, around it at {0}, as a move puts it
 // inside a sentence (m5 Call 17); a fix part of a refused result the one button that answers the refusal and then does
-// operation id (design 2.7), and an install part the link that installs PICO-8-LS (design 5).
+// operation id (design 2.7), and an install part the link that installs PICO-8-LS (design 5). A place part is a link to
+// where the code sets colour, an entry of the palette, which the host finds, as the view names no file (m5 palette
+// Call 13).
 export type InfoPart =
   | { kind: 'text'; text: string }
   | { kind: 'flags'; text: string; flags: number[] }
@@ -37,7 +40,8 @@ export type InfoPart =
   | { kind: 'highlight'; text: string; on: boolean }
   | { kind: 'code'; text: string; id: number; template?: string }
   | { kind: 'fix'; text: string; id: number }
-  | { kind: 'install'; text: string };
+  | { kind: 'install'; text: string }
+  | { kind: 'place'; text: string; colour: number };
 
 // An item fills the three lines of the info bar: its title and call, its properties, and its relations with the actions
 // that apply to it. A none fills only the first line. A result of an operation fills them until it is dismissed.
@@ -95,6 +99,7 @@ export function partText(part: InfoPart, strings: Pick<WebviewStrings, 'listSepa
     case 'highlight':
     case 'fix':
     case 'install':
+    case 'place':
       return part.text;
     case 'code':
       return format(part.template ?? '{0}', part.text);
@@ -231,6 +236,41 @@ export function describeCells(selection: Rect | undefined, highlight: Rect | nul
     code: mapCall(selection),
     properties: [text(format(strings.cellsSize, w, h))],
     relations: sprites.length === 0 ? [text(strings.allCellsEmpty)] : [{ kind: 'list', template, items: spriteItems(sprites, input.uses) }],
+  };
+}
+
+// Whether a pixel of a place for sprites holds the colour (m5 palette Call 13): a part of the shared memory that is not
+// sprites is no part of the sprite sheet to the tool (m5 Call 3).
+function usedOnSheet(memory: Uint8Array, uses: PartUses, colour: number): boolean {
+  for (let sprite = 0; sprite < 256; sprite++) {
+    if (!isSpritePlace(uses, sprite)) continue;
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) if (spritePixel(memory, sprite, x, y) === colour) return true;
+  }
+  return false;
+}
+
+// Where the code sets an entry, a link, with the code's colour where a try shows another; that no call sets it, where
+// the code was read; and nothing where the code was not read (m5 palette Call 13).
+function whereSet(entry: number, { current, code }: PaletteData, strings: WebviewStrings): InfoPart[] {
+  if (code.kind === 'none') return [text(strings.noPalCall)];
+  if (code.kind !== 'set') return [];
+  const place = code.places[entry];
+  if (place === null) return [text(strings.noPalCall)];
+  const value = code.values[entry];
+  const words = current[entry] === value ? format(strings.setIn, place.file, place.line) : format(strings.codeSetsColour, value, place.file, place.line);
+  return [{ kind: 'place', text: words, colour: entry }];
+}
+
+// A cell of the current palette (m5 palette Call 13): line 1 names the entry and the colour it shows, with its #rrggbb,
+// and the colour's number only where it is another; line 2 says whether the sprite sheet uses the entry, and is empty
+// for entry 0, as every empty place is colour 0 (m5 design 4.5); line 3 says where the code sets it.
+export function describeColour(entry: number, palette: PaletteData, { memory, uses, strings }: DescribeInput): Info {
+  const colour = palette.current[entry], hex = colourHex(colour);
+  return {
+    kind: 'item',
+    title: colour === entry ? format(strings.colour, entry, hex) : format(strings.colourShown, entry, colour, hex),
+    properties: entry === 0 ? [] : [text(usedOnSheet(memory, uses, entry) ? strings.colourUsed : strings.colourNotUsed)],
+    relations: whereSet(entry, palette, strings),
   };
 }
 

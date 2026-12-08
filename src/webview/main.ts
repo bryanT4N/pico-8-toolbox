@@ -8,10 +8,10 @@ import { mapTile } from '../cart/memory';
 import { commonUse, mapRowRunsOf, PART_COUNT, spriteRunsOf } from '../cart/parts';
 import { songIndexOf } from '../analysis/music';
 import { playable, sameTarget } from '../sound/playable';
-import { describeCells, describeLabel, describeMusic, describeSfxSet, describeSprites, format, runText, sfxTitle } from '../view/describe';
+import { describeCells, describeColour, describeLabel, describeMusic, describeSfxSet, describeSprites, format, runText, sfxTitle } from '../view/describe';
 import {
-  ARROW_STEPS, blockInRun, clickSfx, cornersRect, dropStaleSelections, highlightsOnly, mapRun, moveSelection, openTarget, parseViewState, rectCorners,
-  selectedSfx, selectSfx, settingScope, spriteRect, spriteRun, TabCounts, tabCounts, toggleSong,
+  ARROW_STEPS, blockInRun, clickSfx, cornersRect, dropStaleSelections, highlightsOnly, mapRun, moveSelection, openTarget, operand, parseViewState,
+  rectCorners, selectedSfx, selectSfx, settingScope, ShownOperation, shownSelection, spriteRect, spriteRun, TabCounts, tabCounts, toggleSong,
 } from '../view/viewState';
 import { MAC, primaryKey } from './dom';
 import { fromBase64 } from './draw';
@@ -66,8 +66,8 @@ let clipboard: Clip | null = null;
 let undoable: number | null = null;
 // The selection of a result names what the operation placed, as songs and patterns of the cart at the version that the
 // result names, which comes with the show of that version or a later one; until then the view keeps showing the cart
-// before the edit with its selection. A selection made in the view in the meantime takes its place; Escape, which
-// clears what the view shows now, does not.
+// before the edit with its selection. A selection made in the view in the meantime takes its place; a cell of the
+// palette, which no result selects, and Escape, which clears what the view shows now, do not (m5 palette Call 12).
 let pending: { tab: EditTab; select: SoundTarget | ArtTarget | null; version: number } | undefined;
 // What takes the focus when the options of the shared memory, which the menu opens, close.
 let menuBack: HTMLElement | undefined;
@@ -114,13 +114,15 @@ function select(update: () => void): void {
 }
 
 // A selection of sprites scrolls into view, and one of map cells comes to the middle of the map, or its top left where it
-// is larger than the view. A block of sprites is selected in its run of rows, as every selection is (m5 Call 12).
+// is larger than the view. A block of sprites is selected in its run of rows, as every selection is (m5 Call 12), and is
+// the latest selection of its tab (m5 palette Call 12).
 function applySelect(tab: EditTab, target: SoundTarget | ArtTarget | null): void {
   if (target === null) clearSelection(tab);
   else if (target.tab === 'sfx') selectSfx(state.sfx, target.sfx);
   else if (target.tab === 'music') state.music.selection = target.selection;
   else if (target.tab === 'sprites') {
     state.sprites.selection = shown ? blockInRun(target.rect, shown.data.uses) : target.rect;
+    state.sprites.latest = 'sprites';
     scrollToSelection = true;
   } else {
     state.map.selection = target.rect;
@@ -352,12 +354,15 @@ function openShared(): void {
 }
 
 // Select All takes the run of rows of the sheet or of the map that holds the selection, or the first from the top with
-// nothing selected (m5 Call 12).
+// nothing selected (m5 Call 12). The sprites it selects are the latest selection of their tab (m5 palette Call 12).
 function selectAll(): void {
   if (!shown?.data.analysis.graphics) return;
   if (state.tab === 'sprites') {
     const { top, bottom } = spriteRun(shown.data.uses, state.sprites.selection?.y);
-    select(() => { state.sprites.selection = { x: 0, y: top, w: 16, h: bottom - top }; });
+    select(() => {
+      state.sprites.selection = { x: 0, y: top, w: 16, h: bottom - top };
+      state.sprites.latest = 'sprites';
+    });
   } else if (state.tab === 'map') {
     const { top, bottom } = mapRun(shown.data.uses, state.map.selection?.y);
     select(() => { state.map.selection = { x: 0, y: top, w: 128, h: bottom - top }; });
@@ -370,19 +375,24 @@ function selectAll(): void {
 // selection to replace; its key acts there all the same, so that the host says where to select first (keyActs). A
 // .p8.png, which cannot be written, has Copy, Copy to Another Cart…, Select All and the shared memory: its sprites do
 // not move, so it has no switch either.
+// On Sprites, Copy, Copy to Another Cart… and Clear act on the selected sprites only where operand gives them, so that
+// they are grey, and their keys post nothing, while the info bar shows a cell of the palette; Paste and Paste and
+// Replace take their place from the selected sprites whatever the bar shows (m5 palette Call 12).
 // The switch shows what the host sent and posts its change without operate, so that it closes no result; the host keeps
 // it for the cart and shows every view of the cart again (m4 move Call 6).
 function artActions(tab: 'sprites' | 'map', strings: WebviewStrings, png: boolean): TabAction[][] {
   const target = artTarget(), version = shown?.version ?? 0, mapFollows = shown?.data.mapFollows ?? true;
+  const shownTarget = (operation: ShownOperation) => (tab === 'map' || operand(state.sprites, operation) === 'sprites' ? target : undefined);
+  const copied = shownTarget('copy'), toCart = shownTarget('copyToCart'), cleared = shownTarget('clear');
   const groups: TabAction[][] = [
     [
-      menuItem(strings.copy, target !== undefined, () => { if (target) operate({ type: 'copyArt', target }); }, 'copy'),
+      menuItem(strings.copy, copied !== undefined, () => { if (copied) operate({ type: 'copyArt', target: copied }); }, 'copy'),
       menuItem(clipboard ? format(strings.pasteWhat, clipWords(clipboard, strings), clipboard.file) : strings.paste, clipboard !== null,
         posting({ type: 'paste', tab, at: target, replace: false, version }), 'paste', true),
       menuItem(strings.pasteReplace, clipboard !== null && target !== undefined, posting({ type: 'paste', tab, at: target, replace: true, version }), 'replace', true),
-      menuItem(strings.copyToCart, target !== undefined, () => { if (target) operate({ type: 'copyToCart', target }); }),
+      menuItem(strings.copyToCart, toCart !== undefined, () => { if (toCart) operate({ type: 'copyToCart', target: toCart }); }),
       menuItem(strings.selectAll, true, selectAll, 'selectAll'),
-      menuItem(strings.clear, target !== undefined, () => { if (target) operate({ type: 'clearArt', target, version }); }, 'delete', true),
+      menuItem(strings.clear, cleared !== undefined, () => { if (cleared) operate({ type: 'clearArt', target: cleared, version }); }, 'delete', true),
     ],
     [
       menuItem(format(strings.sharedMemoryItem, sharedWords(strings)), true, openShared),
@@ -400,22 +410,24 @@ function altArrow(event: KeyboardEvent, tab: 'sprites' | 'sfx' | 'music'): boole
   return tab === 'music' ? event.key === 'ArrowLeft' || event.key === 'ArrowRight' : ARROW_STEPS[event.key] !== undefined;
 }
 
-// Alt with an arrow is taken on Sprites, SFX and Music whenever something is selected there: also where its step does
-// nothing, on a .p8.png and while the menu of the tab is open, so that the same key never moves in one press and leaves
-// the cart view in the next (m4 move Call 10). The options of the shared memory and the menu of +N take every arrow
-// themselves, with Alt or without, before it comes here (PopupMenu of menu.ts).
+// Alt with an arrow is taken on Sprites whenever sprites are selected, and on SFX and Music whenever something is
+// selected there: also where its step does nothing, as while the info bar of Sprites shows a cell of the palette (m5
+// palette Call 12), on a .p8.png and while the menu of the tab is open, so that the same key never moves in one press
+// and leaves the cart view in the next (m4 move Call 10). The options of the shared memory and the menu of +N take every
+// arrow themselves, with Alt or without, before it comes here (PopupMenu of menu.ts).
 function takesAltArrow(event: KeyboardEvent): boolean {
   const tab = artTab() === 'sprites' ? 'sprites' : soundTab();
   if (tab === undefined || !altArrow(event, tab)) return false;
   return tab === 'sprites' ? state.sprites.selection !== undefined : soundTarget() !== undefined;
 }
 
-// Alt with an arrow moves the selected sprites by a column or a row, as one block whose top left goes to to. A step that
-// the selection could not take, past the sheet or out of its run of rows, does nothing (m4 move Call 3, m5 Call 12);
-// the host says what else keeps the block from moving, such as sprite 0 (m4 move Call 4).
+// Alt with an arrow moves the selected sprites by a column or a row, as one block whose top left goes to to, where the
+// info bar shows them (m5 palette Call 12). A step that the selection could not take, past the sheet or out of its run
+// of rows, does nothing (m4 move Call 3, m5 Call 12); the host says what else keeps the block from moving, such as
+// sprite 0 (m4 move Call 4).
 function spriteMove(event: KeyboardEvent, version: number): ViewMessage | undefined {
   const step = ARROW_STEPS[event.key], rect = state.sprites.selection;
-  if (!step || !altArrow(event, 'sprites') || !rect || !shown) return undefined;
+  if (!step || !altArrow(event, 'sprites') || !rect || !shown || operand(state.sprites, 'move') !== 'sprites') return undefined;
   const { x, y } = cornersRect(moveSelection(rectCorners(rect), step, spriteRun(shown.data.uses, rect.y)));
   return x === rect.x && y === rect.y ? undefined : { type: 'moveSprites', rect, to: y * 16 + x, version };
 }
@@ -458,10 +470,13 @@ function openMenu(at: HTMLButtonElement | { x: number; y: number }, back?: HTMLE
   ui.menu.show(art ? artActions(art, shown.strings, png) : soundActions(soundTarget(), shown.strings, png), at, focus);
 }
 
-// A right-click on a dimmed row of Sprites or Map clears the selection of the tab, and the menu opens for the row's
-// part (m5 Call 13).
+// A right-click on the sheet is a turn to the sprites, as a click is: the sprites selected after it are the latest
+// selection of the Sprites tab, also where it fell inside the selection and selected nothing, so that the menu is
+// theirs (m5 palette Call 12). A right-click on a dimmed row of Sprites or Map clears the selection of the tab, and the
+// menu opens for the row's part (m5 Call 13).
 function openArtMenu(at: { x: number; y: number }, part?: number): void {
   if (part !== undefined) select(() => clearSelection(state.tab));
+  else if (state.tab === 'sprites') change(() => { state.sprites.latest = 'sprites'; });
   openMenu(at, undefined, part);
 }
 
@@ -483,7 +498,12 @@ function buildUi(strings: WebviewStrings): Ui {
     zoom: zoom => change(() => { state.sprites.zoom = zoom; }),
     grid: grid => change(() => { state.sprites.grid = grid; }),
     flag: flag => change(() => { state.flag = flag; }),
-    select: selection => select(() => { state.sprites.selection = selection; }),
+    // A press, a drag, the arrows and a right-click select sprites, which are then the latest selection (m5 palette
+    // Call 12).
+    select: selection => select(() => {
+      state.sprites.selection = selection;
+      state.sprites.latest = 'sprites';
+    }),
     // A scroll changes nothing to draw.
     scroll: scroll => {
       state.sprites.scroll = scroll;
@@ -497,6 +517,32 @@ function buildUi(strings: WebviewStrings): Ui {
       toggle: () => {
         if (shown) vscode.postMessage({ type: 'setPanel', panel: 'palette', expanded: !shown.data.expanded.includes('palette') });
       },
+      // A click on a cell selects it and closes a result, as a selection of sprites does, and leaves the selection of
+      // sprites that a result is still waiting to apply (m5 palette Call 12).
+      select: entry => change(() => {
+        dismiss();
+        state.sprites.entry = entry;
+        state.sprites.latest = 'entry';
+      }),
+      // A click on a standard or a hidden colour asks the host to try it in the selected cell, which stays selected and
+      // is the latest selection. With no cell selected only the view knows why nothing changes, so it refuses as a
+      // result of its own, with the id 0, which no result of the host has (m5 palette Calls 8, 12 and 15).
+      pick: colour => {
+        const entry = state.sprites.entry;
+        if (entry === undefined) {
+          change(() => {
+            dismiss();
+            result = { id: 0, tab: 'sprites', outcome: 'refused', summary: strings.selectColourFirst, changed: [], notes: [], undo: false };
+          });
+          return;
+        }
+        state.sprites.latest = 'entry';
+        operate({ type: 'tryColour', entry, colour });
+      },
+      applyAll: hidden => operate({ type: 'tryAll', hidden }),
+      revert: () => operate({ type: 'revertPalette' }),
+      // The link opens the code and closes no result, as the links of a result do.
+      showCode: () => vscode.postMessage({ type: 'showPaletteCode' }),
     },
     // The tab says this while it lays itself out, inside a render or at a new size, and the tools follow it without a
     // render of their own.
@@ -601,11 +647,17 @@ function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: 
   }
 }
 
+// The Sprites tab describes the selection that the info bar shows, of sprites or of a cell of the palette (m5 palette
+// Call 12).
 function infoOf({ data, memory, strings }: Shown): Info | undefined {
   const input = { memory, analysis: data.analysis, uses: data.uses, strings };
   if (result && result.tab === state.tab) return { kind: 'result', result };
   switch (state.tab) {
-    case 'sprites': return describeSprites(state.sprites.selection, input);
+    case 'sprites': {
+      const entry = state.sprites.entry;
+      if (entry !== undefined && shownSelection(state.sprites) === 'entry') return describeColour(entry, data.palette, input);
+      return describeSprites(state.sprites.selection, input);
+    }
     case 'map': return describeCells(state.map.selection, state.map.highlight, input);
     case 'sfx': return describeSfxSet(selectedSfx(state.sfx), input);
     case 'music': return describeMusic(state.music.selection, input);
@@ -670,7 +722,7 @@ function open(target: InfoTarget | RevealTarget): void {
     const region = target.tab === 'map' && 'region' in target ? target.region : undefined;
     scrollToHighlight = target.tab === 'map' && region === undefined;
     regionToShow = region;
-    if (shown) dropStaleSelections(state, shown.data.analysis, shown.data.uses);
+    if (shown) dropStaleSelections(state, shown.data.analysis, shown.data.uses, shown.data.expanded);
   });
 }
 
@@ -687,11 +739,14 @@ const infoEvents: InfoEvents = {
   undo: id => operate({ type: 'undo', id }),
   fix: id => operate({ type: 'fix', id, version: shown?.version ?? 0 }),
   install: () => vscode.postMessage({ type: 'installLs' }),
+  // The host finds the place, and the cell stays selected (m5 palette Call 13).
+  place: colour => vscode.postMessage({ type: 'showPaletteCode', colour }),
 };
 
+// Whether the info bar shows a selection of the tab, which Escape would clear.
 function hasSelection(tab: TabId): boolean {
   switch (tab) {
-    case 'sprites': return state.sprites.selection !== undefined;
+    case 'sprites': return shownSelection(state.sprites) !== undefined;
     case 'map': return state.map.selection !== undefined;
     case 'sfx': return state.sfx.selection !== undefined;
     case 'music': return state.music.selection !== undefined;
@@ -716,6 +771,15 @@ function clearSelection(tab: TabId): void {
   }
 }
 
+// Escape clears the selection that the info bar shows, and the other shows again: on the Sprites tab the cell of the
+// palette where the bar shows it, and else the sprites (m5 palette Call 12).
+function clearShown(tab: TabId): void {
+  if (tab === 'sprites' && shownSelection(state.sprites) === 'entry') {
+    delete state.sprites.entry;
+    state.sprites.latest = 'sprites';
+  } else clearSelection(tab);
+}
+
 function disposeUi({ sprites, map, sfx, music, label }: Ui): void {
   for (const tab of [sprites, map, sfx, music, label]) tab.dispose();
 }
@@ -731,12 +795,12 @@ function showInstead(notice: NoticeView): void {
   document.body.replaceChildren(noticePanel(notice));
 }
 
-// Escape closes a result, or else clears the selection. On a sound tab the keys of the menu's items act from wherever
-// the focus is in the view while no menu is open (design 7.4, Call 31), as their items would: a key whose item is grey
-// does nothing, but that of Paste and Replace, which acts whenever there is a copy, so that the host says where to
-// select first (keyActs). Space, which plays or stops as the first item does, is the exception to where they act: on a
-// button, a link or a field it presses or types as everywhere else, so that keyboard users can still press the tabs and
-// the chips (Call 12).
+// Escape closes a result, or else clears the selection that the info bar shows (m5 palette Call 12). On a sound tab the
+// keys of the menu's items act from wherever the focus is in the view while no menu is open (design 7.4, Call 31), as
+// their items would: a key whose item is grey does nothing, but that of Paste and Replace, which acts whenever there is
+// a copy, so that the host says where to select first (keyActs). Space, which plays or stops as the first item does, is
+// the exception to where they act: on a button, a link or a field it presses or types as everywhere else, so that
+// keyboard users can still press the tabs and the chips (Call 12).
 // Ctrl+V pastes with nothing selected too, where design 2.4 puts what the clipboard holds. Ctrl+C with text selected in
 // the page leaves the browser to copy the text. A key held down acts once, as its item does for one pick, rather than
 // making edit after edit, or play and stop after each other, while it is held. A message names the selection as the
@@ -756,7 +820,7 @@ document.addEventListener('keydown', event => {
     const closes = result?.tab === state.tab;
     if (!closes && !hasSelection(state.tab)) return;
     take();
-    change(() => (closes ? dismiss() : clearSelection(state.tab)));
+    change(() => (closes ? dismiss() : clearShown(state.tab)));
     return;
   }
   // Ctrl+A selects everything on Sprites and Map while no menu is open; elsewhere the view takes it and does nothing, so
@@ -859,7 +923,7 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
           applySelect(pending.tab, pending.select);
           pending = undefined;
         }
-        dropStaleSelections(state, data.analysis, data.uses);
+        dropStaleSelections(state, data.analysis, data.uses, data.expanded);
       });
       break;
     }

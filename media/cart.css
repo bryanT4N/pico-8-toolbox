@@ -1149,8 +1149,10 @@ canvas {
 
 /* The body of Palette: 6 px above and under and 7 px at each side, and three blocks 6 px apart, the current palette,
    the standard and the hidden colours side by side 10 px apart, and the last line, 174 px high in all and 358 px wide
-   with the padding, whatever they hold (m5 palette Call 11). */
+   with the padding, whatever they hold (m5 palette Call 11). The tag of a cell lies in it, where palettePanel.ts puts
+   it. */
 .palette .pbody {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -1164,7 +1166,8 @@ canvas {
 }
 
 /* A block of colours is a label row of 20 px, 3 px, and a grid of 8 × 2 cells. The label row takes no width of its own,
-   so that it is as wide as its grid and no wider. */
+   so that it is as wide as its grid and no wider, and holds the label at its left and Apply All, where it has one, at
+   its right. */
 .pblock {
   display: flex;
   flex-direction: column;
@@ -1172,6 +1175,10 @@ canvas {
 }
 
 .plabel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
   width: 0;
   min-width: 100%;
   height: 20px;
@@ -1181,6 +1188,11 @@ canvas {
   white-space: nowrap;
 }
 
+.plabel .lbtn {
+  flex: none;
+  padding: 0 6px;
+}
+
 .pgrid {
   display: grid;
   grid-template-columns: repeat(8, 20px);
@@ -1188,16 +1200,49 @@ canvas {
   gap: 1px;
 }
 
+/* The last line: a sentence at the left, which ends in an ellipsis where the line is too narrow for it, and
+   palettePanel.ts then gives it its words as its tooltip, and while a palette is tried the buttons after it, which keep
+   their size (m5 palette Call 14). */
 .pline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   align-self: stretch;
   height: 22px;
+  color: var(--fg2);
+  font-size: 12px;
+  white-space: nowrap;
 }
 
-/* A cell has a hairline inside its edge, so that #fff1e8 shows as a cell on a white panel and #000000 on a black one
-   (m5 palette Call 16). */
+.pline .ptext {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pline .lbtn {
+  flex: none;
+}
+
+/* A cell has a hairline inside its edge, so that #fff1e8 shows as a cell on a white panel and #000000 on a black one.
+   A cell is pressed to select it or to take its colour, so it keeps the arrow, as a tile does (m5 palette Call 16, m5
+   design 2.2). The focus takes the place of the hairline, in the colour of every focus. */
 .pcell {
   outline: 1px solid color-mix(in srgb, var(--fg2) 30%, transparent);
   outline-offset: -1px;
+  cursor: default;
+}
+
+.pcell:focus-visible {
+  outline-color: var(--accent);
+}
+
+/* A selected cell has the ring of a selected tile outside its box, the same three shadows, above its neighbours, whose
+   edges the ring covers by 3 px; it keeps its hairline under the ring, as a selected tile keeps its own frame (m5
+   palette Call 16). */
+.pcell[aria-pressed="true"] {
+  z-index: 1;
+  box-shadow: 0 0 0 1px #000000, 0 0 0 3px #ffffff, 0 0 0 4px #000000;
 }
 
 /* A drag on the map selects cells, pans or moves the view by the minimap, and selects no text: Chromium would carry a

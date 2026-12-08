@@ -5,11 +5,11 @@ import { analyzeCart } from '../src/analysis/usage';
 import { ALL_MAP, ALL_SPRITES, withUse } from '../src/cart/parts';
 import type { PartUses } from '../src/cart/parts';
 import type { InfoTarget } from '../src/view/describe';
-import type { Rect, RevealTarget } from '../src/view/protocol';
+import type { Rect, RevealTarget, SheetPanel } from '../src/view/protocol';
 import {
-  blockInRun, clampCell, clickSfx, cornersRect, defaultViewState, dropStaleSelections, growSelection, mapRun, moveSelection, openTarget,
-  parseViewState, rectCorners, rectHolds, selectedSfx, selectedSongs, selectionCorners, selectSfx, settingScope, spriteRun, tabCounts, toggleSong,
-  ViewState,
+  blockInRun, clampCell, clickSfx, cornersRect, defaultViewState, dropStaleSelections, growSelection, mapRun, moveSelection, openTarget, operand,
+  parseViewState, rectCorners, rectHolds, selectedSfx, selectedSongs, selectionCorners, selectSfx, settingScope, shownSelection, spriteRun, tabCounts,
+  toggleSong, ViewState,
 } from '../src/view/viewState';
 import { others, SPLIT } from './artHelpers';
 import { designCart } from './helpers';
@@ -33,7 +33,7 @@ describe('saved view state', () => {
     const valid: ViewState = {
       tab: 'music',
       flag: 7,
-      sprites: { zoom: 16, grid: false, selection: { x: 0, y: 2, w: 2, h: 2 }, scroll: { x: 40.5, y: 3 } },
+      sprites: { zoom: 16, grid: false, selection: { x: 0, y: 2, w: 2, h: 2 }, scroll: { x: 40.5, y: 3 }, latest: 'entry' },
       map: { zoom: 0.5, grid: true, selection: { x: 16, y: 4, w: 12, h: 6 }, highlight: { x: 2, y: 0, w: 2, h: 2 }, scroll: { x: 10.5, y: 2 } },
       sfx: { filter: 'instrument', selection: 9 },
       music: { selection: { kind: 'song', song: 1 } },
@@ -75,6 +75,46 @@ describe('saved view state', () => {
     assert.deepStrictEqual(selections({ x: 0.5, y: 0, w: 1, h: 1 }, { x: 0, y: 0, w: 1 }, { kind: 'song', song: 1.5 }),
       [undefined, undefined, undefined]);
     assert.deepStrictEqual(parseViewState({ sfx: { selection: 64 } }).sfx, { filter: 'all' });
+  });
+
+  it('keeps the selected cell and which selection came last', () => {
+    const sprites = (saved: object) => parseViewState({ sprites: saved }).sprites;
+    assert.deepStrictEqual([0, 15].map(entry => sprites({ entry, latest: 'entry' })),
+      [0, 15].map(entry => ({ ...defaultViewState().sprites, entry, latest: 'entry' })));
+    for (const entry of [16, -1, 'x']) {
+      const parsed = sprites({ entry, latest: 'entry' });
+      assert.ok(!('entry' in parsed), `entry ${entry}`);
+      assert.equal(parsed.latest, 'entry', `entry ${entry}`);
+    }
+    for (const latest of ['sprites', 'image', 'x', 1, undefined]) assert.equal(sprites({ entry: 4, latest }).latest, 'sprites', `latest ${latest}`);
+  });
+});
+
+describe('the two selections of the Sprites tab', () => {
+  const cell = { x: 3, y: 0, w: 1, h: 1 };
+  const sprites = (change: Partial<ViewState['sprites']>): ViewState['sprites'] => ({ ...defaultViewState().sprites, ...change });
+  const latests = ['sprites', 'entry'] as const;
+
+  it('shows the selection made last, and the other where that one is gone', () => {
+    assert.equal(shownSelection(sprites({ selection: cell, entry: 11, latest: 'entry' })), 'entry');
+    assert.equal(shownSelection(sprites({ selection: cell, entry: 11, latest: 'sprites' })), 'sprites');
+    for (const latest of latests) {
+      assert.equal(shownSelection(sprites({ selection: cell, latest })), 'sprites', `sprites alone, latest ${latest}`);
+      assert.equal(shownSelection(sprites({ entry: 0, latest })), 'entry', `a cell alone, latest ${latest}`);
+      assert.equal(shownSelection(sprites({ latest })), undefined, `neither, latest ${latest}`);
+    }
+  });
+
+  it('gives what an operation acts on by what the info bar shows', () => {
+    for (const operation of ['copy', 'copyToCart', 'clear', 'move'] as const) {
+      assert.equal(operand(sprites({ selection: cell, entry: 11, latest: 'sprites' }), operation), 'sprites', operation);
+      assert.equal(operand(sprites({ selection: cell, entry: 11, latest: 'entry' }), operation), undefined, operation);
+      for (const latest of latests) {
+        assert.equal(operand(sprites({ selection: cell, latest }), operation), 'sprites', `${operation} on sprites alone, latest ${latest}`);
+        assert.equal(operand(sprites({ entry: 11, latest }), operation), undefined, `${operation} on a cell alone, latest ${latest}`);
+        assert.equal(operand(sprites({ latest }), operation), undefined, `${operation} on neither, latest ${latest}`);
+      }
+    }
   });
 });
 
@@ -127,7 +167,7 @@ describe('a selection of sfx', () => {
   it('keeps the picked sfx and the run that the analysis has, and drops the numbers past it', () => {
     const kept = (sfx: ViewState['sfx']) => {
       const state = stateWith(s => { s.sfx = sfx; });
-      dropStaleSelections(state, analyzeCart(designCart(), ALL_SPRITES), ALL_SPRITES);
+      dropStaleSelections(state, analyzeCart(designCart(), ALL_SPRITES), ALL_SPRITES, ['palette']);
       return state.sfx;
     };
     assert.deepStrictEqual(kept({ filter: 'all', selection: 9, picked: [3, 9, 40] }), { filter: 'all', selection: 9, picked: [3, 9, 40] });
@@ -215,9 +255,9 @@ describe('a rectangle of sprites or cells', () => {
 
 describe('selections the cart no longer has', () => {
   // designCart has three songs.
-  const after = (uses: PartUses, change: (state: ViewState) => void, cart: Cart = designCart()) => {
+  const after = (uses: PartUses, change: (state: ViewState) => void, cart: Cart = designCart(), expanded: SheetPanel[] = ['palette']) => {
     const state = stateWith(change);
-    dropStaleSelections(state, analyzeCart(cart, uses), uses);
+    dropStaleSelections(state, analyzeCart(cart, uses), uses, expanded);
     return state;
   };
 
@@ -259,6 +299,17 @@ describe('selections the cart no longer has', () => {
     const dimmed = state(one(0, 40));
     assert.deepStrictEqual([dimmed.music.selection, dimmed.map.selection], [{ kind: 'song', song: 7 }, undefined]);
     assert.deepStrictEqual(state(one(0, 20)).map.selection, one(0, 20));
+  });
+
+  it('drops the selected cell of a panel that is not expanded', () => {
+    const selected = (s: ViewState) => {
+      s.sprites.selection = one(3, 0);
+      s.sprites.entry = 11;
+      s.sprites.latest = 'entry';
+    };
+    const sprites = (expanded: SheetPanel[]) => after(ALL_SPRITES, selected, designCart(), expanded).sprites;
+    assert.deepStrictEqual(sprites([]), { ...defaultViewState().sprites, selection: one(3, 0), latest: 'sprites' });
+    assert.deepStrictEqual(sprites(['palette']), { ...defaultViewState().sprites, selection: one(3, 0), entry: 11, latest: 'entry' });
   });
 });
 
