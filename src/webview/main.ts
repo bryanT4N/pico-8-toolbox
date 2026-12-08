@@ -1052,13 +1052,14 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       const { data, strings } = message;
       const memory = fromBase64(data.memory);
       // A drop names the version of the show that its drag started on, which the host ignores once the cart has another,
-      // so a show of another version ends a move of the sprites or of the tiles as Escape does, and the sheet and the
-      // tiles show at once that it drops nothing. A drag that selects posts nothing and names no version, and goes on
-      // through it. A show of other uses ends a drag of either kind on the sheet and a drag that selects on the map, whose
-      // run of rows may be one no longer (m5 Call 12): a move drops nothing, and a drag that selects keeps what it has
-      // selected so far. Nothing is posted for any. A show of other uses also closes a result that is a refusal, whose
-      // words and button were made under the uses before, and keeps one that is done, whose Undo is why a result stays
-      // (m5 Call 10).
+      // so a show of another version ends a move of the sprites or of the tiles, and a drag of the image's selection onto
+      // the sheet, as Escape does, and the sheet and the tiles show at once that it drops nothing. A drag that selects
+      // posts nothing and names no version, and goes on through it. A show of other uses ends a drag of either kind on
+      // the sheet and a drag that selects on the map, whose run of rows may be one no longer (m5 Call 12), and a drag
+      // from the image, whose block may land elsewhere under those uses (m5 image Call 14): a move and a drag from the
+      // image drop nothing, and a drag that selects keeps what it has selected so far. Nothing is posted for any. A show
+      // of other uses also closes a result that is a refusal, whose words and button were made under the uses before,
+      // and keeps one that is done, whose Undo is why a result stays (m5 Call 10).
       const otherVersion = shown !== undefined && shown.version !== message.version;
       const otherUses = shown?.data.uses.some((use, part) => use !== data.uses[part]) ?? false;
       if (otherUses) {

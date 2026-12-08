@@ -1688,10 +1688,12 @@ canvas {
   box-shadow: 0 0 0 1px #000000, 0 0 0 3px var(--error), 0 0 0 4px #000000, inset 0 0 0 1px var(--accent);
 }
 
-/* A drag that moves sprites, sfx or a song, or carries the image's selection onto the sheet, shows the closed hand, or
-   no entry over a place where it cannot land, wherever the pointer goes. The marks of the sheet, of the tiles and of the
-   picture's viewport stay through the drag, and their rules are more specific than these, which are therefore important
-   (m5 Call 20, m5 image Call 14). */
+/* A drag that moves sprites, sfx or a song, or carries the image's selection onto the sheet, shows the closed hand, and
+   no entry while what it holds would land where it cannot. A move of sprites lands wherever the pointer goes, at the
+   nearest place in its run of rows, so its no entry can show wherever the pointer is; the other drags land nowhere off
+   the grid of tiles or the sheet, so theirs shows only over it. The marks of the sheet, of the tiles and of the
+   picture's viewport stay through the drag, and their rules are more specific than these, which are therefore
+   important (m5 Call 20, m5 image Call 14). */
 body[data-drag], body[data-drag] * {
   cursor: grabbing !important;
 }
