@@ -1,6 +1,6 @@
-import { currentPalette, entryCall, palCall, paletteEdits, readPalette } from '../code/palette';
+import { entryCall, palCall, paletteEdits, readPalette } from '../code/palette';
 import type { CartSource, CartViewDeps } from './cartView';
-import { codeOf, nextId, paletteReading, writable } from './operations';
+import { codeOf, nextId, sourcePalette, writable } from './operations';
 import type { Operations } from './operations';
 import { isVersion } from './protocol';
 import type { ViewMessage } from './protocol';
@@ -64,7 +64,7 @@ export class PaletteTools {
   // The call of the current palette, written to the system clipboard as a text that is no copy of the window (m5
   // palette Call 19).
   private async copy(): Promise<void> {
-    const call = palCall(currentPalette(this.deps.palette.get(this.source.uri), paletteReading(this.source, this.deps.codePalettes)));
+    const call = palCall(sourcePalette(this.source, this.deps));
     await this.deps.clipboard.writeText(call);
     this.operations.show(wordPaletteResult(nextId(), { kind: 'copied', call }, resultStrings()));
   }

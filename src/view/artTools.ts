@@ -13,13 +13,12 @@ import { isMapRow, isSpriteRow } from '../cart/parts';
 import type { PartUses } from '../cart/parts';
 import { writeGraphics } from '../cart/write';
 import type { Call, CartCode } from '../code/ls';
-import { currentPalette } from '../code/palette';
 import { callsUsing, codeSprites, unreadSpriteCalls } from '../code/spriteCalls';
 import { mapCellsCount, wordArtResult } from './artResults';
 import type { ArtWords, ImageColours } from './artResults';
 import type { CartSource, CartViewDeps } from './cartView';
 import { ranges } from './describe';
-import { askClear, codeNote, codeOf, nextId, paletteReading, placeList, writable } from './operations';
+import { askClear, codeNote, codeOf, nextId, placeList, sourcePalette, writable } from './operations';
 import type { FreshAnswer, Operations, Plan } from './operations';
 import { artTarget, isVersion } from './protocol';
 import type { ArtTarget, EditTab, SoundTarget, ViewMessage } from './protocol';
@@ -169,7 +168,7 @@ export class ArtTools {
     const place = at !== undefined && (at.tab === 'sprites' || at.tab === 'map') ? at : undefined;
     const uses = this.uses();
     if (place !== undefined && !inShownRows(place, uses)) return;
-    const palette = currentPalette(this.deps.palette.get(this.source.uri), paletteReading(this.source, this.deps.codePalettes));
+    const palette = sourcePalette(this.source, this.deps);
     const fitted = imageSprites(clip, palette);
     if (fitted === undefined) {
       const words: ArtWords = { kind: 'stopped', tab, action: replacing ? 'replace' : 'paste', stop: { kind: 'emptySprites' }, options: [] };

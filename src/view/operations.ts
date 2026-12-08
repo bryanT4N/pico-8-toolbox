@@ -9,6 +9,7 @@ import type { CodeEdit } from '../code/codeEdit';
 import { pathKey } from '../code/includes';
 import { lsCartCode, lsPresent, PICO8_LS, showingWait } from '../code/ls';
 import type { CartCode, Incomplete, LsRange } from '../code/ls';
+import { currentPalette } from '../code/palette';
 import type { CodePalette } from '../code/palette';
 import { showCode } from './cartView';
 import type { CartSource, CartViewDeps } from './cartView';
@@ -34,6 +35,10 @@ export const writable = (source: CartSource) => source.format === 'p8' && source
 // that can be written is read: a .p8.png has no reading (m5 palette Call 9).
 export const paletteReading = (source: CartSource, codePalettes: CodePalettes): CodePalette | undefined =>
   (writable(source) ? codePalettes.last(source.uri) : undefined);
+
+// The cart's current palette: the one tried, else what its code sets, else the standard one (m5 palette Call 1).
+export const sourcePalette = (source: CartSource, deps: CartViewDeps): readonly number[] =>
+  currentPalette(deps.palette.get(source.uri), paletteReading(source, deps.codePalettes));
 
 const lsRange = ({ start, end }: LsRange) => new vscode.Range(start.line, start.character, end.line, end.character);
 // PICO-8-LS writes a uri as vscode.Uri.toString() does; reading it back the same way makes it compare with a document's.
