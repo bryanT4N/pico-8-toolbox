@@ -278,12 +278,27 @@ export function describeColour(entry: number, palette: PaletteData, { memory, us
 
 type Size = { width: number; height: number };
 
+// A selection of the image as line 1 of the info bar names it, which the result of its copy repeats on line 2: the
+// file's name, the selection's size in sprites and the source pixel of its top left (m5 image Calls 11 and 12).
+export function imageSelectionTitle(
+  name: string, { x, y, w, h }: ImageSelection, strings: Pick<WebviewStrings, 'imageSprite' | 'imageSprites'>,
+): string {
+  return w === 1 && h === 1 ? format(strings.imageSprite, name, x, y) : format(strings.imageSprites, name, w, h, x, y);
+}
+
+// The sentence of the colours of a block of the image that the palette lacks, each replaced by the nearest entry, for a
+// block that lacks one at least: its only colour, or how many of its colours (m5 design 5.5; m5 image Calls 11 and 13).
+export function coloursReplaced(
+  { colours, replaced }: Pick<Fitted, 'colours' | 'replaced'>, strings: Pick<WebviewStrings, 'onlyColourReplaced' | 'coloursReplaced'>,
+): string {
+  return colours === 1 ? strings.onlyColourReplaced : format(strings.coloursReplaced, replaced, colours);
+}
+
 // Line 2 of a selection of the image, for its opaque pixels under the current palette: that none is replaced, how many
 // of its colours are, its only one, or that it has no opaque pixel (m5 design 5.5, 7.3; m5 image Call 11).
-function coloursOf({ colours, replaced, opaque }: Fitted, strings: WebviewStrings): string {
-  if (!opaque) return strings.allTransparent;
-  if (replaced === 0) return strings.coloursAllIn;
-  return colours === 1 ? strings.onlyColourReplaced : format(strings.coloursReplaced, replaced, colours);
+function coloursOf(fitted: Fitted, strings: WebviewStrings): string {
+  if (!fitted.opaque) return strings.allTransparent;
+  return fitted.replaced === 0 ? strings.coloursAllIn : coloursReplaced(fitted, strings);
 }
 
 // The image, an item with no call (m5 image Call 11). With nothing selected, line 1 names the file and its size in
@@ -298,10 +313,9 @@ export function describeImage(
     const properties = scale === 1 ? [] : [text(format(strings.imageScaled, scale, source.width, source.height))];
     return { kind: 'item', title: format(strings.imageSize, name, file.width, file.height), properties, relations: [] };
   }
-  const { x, y, w, h } = selection;
   return {
     kind: 'item',
-    title: w === 1 && h === 1 ? format(strings.imageSprite, name, x, y) : format(strings.imageSprites, name, w, h, x, y),
+    title: imageSelectionTitle(name, selection, strings),
     properties: fitted ? [text(coloursOf(fitted, strings))] : [],
     relations: fitted?.transparent && fitted.opaque ? [text(strings.transparentToZero)] : [],
   };

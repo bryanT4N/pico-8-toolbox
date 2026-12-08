@@ -6,6 +6,7 @@ import { spriteMoveAllowed } from '../art/moves';
 import { FIRST_SHARED_SPRITE, spriteFlags, spritePixel } from '../cart/memory';
 import { paletteIndex } from '../cart/palette';
 import { isSpritePlace, isSpriteRow, partOfSprite } from '../cart/parts';
+import { sameSelection } from '../view/imageSelect';
 import { ringBands, ringMargin } from '../view/ring';
 import {
   ARROW_STEPS, clampCell, cornersRect, growSelection, imageLanding, moveSelection, rectCorners, rectHolds, selectionCorners, spriteRun,
@@ -13,7 +14,7 @@ import {
 import { imageBody, SHEET, sheetLayout, stackLayout, zoomPercent } from '../view/zoom';
 import { clamp, element, MAC, px } from './dom';
 import { DIM, GRID, hatchTile, PixelImage, RING_MIDDLE, scrollBoxIntoView, selectionRing, themeColour } from './draw';
-import { ImageEvents, ImagePanel, Picture, sameSelection } from './imagePanel';
+import { ImageEvents, ImagePanel, Picture } from './imagePanel';
 import { PaletteEvents, PalettePanel } from './palettePanel';
 import { PixelScroller } from './pixelScroller';
 import { artTools, ArtTools } from './tools';

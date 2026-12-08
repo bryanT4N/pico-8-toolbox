@@ -10,12 +10,17 @@ export interface ImageGrid { origin: Cell; size: { width: number; height: number
 // The most squares of a selection each way (m5 design 5.4).
 const MOST = 16;
 
-const squares = (n: number) => Number.isInteger(n) && n >= 1 && n <= MOST;
+// A count of the squares of a selection, each way, is a whole number from 1 to 16, in a saved state, a copy and a drop
+// as in the view (m5 image Call 9).
+export const isSquares = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= MOST;
 
 // A selection is whole squares that lie wholly inside the picture (m5 image Call 9).
 export function holdsSelection(size: { width: number; height: number }, { x, y, w, h }: ImageSelection): boolean {
-  return Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && squares(w) && squares(h) && x + 8 * w <= size.width && y + 8 * h <= size.height;
+  return Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && isSquares(w) && isSquares(h) && x + 8 * w <= size.width && y + 8 * h <= size.height;
 }
+
+// Two selections are one where they hold the same squares.
+export const sameSelection = (a: ImageSelection, b: ImageSelection) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
 
 // The source pixel of the top left of the square that a press starts from: with snap that of the square of the grid under
 // it, and without, the pixel pressed, moved in where fewer than 8 pixels follow it. undefined where the press is off the

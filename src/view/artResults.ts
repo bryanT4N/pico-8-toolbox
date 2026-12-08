@@ -6,7 +6,7 @@ import { MAP_ROWS, mapRowRuns, mapRowRunsOf, spriteRunsOf } from '../cart/parts'
 import type { PartUses } from '../cart/parts';
 import type { Action } from '../cart/refusal';
 import { mappingRuns } from '../sound/moves';
-import { format, mapCall, runText, sprCall, spriteItems, text } from './describe';
+import { coloursReplaced, format, mapCall, runText, sprCall, spriteItems, text } from './describe';
 import type { InfoPart } from './describe';
 import type { ArtTarget, EditTab, OperationResult } from './protocol';
 import { codeNotes, editCount, placesCount, placesInCode, refusalSummary, tabOf } from './results';
@@ -86,13 +86,6 @@ function numbering(done: Placed, strings: ResultStrings): InfoPart[] {
   });
 }
 
-// The sentence of the colours of a paste from an image that the palette lacks, each replaced by its nearest entry, or
-// none where it lacks none (m5 image Call 13, m5 design 5.5).
-function coloursReplaced({ colours, replaced }: ImageColours, strings: ResultStrings): InfoPart[] {
-  if (replaced === 0) return [];
-  return [text(colours === 1 ? strings.onlyColourReplaced : format(strings.coloursReplaced, replaced, colours))];
-}
-
 // The words for count map cells, as a result and a question before a clear give them.
 export const mapCellsCount = (count: number, strings: ResultStrings) => format(count === 1 ? strings.mapCell : strings.mapCells, count);
 
@@ -125,12 +118,13 @@ function notUpdated(rows: string | undefined, msetLeft: number, strings: ResultS
 
 // Line 1 has the call that draws what was placed or replaced, after its verb alone (design 2.6, 7.1); after one by one
 // there is no call. Line 3 ends with what was not checked in code, which every operation but a clear of a region read
-// (Call 19). An image has no sprite numbers, so line 3 of a paste from one has the sentence of its colours in place of
-// the part about numbers, and that of a replace has it before what the replace affects (m5 image Call 13).
+// (Call 19). An image has no sprite numbers, so line 3 of a paste from one has the sentence of its colours that the
+// palette lacks, where it lacks any, in place of the part about numbers, and that of a replace has it before what the
+// replace affects (m5 image Call 13).
 function doneWords(id: number, { action, done, calls, msetLeft = 0, code, image }: Done, uses: PartUses, strings: ResultStrings): Shown {
   const verb = action === 'replace' ? strings.replaced : strings.pasted;
   const notChecked = codeNotes(code, strings);
-  const colours = image === undefined ? [] : coloursReplaced(image, strings);
+  const colours = image === undefined || image.replaced === 0 ? [] : [text(coloursReplaced(image, strings))];
   switch (done.kind) {
     case 'sprites': {
       const { at, w, h, mapping } = done;

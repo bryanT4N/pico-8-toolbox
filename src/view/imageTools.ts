@@ -8,6 +8,7 @@ import { wordArtResult } from './artResults';
 import type { ArtWords } from './artResults';
 import type { ArtTools } from './artTools';
 import type { CartSource, CartViewDeps } from './cartView';
+import { isSquares } from './imageSelect';
 import { nextId, sourcePalette, writable } from './operations';
 import type { Operations } from './operations';
 import { fields, isIndex, isVersion } from './protocol';
@@ -30,9 +31,6 @@ type Block = Pick<ImageClip, 'file' | 'x' | 'y' | 'w' | 'h' | 'pixels'>;
 const base64 = (bytes: Uint8Array) => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
 
 const imageMessage = ({ id, name, data }: KeptImage): HostMessage => ({ type: 'image', id, name, data });
-
-// A count of the squares of a block, each way (m5 image Call 9).
-const isSquares = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 16;
 
 // A whole number of pixels from 0 where a run of length pixels starts and ends inside a side of the image.
 const startsInside = (value: unknown, length: number, side: number): value is number =>

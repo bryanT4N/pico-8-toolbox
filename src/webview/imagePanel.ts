@@ -6,7 +6,7 @@ import { fitPixels } from '../art/fit';
 import { mostScale } from '../art/picture';
 import { paletteIndex } from '../cart/palette';
 import { format } from '../view/describe';
-import { dragImage, firstSquare, originOf, stepImage } from '../view/imageSelect';
+import { dragImage, firstSquare, originOf, sameSelection, stepImage } from '../view/imageSelect';
 import { ringBands, ringMargin } from '../view/ring';
 import { ARROW_STEPS } from '../view/viewState';
 import { mostZoom, zoomPercent } from '../view/zoom';
@@ -68,7 +68,6 @@ let scaleGroups = 0;
 const gridOf = ({ source }: Picture, { origin }: ViewState['image']): ImageGrid => ({ origin, size: source });
 
 const covers = ({ x, y, w, h }: ImageSelection, pixel: Cell) => pixel.x >= x && pixel.x < x + 8 * w && pixel.y >= y && pixel.y < y + 8 * h;
-export const sameSelection = (a: ImageSelection, b: ImageSelection) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
 
 // The panel Import from Image under the Palette panel (m5 design 5.1, 7.1): a header row with the title, the file's name
 // once its picture shows and Choose Image… while the body shows, and a body that holds a line while no image is chosen,

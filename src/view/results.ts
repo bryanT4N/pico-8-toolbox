@@ -10,7 +10,7 @@ import { mappingRuns } from '../sound/moves';
 import type { Pasted, SoundClip } from '../sound/paste';
 import type { Refusal } from '../sound/refusal';
 import { ascending, span } from '../sound/slots';
-import { format, list, listItems, ranges, runText, songsTarget, text } from './describe';
+import { format, imageSelectionTitle, list, listItems, ranges, runText, songsTarget, text } from './describe';
 import type { InfoPart, InfoTarget, ListItem } from './describe';
 import type { Clip, EditTab, OperationResult, SoundTarget } from './protocol';
 import type { resultStrings } from './strings';
@@ -344,10 +344,8 @@ export function wordImageRefusal(id: number, why: ImageRefusal, strings: ResultS
 // A copy from an image is a result of the Sprites tab, which changes nothing and selects nothing: line 1 counts the
 // sprites that are not empty, and line 2 names the selection in the words of line 1 of the info bar (m5 image Call 12).
 export function wordImageCopy(id: number, clip: ImageClip, strings: ResultStrings): OperationResult {
-  const { file, x, y, w, h, sprites } = clip;
-  const summary = format(sprites === 1 ? strings.copiedImageSprite : strings.copiedImageSprites, sprites);
-  const selection = w === 1 && h === 1 ? format(strings.imageSprite, file, x, y) : format(strings.imageSprites, file, w, h, x, y);
-  return { id, tab: 'sprites', outcome: 'done', summary, changed: [text(selection)], notes: [], undo: false };
+  const summary = format(clip.sprites === 1 ? strings.copiedImageSprite : strings.copiedImageSprites, clip.sprites);
+  return { id, tab: 'sprites', outcome: 'done', summary, changed: [text(imageSelectionTitle(clip.file, clip, strings))], notes: [], undo: false };
 }
 
 // Line 1 says why, line 2 gives the numbers involved, and line 3 holds the button that makes room (design 2.7, 7.6). A

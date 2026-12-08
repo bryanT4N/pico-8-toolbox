@@ -7,6 +7,7 @@ import type { MusicSelection, Rect, RevealTarget, SheetPanel, TabId } from './pr
 import { blankSprite, spriteFlags } from '../cart/memory';
 import { isMapRow, isSpritePlace, isSpriteRow, MAP_ROWS, PART_COUNT, partRun, partsOfMapRows, partsOfSheetRows } from '../cart/parts';
 import { songIndexOf } from '../analysis/music';
+import { isSquares } from './imageSelect';
 import { fields, isIndex, musicSelection } from './protocol';
 import { MAP_LEVELS, MAX_ZOOM } from './zoom';
 
@@ -67,16 +68,16 @@ function isZoom(value: unknown): value is number {
   return isInteger(value) && value >= 1 && value <= MAX_ZOOM;
 }
 
-// The scale of an image, and the squares of a selection in it each way, are 1 to 16 (m5 image Calls 4 and 9).
-function isOneTo16(value: unknown): value is number {
+// The scale of an image is 1 to 16 (m5 image Call 4).
+function isScale(value: unknown): value is number {
   return isInteger(value) && value >= 1 && value <= 16;
 }
 
 // A selection of an image whose x and y are whole numbers from 0, which the picture alone bounds, and whose w and h are
-// 1 to 16 (m5 image Call 9).
+// counts of squares (m5 image Call 9).
 function imageSelection(value: unknown): ImageSelection | undefined {
   const { x, y, w, h } = fields(value);
-  return isInteger(x) && x >= 0 && isInteger(y) && y >= 0 && isOneTo16(w) && isOneTo16(h) ? { x, y, w, h } : undefined;
+  return isInteger(x) && x >= 0 && isInteger(y) && y >= 0 && isSquares(w) && isSquares(h) ? { x, y, w, h } : undefined;
 }
 
 function rectIn(value: unknown, columns: number, rows: number): Rect | undefined {
@@ -131,7 +132,7 @@ export function parseViewState(saved: unknown): ViewState {
   parsed.label.scroll = scrollOffset(label.scroll);
 
   if (isInteger(image.id)) parsed.image.id = image.id;
-  if (isOneTo16(image.scale)) parsed.image.scale = image.scale;
+  if (isScale(image.scale)) parsed.image.scale = image.scale;
   if (typeof image.snap === 'boolean') parsed.image.snap = image.snap;
   if (typeof image.fitted === 'boolean') parsed.image.fitted = image.fitted;
   if (isZoom(image.zoom)) parsed.image.zoom = image.zoom;
