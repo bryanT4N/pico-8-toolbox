@@ -167,8 +167,8 @@ describe('the sound tools in the host', () => {
     assert.equal(libDocument.getText(), 'function boom()\n sfx(9)\nend\n');
     assert.ok(b.document.getText().includes('\r\n sfx(4)\r\n'));
     const moved = lastResult(b.posted)!;
-    assert.deepStrictEqual(lines(moved), ['Swapped SFX 9 and 4', 'patterns 0–3 · 2 places in code', '']);
-    assert.deepStrictEqual(moved.changed[1], { kind: 'code', text: '2 places in code', id: moved.id });
+    assert.deepStrictEqual(lines(moved), ['Swapped SFX 9 and 4', 'also updated: patterns 0–3 and 2 places in code', '']);
+    assert.deepStrictEqual(moved.changed, [{ kind: 'code', text: '2 places in code', id: moved.id, template: 'also updated: patterns 0–3 and {0}' }]);
 
     host.pick = items => items[1];
     await b.act({ type: 'showPlaces', id: moved.id });
@@ -212,7 +212,7 @@ describe('the sound tools in the host', () => {
       items: ['Continue'],
     }]);
     assert.ok(b.document.getText().includes('\r\n sfx(4)\r\n'));
-    assert.deepStrictEqual(lines(lastResult(b.posted)!), ['Swapped SFX 9 and 4', 'patterns 0–3 · 1 place in code', 'Not checked: code that PICO-8-LS could not read']);
+    assert.deepStrictEqual(lines(lastResult(b.posted)!), ['Swapped SFX 9 and 4', 'also updated: patterns 0–3 and 1 place in code', 'Not checked: code that PICO-8-LS could not read']);
   });
 
   it('notes the numbers in code as not checked, with the install link, when PICO-8-LS is absent', async () => {
@@ -224,7 +224,7 @@ describe('the sound tools in the host', () => {
     assert.equal(host.workspaceEdits.length, 1);
     assert.ok(b.document.getText().includes('__lua__\r\nsfx(9)\r\n'));
     const moved = lastResult(b.posted)!;
-    assert.deepStrictEqual(lines(moved), ['Swapped SFX 9 and 4', 'patterns 0–3', 'numbers in code not checked · Install PICO-8-LS']);
+    assert.deepStrictEqual(lines(moved), ['Swapped SFX 9 and 4', 'also updated: patterns 0–3', 'numbers in code not checked · Install PICO-8-LS']);
     assert.deepStrictEqual(moved.notes[1], { kind: 'install', text: 'Install PICO-8-LS' });
     await b.act({ type: 'installLs' });
     assert.deepStrictEqual(host.executed, [['extension.open', 'bryanT4N.pico-8-ls']]);
@@ -257,7 +257,7 @@ describe('the sound tools in the host', () => {
     await b.act({ type: 'moveSfx', sfx: [9], to: 4 });
     const caughtUp = Date.now() - started;
     assert.ok(caughtUp >= 200 && caughtUp < 600, `applied after ${caughtUp} ms`);
-    assert.deepStrictEqual(lines(lastResult(b.posted)!), ['Swapped SFX 9 and 4', 'patterns 0–3 · 1 place in code', '']);
+    assert.deepStrictEqual(lines(lastResult(b.posted)!), ['Swapped SFX 9 and 4', 'also updated: patterns 0–3 and 1 place in code', '']);
     assert.ok(b.document.getText().includes('__lua__\r\nsfx(4)\r\n'));
   });
 
@@ -481,7 +481,7 @@ describe('the sound tools in the host', () => {
     const swapped = target({ 4: note('18'), 9: note('20') }, { 0: '01 04424344', 1: '00 04424344', 2: '00 04424344', 3: '02 04424344' },
       ['-- typed', '#include lib.lua', 'sfx(4)']);
     assert.deepStrictEqual([opened, b.document.getText(), textOf(LIB)], [1, swapped, 'sfx(9)\n']);
-    assert.deepStrictEqual(lines(lastResult(b.posted)!), ['Swapped SFX 9 and 4', 'patterns 0–3 · 2 places in code', '']);
+    assert.deepStrictEqual(lines(lastResult(b.posted)!), ['Swapped SFX 9 and 4', 'also updated: patterns 0–3 and 2 places in code', '']);
     assert.equal(results(b.posted).length, 1);
   });
 
@@ -541,7 +541,7 @@ describe('the sound tools in the host', () => {
     // Alt+→ twice on SFX 9 before the view shows the first move: both name SFX 9 at the version the view showed.
     const version = b.document.version;
     await Promise.all([b.act({ type: 'moveSfx', sfx: [9], to: 10, version }), b.act({ type: 'moveSfx', sfx: [9], to: 10, version })]);
-    assert.deepStrictEqual([host.workspaceEdits.length, results(b.posted).map(lines)], [1, [['Moved SFX 9 to 10 sfx(10)', 'patterns 0–3', 'numbers in code not checked · Install PICO-8-LS']]]);
+    assert.deepStrictEqual([host.workspaceEdits.length, results(b.posted).map(lines)], [1, [['Moved SFX 9 to 10 sfx(10)', 'also updated: patterns 0–3', 'numbers in code not checked · Install PICO-8-LS']]]);
     assert.deepStrictEqual([sfxRow(9), sfxRow(10)], [EMPTY, note('18')]);
     const moved = await waitFor(() => (shows().length > 1 ? shows().at(-1) : undefined));
     assert.deepStrictEqual([moved, moved === version], [b.document.version, false]);
@@ -883,13 +883,13 @@ describe('the sound tools in the host', () => {
     await flush();
     await b.act({ type: 'moveSong', song: 1, to: 20 });
     const moved = lastResult(b.posted)!;
-    assert.deepStrictEqual(lines(moved), ['Moved the song to pattern 20 music(20)', '1 place in code', '']);
+    assert.deepStrictEqual(lines(moved), ['Moved the song to pattern 20 music(20)', 'also updated: 1 place in code', '']);
     assert.deepStrictEqual(moved.select, { tab: 'music', selection: { kind: 'song', song: 1 } });
     assert.ok(b.document.getText().includes('__lua__\r\nmusic(20)\r\n'));
     // The song at 20–21 goes first, the empty patterns between keep their order, and the song at 0 goes last, at 21.
     await b.act({ type: 'swapSong', song: 1, with: 'earlier' });
     const swapped = lastResult(b.posted)!;
-    assert.deepStrictEqual(lines(swapped), ['Swapped the songs at patterns 0 and 20', '1 place in code', '']);
+    assert.deepStrictEqual(lines(swapped), ['Swapped the songs at patterns 0 and 20', 'also updated: 1 place in code', '']);
     assert.deepStrictEqual(swapped.select, { tab: 'music', selection: { kind: 'song', song: 0 } });
     assert.ok(b.document.getText().includes('__lua__\r\nmusic(0)\r\n'));
 

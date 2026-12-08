@@ -7,12 +7,15 @@ import { Pico8Actions } from './pico8/actions';
 import { Player } from './pico8/player';
 import { CartClipboard } from './view/cartClipboard';
 import { CartViewDeps, refreshOnSettings } from './view/cartView';
+import { CodePalettes } from './view/codePalettes';
 import { MapFollowsStore } from './view/mapFollows';
+import { PaletteStore } from './view/paletteStore';
 import { CartPanels } from './view/panels';
+import { PartUsesStore } from './view/partUses';
 import { CART_IMAGE_VIEW, CART_VIEW, CartImageEditorProvider, CartTextEditorProvider } from './view/providers';
 import { RecentCarts } from './view/recent';
 import { ReloadNotice } from './view/reloadNotice';
-import { SharedRegionStore } from './view/sharedRegion';
+import { SheetPanelsStore } from './view/sheetPanels';
 
 // The one player of the window (Call 15). It is not among the subscriptions: VS Code disposes those without waiting,
 // and PICO-8's folder can go only after PICO-8 has exited, so deactivate ends it (Call 16).
@@ -20,8 +23,11 @@ let player: Player | undefined;
 
 export function activate(context: vscode.ExtensionContext): void {
   const panels = new CartPanels();
-  const shared = new SharedRegionStore(context.workspaceState);
+  const shared = new PartUsesStore(context.workspaceState);
   const mapFollows = new MapFollowsStore(context.workspaceState);
+  const palette = new PaletteStore(context.workspaceState);
+  const codePalettes = new CodePalettes();
+  const sheetPanels = new SheetPanelsStore(context.workspaceState);
   const recent = new RecentCarts();
   const actions = new Pico8Actions();
   const clipboard = new CartClipboard();
@@ -36,12 +42,17 @@ export function activate(context: vscode.ExtensionContext): void {
     // names neither (Call 6).
     onVisible: reason => log.warn(`PICO-8 could not be started on a hidden desktop, so it is started directly: ${reason}`),
   });
-  const deps: CartViewDeps = { extensionUri: context.extensionUri, panels, shared, mapFollows, recent, actions, clipboard, notice, player, log };
+  const deps: CartViewDeps = {
+    extensionUri: context.extensionUri, panels, shared, mapFollows, palette, codePalettes, sheetPanels, recent, actions, clipboard, notice, player, log,
+  };
   context.subscriptions.push(
     log,
     panels,
     shared,
     mapFollows,
+    palette,
+    codePalettes,
+    sheetPanels,
     clipboard,
     refreshOnSettings(deps),
     vscode.window.registerCustomEditorProvider(CART_VIEW, new CartTextEditorProvider(deps)),
@@ -56,7 +67,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('pico-8-toolbox.exportSheet', (uri?: vscode.Uri) => exportCommand(actions, uri, 'sheet')),
     vscode.commands.registerCommand('pico-8-toolbox.showCode', (uri?: vscode.Uri) => showCodeCommand(uri)),
     vscode.commands.registerCommand('pico-8-toolbox.selectPico8', () => actions.selectPico8()),
-    vscode.languages.registerHoverProvider(HOVER_SELECTOR, new CartHoverProvider(shared, recent)),
+    vscode.languages.registerHoverProvider(HOVER_SELECTOR, new CartHoverProvider(shared, palette, codePalettes, recent)),
   );
   // Open Cart View and Run on a .lua file wait for this key, so that Lua projects without carts, which do not activate
   // the extension, do not get the buttons.

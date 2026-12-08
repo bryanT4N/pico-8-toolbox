@@ -1,48 +1,52 @@
+import type { PartUses } from '../cart/parts';
 import type { Rect, WebviewStrings } from '../view/protocol';
 import type { Cell, Corners, ViewState } from '../view/viewState';
 import { mapTile } from '../cart/memory';
+import { isMapRow, MAP_ROWS, mapRowRuns, mapRowRunsOf, PART_COUNT, partOfMapRow } from '../cart/parts';
 import { format } from '../view/describe';
-import { ARROW_STEPS, clampCell, cornersRect, growSelection, moveSelection, rectCorners, rectHolds, selectionCorners, spriteCell } from '../view/viewState';
+import { ringBands, ringMargin } from '../view/ring';
+import {
+  ARROW_STEPS, clampCell, cornersRect, growSelection, mapRun, moveSelection, rectCorners, rectHolds, selectionCorners, spriteCell,
+} from '../view/viewState';
 import { MAP_LEVELS, mapFitLevel, nearestLevel, zoomPercent } from '../view/zoom';
 import { clamp, element, MAC, px } from './dom';
-import { devicePixels, ringWidth, scrollBoxIntoView, ScrollSaver, scrollToOffset, themeColour } from './draw';
+import { devicePixels, hatchTile, scrollBoxIntoView, ScrollSaver, scrollToOffset, themeColour } from './draw';
 import {
-  cellsInView, dimCells, drawCells, drawGrid, drawHover, drawRulers, drawSelection, highlightCells, mapImage, RulerStyle,
+  cellsInView, dimCells, dimRows, drawCells, drawGrid, drawHover, drawRulers, drawSelection, highlightCells, mapImage, RulerStyle,
 } from './mapDraw';
 import { Minimap } from './minimap';
+import { Pan, wheelSteps } from './pan';
 import { artTools, ArtTools } from './tools';
 
-// sharedItem is the words of the menu's shared-memory item, which the notice under row 31 links with.
+// uses are those of the parts of the shared memory, which say the rows that are map; the map has its 64 rows under
+// every use (m5 design 3.2). palette is the cart's current palette, in which the map and the minimap show.
 export interface MapTabInput {
   memory: Uint8Array;
-  rows: 32 | 64;
+  uses: PartUses;
+  palette: readonly number[];
   state: ViewState['map'];
   flag: number | null;
   dpr: number;
-  sharedItem: string;
 }
 
 // scroll is in cells. menu opens the menu of the tab at a point of the window, after a right-click has selected the cell
-// under it where the selection did not hold it. shared opens the options of the shared memory, as the menu's item does,
-// and gives the focus to back when they close.
+// under it where the selection did not hold it; part is the part of the shared memory under a right-click on a dimmed
+// row.
 export interface MapTabEvents {
   zoom(zoom: number): void;
   grid(grid: boolean): void;
   flag(flag: number | null): void;
   select(selection: Rect): void;
   scroll(scroll: { x: number; y: number }): void;
-  menu(at: { x: number; y: number }): void;
-  shared(back: HTMLElement): void;
+  menu(at: { x: number; y: number }, part?: number): void;
 }
-
-// The room between the notice under row 31 and the minimap.
-const NOTICE_GAP = 8;
 
 // The sprites whose cells the highlight marks: those of its block but sprite 0, whose cells map() leaves empty.
 const highlighted = (block: Rect) => (sprite: number) => sprite !== 0 && rectHolds(block, spriteCell(sprite));
 
-// A notch of a mouse wheel comes as one Ctrl+wheel event of about 100 px, a trackpad pinch as many of a few px.
-const WHEEL_STEP = 50;
+// The rows that are not map, as runs of their first and last row.
+const dimmedRuns = (uses: PartUses) => mapRowRunsOf(Array.from({ length: PART_COUNT }, (_, part) => part).filter(part => uses[part] !== 'map'));
+
 // A wheel turn counted in lines scrolls this many CSS px a line, Chromium's line step.
 const WHEEL_LINE = 40;
 // The minimap takes its narrow form in a content narrower than this, and its compact form, which leaves more of the
@@ -50,10 +54,7 @@ const WHEEL_LINE = 40;
 const NARROW = 560;
 const SHORT = 320;
 
-interface Theme { accent: string; sameSprite: string; sameSpriteLine: string; ruler: RulerStyle }
-
-// A pan keeps the map under the pointer, from where the pointer and the scroll were at its start.
-type Pan = { x: number; y: number; left: number; top: number };
+interface Theme { sameSprite: string; sameSpriteLine: string; ruler: RulerStyle }
 
 export class MapTab {
   readonly element = element('div', 'pane map');
@@ -67,15 +68,19 @@ export class MapTab {
   private readonly canvas = element('canvas');
   private readonly world = element('div', 'world');
   private readonly cells = element('div', 'cells');
-  private readonly strip = element('div', 'strip');
-  private readonly stripLink = element('button', 'linkbtn');
-  private readonly stripText = element('div', 'stext');
+  // The ring of the selection, over the viewport and ringMargin device pixels past its left and its top, over the blank
+  // inner edge of the rulers, so that the ring of a cell at the map's edge is whole and the view's canvas, the world and
+  // every conversion from the pointer and the scroll stay as they are (m5 Call 18).
+  private readonly ring = element('canvas', 'ring');
+  // As wide as the map and the margin of the ring, so that the view scrolls the ring of column 127 into the viewport,
+  // while the world keeps the map's width.
+  private readonly room = element('div', 'room');
   private readonly tag = element('div', 'htag');
   private readonly minimap = new Minimap((x, y) => this.centreOn(x, y));
   private readonly resize = new ResizeObserver(() => this.layout());
   private readonly onKey = (event: KeyboardEvent) => this.key(event);
-  private readonly onSpace = (event: KeyboardEvent) => this.space(event);
-  private readonly onBlur = () => this.holdSpace(false);
+  private readonly pan: Pan;
+  private readonly wheelStep = wheelSteps();
   private readonly scrollSaver: ScrollSaver;
   private input: MapTabInput | undefined;
   // Device pixels per PICO-8 pixel, one of MAP_LEVELS, as shown.
@@ -83,21 +88,18 @@ export class MapTab {
   // CSS pixels per PICO-8 pixel at the last layout, and none before the first.
   private scale: number | undefined;
   private fitLevel = MAP_LEVELS[0];
-  private image: { memory: Uint8Array; rows: number; canvas: HTMLCanvasElement } | undefined;
+  private image: { memory: Uint8Array; canvas: HTMLCanvasElement } | undefined;
+  private hatch: HTMLCanvasElement | undefined;
   // What the canvases draw with, read at each layout, which a new theme brings.
-  private theme: Theme = { accent: '', sameSprite: '', sameSpriteLine: '', ruler: { colour: '', shared: '', fontSize: 0, fontFamily: '' } };
+  private theme: Theme = { sameSprite: '', sameSpriteLine: '', ruler: { colour: '', shared: '', fontSize: 0, fontFamily: '' } };
   private frameRequest = 0;
   private corners: Corners | undefined;
-  private drag: 'select' | Pan | undefined;
+  // A drag that selects, under way; a pan is the Pan's.
+  private drag: 'select' | undefined;
   // The last place of the pointer over the viewport, in the coordinates of the window.
   private pointer: { x: number; y: number } | undefined;
-  private spaceHeld = false;
-  // Whether a pan has overlapped the Space press under way, from its first keydown to its keyup.
-  private spacePanned = false;
   // The point of the map, in PICO-8 pixels, that the next change of zoom keeps at a point of the viewport.
   private anchor: { x: number; y: number; at: { x: number; y: number } } | undefined;
-  // The Ctrl+wheel turn that has not yet made a step of the zoom.
-  private wheel = 0;
 
   constructor(strings: WebviewStrings, content: HTMLElement, events: MapTabEvents) {
     this.strings = strings;
@@ -112,17 +114,11 @@ export class MapTab {
       fit: () => this.zoomTo(this.fitLevel),
     });
 
-    // The notice under row 31 says that the rows below are not shown, and links on a line of its own to the options of
-    // the shared memory, in the words of the menu's item (m4 design 7.7). A click with the mouse leaves the keys with the
-    // content, as the menu's item does (Call 12).
-    this.stripLink.addEventListener('click', event => events.shared(event.detail > 0 ? content : this.stripLink));
-    this.stripText.append(element('span', '', strings.rowsBelow), this.stripLink);
-    this.strip.append(this.stripText);
-    this.world.append(this.cells, this.strip);
-    this.viewport.append(this.canvas, this.world);
-    for (const decoration of [this.columnRuler, this.rowRuler, this.tag]) decoration.setAttribute('aria-hidden', 'true');
+    this.world.append(this.cells);
+    this.viewport.append(this.canvas, this.world, this.room);
+    for (const decoration of [this.columnRuler, this.rowRuler, this.ring, this.tag]) decoration.setAttribute('aria-hidden', 'true');
     this.tag.hidden = true;
-    this.element.append(element('div', 'mapview', this.columnRuler, this.rowRuler, this.viewport), this.minimap.element, this.tag);
+    this.element.append(element('div', 'mapview', this.columnRuler, this.rowRuler, this.viewport, this.ring), this.minimap.element, this.tag);
 
     const viewport = this.viewport;
     viewport.addEventListener('pointerdown', event => this.press(event));
@@ -133,9 +129,12 @@ export class MapTab {
       this.pointer = undefined;
       this.schedule();
     });
-    // A press of the middle button would start Chromium's autoscroll.
-    viewport.addEventListener('mousedown', event => {
-      if (event.button === 1) event.preventDefault();
+    // Space pages the view down where the map has the focus, the content or the viewport itself.
+    this.pan = new Pan({
+      viewport,
+      shown: () => !this.element.hidden,
+      takesSpace: target => target === content || target === viewport,
+      changed: () => this.schedule(),
     });
     viewport.addEventListener('wheel', event => this.wheelOverView(event), { passive: false });
     // The rulers and the minimap lie outside the viewport, where the browser would do nothing with a wheel.
@@ -144,9 +143,6 @@ export class MapTab {
     viewport.addEventListener('scroll', () => this.scrolled());
     this.scrollSaver = new ScrollSaver(viewport, () => (this.scale === undefined ? undefined : 8 * this.scale), scroll => events.scroll(scroll));
     content.addEventListener('keydown', this.onKey);
-    document.addEventListener('keydown', this.onSpace);
-    document.addEventListener('keyup', this.onSpace);
-    window.addEventListener('blur', this.onBlur);
     this.resize.observe(content);
   }
 
@@ -159,18 +155,20 @@ export class MapTab {
     this.layout();
   }
 
-  // A link to the map shows the cells of the sprites it highlights: when none of them is in view, the first in reading
-  // order comes to the middle of the view.
+  // A link to the map shows the cells of the sprites it highlights, those of the rows that are map (m5 Call 14): when
+  // none of them is in view, the first in reading order comes to the middle of the view.
   scrollToHighlight(): void {
     const input = this.input;
     if (!input || input.state.highlight === null || this.scale === undefined) return;
-    const { memory, rows, state: { highlight } } = input, shows = this.cellShows(), marks = highlighted(highlight);
+    const { memory, uses, state: { highlight } } = input, shows = this.cellShows(), marks = highlighted(highlight);
     let first: Cell | undefined;
-    for (let row = 0; row < rows; row++) {
-      for (let column = 0; column < 128; column++) {
-        if (!marks(mapTile(memory, column, row))) continue;
-        if (shows(column, row)) return;
-        first ??= { x: column, y: row };
+    for (const [top, bottom] of mapRowRuns(uses)) {
+      for (let row = top; row <= bottom; row++) {
+        for (let column = 0; column < 128; column++) {
+          if (!marks(mapTile(memory, column, row))) continue;
+          if (shows(column, row)) return;
+          first ??= { x: column, y: row };
+        }
       }
     }
     if (!first) return;
@@ -193,41 +191,45 @@ export class MapTab {
   dispose(): void {
     this.resize.disconnect();
     this.content.removeEventListener('keydown', this.onKey);
-    document.removeEventListener('keydown', this.onSpace);
-    document.removeEventListener('keyup', this.onSpace);
-    window.removeEventListener('blur', this.onBlur);
+    this.pan.dispose();
     this.scrollSaver.dispose();
     cancelAnimationFrame(this.frameRequest);
   }
 
-  // The world is the map, the strip under it while the map shows 32 rows, and room under both in which the minimap
-  // floats, so that every row can scroll clear of the minimap.
+  // Ends a drag that selects, for a show of other uses, whose runs of rows may differ (m5 Call 12). The selection made so
+  // far stays as the show leaves it.
+  cancelDrag(): void {
+    if (this.drag !== 'select') return;
+    this.drag = undefined;
+    this.schedule();
+  }
+
+  // The world is the map and room under it in which the minimap floats, so that every row can scroll clear of the
+  // minimap. Fit leaves the margin of the ring at the right, so that a map that fits does not scroll (m5 Call 18).
   private layout(): void {
     const input = this.input;
     if (!input || this.element.hidden) return;
-    const { memory, rows, state, dpr } = input, viewport = this.viewport;
+    const { memory, uses, palette, state, dpr } = input, viewport = this.viewport;
     const anchor = this.anchor;
     this.anchor = undefined;
-    if (this.image?.memory !== memory || this.image.rows !== rows) this.image = { memory, rows, canvas: mapImage(memory, rows) };
+    // The image is kept for the memory it was built from: every show brings a memory of its own with its palette, so a
+    // new palette comes with a new memory (m5 palette Call 20).
+    if (this.image?.memory !== memory) this.image = { memory, canvas: mapImage(memory, palette) };
     this.level = state.zoom ?? nearestLevel(MAP_LEVELS, 2 * dpr);
     const scale = this.level / dpr, before = this.scale, size = 8 * scale;
     // A new zoom or pixel ratio keeps the point of the map at the anchor, or else in the middle of the view, in place.
     const keep = before !== undefined && before !== scale ? anchor ?? this.pointAt(before) : undefined;
     this.scale = scale;
     this.readTheme();
-    this.minimap.paint(this.image.canvas, rows, { narrow: this.content.clientWidth < NARROW, compact: viewport.clientHeight < SHORT }, dpr);
+    this.minimap.paint(this.image.canvas, dimmedRuns(uses), { narrow: this.content.clientWidth < NARROW, compact: viewport.clientHeight < SHORT }, dpr);
     // The minimap is measured in the form it takes, with its caption in.
-    this.showMinimap(input);
+    this.showMinimap();
     const minimap = this.minimap.element.getBoundingClientRect(), offset = parseFloat(getComputedStyle(this.minimap.element).bottom);
-    this.strip.hidden = rows !== 32;
-    this.stripLink.textContent = input.sharedItem;
-    // The notice stays at the left of the view and ends a gap short of the minimap, so that the minimap covers none of
-    // it; its lines wrap inside that width.
-    const view = viewport.getBoundingClientRect(), margin = parseFloat(getComputedStyle(this.strip).paddingLeft);
-    this.stripText.style.width = px(Math.max(0, minimap.left - view.left - margin - NOTICE_GAP));
+    const margin = ringMargin(dpr) / dpr;
     this.world.style.width = px(128 * size);
     this.world.style.paddingBottom = px(minimap.height + 2 * offset);
-    this.cells.style.height = px(rows * size);
+    this.cells.style.height = px(MAP_ROWS * size);
+    this.room.style.width = px(128 * size + margin);
     this.sizeCanvases(dpr);
     if (before === undefined) {
       // VS Code builds the view again when its tab is shown again, and the view opens where the map was scrolled.
@@ -236,8 +238,8 @@ export class MapTab {
       scrollToOffset(viewport, keep.x * scale - keep.at.x, keep.y * scale - keep.at.y, dpr);
       this.scrollSaver.saveNow();
     }
-    const below = this.world.getBoundingClientRect().height - rows * size;
-    this.fitLevel = mapFitLevel({ width: viewport.clientWidth, height: viewport.clientHeight - below }, rows, dpr);
+    const below = this.world.getBoundingClientRect().height - MAP_ROWS * size;
+    this.fitLevel = mapFitLevel({ width: viewport.clientWidth - margin, height: viewport.clientHeight - below }, dpr);
     this.toolbar.show({ flag: input.flag, grid: state.grid, zoom: zoomPercent(this.level, dpr), fitting: this.level === this.fitLevel });
     this.draw();
   }
@@ -245,7 +247,6 @@ export class MapTab {
   private readTheme(): void {
     const ruler = getComputedStyle(this.columnRuler);
     this.theme = {
-      accent: themeColour('--accent', '#0078d4'),
       sameSprite: themeColour('--same-sprite', '#ea5c0055'),
       sameSpriteLine: themeColour('--same-sprite-line', '#d186167e'),
       ruler: { colour: ruler.color, shared: themeColour('--shared', '#59a4f9'), fontSize: parseFloat(ruler.fontSize), fontFamily: ruler.fontFamily },
@@ -254,12 +255,17 @@ export class MapTab {
 
   // Each canvas has the whole device pixels of its box, so that a ruler, which shares a side with the viewport, has as
   // many along it as the view canvas. The view canvas shows them at its CSS size, so that a PICO-8 pixel covers whole
-  // device pixels on screen.
+  // device pixels on screen, and so does the ring's, with ringMargin more each way, from as far up and left of the
+  // viewport.
   private sizeCanvases(dpr: number): void {
-    const canvas = this.canvas;
+    const { canvas, ring } = this, margin = ringMargin(dpr);
     resize(canvas, devicePixels(this.viewport.getBoundingClientRect(), dpr));
     canvas.style.width = px(canvas.width / dpr);
     canvas.style.height = px(canvas.height / dpr);
+    resize(ring, { width: canvas.width + margin, height: canvas.height + margin });
+    ring.style.width = px(ring.width / dpr);
+    ring.style.height = px(ring.height / dpr);
+    ring.style.margin = `${px(-margin / dpr)} 0 0 ${px(-margin / dpr)}`;
     for (const ruler of [this.columnRuler, this.rowRuler]) resize(ruler, devicePixels(ruler.getBoundingClientRect(), dpr));
   }
 
@@ -267,39 +273,69 @@ export class MapTab {
     if (!this.frameRequest) this.frameRequest = requestAnimationFrame(() => this.draw());
   }
 
+  // A cell of a row that is not map under the pointer shows no outline and no tag. The viewport is locked wherever the
+  // pointer is in it and not over a cell of a row that is map, where a left press does nothing: over a row that is not
+  // map, whose cursor alone marks the cell, beside a map narrower than the view and in the room under row 63. The mark
+  // follows the pointer while no drag goes on, and the cursors of Space held and of a pan win over it (m5 design 2.2,
+  // m5 Calls 13, 20).
   private draw(): void {
     cancelAnimationFrame(this.frameRequest);
     this.frameRequest = 0;
     const input = this.input;
     if (!input || this.element.hidden || this.scale === undefined) return;
-    this.drawView(input);
+    const hovered = this.hovered(), outlined = hovered && isMapRow(input.uses, hovered.y) ? hovered : undefined;
+    const pointed = this.pointedCell(), selects = pointed !== undefined && this.onMap(pointed) && isMapRow(input.uses, pointed.y);
+    if (this.pointer && !this.drag && !this.pan.panning) this.viewport.classList.toggle('locked', pointed !== undefined && !selects);
+    this.drawView(input, outlined);
+    this.drawRing(input);
     const { scrollLeft, scrollTop } = this.viewport, size = 8 * this.scale;
-    drawRulers(this.columnRuler.getContext('2d')!, this.rowRuler.getContext('2d')!, { size, scrollLeft, scrollTop, rows: input.rows, dpr: input.dpr }, this.theme.ruler);
-    this.showHover(input);
-    this.showMinimap(input);
+    drawRulers(this.columnRuler.getContext('2d')!, this.rowRuler.getContext('2d')!, { size, scrollLeft, scrollTop, dpr: input.dpr }, this.theme.ruler);
+    this.showHover(input, outlined);
+    this.showMinimap();
   }
 
-  // The view canvas shows the world's device pixels from those at the scroll on.
-  private drawView({ memory, rows, state, flag, dpr }: MapTabInput): void {
+  // The view canvas shows the world's device pixels from those at the scroll on. The rows that are not map are dimmed
+  // and hatched, under the grid, and the flag filter and the highlight leave them as they are (m5 Calls 13, 14).
+  private drawView({ memory, uses, state, flag, dpr }: MapTabInput, hovered: Cell | undefined): void {
     const canvas = this.canvas, context = canvas.getContext('2d')!, cell = 8 * this.level;
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.clearRect(0, 0, canvas.width, canvas.height);
     const x = Math.round(this.viewport.scrollLeft * dpr), y = Math.round(this.viewport.scrollTop * dpr);
-    const span = cellsInView(x, y, canvas.width, canvas.height, cell, rows);
+    const span = cellsInView(x, y, canvas.width, canvas.height, cell);
     if (!this.image || !span) return;
     context.setTransform(1, 0, 0, 1, -x, -y);
     drawCells(context, this.image.canvas, span, cell);
-    if (flag !== null) dimCells(context, memory, span, cell, flag);
+    if (flag !== null) dimCells(context, memory, uses, span, cell, flag);
+    this.hatch ??= hatchTile();
+    dimRows(context, uses, span, cell, this.hatch);
     if (state.grid) drawGrid(context, span, cell);
-    if (state.highlight !== null) highlightCells(context, memory, rows, span, cell, highlighted(state.highlight), this.theme.sameSprite, this.theme.sameSpriteLine);
-    if (state.selection) drawSelection(context, state.selection, rows, cell, this.theme.accent);
-    const hovered = this.hovered();
+    if (state.highlight !== null) highlightCells(context, memory, uses, span, cell, highlighted(state.highlight), this.theme.sameSprite, this.theme.sameSpriteLine);
     if (hovered) drawHover(context, hovered, cell, dpr);
   }
 
+  // The ring's canvas is drawn from the scroll that the view is drawn from, its margin up and left of the viewport. It
+  // shows the ring inside the viewport, and over the rulers beside it only what lies left of column 0 or above row 0, so
+  // that a ruler shows no ring of a cell that the viewport cuts (m5 Call 18).
+  private drawRing({ state, dpr }: MapTabInput): void {
+    const ring = this.ring, context = ring.getContext('2d')!, margin = ringMargin(dpr);
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.clearRect(0, 0, ring.width, ring.height);
+    if (!state.selection) return;
+    const x = Math.round(this.viewport.scrollLeft * dpr), y = Math.round(this.viewport.scrollTop * dpr);
+    const shown = new Path2D();
+    shown.rect(margin, margin, ring.width - margin, ring.height - margin);
+    shown.rect(0, 0, Math.max(0, margin - x), ring.height);
+    shown.rect(0, 0, ring.width, Math.max(0, margin - y));
+    context.save();
+    context.clip(shown);
+    context.setTransform(1, 0, 0, 1, margin - x, margin - y);
+    drawSelection(context, state.selection, 8 * this.level, dpr);
+    context.restore();
+  }
+
   // The tag stands above the hovered cell, or under it at the top of the view, and inside the viewport.
-  private showHover({ memory }: MapTabInput): void {
-    const hovered = this.hovered(), tag = this.tag;
+  private showHover({ memory }: MapTabInput, hovered: Cell | undefined): void {
+    const tag = this.tag;
     tag.hidden = !hovered;
     if (!hovered) return;
     const size = 8 * this.scale!, viewport = this.viewport, pane = this.element.getBoundingClientRect(), box = viewport.getBoundingClientRect();
@@ -314,22 +350,28 @@ export class MapTab {
     }
   }
 
-  private showMinimap({ rows }: MapTabInput): void {
-    const size = 8 * this.scale!, width = 128 * size, height = rows * size;
+  private showMinimap(): void {
+    const size = 8 * this.scale!, width = 128 * size, height = MAP_ROWS * size;
     const { scrollLeft: x, scrollTop: y, clientWidth: w, clientHeight: h } = this.viewport;
     const last = (offset: number, extent: number, count: number) => Math.min(count - 1, Math.floor((offset + extent - 1) / size));
-    const cells = format(this.strings.visibleCells, Math.floor(x / size), last(x, w, 128), Math.min(rows - 1, Math.floor(y / size)), last(y, h, rows));
-    this.minimap.show({ left: x / width, top: y / height, right: (x + w) / width, bottom: (y + h) / height }, cells, format(this.strings.mapSize, rows));
+    const cells = format(this.strings.visibleCells, Math.floor(x / size), last(x, w, 128), Math.min(MAP_ROWS - 1, Math.floor(y / size)), last(y, h, MAP_ROWS));
+    this.minimap.show({ left: x / width, top: y / height, right: (x + w) / width, bottom: (y + h) / height }, cells, format(this.strings.mapSize, MAP_ROWS));
   }
 
   // The cell under the pointer, while the pointer is over the map in the viewport and neither selects nor pans.
   private hovered(): Cell | undefined {
+    if (this.drag || this.pan.panning || this.pan.spaceHeld) return undefined;
+    const cell = this.pointedCell();
+    return cell !== undefined && this.onMap(cell) ? cell : undefined;
+  }
+
+  // The cell under the pointer while the pointer is in the viewport, which may lie outside the map.
+  private pointedCell(): Cell | undefined {
     const pointer = this.pointer;
-    if (!pointer || this.drag || this.spaceHeld) return undefined;
+    if (!pointer) return undefined;
     const box = this.viewport.getBoundingClientRect();
     if (pointer.x < box.left || pointer.x >= box.right || pointer.y < box.top || pointer.y >= box.bottom) return undefined;
-    const cell = this.cellAt(pointer.x, pointer.y);
-    return this.onMap(cell) ? cell : undefined;
+    return this.cellAt(pointer.x, pointer.y);
   }
 
   // The cell under a point of the window, which may lie outside the map.
@@ -339,7 +381,7 @@ export class MapTab {
   }
 
   private onMap({ x, y }: Cell): boolean {
-    return !!this.input && x >= 0 && x < 128 && y >= 0 && y < this.input.rows;
+    return x >= 0 && x < 128 && y >= 0 && y < MAP_ROWS;
   }
 
   // Whether the middle of a cell is in the viewport, clear of the minimap.
@@ -352,61 +394,57 @@ export class MapTab {
     };
   }
 
-  // A left press selects, and a press of the middle button, or of the left one with Space held, pans. On macOS a press
-  // of the main button with Ctrl held is the secondary click, which starts nothing here: the menu event that follows it
-  // opens the menu, as a right-click does.
+  // A left press selects, and a press of the middle button, or of the left one with Space held, pans. A left press on a
+  // row that is not map does nothing (m5 Call 13). Shift+click selects the region from where the selection started,
+  // inside the run of rows there (m5 Call 12). On macOS a press of the main button with Ctrl held is the secondary
+  // click, which starts nothing here: the menu event that follows it opens the menu, as a right-click does.
   private press(event: PointerEvent): void {
-    if (!this.input || this.drag || (MAC && event.ctrlKey && event.button === 0)) return;
-    const viewport = this.viewport;
-    if (event.button === 1 || (event.button === 0 && this.spaceHeld)) {
-      viewport.setPointerCapture(event.pointerId);
-      this.drag = { x: event.clientX, y: event.clientY, left: viewport.scrollLeft, top: viewport.scrollTop };
-      if (this.spaceHeld) this.spacePanned = true;
-      viewport.classList.add('panning');
-      this.schedule();
+    if (!this.input || this.drag || this.pan.panning || (MAC && event.ctrlKey && event.button === 0)) return;
+    if (this.pan.press(event)) return;
+    const cell = this.cellAt(event.clientX, event.clientY), uses = this.input.uses;
+    if (event.button !== 0 || !this.onMap(cell) || !isMapRow(uses, cell.y)) return;
+    this.viewport.setPointerCapture(event.pointerId);
+    this.drag = 'select';
+    const selection = this.input.state.selection;
+    if (!event.shiftKey || !selection) {
+      this.select({ anchor: cell, end: cell });
       return;
     }
-    const cell = this.cellAt(event.clientX, event.clientY);
-    if (event.button !== 0 || !this.onMap(cell)) return;
-    viewport.setPointerCapture(event.pointerId);
-    this.drag = 'select';
-    // Shift+click selects the region from where the selection started.
-    const selection = this.input.state.selection;
-    this.select(event.shiftKey && selection ? { anchor: selectionCorners(this.corners, selection).anchor, end: cell } : { anchor: cell, end: cell });
+    const { anchor } = selectionCorners(this.corners, selection);
+    this.select({ anchor, end: clampCell(cell, mapRun(uses, anchor.y)) });
   }
 
-  // A right-click outside the selection selects the cell under it first; then the menu opens at the pointer.
+  // A right-click outside the selection on a row that is map selects the cell under it first; then the menu opens at the
+  // pointer. On a dimmed row it selects nothing, and the menu is that of the row's part (m5 Call 13).
   private rightClick(event: MouseEvent): void {
     event.preventDefault();
-    if (!this.input || this.drag) return;
+    if (!this.input || this.drag || this.pan.panning) return;
     const cell = this.cellAt(event.clientX, event.clientY), selection = this.input.state.selection;
-    if (this.onMap(cell) && !(selection && rectHolds(selection, cell))) this.select({ anchor: cell, end: cell });
-    this.events.menu({ x: event.clientX, y: event.clientY });
+    const dimmed = this.onMap(cell) && !isMapRow(this.input.uses, cell.y);
+    if (this.onMap(cell) && !dimmed && !(selection && rectHolds(selection, cell))) this.select({ anchor: cell, end: cell });
+    this.events.menu({ x: event.clientX, y: event.clientY }, dimmed ? partOfMapRow(cell.y) : undefined);
   }
 
   private move(event: PointerEvent): void {
     this.pointer = { x: event.clientX, y: event.clientY };
+    if (this.pan.move(event)) return;
     const drag = this.drag;
     // A release that the viewport did not see, outside the webview, shows as a move with no button down.
     if (drag && event.buttons === 0) this.release();
     else if (drag === 'select') this.extend();
-    else if (drag) {
-      this.viewport.scrollLeft = drag.left - (event.clientX - drag.x);
-      this.viewport.scrollTop = drag.top - (event.clientY - drag.y);
-    } else this.schedule();
+    else this.schedule();
   }
 
   private release(): void {
-    if (!this.drag) return;
+    if (this.pan.release() || !this.drag) return;
     this.drag = undefined;
-    this.viewport.classList.remove('panning');
     this.schedule();
   }
 
-  // A selection reaches only as far as the map.
+  // A selection reaches only as far as the run of rows where the drag started (m5 Call 12).
   private extend(): void {
     if (!this.input || !this.corners || !this.pointer) return;
-    const end = clampCell(this.cellAt(this.pointer.x, this.pointer.y), { columns: 128, rows: this.input.rows });
+    const end = clampCell(this.cellAt(this.pointer.x, this.pointer.y), mapRun(this.input.uses, this.corners.anchor.y));
     if (end.x !== this.corners.end.x || end.y !== this.corners.end.y) this.select({ anchor: this.corners.anchor, end });
   }
 
@@ -435,16 +473,13 @@ export class MapTab {
     viewport.scrollBy(event.deltaX * unit(viewport.clientWidth), event.deltaY * unit(viewport.clientHeight));
   }
 
-  // Each WHEEL_STEP of turn steps the zoom one level, keeping the point of the map at `at` in place, or else the middle.
+  // Each step of the turn steps the zoom one level, keeping the point of the map at `at` in place, or else the middle.
   private zoomByWheel(event: WheelEvent, at?: { x: number; y: number }): void {
     event.preventDefault();
     // A pan holds the scroll at the scale it started at, so a Ctrl+wheel during one does nothing.
-    if (this.scale === undefined || typeof this.drag === 'object') return;
-    this.wheel = Math.sign(event.deltaY) === Math.sign(this.wheel) ? this.wheel + event.deltaY : event.deltaY;
-    if (Math.abs(this.wheel) < WHEEL_STEP) return;
-    const level = this.nextLevel(this.wheel < 0 ? 1 : -1);
-    this.wheel = 0;
-    this.zoomTo(level, at);
+    if (this.scale === undefined || this.pan.panning) return;
+    const step = this.wheelStep(event);
+    if (step !== 0) this.zoomTo(this.nextLevel(step), at);
   }
 
   private nextLevel(step: number): number {
@@ -468,26 +503,37 @@ export class MapTab {
     if (!this.input || this.scale === undefined) return;
     const size = 8 * this.scale, viewport = this.viewport;
     viewport.scrollLeft = x * 128 * size - viewport.clientWidth / 2;
-    viewport.scrollTop = y * this.input.rows * size - viewport.clientHeight / 2;
+    viewport.scrollTop = y * MAP_ROWS * size - viewport.clientHeight / 2;
   }
 
-  // The arrows move the selection and keep its size; with Shift they move the corner opposite the anchor. With nothing
-  // selected they select the first cell in view.
+  // The arrows move the selection and keep its size; with Shift they move the corner opposite the anchor. Either stays
+  // in the run of rows where the selection started (m5 Call 12). With nothing selected they select the first cell in
+  // view whose row is map.
   private key(event: KeyboardEvent): void {
     const step = ARROW_STEPS[event.key], input = this.input;
-    if (!step || !input || this.scale === undefined || this.element.hidden || this.drag || event.defaultPrevented) return;
+    if (!step || !input || this.scale === undefined || this.element.hidden || this.drag || this.pan.panning || event.defaultPrevented) return;
     // Chromium can give the focus to the viewport itself, a scroller with nothing in it to focus.
     if (event.target !== this.content && event.target !== this.viewport) return;
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     event.preventDefault();
-    const bound = { columns: 128, rows: input.rows }, selection = input.state.selection, size = 8 * this.scale;
-    const corners = selection ? selectionCorners(this.corners, selection) : undefined;
-    const first = clampCell({ x: Math.ceil(this.viewport.scrollLeft / size), y: Math.ceil(this.viewport.scrollTop / size) }, bound);
-    const next = !corners ? rectCorners({ ...first, w: 1, h: 1 })
+    const selection = input.state.selection;
+    const corners = selection ? selectionCorners(this.corners, selection) : undefined, bound = mapRun(input.uses, corners?.anchor.y);
+    const next = !corners ? rectCorners({ ...this.firstInView(input.uses, 8 * this.scale), w: 1, h: 1 })
       : event.shiftKey ? growSelection(corners, step, bound) : moveSelection(corners, step, bound);
     this.select(next);
     // The view follows the block, or with Shift the corner that moved.
     this.bringIntoView(event.shiftKey ? { ...next.end, w: 1, h: 1 } : cornersRect(next));
+  }
+
+  // The first cell in view whose row is map: the first whole column, in the first whole row in view that is map; where
+  // the view shows no such row whole, the cell of the first whole column and row held to the first run of rows (m5 Call
+  // 12).
+  private firstInView(uses: PartUses, size: number): Cell {
+    const { scrollLeft, scrollTop, clientHeight } = this.viewport;
+    const x = Math.min(127, Math.ceil(scrollLeft / size)), top = Math.ceil(scrollTop / size);
+    const last = Math.min(MAP_ROWS, Math.floor((scrollTop + clientHeight) / size)) - 1;
+    for (let y = top; y <= last; y++) if (isMapRow(uses, y)) return { x, y };
+    return clampCell({ x, y: top }, mapRun(uses));
   }
 
   private select(corners: Corners): void {
@@ -498,7 +544,7 @@ export class MapTab {
   // Scrolls the least that brings cells into view with the ring around them, then on until they are clear of the minimap.
   private bringIntoView(cells: Rect): void {
     if (this.scale === undefined || !this.input) return;
-    const size = 8 * this.scale, margin = (ringWidth(this.level) + 1) / this.input.dpr;
+    const { dpr } = this.input, size = 8 * this.scale, margin = ringBands(8 * this.level, dpr).reach / dpr;
     scrollBoxIntoView(this.viewport, cells.x * size - margin, cells.y * size - margin, cells.w * size + 2 * margin, cells.h * size + 2 * margin);
     this.clearOfMinimap(cells, margin);
   }
@@ -510,32 +556,6 @@ export class MapTab {
     const right = left + w * size + 2 * margin, bottom = top + h * size + 2 * margin;
     const covered = left < minimap.right && right > minimap.left && top < minimap.bottom && bottom > minimap.top;
     if (covered && bottom - top <= minimap.top - box.top) viewport.scrollTop += bottom - minimap.top;
-  }
-
-  // Space held turns a left drag into a pan. The browser presses a focused button when Space comes up, and a middle drag
-  // pans without taking the focus from it. So from the moment a Space press and a pan overlap, the keydowns of the press
-  // and its keyup are cancelled. Before that, a keydown is cancelled only while the map has the focus, where Space would
-  // page the view down, since a press without a pan presses the focused button.
-  private space(event: KeyboardEvent): void {
-    if (event.key !== ' ') return;
-    if (event.type === 'keyup') {
-      if (this.spacePanned) event.preventDefault();
-      this.spacePanned = false;
-      this.holdSpace(false);
-      return;
-    }
-    if (!event.repeat) this.spacePanned = false;
-    if (this.element.hidden) return;
-    this.holdSpace(true);
-    if (typeof this.drag === 'object') this.spacePanned = true;
-    if (this.spacePanned || event.target === this.content || event.target === this.viewport) event.preventDefault();
-  }
-
-  private holdSpace(held: boolean): void {
-    if (this.spaceHeld === held) return;
-    this.spaceHeld = held;
-    this.viewport.classList.toggle('space', held);
-    this.schedule();
   }
 }
 

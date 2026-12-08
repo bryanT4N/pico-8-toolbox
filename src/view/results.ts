@@ -1,6 +1,7 @@
 import { detectSongs, songIndexOf } from '../analysis/music';
 import { isEmptySfx } from '../analysis/sfx';
 import { analyzeSound } from '../analysis/usage';
+import type { ImageClip } from '../art/clip';
 import type { Action, EditRefusal } from '../cart/refusal';
 import type { CodeEdit } from '../code/codeEdit';
 import type { Call } from '../code/ls';
@@ -9,7 +10,7 @@ import { mappingRuns } from '../sound/moves';
 import type { Pasted, SoundClip } from '../sound/paste';
 import type { Refusal } from '../sound/refusal';
 import { ascending, span } from '../sound/slots';
-import { format, list, listItems, ranges, runText, songsTarget, text } from './describe';
+import { format, imageSelectionTitle, list, listItems, ranges, runText, songsTarget, text } from './describe';
 import type { InfoPart, InfoTarget, ListItem } from './describe';
 import type { Clip, EditTab, OperationResult, SoundTarget } from './protocol';
 import type { resultStrings } from './strings';
@@ -49,8 +50,8 @@ export type Words = Pick<OperationResult, 'summary' | 'call' | 'changed' | 'note
 const isRun = (numbers: readonly number[]) => numbers.every((n, i) => n === numbers[0] + i);
 // A map of a move holds only the slots that moved.
 const after = (map: ReadonlyMap<number, number>, slot: number) => map.get(slot) ?? slot;
-// The tab of what a copy of either family holds.
-export const tabOf = (clip: { kind: Clip['kind'] }): EditTab => (clip.kind === 'songs' ? 'music' : clip.kind);
+// The tab of what a copy of either family holds; a copy from an image holds sprites (m5 image Call 12).
+export const tabOf = (clip: { kind: Clip['kind'] }): EditTab => (clip.kind === 'songs' ? 'music' : clip.kind === 'image' ? 'sprites' : clip.kind);
 
 // A link to an sfx of a group selects the whole group (design 7.6, Call 25).
 const sfxGroup = (all: readonly number[]) => (sfx: number): InfoTarget => (all.length > 1 ? { tab: 'sfx', sfx, all: [...all] } : { tab: 'sfx', sfx });
@@ -90,7 +91,7 @@ const callPlace = (call: Call, slot: number): [number, string, number] =>
 // The words for count places in code, as a result and a question before a clear give them.
 export const placesCount = (count: number, strings: ResultStrings) => format(count === 1 ? strings.placeInCode : strings.placesInCode, count);
 
-// The link that lists the places in code, with words around it at {0} of template.
+// The link that lists the places in code. Its words are template with the count at {0}, and all of them are the link.
 export function placesInCode(id: number, count: number, strings: ResultStrings, template = '{0}'): InfoPart[] {
   return count > 0 ? [{ kind: 'code', text: format(template, placesCount(count, strings)), id }] : [];
 }
@@ -252,15 +253,29 @@ function replacedResult(id: number, clip: SoundClip, pasted: Pasted, affected: A
   };
 }
 
-// What a move of sfx rewrote besides the sfx: the patterns that play a moved one, on a channel on or off, and the sfx
-// whose notes play a moved one as an instrument (design 4.1).
-function rewritten(arranged: Arranged, strings: ResultStrings): InfoPart[] {
+// What a move of sfx rewrote besides the sfx, as words: the patterns that play a moved one, on a channel on or off, then
+// the sfx whose notes play a moved one as an instrument (design 4.1); undefined where it rewrote neither.
+function rewritten(arranged: Arranged, strings: ResultStrings): string | undefined {
   const moved = [...arranged.sfx.values()];
-  if (moved.length === 0) return [];
+  if (moved.length === 0) return undefined;
   const { sfx } = analyzeSound(arranged.memory);
   const patterns = ascending(moved.flatMap(s => [...sfx[s].patterns, ...sfx[s].mutedPatterns]));
   const instruments = ascending(moved.filter(s => s < 8).flatMap(s => sfx[s].usedAsInstrumentBy));
-  return [...patternList(patternsTemplate(patterns.length, strings), patterns, arranged.memory, strings), ...sfxList(strings.instrumentsIn, instruments)];
+  const sep = strings.listSeparator;
+  const named = [
+    ...(patterns.length > 0 ? [format(patternsTemplate(patterns.length, strings), ranges(patterns, sep))] : []),
+    ...(instruments.length > 0 ? [format(strings.sfx, ranges(instruments, sep))] : []),
+  ];
+  return named.length > 0 ? named.join(sep) : undefined;
+}
+
+// The sentence of what a move of sfx updated with them, as that of a move of sprites (alsoUpdated of artResults.ts):
+// what it rewrote in the cart's sound and the literals that changed in code, the link that lists them standing inside
+// the sentence. A code part holds one link, so what it rewrote in the sound is words.
+function sfxAlsoUpdated(id: number, sound: string | undefined, edits: number, strings: ResultStrings): InfoPart[] {
+  if (edits === 0) return sound === undefined ? [] : [text(format(strings.alsoUpdatedSound, sound))];
+  const template = sound === undefined ? strings.alsoUpdatedSoundCode : format(strings.alsoUpdatedSoundAnd, sound, '{0}');
+  return [{ kind: 'code', text: placesCount(edits, strings), id, template }];
 }
 
 // Selected sfx in a row that land apart from where they were, on slots that held sfx, swap with those (design 4.1); the
@@ -275,20 +290,22 @@ function movedSfxResult(id: number, selected: number[], arranged: Arranged, code
   return {
     summary,
     ...(run && !swap && selected.length === 1 ? { call: `sfx(${to})` } : {}),
-    changed: [...rewritten(arranged, strings), ...placesInCode(id, editCount(code), strings)],
+    changed: sfxAlsoUpdated(id, rewritten(arranged, strings), editCount(code), strings),
     notes: codeNotes(code, strings),
   };
 }
 
-// A song moves with its own patterns, so only the music literals change with it (design 4.3).
+// A song moves with its own patterns, so only the music literals change with it (design 4.3), and line 2 names them in
+// a sentence of the form of a move of sfx.
 function movedSongsResult(id: number, kind: 'movedSong' | 'swappedSongs', songs: number[], arranged: Arranged, code: CodeNote,
   strings: ResultStrings): Words {
   const first = after(arranged.patterns, songs[0]);
+  const edits = editCount(code);
   return {
     ...(kind === 'movedSong'
       ? { summary: format(strings.movedSong, first), call: `music(${first})` }
       : { summary: format(strings.swappedSongs, ...ascending(songs)) }),
-    changed: placesInCode(id, editCount(code), strings),
+    changed: edits === 0 ? [] : [{ kind: 'code', text: placesCount(edits, strings), id, template: strings.alsoUpdatedMusicCode }],
     notes: codeNotes(code, strings),
   };
 }
@@ -309,8 +326,9 @@ export function refusalSummary(action: Action, reason: string, strings: ResultSt
 }
 
 // Why an operation of any tab was refused or failed, in line 1 alone: a section that it reads cannot be read, the writer
-// refused the new rows, PICO-8-LS has not read the text, the edit could not be made, or the operation threw. A copy, which
-// makes no edit, gets these words where a section it reads cannot be read or where it throws.
+// refused the new rows, PICO-8-LS has not read the text, the code to replace runs across a line that starts a section,
+// the edit could not be made, or the operation threw. A copy, which makes no edit, gets these words where a section it
+// reads cannot be read or where it throws.
 export function wordEditRefusal(id: number, tab: EditTab, action: Action, refusal: EditRefusal, strings: ResultStrings): OperationResult {
   const cant = (reason: string) => refusalSummary(action, reason, strings);
   const only = (summary: string): OperationResult => ({ id, tab, outcome: 'refused', summary, changed: [], notes: [], undo: false });
@@ -319,13 +337,31 @@ export function wordEditRefusal(id: number, tab: EditTab, action: Action, refusa
     case 'graphicsUnreadable': return only(cant(strings.graphicsUnreadable));
     case 'slides': return only(cant(strings.slidesBack));
     case 'staleCode': return only(cant(format(strings.codeNotRead, fileName(refusal.file))));
-    // Whatever was asked, the edit of the cart is what failed.
+    // Whatever was asked, the edit of the cart is what failed, as where its code would replace a line that starts a
+    // section (m5 palette Call 18).
+    case 'sectionInRange': return only(format(strings.cantChange, format(strings.sectionInRange, fileName(refusal.file), refusal.line)));
     case 'notApplied': return only(format(strings.cantChange, strings.notApplied));
     case 'changedMeanwhile': return only(format(strings.cantChange, format(strings.changedMeanwhile, fileName(refusal.file))));
     case 'fileUnavailable': return only(format(strings.cantChange, format(strings.fileUnavailable, fileName(refusal.file))));
     // Whatever an operation that writes was asked to do, it failed to change the cart; a copy failed to copy.
     case 'unexpected': return only(format(action === 'copy' ? strings.cantCopy : strings.cantChange, strings.unexpectedError));
   }
+}
+
+// Why the host refuses an image that a view chose, or forgets one that the view could not decode (m5 image Call 2).
+export type ImageRefusal = 'unreadable' | 'tooLarge' | 'tooManyBytes';
+
+// A refused image is a result of the Sprites tab with its sentence as line 1 and nothing else (m5 image Call 2).
+export function wordImageRefusal(id: number, why: ImageRefusal, strings: ResultStrings): OperationResult {
+  const summary = { unreadable: strings.imageUnreadable, tooLarge: strings.imageTooLarge, tooManyBytes: strings.imageTooManyBytes }[why];
+  return { id, tab: 'sprites', outcome: 'refused', summary, changed: [], notes: [], undo: false };
+}
+
+// A copy from an image is a result of the Sprites tab, which changes nothing and selects nothing: line 1 counts the
+// sprites that are not empty, and line 2 names the selection in the words of line 1 of the info bar (m5 image Call 12).
+export function wordImageCopy(id: number, clip: ImageClip, strings: ResultStrings): OperationResult {
+  const summary = format(clip.sprites === 1 ? strings.copiedImageSprite : strings.copiedImageSprites, clip.sprites);
+  return { id, tab: 'sprites', outcome: 'done', summary, changed: [text(imageSelectionTitle(clip.file, clip, strings))], notes: [], undo: false };
 }
 
 // Line 1 says why, line 2 gives the numbers involved, and line 3 holds the button that makes room (design 2.7, 7.6). A
@@ -386,6 +422,24 @@ function refusedResult(id: number, tab: EditTab, action: Action, refusal: Refusa
     case 'replaceOneSong': return only(cant(format(strings.copyHoldsSongs, refusal.songs)));
     case 'replaceLonger': return only(format(refusal.more === 1 ? strings.replaceLongerOne : strings.replaceLonger, refusal.more, refusal.after));
     default: return wordEditRefusal(id, tab, action, refusal, strings);
+  }
+}
+
+// What Write to Code wrote, or what Copy pal Call copied. file: the uri of the file of the first place rewritten, by
+// colour, and line its line, from 1; calls: each colour that changed as its entry call, pal(c0,c1,1), whatever form the
+// code has (m5 palette Calls 17 and 19).
+export type PaletteOutcome =
+  | { kind: 'written'; file: string; line: number; calls: string[] }
+  | { kind: 'copied'; call: string };
+
+// The result of the Palette panel, on the Sprites tab: line 1 says what was done, and line 2 gives the call. It names no
+// selection, so that the selected cell stays (m5 palette Calls 12, 17 and 19). A write can be undone, a copy cannot.
+export function wordPaletteResult(id: number, outcome: PaletteOutcome, strings: ResultStrings): OperationResult {
+  const done = (summary: string, call: string, undo: boolean): OperationResult =>
+    ({ id, tab: 'sprites', outcome: 'done', summary, changed: [text(call)], notes: [], undo });
+  switch (outcome.kind) {
+    case 'written': return done(format(strings.wrotePalette, fileName(outcome.file), outcome.line), outcome.calls.join(strings.listSeparator), true);
+    case 'copied': return done(strings.copiedCall, outcome.call, false);
   }
 }
 

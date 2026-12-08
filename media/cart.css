@@ -549,15 +549,16 @@ svg {
   background: var(--hover);
 }
 
-/* A button of a refused result that answers the refusal and does the operation, in the colours of a primary button
-   (design 2.7). */
-.lbtn.fixbtn {
+/* A button in the colours of a primary button: that of a refused result that answers the refusal and does the operation
+   (design 2.7), and the first button of the last line of Palette while a palette is tried, Write to Code or Copy pal
+   Call, as frames B5 and B7 of the storyboard of prototype B have it. */
+.lbtn.fixbtn, .lbtn.primary {
   border-color: var(--button-border);
   background: var(--button);
   color: var(--button-fg);
 }
 
-.lbtn.fixbtn:hover {
+.lbtn.fixbtn:hover, .lbtn.primary:hover {
   background: var(--button-hover);
 }
 
@@ -678,7 +679,7 @@ body.vscode-reduce-motion .abtn.starting svg {
 .mitem {
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr);
-  gap: 1px 8px;
+  gap: 0 8px;
   width: 100%;
   padding: 6px 10px 7px 8px;
   border-radius: 4px;
@@ -693,21 +694,11 @@ body.vscode-reduce-motion .abtn.starting svg {
 }
 
 .mitem .ck {
-  grid-row: 1 / span 2;
   padding-top: 2px;
 }
 
 .mitem[aria-checked="false"] .ck svg {
   visibility: hidden;
-}
-
-.mitem .d {
-  color: var(--fg2);
-  font-size: 12px;
-}
-
-.mitem:hover .d, .mitem:focus-visible .d {
-  color: inherit;
 }
 
 /* The menu of a sound tab lies over the whole view, where menu.ts places it, and holds the words of each item at its
@@ -769,7 +760,6 @@ body.vscode-reduce-motion .abtn.starting svg {
 
 .actions .mitem .ck {
   display: inline-flex;
-  grid-row: auto;
   padding-top: 0;
 }
 
@@ -973,13 +963,24 @@ canvas {
   display: none;
 }
 
-/* The paddings hold the numbers of the columns and the rows; sprites.ts fits the sheet in what the content leaves. The
-   sheet sits at the top, in the middle across. Its box keeps the height of the sheet: stretched to the height of the
-   view, it would let a sheet zoomed past Fit overflow it. */
+/* The paddings hold the numbers of the columns and the rows, and the margin of the canvas of the ring; sprites.ts fits
+   the sheet in the room that the panels leave, less these paddings. The sheet sits at the top, in the middle across.
+   Its box keeps the height of the sheet: stretched to the height of its area, it would let a sheet zoomed past Fit
+   overflow it. */
 .sheetbox {
   align-self: flex-start;
   margin: 0 auto;
   padding: 26px 20px 18px 44px;
+}
+
+/* The canvas of the ring takes its static place at the sheet's top left, and sprites.ts gives it negative margins of
+   the ring's margin, which the paddings of the box hold. It comes before the sheet, which is positioned, so it lies
+   over the art by its z-index and under the hover tag, as on the map, and lets the pointer through to the art (m5 Call
+   18). */
+.sheetbox > .ring {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
 }
 
 .sheet {
@@ -987,9 +988,16 @@ canvas {
   user-select: none;
 }
 
+/* The cursor says what a press would do: a drag selects, a press on the selection of a .p8 without Shift moves the
+   block, and a press on a dimmed row does nothing. sprites.ts marks the canvas with grab and locked (m5 design 2.2, m5
+   Call 20). */
 .sheet canvas {
-  cursor: pointer;
+  cursor: crosshair;
   touch-action: none;
+}
+
+.sheet canvas.grab {
+  cursor: grab;
 }
 
 .sheet canvas.locked {
@@ -1065,8 +1073,328 @@ canvas {
   pointer-events: none;
 }
 
+/* The Sprites tab is one column: the sheet's area, or the row in its place, then the panels (m5 palette Call 11).
+   sprites.ts gives the area its height and keeps the hover outline and its tag inside it. */
+.sheetarea {
+  position: relative;
+  flex: none;
+}
+
+.noroom {
+  flex: none;
+  height: 24px;
+  padding: 0 12px;
+  color: var(--fg2);
+  font-size: 12px;
+  line-height: 24px;
+  white-space: nowrap;
+}
+
+/* A panel under the sheet lies on the editor's background. Its header row is in the manner of VS Code's pane headers,
+   22 px with a line above it, the chevron and the title in small bold capitals. The line is a shadow inside the row, so
+   that the toggle fills the row's free width and its whole height, and a click anywhere on the row but on its controls
+   toggles the panel (m5 palette Call 11). */
+.spanel {
+  flex: none;
+  background: var(--bg);
+}
+
+.phead {
+  display: flex;
+  height: 22px;
+  box-shadow: inset 0 1px 0 var(--line);
+}
+
+.ptoggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  padding: 0 8px 0 2px;
+  color: var(--fg);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.pchev {
+  display: inline-flex;
+  flex: none;
+}
+
+.ptitle {
+  flex: none;
+  margin-left: 2px;
+  text-transform: uppercase;
+}
+
+.pcontrols {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+/* The sixteen colours of the current palette, each with the hairline of a cell. */
+.swatches {
+  display: flex;
+  flex: none;
+  gap: 1px;
+  margin-left: 8px;
+}
+
+.swatches .sw {
+  width: 8px;
+  height: 8px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg2) 30%, transparent);
+}
+
+/* The body of Palette: 6 px above and under and 7 px at each side, and three blocks 6 px apart, the current palette,
+   the standard and the hidden colours side by side 10 px apart, and the last line, 174 px high in all and 358 px wide
+   with the padding, whatever they hold (m5 palette Call 11). The tag of a cell lies in it, where palettePanel.ts puts
+   it. */
+.palette .pbody {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 7px;
+}
+
+.prow {
+  display: flex;
+  gap: 10px;
+}
+
+/* A block of colours is a label row of 20 px, 3 px, and a grid of 8 × 2 cells. The label row takes no width of its own,
+   so that it is as wide as its grid and no wider, and holds the label at its left and Apply All, where it has one, at
+   its right (m5 palette Call 11). Where a font leaves the row too narrow for both, Apply All keeps its size and the
+   label gives way (m5 palette Ruling 15), ending in an ellipsis with its words as its tooltip, which palettePanel.ts
+   gives it. */
+.pblock {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.plabel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 0;
+  min-width: 100%;
+  height: 20px;
+  color: var(--fg2);
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.plabel .pname {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.plabel .lbtn {
+  flex: none;
+  padding: 0 6px;
+}
+
+.pgrid {
+  display: grid;
+  grid-template-columns: repeat(8, 20px);
+  grid-auto-rows: 20px;
+  gap: 1px;
+}
+
+/* The last line: a sentence at the left, which ends in an ellipsis where the line is too narrow for it, and
+   palettePanel.ts then gives it its words as its tooltip, and while a palette is tried the buttons after it, which keep
+   their size (m5 palette Call 14). */
+.pline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  align-self: stretch;
+  height: 22px;
+  color: var(--fg2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.pline .ptext {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pline .lbtn {
+  flex: none;
+}
+
+/* A cell has a hairline inside its edge, so that #fff1e8 shows as a cell on a white panel and #000000 on a black one.
+   A cell is pressed to select it or to take its colour, so it keeps the arrow, as a tile does (m5 palette Call 16, m5
+   design 2.2). The focus takes the place of the hairline, in the colour of every focus. */
+.pcell {
+  outline: 1px solid color-mix(in srgb, var(--fg2) 30%, transparent);
+  outline-offset: -1px;
+  cursor: default;
+}
+
+.pcell:focus-visible {
+  outline-color: var(--accent);
+}
+
+/* A selected cell has the ring of a selected tile outside its box, the same three shadows, above its neighbours, whose
+   edges the ring covers by 3 px; it keeps its hairline under the ring, as a selected tile keeps its own frame (m5
+   palette Call 16). */
+.pcell[aria-pressed="true"] {
+  z-index: 1;
+  box-shadow: 0 0 0 1px #000000, 0 0 0 3px #ffffff, 0 0 0 4px #000000;
+}
+
+/* The header row of Import from Image has the name of the image's file after its title, in the colour of a
+   description, which ends in an ellipsis where the row is too narrow for it, and imagePanel.ts then gives it its whole
+   name as its tooltip; Choose Image… stands in the place for controls while the body shows (m5 image Call 7). */
+.pfile {
+  min-width: 0;
+  margin-left: 8px;
+  overflow: hidden;
+  color: var(--fg2);
+  font-weight: 400;
+  text-overflow: ellipsis;
+}
+
+.pcontrols .lbtn {
+  margin-right: 6px;
+}
+
+/* The body of Import from Image, as high as sprites.ts makes it: with no image one line of 24 px in the colour of a
+   description; with an image a row of 30 px for the tools, and under it the viewport, the scroller of the picture, on
+   the ground of the sheet (m5 image Calls 6 and 7). */
+.image .pbody {
+  position: relative;
+}
+
+.pempty {
+  height: 24px;
+  padding: 0 12px;
+  color: var(--fg2);
+  font-size: 12px;
+  line-height: 24px;
+  white-space: nowrap;
+}
+
+/* The row of tools of the image: the group Scale, the two switches and, at the right end, the zoom. It has a class of its
+   own, apart from the shell's tools, which Shell.fit makes smaller step by step, and it fits 360 px as it is, in either
+   language, with the widest value, 1/16 with auto after it. The value keeps the room of 1/16, and auto its own room where
+   it does not show, so that the buttons of the stepper stay under the pointer through its steps. Fit shows its icon
+   alone, as the shell's tools show it under their mark f-fit (m5 image Calls 4 and 7). */
+.itools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 30px;
+  padding: 0 6px 0 8px;
+  white-space: nowrap;
+}
+
+.itools .vsep {
+  margin: 0 4px;
+}
+
+.itools > :last-child {
+  margin-left: auto;
+}
+
+.itools .ibtn:disabled, .itools .ibtn:disabled:hover {
+  background: none;
+  color: var(--fg3);
+  cursor: default;
+}
+
+.itools .fitbtn {
+  width: 26px;
+  padding: 0;
+}
+
+.itools .fitbtn .ftext {
+  display: none;
+}
+
+.itools .fitbtn svg {
+  display: block;
+}
+
+.ival {
+  width: 4ch;
+  font: 12px var(--mono);
+  text-align: center;
+}
+
+.iauto {
+  color: var(--fg2);
+  font-size: 11px;
+}
+
+.iauto.off {
+  visibility: hidden;
+}
+
+/* The viewport of the picture, a stop of the Tab key, where a drag selects squares, or carries the selection onto the
+   sheet, and no text. The cursor says what a press would do (m5 design 2.2, m5 image Calls 9 and 14): the crosshair over
+   a square that can be selected, the arrow by the mark locked wherever a press does nothing, and the open hand by the
+   mark grab over a selection that can be dragged, which imagePanel.ts gives the viewport, as map.ts gives its own; the
+   viewport keeps the pointer's capture through a drag onto the sheet, so the open hand stays until the drag starts. The
+   hands of Space held and of a pan, by the marks space and panning that pan.ts gives it, come after them, so that they
+   win, as on the map. */
+.image .scroller {
+  top: 30px;
+  background: var(--well);
+  cursor: crosshair;
+  user-select: none;
+}
+
+.image .scroller.locked {
+  cursor: default;
+}
+
+.image .scroller.grab {
+  cursor: grab;
+}
+
+.image .scroller.space {
+  cursor: grab;
+}
+
+.image .scroller.panning {
+  cursor: grabbing;
+}
+
+/* The picture sits at the top, in the middle across, as the sheet does, and its box keeps the height of the picture for
+   the same reason; imagePanel.ts gives the box the padding that holds the margin of the ring (m5 image Call 8). */
+.ibox {
+  align-self: flex-start;
+  margin: 0 auto;
+}
+
+/* The canvas of the ring takes its static place at the picture's top left, and imagePanel.ts gives it negative margins
+   of the ring's margin, which the padding of the box holds. It lies over the picture, which is not positioned, and lets
+   the pointer through to it (m5 Call 18, m5 image Call 9). */
+.ibox > .ring {
+  position: absolute;
+  pointer-events: none;
+}
+
+/* The picture in its own colours lies over a chequered ground of squares of 8 px, which only the picture covers, from
+   its top left (m5 image Call 8). */
+.ibox.own {
+  background: conic-gradient(#808080 25%, #a0a0a0 0 50%, #808080 0 75%, #a0a0a0 0) 0 0 / 16px 16px content-box;
+}
+
 /* A drag on the map selects cells, pans or moves the view by the minimap, and selects no text: Chromium would carry a
-   text selection begun here over the band's sentence and on to the header. The press still moves the focus into the
+   text selection begun here over the minimap's caption and on to the header. The press still moves the focus into the
    content, as a cancelled mousedown would not. */
 .pane.map {
   background: var(--well);
@@ -1110,6 +1438,13 @@ canvas {
   display: none;
 }
 
+/* Where a left press does nothing: over a row that is not map, beside a map narrower than the view and in the room
+   under row 63 (m5 design 2.2, m5 Call 20). The rules of Space held and of a pan come after it, so that their cursors
+   win over it. */
+.vp.locked {
+  cursor: default;
+}
+
 .vp.space {
   cursor: grab;
 }
@@ -1134,25 +1469,24 @@ canvas {
   justify-self: start;
 }
 
-.strip {
-  padding: 13px 16px;
-  border-top: 1px dashed var(--shared);
-  background: repeating-linear-gradient(135deg, var(--well) 0 6px, color-mix(in srgb, var(--fg) 6%, var(--well)) 6px 12px);
-  color: var(--fg2);
-  font-size: 12px;
-  cursor: default;
+/* map.ts makes it as wide as the map and the ring's margin, so that the view scrolls the ring of column 127 into view. */
+.vp > .room {
+  grid-area: 1 / 1;
+  align-self: start;
+  justify-self: start;
+  height: 1px;
 }
 
-/* The notice stays at the left of the view while the strip scrolls with the map; map.ts gives it the width left of the
-   minimap. Its fact and its link take a line each, and wrap inside that width. */
-.strip .stext {
-  position: sticky;
-  left: 16px;
-  line-height: 18px;
-}
-
-.strip .stext > * {
-  display: block;
+/* The canvas of the ring has the viewport's place, and map.ts gives it negative margins of the ring's margin, over the
+   blank inner edge of the rulers. It lies above the world, under the minimap and the hover tag, and lets the pointer
+   through (m5 Call 18). */
+.mapview > .ring {
+  position: relative;
+  z-index: 2;
+  grid-area: 2 / 2;
+  align-self: start;
+  justify-self: start;
+  pointer-events: none;
 }
 
 .minimap {
@@ -1172,10 +1506,16 @@ canvas {
   padding: 4px;
 }
 
+/* A press or a drag on the minimap moves the view, with the hands of a pan; minimap.ts marks it held while it is pressed
+   (m5 design 2.2, m5 Call 20). */
 .mmimg {
   position: relative;
-  cursor: pointer;
+  cursor: grab;
   touch-action: none;
+}
+
+.minimap.held .mmimg {
+  cursor: grabbing;
 }
 
 .mmframe {
@@ -1232,8 +1572,10 @@ canvas {
    the tile holds has the tile's own size, whole CSS px, less a padding of whole CSS px at every pixel ratio. A border
    of the tile itself would take its room in whole device pixels, less than 1 CSS px above a pixel ratio of 1 and more
    below it. The box lies under what the tile holds, in the tile's own stacking context, so that no background of the
-   pane covers it, and the tile clips 2 px outside it, so that the clip cuts neither the frame's rounded edge nor the
-   ring of a selected tile. */
+   pane covers it, and the tile clips 4 px outside it, so that the clip cuts neither the frame's rounded edge nor the
+   ring of a selected tile, which reaches 4 px past the frame.
+   A tile shows the arrow, as a press selects it, and the open hand where it is selected and a drag would move it, which
+   sfx.ts and music.ts mark with data-grab (m5 design 2.2, m5 Call 20). */
 .tile {
   container: tile / size;
   position: relative;
@@ -1242,8 +1584,13 @@ canvas {
   min-width: 0;
   min-height: 0;
   overflow: clip;
-  overflow-clip-margin: 2px;
+  overflow-clip-margin: 4px;
   border-radius: 5px;
+  cursor: default;
+}
+
+.tile[data-grab] {
+  cursor: grab;
 }
 
 .tile::before {
@@ -1266,10 +1613,17 @@ canvas {
   border-color: color-mix(in srgb, var(--fg) 25%, transparent);
 }
 
+/* A selected tile keeps its own frame and has the ring outside it, three shadows of 1, 2 and 1 px: a black edge, a white
+   band and a black edge, the same in every theme (m5 Call 18). A selected tile and a landing lie above the tiles around
+   them. Two of them side by side are 6 px apart, less than their two rings of 4 px, so the rings overlap by 2 px in the
+   gap, and the later tile's, which comes later in the tree at the same z-index, lies over the other's; the gap stays,
+   since the layout of the tiles rests on it, and every other side of each ring is whole (m5 design 2.1). */
+.tile[aria-selected="true"], .tile[data-landing] {
+  z-index: 1;
+}
+
 .tile[aria-selected="true"]::before {
-  border-style: solid;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+  box-shadow: 0 0 0 1px #000000, 0 0 0 3px #ffffff, 0 0 0 4px #000000;
 }
 
 .tile.dim {
@@ -1277,14 +1631,15 @@ canvas {
 }
 
 /* A tile that plays, an sfx on a channel or the pattern that music plays, has data-playing (sfx.ts, music.ts): a frame
-   of the accent colour inside its own, as a landing has, on a tint of the accent, so that it shows apart from a
-   selected tile, whose ring lies outside; a selected tile that plays shows both. Its number lies on a pill of the
-   accent colour, which shows at every size, also where the tile has no room for a body: the number's background and two
-   shadows that widen it by 2 px a side and 1 px above and below, which leaves 1 px between it and the frame. These
-   rules set only colours, shadows, the style of the frame's border, whose width is that of every tile, and the radius
-   of the pill, so that the number stays where it is and nothing in the grid moves or changes size (design 7.8,
+   of the accent colour inside its own, on a tint of the accent, so that it shows apart from a selected tile, whose ring
+   lies outside; a selected tile that plays shows both, the ring's shadows and then the mark's. Its number lies on a pill
+   of the accent colour, which shows at every size, also where the tile has no room for a body: the number's background
+   and two shadows that widen it by 2 px a side and 1 px above and below, which leaves 1 px between it and the frame.
+   These rules set only colours, shadows, the style of the frame's border, whose width is that of every tile, and the
+   radius of the pill, so that the number stays where it is and nothing in the grid moves or changes size (design 7.8,
    Call 13). They come before those of a drag, and :where keeps the selected tile that plays no more specific than a
-   landing, so that the frame of a landing takes the place of this one. */
+   landing, so that the ring of a landing takes the place of the selection's; a landing that plays has rules of its own
+   after those of a drag. */
 .tile[data-playing]::before {
   border-style: solid;
   border-color: var(--accent);
@@ -1293,7 +1648,7 @@ canvas {
 }
 
 .tile[data-playing]:where([aria-selected="true"])::before {
-  box-shadow: 0 0 0 1px var(--accent), inset 0 0 0 1px var(--accent);
+  box-shadow: 0 0 0 1px #000000, 0 0 0 3px #ffffff, 0 0 0 4px #000000, inset 0 0 0 1px var(--accent);
 }
 
 .tile[data-playing] .th > span:first-child {
@@ -1303,10 +1658,12 @@ canvas {
   color: var(--button-fg);
 }
 
-/* A drag fades the tiles it moves, and a tile that a filter dims as much again, and frames the tiles it would land on,
-   inside their frame, in the accent colour where they can land and in the error colour where they cannot (design 7.5).
-   slots.ts marks them with data-dragged and data-landing. These rules come after those of a hovered, a selected and a
-   playing tile, so that the frame of a landing takes the place of theirs. */
+/* A drag fades the tiles it moves, and a tile that a filter dims as much again, and rings the tiles it would land on
+   as a selection is ringed, with the middle band in the accent colour where they can land and in the error colour where
+   they cannot (design 7.5, m5 Call 18). slots.ts marks them with data-dragged and data-landing. These rules come after
+   those of a selected and a playing tile, so that the ring of a landing takes the place of the selection's. A landing
+   that plays shows both marks, as a selected tile that plays does: the landing's ring and then the inset shadow of the
+   playing mark; its rules set only the shadow, as every rule of a tile that plays (Call 13). */
 .tile[data-dragged] {
   opacity: 0.4;
 }
@@ -1316,22 +1673,33 @@ canvas {
 }
 
 .tile[data-landing]::before {
-  border-style: solid;
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
+  box-shadow: 0 0 0 1px #000000, 0 0 0 3px var(--accent), 0 0 0 4px #000000;
 }
 
 .tile[data-landing="no"]::before {
-  border-color: var(--error);
-  box-shadow: inset 0 0 0 1px var(--error);
+  box-shadow: 0 0 0 1px #000000, 0 0 0 3px var(--error), 0 0 0 4px #000000;
 }
 
+.tile[data-playing]:where([data-landing])::before {
+  box-shadow: 0 0 0 1px #000000, 0 0 0 3px var(--accent), 0 0 0 4px #000000, inset 0 0 0 1px var(--accent);
+}
+
+.tile[data-playing]:where([data-landing="no"])::before {
+  box-shadow: 0 0 0 1px #000000, 0 0 0 3px var(--error), 0 0 0 4px #000000, inset 0 0 0 1px var(--accent);
+}
+
+/* A drag that moves sprites, sfx or a song, or carries the image's selection onto the sheet, shows the closed hand, and
+   no entry while what it holds would land where it cannot. A move of sprites lands wherever the pointer goes, at the
+   nearest place in its run of rows, so its no entry can show wherever the pointer is; the other drags land nowhere off
+   the grid of tiles or the sheet, so theirs shows only over it. The marks of the sheet, of the tiles and of the
+   picture's viewport stay through the drag, and their rules are more specific than these, which are therefore
+   important (m5 Call 20, m5 image Call 14). */
 body[data-drag], body[data-drag] * {
-  cursor: grabbing;
+  cursor: grabbing !important;
 }
 
 body[data-drag="no"], body[data-drag="no"] * {
-  cursor: not-allowed;
+  cursor: not-allowed !important;
 }
 
 /* The padding is the same at every size, 4 px above and below and 5 px at the sides, 1 px of each under the frame, so

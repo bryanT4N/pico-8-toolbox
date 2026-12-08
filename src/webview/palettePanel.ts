@@ -1,0 +1,226 @@
+import type { PaletteData, WebviewStrings } from '../view/protocol';
+import { colourHex, HIDDEN_COLOURS, STANDARD_PALETTE } from '../cart/palette';
+import { format } from '../view/describe';
+import { ARROW_STEPS } from '../view/viewState';
+import { clamp, element, overflows, px } from './dom';
+import { panelFrame, PanelFrame } from './sheetPanel';
+
+// toggle asks the host to expand or collapse the panel. select selects a cell of the current palette by its entry, and
+// pick asks to try a standard or a hidden colour in the selected cell; applyAll asks to try colours 0–15, or with hidden
+// 128–143, as the whole palette, and revert to give up the try; write asks to write the palette tried to the code, and
+// copyCall to copy the pal call of the current palette; showCode opens the code at its first setting call (m5 palette
+// Calls 8, 12, 14, 15, 17 and 19).
+export interface PaletteEvents {
+  toggle(): void;
+  select(entry: number): void;
+  pick(colour: number): void;
+  applyAll(hidden: boolean): void;
+  revert(): void;
+  write(): void;
+  copyCall(): void;
+  showCode(): void;
+}
+
+// palette is the cart's palette, of which the panel shows the current one; expanded says that its body shows, where the
+// host shows the panel expanded and the pane has room for the body (m5 palette Call 10, m5 image Call 6); entry is the
+// selected cell of the current palette, if any (m5 palette Call 12).
+export interface PalettePanelInput {
+  palette: PaletteData;
+  expanded: boolean;
+  entry: number | undefined;
+}
+
+// The panel's last line (m5 palette Call 14): its sentence, a link to the first setting call where it names that call,
+// and while a palette is tried its buttons: whether the first is Write to Code, which brings the palette tried to the
+// code, or else Copy pal Call, and the tooltip of Revert after it.
+interface LastLine { sentence?: { words: string; link: boolean }; buttons?: { write: boolean; revert: string } }
+
+// Not tried, the sentence says where the palette comes from. Tried, it says that the palette differs from what shows
+// without a try, where the code was read; where it cannot be read or needs PICO-8-LS, the sentence stays as it is, as
+// the tool cannot tell that the palette differs. Code that was not read gets no sentence (m5 palette Calls 9 and 14).
+function lastLine({ tried, canWrite, code }: PaletteData, strings: WebviewStrings): LastLine {
+  const revert = code.kind === 'set' ? strings.revertToCode : strings.revertToStandard;
+  const buttons = tried ? { buttons: { write: canWrite, revert } } : {};
+  const says = (words: string, link = false) => ({ sentence: { words, link }, ...buttons });
+  switch (code.kind) {
+    case 'set': return tried ? says(strings.differsFromCode) : says(format(strings.setByCode, code.first.file, code.first.line), true);
+    case 'none': return says(tried ? strings.differsFromCode : strings.codeSetsNone);
+    case 'unreadable': return says(strings.codeUnreadable);
+    case 'needsLs': return says(strings.paletteNeedsLs);
+    case 'notRead': return buttons;
+  }
+}
+
+// A grid of 8 × 2 cells is one stop of the Tab key: the cell of it that last had the focus, at first its first. The
+// arrows without a modifier move the focus inside it and stop at its edges; every other key goes on to the document,
+// Alt with an arrow among them, which acts on what the info bar shows (m5 palette Calls 12 and 16).
+function grid(cells: HTMLButtonElement[]): HTMLElement {
+  const node = element('div', 'pgrid', ...cells);
+  cells.forEach((cell, at) => { cell.tabIndex = at === 0 ? 0 : -1; });
+  node.addEventListener('focusin', event => {
+    for (const cell of cells) cell.tabIndex = cell === event.target ? 0 : -1;
+  });
+  node.addEventListener('keydown', event => {
+    const step = ARROW_STEPS[event.key], at = cells.indexOf(event.target as HTMLButtonElement);
+    if (!step || at < 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const x = (at % 8) + step.x, y = Math.floor(at / 8) + step.y;
+    if (x >= 0 && x < 8 && y >= 0 && y < 2) cells[y * 8 + x].focus();
+  });
+  return node;
+}
+
+// A grid under its label row, which holds the label and what follows it at its right (m5 palette Call 11).
+function block(label: HTMLElement, cells: HTMLButtonElement[], ...after: HTMLElement[]): HTMLElement {
+  return element('div', 'pblock', element('div', 'plabel', label, ...after), grid(cells));
+}
+
+// The Palette panel under the sprite sheet (m5 design 4.5): the sixteen colours of the current palette in its header
+// row, and in its body the current palette, then the standard and the hidden colours side by side, each with Apply All,
+// and a last line that says where the current palette stands against the code, with the buttons of a try. The cells are
+// made once, and those of the current palette are painted again at each show, so that a show leaves the focus where it
+// is. content is the content of the view, which takes the keys where a show takes away the control that had them.
+export class PalettePanel {
+  readonly element: HTMLElement;
+  readonly head: HTMLElement;
+  readonly body: HTMLElement;
+  private readonly frame: PanelFrame;
+  private readonly swatches: HTMLElement[];
+  private readonly current: HTMLButtonElement[];
+  private readonly line = element('div', 'pline');
+  private readonly tag = element('div', 'htag');
+  // The labels of the three blocks and the sentence of the last line, which fit measures, and the line as last built.
+  private readonly labels: HTMLElement[] = [];
+  private sentence: HTMLElement | undefined;
+  private shownLine = '';
+  // The cell under the pointer, whose tag a show words again.
+  private hovered: HTMLButtonElement | undefined;
+
+  constructor(private readonly strings: WebviewStrings, private readonly content: HTMLElement, private readonly events: PaletteEvents) {
+    this.swatches = Array.from({ length: 16 }, () => element('span', 'sw'));
+    const swatches = element('span', 'swatches', ...this.swatches);
+    swatches.setAttribute('aria-hidden', 'true');
+    this.frame = panelFrame(strings.palette, () => events.toggle(), swatches);
+    this.element = this.frame.element;
+    this.element.classList.add('palette');
+    this.head = this.frame.head;
+    this.body = this.frame.body;
+    this.current = Array.from({ length: 16 }, (_, entry) => this.cell(() => events.select(entry)));
+    const own = (colours: readonly number[]) => colours.map(colour => this.paint(this.cell(() => events.pick(colour)), colour, colour));
+    const applyAll = (hidden: boolean) => {
+      const button = element('button', 'lbtn', strings.applyAll);
+      button.title = hidden ? strings.applyHidden : strings.applyStandard;
+      button.addEventListener('click', () => events.applyAll(hidden));
+      return button;
+    };
+    // A label keeps its words in data-text, as the sentence of the last line does.
+    const label = (words: string) => {
+      const name = element('span', 'pname', words);
+      name.dataset.text = words;
+      this.labels.push(name);
+      return name;
+    };
+    this.tag.hidden = true;
+    this.tag.setAttribute('aria-hidden', 'true');
+    this.body.append(
+      block(label(strings.currentPalette), this.current),
+      element('div', 'prow',
+        block(label(strings.standardColours), own(STANDARD_PALETTE), applyAll(false)), block(label(strings.hiddenColours), own(HIDDEN_COLOURS), applyAll(true))),
+      this.line,
+      this.tag,
+    );
+  }
+
+  show({ palette, expanded, entry }: PalettePanelInput): void {
+    this.frame.show(expanded);
+    palette.current.forEach((colour, n) => {
+      this.swatches[n].style.background = colourHex(colour);
+      this.paint(this.current[n], n, colour).setAttribute('aria-pressed', String(n === entry));
+    });
+    this.showLine(palette);
+    // The tag names what the cell under the pointer shows now, and goes with the body.
+    if (expanded && this.hovered) this.showTag(this.hovered);
+    else this.hideTag();
+  }
+
+  // The sentence of the last line, and a label that a font leaves no room beside Apply All, end in an ellipsis where they
+  // are wider than their boxes, and have their words as their tooltips only then, as a line of the info bar (m5 palette
+  // Call 14, m5 palette Ruling 15). The tab measures them each time it lays itself out, which it does at each render,
+  // among them those of a show and of a new font, and at each new width.
+  fit(): void {
+    for (const part of this.sentence ? [...this.labels, this.sentence] : this.labels) {
+      if (overflows(part)) part.title = part.dataset.text ?? '';
+      else part.removeAttribute('title');
+    }
+  }
+
+  // A cell is a button, labelled for a screen reader by line 1 of its info, with a tag while the pointer is over it
+  // (m5 palette Call 16).
+  private cell(press: () => void): HTMLButtonElement {
+    const cell = element('button', 'pcell');
+    cell.addEventListener('click', press);
+    cell.addEventListener('pointerenter', () => this.showTag(cell));
+    cell.addEventListener('pointerleave', () => this.hideTag());
+    return cell;
+  }
+
+  // The cell of number n shows colour, which its label and its tag name as well where it is another.
+  private paint(cell: HTMLButtonElement, n: number, colour: number): HTMLButtonElement {
+    const hex = colourHex(colour);
+    cell.style.background = hex;
+    cell.setAttribute('aria-label', n === colour ? format(this.strings.colour, n, hex) : format(this.strings.colourShown, n, colour, hex));
+    cell.dataset.tag = n === colour ? `${n} ${hex}` : `${n}: ${colour} ${hex}`;
+    return cell;
+  }
+
+  // The last line is built again only when it changes, so that a show leaves the focus on its link or on a button. A
+  // line built again has taken away the control that had the keys, and the content takes them, as after the button of a
+  // result (shell.ts). The first button, which brings the try to the code or copies its call, has the colours of a
+  // primary button, as frames B5 and B7 of the storyboard of prototype B have it.
+  private showLine(palette: PaletteData): void {
+    const line = lastLine(palette, this.strings), key = JSON.stringify(line);
+    if (key === this.shownLine) return;
+    this.shownLine = key;
+    this.sentence = undefined;
+    const parts: HTMLElement[] = [];
+    if (line.sentence) {
+      const { words, link } = line.sentence;
+      const sentence = link ? element('button', 'linkbtn ptext', words) : element('span', 'ptext', words);
+      if (link) sentence.addEventListener('click', () => this.events.showCode());
+      sentence.dataset.text = words;
+      this.sentence = sentence;
+      parts.push(sentence);
+    }
+    if (line.buttons !== undefined) {
+      const { write } = line.buttons;
+      const first = element('button', 'lbtn primary', write ? this.strings.writeToCode : this.strings.copyPalCall);
+      first.addEventListener('click', () => (write ? this.events.write() : this.events.copyCall()));
+      const revert = element('button', 'lbtn', this.strings.revert);
+      revert.title = line.buttons.revert;
+      revert.addEventListener('click', () => this.events.revert());
+      parts.push(first, revert);
+    }
+    const focused = this.line.contains(document.activeElement);
+    this.line.replaceChildren(...parts);
+    if (focused) this.content.focus({ preventScroll: true });
+  }
+
+  // The tag lies outside the cell's grid, above a cell of the upper row and under one of the lower row, so that it
+  // covers no cell, and inside the panel at the sides, as the sheet's tag lies inside the content (m5 palette Call 16).
+  private showTag(cell: HTMLButtonElement): void {
+    this.hovered = cell;
+    this.tag.textContent = cell.dataset.tag ?? '';
+    this.tag.hidden = false;
+    const lower = Array.prototype.indexOf.call(cell.parentElement?.children ?? [], cell) >= 8;
+    const body = this.body.getBoundingClientRect(), box = cell.getBoundingClientRect();
+    this.tag.classList.toggle('under', lower);
+    this.tag.style.top = px((lower ? box.bottom : box.top) - body.top);
+    this.tag.style.left = px(clamp(box.left - body.left, 0, body.width - this.tag.getBoundingClientRect().width));
+  }
+
+  private hideTag(): void {
+    this.hovered = undefined;
+    this.tag.hidden = true;
+  }
+}

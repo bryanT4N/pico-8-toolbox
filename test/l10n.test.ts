@@ -31,8 +31,9 @@ describe('runtime strings', () => {
     assert.deepEqual(Object.keys(bundleZh).sort(), [...keys].sort());
   });
   it('keys a message with a comment apart from the same message without one', () => {
-    assert.deepEqual(['{0} map cell', '{0} map cells', '{0} map cell/result', '{0} map cells/result'].map(key => bundleZh[key]),
-      ['用于地图中的 {0} 格', '用于地图中的 {0} 格', '地图中 {0} 格', '地图中 {0} 格']);
+    assert.deepEqual(['{0} × {1} cells', '{0} × {1} cells/result'].map(key => bundleZh[key]), ['{0} × {1} 格', '共 {0} × {1} 格']);
+    assert.deepEqual(['also updated: {0}', 'also updated: {0}/sound, memory', 'also updated: {0}/sound, code', 'also updated: {0}/music, code'].map(key => bundleZh[key]),
+      ['已同时更新{0}的精灵编号', '已同时更新{0} 中的音效编号', '已同时更新{0}的音效编号', '已同时更新{0}的模式编号']);
   });
   it('names the sound that a paste reused as reused, in the Chinese it had', () => {
     assert.deepEqual(['reused instrument: SFX {0}', 'reused instruments: SFX {0}', 'reused SFX {0}'].map(key => bundleZh[key]),
@@ -41,11 +42,78 @@ describe('runtime strings', () => {
   it('separates list items with the Chinese enumeration comma', () => {
     assert.equal(bundleZh[', '], '、');
   });
+  // The rows of the String table of the import from an image, English and Chinese, that its tasks have built.
+  it('gives the Chinese of the import\'s strings as the String table has it', () => {
+    const rows: [string, string][] = [
+      ['The image cannot be read', '无法读取该图片'],
+      ['The image is larger than 4096 × 4096 pixels', '图片超过 4096 × 4096 像素'],
+      ['The image file is larger than 16 MB', '图片文件超过 16 MB'],
+      ['Images', '图片'],
+      ['Copied 1 sprite from the image', '已从图片复制 {0} 个精灵'],
+      ['Copied {0} sprites from the image', '已从图片复制 {0} 个精灵'],
+      ['{0}: 1 sprite from pixel {1}, {2}', '{0}：自像素 {1}，{2} 起的 1 个精灵'],
+      ['{0}: {1} × {2} sprites from pixel {3}, {4}', '{0}：自像素 {3}，{4} 起的 {1} × {2} 个精灵'],
+      ['{0} of {1} colours replaced by the nearest in the palette', '{1} 种颜色中有 {0} 种以最接近的颜色代替'],
+      ['its only colour is replaced by the nearest in the palette', '其中唯一的颜色以最接近的颜色代替'],
+      ['1 sprite', '1 个精灵'],
+      ['Import from Image', '从图片导入'],
+      ['Choose Image…', '选择图片…'],
+      ['PNG, GIF and BMP images.', '支持 PNG、GIF 和 BMP 格式的图片。'],
+      ['Resample', '重新采样'],
+      ['1/{0}', '1/{0}'],
+      ['auto', '自动'],
+      ['Every {0} × {0} pixels of the image make 1 pixel', '图片中每 {0} × {0} 个像素合并为 1 个像素'],
+      ['Snap to the 8-Pixel Grid', '吸附到 8 像素网格'],
+      ['Show in the Cart\'s Palette', '按卡带的调色板显示'],
+      // The rows of task 6 whose English is new; its other four have the English and the Chinese of four rows of task 3
+      // above.
+      ['{0}: {1} × {2} pixels', '{0}：{1} × {2} 像素'],
+      ['resampled 1/{0}: {1} × {2} pixels', '按 1/{0} 重新采样后为 {1} × {2} 像素'],
+      ['all colours are in the current palette', '所有颜色均在当前调色板中'],
+      ['all pixels are transparent', '所选像素均为透明'],
+      ['transparent pixels become colour 0', '透明像素记为颜色 0'],
+    ];
+    assert.deepStrictEqual(rows.map(([english]) => bundleZh[english]), rows.map(([, chinese]) => chinese));
+  });
   // A key in quotes does not count, since the same words name message types, icons, classes and tabs in these files.
   it('uses every webview string by name in the webview or in describe.ts', () => {
     const texts = [...sourceFiles(path.join('src', 'webview')), repoFile('src', 'view', 'describe.ts')].map(file => fs.readFileSync(file, 'utf8'));
     const used = (key: string) => texts.some(text => new RegExp(`\\bstrings\\.${key}\\b`).test(text));
     assert.deepEqual(Object.keys(webviewStrings()).filter(key => !used(key)), []);
+  });
+  it('gives the Chinese of the palette\'s strings as the String table has it', () => {
+    const rows: [string, string][] = [
+      ['Palette', '调色板'],
+      ['Current Palette', '当前调色板'],
+      ['Standard Colours', '标准颜色'],
+      ['Hidden Colours', '隐藏颜色'],
+      ['Colour {0} ({1})', '颜色 {0}（{1}）'],
+      ['Colour {0} shown as colour {1} ({2})', '颜色 {0} 显示为颜色 {1}（{2}）'],
+      ['Sprite sheet: no room to show it', '精灵表：空间不足，未显示'],
+      ['Apply All', '全部应用'],
+      ['Set the current palette to colours 0–15', '将当前调色板设为颜色 0–15'],
+      ['Set the current palette to colours 128–143', '将当前调色板设为颜色 128–143'],
+      ['used on the sprite sheet', '精灵表中使用了此颜色'],
+      ['not used on the sprite sheet', '精灵表中未使用此颜色'],
+      ['set in {0}, line {1}', '在 {0} 第 {1} 行设置'],
+      ['the code sets colour {0} in {1}, line {2}', '代码在 {1} 第 {2} 行将其设为颜色 {0}'],
+      ['no pal call sets this colour', '没有设置此颜色的 pal 调用'],
+      ['Select a colour of the current palette first', '请先在当前调色板中选择要更改的颜色'],
+      ['Set by the code: {0}, line {1}', '由代码设置：{0} 第 {1} 行'],
+      ['No pal call in the code sets the display palette.', '代码中没有设置显示调色板的 pal 调用。'],
+      ['The display palette that the code sets cannot be read.', '无法读取代码设置的显示调色板。'],
+      ['Reading the palette from the code needs PICO-8-LS 0.8.3 or later.', '从代码读取调色板需要 PICO-8-LS 0.8.3 或更高版本。'],
+      ['Differs from the code.', '与代码不同。'],
+      ['Revert', '恢复'],
+      ['Show the palette that the code sets', '恢复为代码设置的调色板'],
+      ['Show the standard palette', '恢复为标准调色板'],
+      ['Write to Code', '写入代码'],
+      ['Copy pal Call', '复制 pal 调用'],
+      ['Wrote the palette to {0}, line {1}', '已将调色板写入 {0} 第 {1} 行'],
+      ['Copied the call', '已复制调用'],
+      ['the code to replace in {0}, from line {1}, holds a section header line', '{0} 第 {1} 行起待替换的代码中包含段标题行'],
+    ];
+    assert.deepEqual(rows.map(([english]) => bundleZh[english]), rows.map(([, chinese]) => chinese));
   });
   it('gives formal Chinese for the words the user named', () => {
     assert.equal(bundleZh['Song at pattern {0}'], '起始于模式 {0} 的歌曲');

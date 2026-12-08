@@ -1,41 +1,48 @@
 import type * as vscode from 'vscode';
-import type { ArtClip } from '../art/clip';
-import type { CodeRegion } from '../cart/cart';
+import type { ArtClip, ImageClip } from '../art/clip';
 import { openCart } from '../commands/openCartView';
 import type { SoundClip } from '../sound/paste';
 import { ArtTools } from './artTools';
 import type { CartSource, CartViewDeps } from './cartView';
+import { ImageTools } from './imageTools';
 import { Operations, writable } from './operations';
+import { PaletteTools } from './paletteTools';
 import { artTarget, fields, isIndex, isVersion, soundTarget } from './protocol';
 import type { ArtTarget, EditTab, HostMessage, SoundTarget, ViewMessage } from './protocol';
 import { CART_VIEW } from './providers';
 import { tabOf } from './results';
 import { SoundTools } from './soundTools';
 
-// A copy of either family, which a paste and Copy to Another Cart… place.
-export type CartClip = SoundClip | ArtClip;
+// A copy of either family, which a paste and Copy to Another Cart… place, or a copy from an image, which a paste places as
+// sprites (m5 image Call 13).
+export type CartClip = SoundClip | ArtClip | ImageClip;
 
 // The tools of one cart view: the operations that every tab's tools share, with their one order and their one Undo
-// (m4 Call 21), the tools of each family, and what goes through them by the family of a copy or of a result.
+// (m4 Call 21), the tools of each family and those of the Palette panel, and what goes through them by the family of a
+// copy or of a result.
 export class CartTools implements vscode.Disposable {
   private readonly key: string;
   private readonly operations: Operations;
   private readonly sound: SoundTools;
   private readonly art: ArtTools;
+  private readonly palette: PaletteTools;
+  private readonly image: ImageTools;
 
-  constructor(private readonly source: CartSource, private readonly deps: CartViewDeps, private readonly post: (message: HostMessage) => void,
-    fromCode: () => CodeRegion | undefined) {
+  constructor(private readonly source: CartSource, private readonly deps: CartViewDeps, private readonly post: (message: HostMessage) => void) {
     this.key = source.uri.toString();
     this.operations = new Operations(source, deps, post);
     this.sound = new SoundTools(source, deps, this.operations);
-    this.art = new ArtTools(source, deps, this.operations, fromCode);
+    this.art = new ArtTools(source, deps, this.operations);
+    this.palette = new PaletteTools(source, deps, this.operations);
+    this.image = new ImageTools(source, deps, this.operations, this.art, post);
   }
 
   // false: the message is not one of the tools. A paste takes the family of what the clipboard holds, whichever tab it
   // was asked on (m4 Call 22), and the button of a result that of the result. Undo, Show Places and the link that
   // installs PICO-8-LS act on the results of every tab, and Copy to Another Cart… takes a target of either family; the
-  // rest go to the tools of their family. Undo names no version, as the versions that its own edit left are checked
-  // (Call 21). A copy to another cart that fails says so as a copy does, on the tab it was asked on.
+  // rest go to the tools of the Palette panel or to those of their family. Undo names no version, as the versions that
+  // its own edit left are checked (Call 21). A copy to another cart that fails says so as a copy does, on the tab it was
+  // asked on.
   async handle(message: ViewMessage): Promise<boolean> {
     const value = fields(message);
     const version = isVersion(value.version) ? value.version : undefined;
@@ -50,15 +57,13 @@ export class CartTools implements vscode.Disposable {
         if (writes && valid) await this.operations.written(version, tab, () => this.pasteFromClipboard(tab, at?.tab === tab ? at : undefined, message.replace));
         return true;
       }
-      case 'fix': {
-        const { option } = value;
-        if (writes && id !== undefined && (option === undefined || isIndex(option, Number.MAX_SAFE_INTEGER))) {
+      case 'fix':
+        if (writes && id !== undefined) {
           await this.operations.written(version, this.operations.resultTab(id), async () => {
-            if (!await this.art.fix(id, option)) await this.sound.fix(id);
+            if (!await this.art.fix(id)) await this.sound.fix(id);
           });
         }
         return true;
-      }
       case 'copyToCart': {
         const target = soundTarget(message.target) ?? artTarget(message.target);
         if (target !== undefined) await this.operations.queued(() => this.copyToCart(target), target.tab, 'copy');
@@ -74,7 +79,8 @@ export class CartTools implements vscode.Disposable {
         await this.operations.installLs().then(undefined, error => this.operations.report(error));
         return true;
       default:
-        return await this.art.handle(message) || this.sound.handle(message);
+        return await this.palette.handle(message) || await this.image.handle(message) || await this.art.handle(message)
+          || this.sound.handle(message);
     }
   }
 
@@ -85,6 +91,11 @@ export class CartTools implements vscode.Disposable {
 
   undoable(): number | null {
     return this.operations.undoable();
+  }
+
+  // The image kept for the view, posted after the first show that follows a ready (m5 image Call 3).
+  imageAgain(): void {
+    this.image.again();
   }
 
   dispose(): void {
@@ -99,6 +110,7 @@ export class CartTools implements vscode.Disposable {
   }
 
   private paste(clip: CartClip, tab: EditTab, at: SoundTarget | ArtTarget | undefined, replacing: boolean): Promise<void> {
+    if (clip.kind === 'image') return this.art.pasteImage(clip, tab, at, replacing);
     return clip.kind === 'sprites' || clip.kind === 'map' ? this.art.paste(clip, tab, at, replacing) : this.sound.paste(clip, tab, at, replacing);
   }
 

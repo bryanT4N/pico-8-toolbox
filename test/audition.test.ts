@@ -10,13 +10,16 @@ import type { PlayerFailure } from '../src/pico8/player';
 import { CartClipboard } from '../src/view/cartClipboard';
 import { CartSource, CartViewDeps, LoadedCart, showCartView } from '../src/view/cartView';
 import { MapFollowsStore } from '../src/view/mapFollows';
+import { PaletteStore } from '../src/view/paletteStore';
 import { CartPanels } from '../src/view/panels';
+import { PartUsesStore } from '../src/view/partUses';
 import type { HostMessage, Playback, SoundTarget, ViewMessage } from '../src/view/protocol';
 import { loadP8 } from '../src/view/providers';
 import { RecentCarts } from '../src/view/recent';
 import { ReloadNotice } from '../src/view/reloadNotice';
-import { SharedRegionStore } from '../src/view/sharedRegion';
+import { SheetPanelsStore } from '../src/view/sheetPanels';
 import { cartText, FakePlayer, hex, musicRows, sfxLine, sfxRows, until } from './helpers';
+import { disposeReaders, reader } from './hostHarness';
 
 const SETTING = 'pico-8-toolbox.pico8Path';
 // The PICO-8 of the setting, the only file that isFile accepts, and the one that the person selects where none is found.
@@ -62,11 +65,15 @@ const cartMemory = (text: string) => (cartOf(text) as { cart: { memory: Uint8Arr
 function world() {
   const player = new FakePlayer();
   const logged: unknown[][] = [];
+  const codePalettes = reader();
   const deps: CartViewDeps = {
     extensionUri: stubUri('/extension') as unknown as vscode.Uri,
     panels: new CartPanels(),
-    shared: new SharedRegionStore(memento().state),
+    shared: new PartUsesStore(memento().state),
     mapFollows: new MapFollowsStore(memento().state),
+    palette: new PaletteStore(memento().state),
+    codePalettes,
+    sheetPanels: new SheetPanelsStore(memento().state),
     recent: new RecentCarts(),
     actions: new Pico8Actions({ isFile: file => file === PICO8 }),
     clipboard: new CartClipboard(),
@@ -146,6 +153,7 @@ function callsOf(player: FakePlayer, views: Record<string, View>): string[][] {
 
 describe('audition from the cart view', () => {
   beforeEach(() => { host.settings.set(SETTING, PICO8); });
+  afterEach(disposeReaders);
   afterEach(resetHost);
 
   it('plays the selection with the sound of the document as it is now, unsaved changes included', async () => {

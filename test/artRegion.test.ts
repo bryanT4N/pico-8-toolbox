@@ -3,20 +3,25 @@ import { makeArtClip } from '../src/art/clip';
 import type { MapClip } from '../src/art/clip';
 import { clearRegion, pasteRegion } from '../src/art/region';
 import { copySprite, setCell, spriteKey } from '../src/art/sheet';
-import type { Use, World } from '../src/art/sheet';
+import type { World } from '../src/art/sheet';
 import type { ArtDone, Step } from '../src/art/stops';
 import type { Rect } from '../src/art/target';
 import { blankMemory, mapTile } from '../src/cart/memory';
-import { crowded, doneOf, keeping, OTHER, others, paint, sheet, SPRITES, stopped, W, withCells } from './artHelpers';
+import { ALL_MAP, ALL_SPRITES } from '../src/cart/parts';
+import type { PartUse } from '../src/cart/parts';
+import { crowded, doneOf, keeping, OTHER, others, paint, sheet, SPLIT, SPRITES, stopped, W, withCells } from './artHelpers';
 
 type Region = Extract<ArtDone, { kind: 'region' }>;
 type Mapping = [number, number][];
 
-// The MapClip of makeArtClip.
-function region(memory: Uint8Array, rect: Rect, use: Use = 'sprites'): MapClip {
-  const made = makeArtClip('file:///carts/source.p8', 'source.p8', memory, use, { tab: 'map', rect });
+// The MapClip of makeArtClip, made where the shared memory is sprites.
+function region(memory: Uint8Array, rect: Rect): MapClip {
+  const made = makeArtClip('file:///carts/source.p8', 'source.p8', memory, ALL_SPRITES, { tab: 'map', rect });
   return made.kind === 'clip' && made.clip.kind === 'map' ? made.clip : assert.fail('no copy of a region');
 }
+
+// The stop of a region on rows of another use (m5 Call 4).
+const otherUse = (use: PartUse, parts: number[]) => stopped({ kind: 'otherUse', tab: 'map', use, parts });
 
 // The cells of a rectangle of the map, row by row.
 const cellsAt = (memory: Uint8Array, rect: Rect) =>
@@ -31,6 +36,9 @@ const RECT: Rect = { x: 4, y: 6, w: 4, h: 2 };
 const S = withCells(sheet({ 3: 1, 32: 2, 33: 3, 48: 4, 49: 5 }), RECT, [[3, 32, 33, 0], [0, 48, 49, 3]]);
 const R = region(S, RECT);
 const SAME: Mapping = [[3, 3], [32, 32], [33, 33], [48, 48], [49, 49]];
+// Regions of S of 2 × 2 and 2 × 4 cells at 5, 6, whose values are 32, 33, 48 and 49.
+const SQUARE = region(S, { x: 5, y: 6, w: 2, h: 2 });
+const TALL = region(S, { x: 5, y: 6, w: 2, h: 4 });
 // The values 5 and 9: one row, four columns apart.
 const PAIR = row({ 5: 6, 9: 7 }, 5, 9);
 
@@ -67,7 +75,7 @@ function assertRegion(step: Step, clip: MapClip, target: Uint8Array, fields: Omi
   return done;
 }
 
-describe('pasting, replacing and clearing a map region under one use', () => {
+describe('pasting, replacing and clearing a map region under the uses of the parts', () => {
   it('puts the region at the selected cell, else at its own coordinates', () => {
     const blank = blankMemory();
     const fields = { mapping: SAME, added: [3, 32, 33, 48, 49], reused: [], overwritten: 0, scattered: false };
@@ -77,31 +85,41 @@ describe('pasting, replacing and clearing a map region under one use', () => {
     assert.deepEqual(cellsAt(done.memory, moved), [[3, 32, 33, 0], [0, 48, 49, 3]]);
   });
 
-  it('stops past the map\'s edge, the column first', () => {
-    // Cell 126, 31 has content as well, which is asked about only after the edge.
-    const content = withCells(blankMemory(), { x: 126, y: 31 }, [[1]]);
-    assert.deepEqual(paste(R, W(content), { at: { x: 126, y: 31 } }),
-      stopped({ kind: 'pastMapEdge', rect: { x: 126, y: 31, w: 4, h: 2 }, edge: 'column', last: 31 }));
+  it('stops where the region would lie on rows that are not map', () => {
+    // Cell 0, 31 has content as well, which is asked about only after the rows (m5 Call 5).
+    const content = withCells(blankMemory(), { x: 0, y: 31 }, [[1]]);
+    assert.deepEqual(paste(SQUARE, W(content), { at: { x: 0, y: 31 } }), otherUse('sprites', [0]));
     const blank = blankMemory();
-    assert.deepEqual(paste(R, W(blank), { at: { x: 0, y: 31 } }),
-      stopped({ kind: 'pastMapEdge', rect: { x: 0, y: 31, w: 4, h: 2 }, edge: 'row', last: 31 }));
+    assert.deepEqual(paste(SQUARE, W(blank, SPLIT), { at: { x: 0, y: 47 } }), otherUse('sprites', [4]));
+    // Rows 58–61 lie in part 6, of sprites, and in part 7, of other data: the lower part names the stop.
+    assert.deepEqual(paste(TALL, W(blank, SPLIT), { at: { x: 0, y: 58 } }), otherUse('sprites', [6]));
+    // Where every row is map, the region lies across row 31.
     const fields = { mapping: SAME, added: [3, 32, 33, 48, 49], reused: [], overwritten: 0, scattered: false };
     const across = { x: 0, y: 31, w: 4, h: 2 };
-    const done = assertRegion(paste(R, W(blank, 'map'), { at: { x: 0, y: 31 } }), R, blank, { rect: across, ...fields });
+    const done = assertRegion(paste(R, W(blank, ALL_MAP), { at: { x: 0, y: 31 } }), R, blank, { rect: across, ...fields });
     assert.deepEqual(cellsAt(done.memory, across), [[3, 32, 33, 0], [0, 48, 49, 3]]);
-    assert.deepEqual(paste(R, W(blank, 'map'), { at: { x: 0, y: 63 } }),
-      stopped({ kind: 'pastMapEdge', rect: { x: 0, y: 63, w: 4, h: 2 }, edge: 'row', last: 63 }));
-    assert.deepEqual(paste(R, W(blank, 'map'), { at: { x: 126, y: 10 } }),
-      stopped({ kind: 'pastMapEdge', rect: { x: 126, y: 10, w: 4, h: 2 }, edge: 'column', last: 63 }));
-    // A region may end on column 127 and on the last row of the use.
+  });
+
+  it('the edge of the map is row 63 under every use', () => {
+    const blank = blankMemory();
+    for (const uses of [ALL_SPRITES, ALL_MAP]) {
+      assert.deepEqual(paste(SQUARE, W(blank, uses), { at: { x: 0, y: 63 } }), stopped({ kind: 'pastMapEdge', rect: { x: 0, y: 63, w: 2, h: 2 }, edge: 'row' }));
+      assert.deepEqual(paste(SQUARE, W(blank, uses), { at: { x: 127, y: 63 } }),
+        stopped({ kind: 'pastMapEdge', rect: { x: 127, y: 63, w: 2, h: 2 }, edge: 'column' }));
+    }
+    // Cell 126, 31 has content as well, which is asked about only after the edge.
+    const content = withCells(blankMemory(), { x: 126, y: 31 }, [[1]]);
+    assert.deepEqual(paste(R, W(content), { at: { x: 126, y: 31 } }), stopped({ kind: 'pastMapEdge', rect: { x: 126, y: 31, w: 4, h: 2 }, edge: 'column' }));
+    // A region may end on column 127 and on the last of the rows that are map.
+    const fields = { mapping: SAME, added: [3, 32, 33, 48, 49], reused: [], overwritten: 0, scattered: false };
     assertRegion(paste(R, W(blank), { at: { x: 124, y: 30 } }), R, blank, { rect: { x: 124, y: 30, w: 4, h: 2 }, ...fields });
-    assertRegion(paste(R, W(blank, 'map'), { at: { x: 124, y: 62 } }), R, blank, { rect: { x: 124, y: 62, w: 4, h: 2 }, ...fields });
+    assertRegion(paste(R, W(blank, ALL_MAP), { at: { x: 124, y: 62 } }), R, blank, { rect: { x: 124, y: 62, w: 4, h: 2 }, ...fields });
   });
 
   it('stops before cells that have content, and replaces them once agreed', () => {
     // Cells 7, 6 and 4, 7, where the copy has 0, and cell 5, 6 name sprites of the target.
     const target = withCells(sheet({ 10: OTHER, 11: OTHER, 12: OTHER }), RECT, [[0, 12, 0, 10], [11, 0, 0, 0]]);
-    assert.deepEqual(paste(R, W(target)), stopped({ kind: 'cellsHaveContent', rect: RECT, cells: 3 }));
+    assert.deepEqual(paste(R, W(target)), stopped({ kind: 'cellsHaveContent', rect: RECT }));
     const done = assertRegion(paste(R, W(target), { replace: true }), R, target,
       { rect: RECT, mapping: SAME, added: [3, 32, 33, 48, 49], reused: [], overwritten: 3, scattered: false });
     assert.deepEqual(cellsAt(done.memory, RECT), [[3, 32, 33, 0], [0, 48, 49, 3]]);
@@ -109,7 +127,7 @@ describe('pasting, replacing and clearing a map region under one use', () => {
 
     // The arrangement is asked about only after the content.
     const full = withCells(crowded(), RECT, [[0, 0, 0, 10]]);
-    assert.deepEqual(paste(R, W(full)), stopped({ kind: 'cellsHaveContent', rect: RECT, cells: 1 }));
+    assert.deepEqual(paste(R, W(full)), stopped({ kind: 'cellsHaveContent', rect: RECT }));
     assert.deepEqual(paste(R, W(full), { replace: true }), stopped({ kind: 'noGroupPlace', need: 5, free: 0, scatter: false }));
   });
 
@@ -271,33 +289,40 @@ describe('pasting, replacing and clearing a map region under one use', () => {
     const blank = blankMemory();
     const kept = { rect, mapping: [[49, 49], [50, 50]] as Mapping, added: [49], reused: [], overwritten: 0, scattered: false };
     assertRegion(paste(pair, W(blank)), pair, blank, kept);
-    assertRegion(paste(pair, W(blank, 'sprites', [50])), pair, blank, kept);
+    assertRegion(paste(pair, W(blank, ALL_SPRITES, [50])), pair, blank, kept);
     const taken = others(50);
     assertRegion(paste(pair, W(taken)), pair, taken,
       { rect, mapping: [[49, 1], [50, 2]], added: [1], reused: [], overwritten: 0, scattered: false });
     // 2 is empty but code uses it: no free sprite for 50, and never matched as equal.
-    assertRegion(paste(pair, W(taken, 'sprites', [2])), pair, taken,
+    assertRegion(paste(pair, W(taken, ALL_SPRITES, [2])), pair, taken,
       { rect, mapping: [[49, 3], [50, 4]], added: [3], reused: [], overwritten: 0, scattered: false });
   });
 
-  it('under the map use neither keeps nor gives sprites 128–255', () => {
+  it('where every part is map neither keeps nor gives sprites 128–255', () => {
     const painted = row({ 200: 6 }, 200);
     const { rect } = painted;
     const blank = blankMemory();
     assertRegion(paste(painted, W(blank)), painted, blank,
       { rect, mapping: [[200, 200]], added: [200], reused: [], overwritten: 0, scattered: false });
-    assertRegion(paste(painted, W(blank, 'map')), painted, blank,
+    assertRegion(paste(painted, W(blank, ALL_MAP)), painted, blank,
       { rect, mapping: [[200, 1]], added: [1], reused: [], overwritten: 0, scattered: false });
     // Map rows 32–63 that hold the bytes of the copy's 200 are no sprite equal to it.
     const bytes = sheet({ 200: 6 });
-    assertRegion(paste(painted, W(bytes, 'map')), painted, bytes,
+    assertRegion(paste(painted, W(bytes, ALL_MAP)), painted, bytes,
       { rect, mapping: [[200, 1]], added: [1], reused: [], overwritten: 0, scattered: false });
     // Nor does an empty 200 keep its number over the empty bytes there.
     const empty = row({}, 200);
     assertRegion(paste(empty, W(blank)), empty, blank,
       { rect, mapping: [[200, 200]], added: [], reused: [], overwritten: 0, scattered: false });
-    assertRegion(paste(empty, W(blank, 'map')), empty, blank,
+    assertRegion(paste(empty, W(blank, ALL_MAP)), empty, blank,
       { rect, mapping: [[200, 1]], added: [], reused: [], overwritten: 0, scattered: false });
+  });
+
+  it('gives a value only a number that is a place for sprites', () => {
+    // Sprites 1–127 hold other pixels, so the copy's 5 cannot keep its number; 128–191 are map rows under SPLIT.
+    const five = row({ 5: 6 }, 5);
+    const low = others(...SPRITES.slice(1, 128));
+    assertRegion(paste(five, W(low, SPLIT)), five, low, { rect: five.rect, mapping: [[5, 192]], added: [192], reused: [], overwritten: 0, scattered: false });
   });
 
   it('judges free sprites on the target as it was before a replace', () => {
@@ -308,20 +333,33 @@ describe('pasting, replacing and clearing a map region under one use', () => {
     });
   });
 
-  it('clears a region and counts the cells that had content', () => {
+  it('clears a region that has content, and leaves one without content as it is', () => {
     // Cell 8, 6 lies outside the region and keeps its value.
     const target = withCells(blankMemory(), RECT, [[3, 0, 0, 5, 7], [0, 0, 9, 0]]);
     const { memory, ...fields } = doneOf(clear(W(target), RECT));
-    assert.deepEqual(fields, { kind: 'regionCleared', rect: RECT, cells: 3 });
+    assert.deepEqual(fields, { kind: 'regionCleared', rect: RECT });
     assert.deepEqual(memory, withCells(target.slice(), RECT, [[0, 0, 0, 0], [0, 0, 0, 0]]));
     assert.equal(mapTile(memory, 8, 6), 7);
     assert.equal(clear(W(target), { x: 20, y: 20, w: 3, h: 3 }), undefined);
 
-    // Under the map use row 32 is cells in the shared memory.
+    // Where every part is map, row 32 is cells in the shared memory.
     const shared = withCells(blankMemory(), { x: 0, y: 31 }, [[0, 4], [5, 0]]);
     const across = { x: 0, y: 31, w: 2, h: 2 };
-    const { memory: cleared, ...sharedFields } = doneOf(clear(W(shared, 'map'), across));
-    assert.deepEqual(sharedFields, { kind: 'regionCleared', rect: across, cells: 2 });
+    const { memory: cleared, ...sharedFields } = doneOf(clear(W(shared, ALL_MAP), across));
+    assert.deepEqual(sharedFields, { kind: 'regionCleared', rect: across });
     assert.deepEqual(cleared, blankMemory());
+  });
+
+  it('stops a clear where the rectangle holds a row that is not map', () => {
+    // Under all sprites row 32 is the bytes of sprites 128–143, though only cell 0, 31 has content (m5 Call 4).
+    const content = withCells(blankMemory(), { x: 0, y: 31 }, [[1]]);
+    assert.deepEqual(clear(W(content), { x: 0, y: 31, w: 2, h: 2 }), otherUse('sprites', [0]));
+    // Under SPLIT rows 46–49 lie in part 3, of the map, and in part 4, of sprites.
+    const cells = withCells(blankMemory(), { x: 0, y: 46 }, [[1], [2], [3], [4]]);
+    assert.deepEqual(clear(W(cells, SPLIT), { x: 0, y: 46, w: 1, h: 4 }), otherUse('sprites', [4]));
+    // The rows come before the cells: a rectangle with no content stops as well. Rows 58–63 lie in parts 6, of sprites,
+    // and 7, of other data, and the lower part names the stop.
+    assert.deepEqual(clear(W(blankMemory(), SPLIT), { x: 0, y: 58, w: 3, h: 6 }), otherUse('sprites', [6]));
+    assert.deepEqual(clear(W(blankMemory(), SPLIT), { x: 0, y: 60, w: 3, h: 4 }), otherUse('other', [7]));
   });
 });

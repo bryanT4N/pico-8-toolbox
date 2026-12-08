@@ -2,20 +2,25 @@
 import './vscodeStub';
 import * as assert from 'assert';
 import { PNG } from 'pngjs';
-import { Cart, SharedRegion } from '../src/cart/cart';
+import { Cart } from '../src/cart/cart';
 import { MUSIC, PALETTE, spritePixel } from '../src/cart/memory';
+import { HIDDEN_COLOURS, STANDARD_PALETTE } from '../src/cart/palette';
+import { ALL_MAP, ALL_SPRITES } from '../src/cart/parts';
+import type { PartUses } from '../src/cart/parts';
 import { CallKind } from '../src/code/calls';
-import { previewFor, sfxPng, spritePng } from '../src/hover/preview';
+import { previewFor, previewNote, sfxPng, spritePng } from '../src/hover/preview';
 import { webviewStrings } from '../src/view/strings';
+import { SPLIT } from './artHelpers';
 import { basicCart, designCart, memoryOf, sfxLine, sfxRows } from './helpers';
+import { GARDEN } from './paletteHelpers';
 
 const strings = webviewStrings();
-const previewOf = (cart: Cart, kind: CallKind, value: number, shared: SharedRegion = 'undecided') =>
-  previewFor(cart, { kind, value, start: 0, end: 1 }, shared, strings);
+const previewOf = (cart: Cart, kind: CallKind, value: number, uses: PartUses = ALL_SPRITES) =>
+  previewFor(cart, { kind, value, start: 0, end: 1 }, uses, strings, STANDARD_PALETTE);
 
 describe('hover previews', () => {
   it('draws a sprite 8 times larger', () => {
-    const m = basicCart().memory; const image = PNG.sync.read(spritePng(m, 130));
+    const m = basicCart().memory; const image = PNG.sync.read(spritePng(m, 130, STANDARD_PALETTE));
     assert.deepEqual([image.width, image.height], [64, 64]);
     assert.deepEqual([spritePixel(m, 130, 0, 0), spritePixel(m, 130, 7, 7), spritePixel(m, 130, 3, 5)], [0, 6, 4]);
     for (const [x, y] of [[0, 0], [7, 7], [3, 5]]) {
@@ -25,6 +30,16 @@ describe('hover previews', () => {
         assert.deepEqual([...image.data.subarray(o, o + 4)], [c >> 16, (c >> 8) & 255, c & 255, 255]);
       }
     }
+  });
+  it('draws a sprite in the palette it is given', () => {
+    // Sprite 0, whose top row starts with pixels of 11, 3 and 0.
+    const m = memoryOf([['__gfx__', ['b30' + '0'.repeat(125)]]]);
+    const colours = (palette: readonly number[]) => {
+      const image = PNG.sync.read(spritePng(m, 0, palette));
+      return [0, 1, 2].map(x => '#' + [...image.data.subarray(x * 32, x * 32 + 3)].map(v => v.toString(16).padStart(2, '0')).join(''));
+    };
+    assert.deepEqual([colours(GARDEN), colours(STANDARD_PALETTE), colours(HIDDEN_COLOURS)[2]],
+      [['#00b543', '#125359', '#000000'], ['#00e436', '#008751', '#000000'], '#291814']);
   });
   it('draws the pitch and volume of each note in the colours of the sfx cards of the cart view', () => {
     const m = memoryOf([['__sfx__', sfxRows({ 5: sfxLine('00100000', ['3f070', '00000', '0a930', '20550']) })]]);
@@ -43,11 +58,11 @@ describe('hover previews', () => {
       return preview.kind === 'item' ? preview.facts : preview;
     };
     assert.deepEqual(previewOf(cart, 'spr', 1),
-      { kind: 'item', title: 'Sprite 1', png: spritePng(m, 1), facts: ['x 8, y 0', 'flags 0', '1 map cell'], target: { tab: 'sprites', sprite: 1 } });
-    assert.deepEqual(facts('spr', 2), ['x 16, y 0', 'flags 0, 2, 7', '2 map cells']);
-    assert.deepEqual(previewOf(cart, 'spr', 200, 'map'), { kind: 'spriteShared', sprite: 200 });
-    assert.deepEqual([127, 128].map(s => previewOf(cart, 'spr', s, 'map').kind), ['item', 'spriteShared']);
-    assert.equal(previewOf(cart, 'spr', 200, 'sprites').kind, 'item');
+      { kind: 'item', title: 'Sprite 1', png: spritePng(m, 1, STANDARD_PALETTE), facts: ['x 8, y 0', 'flags 0', 'on the map'], target: { tab: 'sprites', sprite: 1 } });
+    assert.deepEqual(facts('spr', 2), ['x 16, y 0', 'flags 0, 2, 7', 'on the map']);
+    assert.deepEqual(previewOf(cart, 'spr', 200, ALL_MAP), { kind: 'spriteShared', sprite: 200, use: 'map' });
+    assert.deepEqual([127, 128].map(s => previewOf(cart, 'spr', s, ALL_MAP).kind), ['item', 'spriteShared']);
+    assert.equal(previewOf(cart, 'spr', 200, ALL_SPRITES).kind, 'item');
     assert.deepEqual(previewOf(cart, 'sfx', 8), {
       kind: 'item',
       title: 'SFX 8',
@@ -76,6 +91,22 @@ describe('hover previews', () => {
       { kind: 'item', title: 'Pattern 3', png: undefined, facts: ['empty'], target: { tab: 'music', selection: { kind: 'pattern', pattern: 3 } } });
     const deaf = { ...cart, unreadable: [{ section: 'music' as const, line: 400, reason: 'length' as const }] };
     assert.deepEqual(previewOf(deaf, 'sfx', 8), { kind: 'unreadable', section: 'music', line: 400 });
+  });
+  // Under SPLIT sprite 130 lies in part 0, map, sprite 200 in part 4, sprites, and sprite 250 in part 7, other data.
+  it('gives the words of its use and no picture for a sprite of a part that is not sprites', () => {
+    const cart = basicCart();
+    assert.deepStrictEqual([130, 250].map(sprite => previewOf(cart, 'spr', sprite, SPLIT)),
+      [{ kind: 'spriteShared', sprite: 130, use: 'map' }, { kind: 'spriteShared', sprite: 250, use: 'other' }]);
+    const sprite200 = previewOf(cart, 'spr', 200, SPLIT);
+    assert.deepStrictEqual(sprite200.kind === 'item' ? [sprite200.title, sprite200.png] : sprite200, ['Sprite 200', spritePng(cart.memory, 200, STANDARD_PALETTE)]);
+  });
+  // The hover asks for no palette where the call gets a note, so the note is the one previewFor gives.
+  it('gives the note of a call that names no item, and none for one that does', () => {
+    const cart = basicCart(), deaf = { ...cart, unreadable: [{ section: 'gfx' as const, line: 20, reason: 'length' as const }] };
+    const note = (of: Cart, kind: CallKind, value: number) => previewNote(of, { kind, value, start: 0, end: 1 }, SPLIT);
+    assert.deepStrictEqual([note(cart, 'spr', 130), note(cart, 'spr', 250), note(deaf, 'spr', 200)],
+      [previewOf(cart, 'spr', 130, SPLIT), previewOf(cart, 'spr', 250, SPLIT), { kind: 'unreadable', section: 'gfx', line: 20 }]);
+    assert.deepStrictEqual([note(cart, 'spr', 200), note(cart, 'sfx', 8), note(deaf, 'music', 0)], [undefined, undefined, undefined]);
   });
   it('previews the song from every pattern that starts it, and a pattern inside a song that does not start it as the pattern', () => {
     // Pattern 20 has a loop start and pattern 24 a loop end; 21 and 22 keep the default 41 42 43 44, so that

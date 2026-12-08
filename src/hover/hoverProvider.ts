@@ -2,13 +2,17 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { readP8 } from '../cart/p8';
 import { callAt } from '../code/calls';
+import type { CallAt } from '../code/calls';
 import { chooseCart } from '../code/includes';
+import { currentPalette } from '../code/palette';
 import { includerName, includersOf, readText } from '../commands/openCartView';
 import { SHOW_IN_CART_VIEW } from '../commands/showInCartView';
+import type { CodePalettes } from '../view/codePalettes';
+import type { PaletteStore } from '../view/paletteStore';
+import type { PartUsesStore } from '../view/partUses';
 import { RecentCarts } from '../view/recent';
-import { SharedRegionStore } from '../view/sharedRegion';
 import { webviewStrings } from '../view/strings';
-import { HoverPreview, previewFor } from './preview';
+import { HoverPreview, previewFor, previewNote } from './preview';
 
 // The languages are those of PICO-8-LS; the file patterns give the hover without it. VS Code matches a pattern
 // against the path in its case, so each letter of an extension takes both cases.
@@ -32,7 +36,9 @@ function previewParagraphs(preview: HoverPreview, cartName: string): string[] {
     case 'item':
       return [bold(preview.title), ...(preview.png ? [image(preview.png)] : []), plain(preview.facts.join(FACT_SEPARATOR))];
     case 'spriteShared':
-      return [plain(vscode.l10n.t('Sprite {0} is in the shared memory, which is set to Map for this cart (map rows 32–63).', preview.sprite))];
+      return [plain(preview.use === 'map'
+        ? vscode.l10n.t('Sprite {0} is in the shared memory, which this cart uses as map.', preview.sprite)
+        : vscode.l10n.t('Sprite {0} is in the shared memory, which this cart uses for other data.', preview.sprite))];
     case 'unreadable':
       return [plain(vscode.l10n.t('The {0} section of {1} has a line that PICO-8 Toolbox cannot read (line {2}).',
         `__${preview.section}__`, cartName, preview.line))];
@@ -50,10 +56,8 @@ function hoverMarkdown(preview: HoverPreview, cart: HoverCart): vscode.MarkdownS
   const paragraphs = previewParagraphs(preview, cart.name);
   // The unreadable text names the cart already.
   if (cart.included && preview.kind !== 'unreadable') paragraphs.push(plain(vscode.l10n.t('Cart: {0}', cart.name)));
-  // The sprite tab does not let anyone select a sprite of the shared memory while it is set to Map, and for a section
-  // it cannot read the view keeps the tab but shows a notice in place of its content, so neither has an item to reveal.
-  // The hover follows the setting alone, so while the setting is Not set and the cart view takes the map from the code,
-  // the link on such a sprite opens the Sprites tab and selects nothing.
+  // The Sprites tab does not let anyone select a sprite of a part that is not sprites, and for a section it cannot read
+  // the view keeps the tab but shows a notice in place of its content, so neither has an item to reveal.
   if (preview.kind === 'item') {
     paragraphs.push(`[${plain(vscode.l10n.t('Show in Cart View'))}](command:${SHOW_IN_CART_VIEW}?${commandArgs([cart.uri.toString(), preview.target])})`);
   }
@@ -62,8 +66,15 @@ function hoverMarkdown(preview: HoverPreview, cart: HoverCart): vscode.MarkdownS
   return markdown;
 }
 
+// The uses of the parts and the palette tried are read from the stores at each hover, so that a hover follows the last
+// setting (m5 Call 9, m5 palette Call 1).
 export class CartHoverProvider implements vscode.HoverProvider {
-  constructor(private readonly shared: SharedRegionStore, private readonly recent: RecentCarts) {}
+  constructor(
+    private readonly shared: PartUsesStore,
+    private readonly palette: PaletteStore,
+    private readonly codePalettes: CodePalettes,
+    private readonly recent: RecentCarts,
+  ) {}
 
   async provideHover(document: vscode.TextDocument, position: vscode.Position): Promise<vscode.Hover | undefined> {
     const call = callAt(document.lineAt(position.line).text, position.character);
@@ -72,8 +83,19 @@ export class CartHoverProvider implements vscode.HoverProvider {
     if (!cart) return undefined;
     const read = readP8(cart.text);
     if (read.kind !== 'cart') return undefined;
-    const preview = previewFor(read.cart, call, this.shared.get(cart.uri), webviewStrings());
+    const uses = this.shared.get(cart.uri);
+    const preview = previewNote(read.cart, call, uses) ?? previewFor(read.cart, call, uses, webviewStrings(), await this.paletteOf(cart.uri, call));
     return new vscode.Hover(hoverMarkdown(preview, cart), new vscode.Range(position.line, call.start, position.line, call.end));
+  }
+
+  // The cart's current palette (m5 palette Call 1). The picture of a sprite is the one part of a hover that shows a
+  // palette (m5 palette Call 20), so only a hover that shows that picture, of a cart with nothing tried, asks
+  // PICO-8-LS, and waits 300 ms at most for the answer (m5 palette Call 6): a note asks for no palette, and the item of
+  // another call, which draws none, gets the reading that the host has, without a request.
+  private async paletteOf(cart: vscode.Uri, call: CallAt): Promise<readonly number[]> {
+    const tried = this.palette.get(cart);
+    const asks = tried === undefined && call.kind === 'spr';
+    return currentPalette(tried, asks ? await this.codePalettes.soon(cart) : this.codePalettes.last(cart));
   }
 
   // A .lua file has no data of its own: its previews come from a cart that includes it, which is named with its folder

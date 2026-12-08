@@ -2,24 +2,31 @@
 import './vscodeStub';
 import * as assert from 'assert';
 import * as fs from 'fs';
-import { Cart, SharedRegion } from '../src/cart/cart';
-import { FLAGS, MAP, MUSIC, SFX, SFX_SIZE } from '../src/cart/memory';
+import { Cart } from '../src/cart/cart';
+import { blankMemory, FLAGS, MAP, MUSIC, SFX, SFX_SIZE, spriteRowAddress } from '../src/cart/memory';
 import { PNG_HEIGHT, PNG_WIDTH } from '../src/cart/p8png';
+import { STANDARD_PALETTE } from '../src/cart/palette';
 import { analyzeCart, SfxState } from '../src/analysis/usage';
+import { ALL_MAP, ALL_SPRITES } from '../src/cart/parts';
+import type { PartUses } from '../src/cart/parts';
 import {
-  describeCells, DescribeInput, describeLabel, describeMusic, describeSfx, describeSfxSet, describeSprites, Info, InfoPart, InfoTarget, ListItem,
-  listItems, partText, ranges,
+  describeCells, describeColour, describeImage, DescribeInput, describeLabel, describeMusic, describeSfx, describeSfxSet, describeSprites, format, Info,
+  InfoPart, InfoTarget, ListItem, listItems, partText, ranges, spriteItems,
 } from '../src/view/describe';
-import type { WebviewStrings } from '../src/view/protocol';
+import type { Fitted } from '../src/art/fit';
+import type { ImageSelection } from '../src/view/imageSelect';
+import type { CodePaletteShown, PaletteData, WebviewStrings } from '../src/view/protocol';
 import { webviewStrings } from '../src/view/strings';
+import { SPLIT } from './artHelpers';
 import { designCart, memoryOf, musicRows, repoFile, sfxLine, sfxRows } from './helpers';
+import { GARDEN } from './paletteHelpers';
 
 const strings = webviewStrings();
 const bundleZh: Record<string, string> = JSON.parse(fs.readFileSync(repoFile('l10n', 'bundle.l10n.zh-cn.json'), 'utf8'));
 const zhStrings = Object.fromEntries(Object.entries(webviewStrings()).map(([k, v]) => [k, bundleZh[v] ?? v])) as WebviewStrings;
 
-function inputOf(cart: Cart, shared: SharedRegion = 'undecided'): DescribeInput {
-  return { memory: cart.memory, analysis: analyzeCart(cart, shared), shared, strings };
+function inputOf(cart: Cart, uses: PartUses = ALL_SPRITES): DescribeInput {
+  return { memory: cart.memory, analysis: analyzeCart(cart, uses), uses, strings };
 }
 
 const design = inputOf(designCart());
@@ -37,17 +44,46 @@ const pattern = (run: string): ListItem => ({ text: run, target: { tab: 'music',
 const item = (title: string, code: string, properties: InfoPart[], relations: InfoPart[]): Info => ({ kind: 'item', title, code, properties, relations });
 const highlight = (on: boolean): InfoPart => ({ kind: 'highlight', text: on ? 'Clear highlight' : 'Highlight them', on });
 
+// A memory where sprite 5 holds pixels of 11 and of 3 and sprite 130, which SPLIT uses as map, a pixel of 13, and the
+// palette data of a code that sets GARDEN by one table call on line 6 of garden.p8, with the current palette given, which
+// is GARDEN where nothing is tried (m5 palette Call 13).
+const colours = (() => {
+  const memory = blankMemory();
+  memory[spriteRowAddress(5, 0)] = 0x3b;
+  memory[spriteRowAddress(130, 0)] = 0x0d;
+  return memory;
+})();
+const coloursInput = (uses: PartUses = ALL_SPRITES, words: WebviewStrings = strings): DescribeInput => ({
+  memory: colours, analysis: analyzeCart({ format: 'p8', memory: colours, label: undefined, hasLabel: false, unreadable: [], layout: undefined }, uses), uses,
+  strings: words,
+});
+const sixth = { file: 'garden.p8', line: 6 };
+const gardenCode: CodePaletteShown = { kind: 'set', values: [...GARDEN], first: sixth, places: GARDEN.map(() => sixth) };
+const paletteOf = (code: CodePaletteShown, current: readonly number[] = GARDEN): PaletteData => ({ current: [...current], tried: false, canWrite: false, code });
+const tried = (entry: number, colour: number) => GARDEN.map((value, at) => (at === entry ? colour : value));
+// The three lines of an item as the info bar words them.
+const linesOf = (info: Info, words: WebviewStrings = strings) =>
+  (info.kind === 'item' ? [info.title, ...[info.properties, info.relations].map(parts => parts.map(part => partText(part, words)).join(' · '))] : info);
+// tiles-x4.png of the UI check, a file of 256 × 192 pixels at the scale 4, whose source picture is 64 × 48, and a
+// selection in it with a fit of so many colours, of which so many are replaced, and with transparent pixels or none (m5
+// image Call 11); describeImage reads only the counts of the fit.
+const TILES = { name: 'tiles-x4.png', file: { width: 256, height: 192 }, scale: 4, source: { width: 64, height: 48 } };
+const fitOf = (colours: number, replaced: number, transparent: boolean): Fitted =>
+  ({ width: 8, height: 8, values: new Uint8Array(64), colours, replaced, transparent, opaque: colours > 0 });
+const selected = (selection: ImageSelection, fitted: Fitted) => ({ ...TILES, selection, fitted });
+
 describe('the info bar', () => {
-  it('describes one sprite: its place and flags on line 2, its map cells on line 3', () => {
-    is(describeSprites(one(3, 0), design), item('Sprite 3', 'spr(3, x, y)', [text('x 24, y 0'), flags(2)], [link('2 map cells', { tab: 'map', highlight: one(3, 0) })]));
-    is(describeSprites(one(2, 1), design), item('Sprite 18', 'spr(18, x, y)', [text('x 16, y 8'), flags(0)], [link('1 map cell', { tab: 'map', highlight: one(2, 1) })]));
+  // Line 3 says on the map, whether one cell uses the sprite or many, and counts no cell.
+  it('describes one sprite: its place and flags on line 2, and on line 3 that the map uses it, a link that highlights its cells', () => {
+    is(describeSprites(one(3, 0), design), item('Sprite 3', 'spr(3, x, y)', [text('x 24, y 0'), flags(2)], [link('on the map', { tab: 'map', highlight: one(3, 0) })]));
+    is(describeSprites(one(2, 1), design), item('Sprite 18', 'spr(18, x, y)', [text('x 16, y 8'), flags(0)], [link('on the map', { tab: 'map', highlight: one(2, 1) })]));
   });
 
-  it('describes a block by its place, its size in pixels and its size in sprites, and on line 3 the map cells of its sprites, a link that highlights them all', () => {
+  it('describes a block by its place, its size in pixels and its size in sprites, and on line 3 whether the map uses any of its sprites, a link that highlights all their cells', () => {
     is(describeSprites({ x: 0, y: 2, w: 2, h: 2 }, design), item('Sprites 32 to 49', 'spr(32, x, y, 2, 2)', [text('x 0, y 16'), text('16 × 16 px'), text('2 × 2')], [text('not on the map')]));
     is(describeSprites({ x: 3, y: 1, w: 2, h: 3 }, design), item('Sprites 19 to 52', 'spr(19, x, y, 2, 3)', [text('x 24, y 8'), text('16 × 24 px'), text('2 × 3')], [text('not on the map')]));
     is(describeSprites({ x: 2, y: 0, w: 2, h: 2 }, design),
-      item('Sprites 2 to 19', 'spr(2, x, y, 2, 2)', [text('x 16, y 0'), text('16 × 16 px'), text('2 × 2')], [link('3 map cells', { tab: 'map', highlight: { x: 2, y: 0, w: 2, h: 2 } })]));
+      item('Sprites 2 to 19', 'spr(2, x, y, 2, 2)', [text('x 16, y 0'), text('16 × 16 px'), text('2 × 2')], [link('on the map', { tab: 'map', highlight: { x: 2, y: 0, w: 2, h: 2 } })]));
   });
 
   it('says on line 3 that map() leaves sprite 0 empty, and on line 2 that a sprite with no pixels and no flags is empty', () => {
@@ -60,33 +96,34 @@ describe('the info bar', () => {
     cart.memory[MAP + 5] = 5;
     const input = inputOf(cart);
     is(describeSprites(one(0, 0), input), item('Sprite 0', 'spr(0, x, y)', [text('x 0, y 0'), flags(0)], [text('map() leaves cells with sprite 0 empty')]));
-    is(describeSprites(one(5, 0), input), item('Sprite 5', 'spr(5, x, y)', [text('x 40, y 0'), text('empty')], [link('1 map cell', { tab: 'map', highlight: one(5, 0) })]));
+    is(describeSprites(one(5, 0), input), item('Sprite 5', 'spr(5, x, y)', [text('x 40, y 0'), text('empty')], [link('on the map', { tab: 'map', highlight: one(5, 0) })]));
   });
 
-  it('names the map rows that share memory with sprite 145 on line 3 while the shared region is not set', () => {
-    is(describeSprites(one(1, 9), design), item('Sprite 145', 'spr(145, x, y)', [text('x 8, y 72'), text('empty')], [text('same memory as map rows 36–39')]));
-    is(describeSprites(one(1, 9), inputOf(designCart(), 'sprites')), item('Sprite 145', 'spr(145, x, y)', [text('x 8, y 72'), text('empty')], []));
-  });
-
-  it('describes a cell: its sprite and flags on line 2, the cells of the sprite and the highlight toggle on line 3, on while the highlight is its sprite alone', () => {
+  it('describes a cell: its sprite and flags on line 2, and on line 3 whether other cells use the sprite, with the highlight toggle where they do, on while the highlight is its sprite alone', () => {
     const sprite3 = [link('sprite 3', { tab: 'sprites', sprite: 3 }), flags(2)];
-    is(describeCells(one(10, 8), null, design), item('Cell 10, 8', 'mget(10, 8)', sprite3, [text('2 cells use it'), highlight(false)]));
-    is(describeCells(one(10, 8), one(3, 0), design), item('Cell 10, 8', 'mget(10, 8)', sprite3, [text('2 cells use it'), highlight(true)]));
-    is(describeCells(one(10, 8), { x: 2, y: 0, w: 2, h: 2 }, design), item('Cell 10, 8', 'mget(10, 8)', sprite3, [text('2 cells use it'), highlight(false)]));
-    is(describeCells(one(0, 20), null, design), item('Cell 0, 20', 'mget(0, 20)', [link('sprite 18', { tab: 'sprites', sprite: 18 }), flags(0)], [text('1 cell uses it')]));
+    is(describeCells(one(10, 8), null, design), item('Cell 10, 8', 'mget(10, 8)', sprite3, [text('other cells use it as well'), highlight(false)]));
+    is(describeCells(one(10, 8), one(3, 0), design), item('Cell 10, 8', 'mget(10, 8)', sprite3, [text('other cells use it as well'), highlight(true)]));
+    is(describeCells(one(10, 8), { x: 2, y: 0, w: 2, h: 2 }, design), item('Cell 10, 8', 'mget(10, 8)', sprite3, [text('other cells use it as well'), highlight(false)]));
+    is(describeCells(one(0, 20), null, design), item('Cell 0, 20', 'mget(0, 20)', [link('sprite 18', { tab: 'sprites', sprite: 18 }), flags(0)], [text('only this cell uses it')]));
   });
 
-  it('names the sprite of a cell without a link when it is 128 or more and the shared region is the map, and links it otherwise', () => {
+  it('words line 3 of a sprite, a block and a cell in Chinese', () => {
+    const zh: DescribeInput = { ...design, strings: zhStrings };
+    const line3 = (info: Info) => (info.kind === 'item' ? info.relations.map(part => partText(part, zhStrings)).join(' · ') : info.kind);
+    assert.deepStrictEqual([
+      line3(describeSprites(one(3, 0), zh)), line3(describeSprites({ x: 2, y: 0, w: 2, h: 2 }, zh)), line3(describeSprites({ x: 0, y: 2, w: 2, h: 2 }, zh)),
+      line3(describeCells(one(10, 8), null, zh)), line3(describeCells(one(0, 20), null, zh)),
+    ], ['用于地图', '用于地图', '未用于地图', '其他单元格也使用此精灵 · 突出显示', '仅此单元格使用此精灵']);
+  });
+
+  it('names the sprite of a cell without a link or a highlight toggle when it is 128 or more and every part is map, and links it otherwise', () => {
     const cart = designCart();
     cart.memory[FLAGS + 128] = 2;
     cart.memory.set([128, 128, 127], MAP + 2 * 128 + 3);
-    const cells = [text('2 cells use it'), highlight(false)];
-    is(describeCells(one(3, 2), null, inputOf(cart, 'map')), item('Cell 3, 2', 'mget(3, 2)', [text('sprite 128'), flags(1)], cells));
-    for (const shared of ['undecided', 'sprites'] as const) {
-      is(describeCells(one(3, 2), null, inputOf(cart, shared)),
-        item('Cell 3, 2', 'mget(3, 2)', [link('sprite 128', { tab: 'sprites', sprite: 128 }), flags(1)], cells));
-    }
-    is(describeCells(one(5, 2), null, inputOf(cart, 'map')), item('Cell 5, 2', 'mget(5, 2)', [link('sprite 127', { tab: 'sprites', sprite: 127 }), text('no flags')], [text('1 cell uses it')]));
+    is(describeCells(one(3, 2), null, inputOf(cart, ALL_MAP)), item('Cell 3, 2', 'mget(3, 2)', [text('sprite 128'), flags(1)], [text('other cells use it as well')]));
+    is(describeCells(one(3, 2), null, inputOf(cart, ALL_SPRITES)),
+      item('Cell 3, 2', 'mget(3, 2)', [link('sprite 128', { tab: 'sprites', sprite: 128 }), flags(1)], [text('other cells use it as well'), highlight(false)]));
+    is(describeCells(one(5, 2), null, inputOf(cart, ALL_MAP)), item('Cell 5, 2', 'mget(5, 2)', [link('sprite 127', { tab: 'sprites', sprite: 127 }), text('no flags')], [text('only this cell uses it')]));
   });
 
   it('describes an area by its size in cells, and the sprites its cells use on line 3, each run within a row of the sheet a link that selects it', () => {
@@ -100,15 +137,37 @@ describe('the info bar', () => {
       item('Cells 40, 2 to 44, 2', 'map(40, 2, x, y, 5, 1)', [text('5 × 1 cells')], [list('uses 5 sprites: {0}', run(14, 15), run(16, 18))]));
   });
 
-  it('writes the sprites 128 and above that an area uses as plain text while the shared region is the map, and links them otherwise', () => {
+  it('writes the sprites 128 and above that an area uses as plain text where every part is map, and links them otherwise', () => {
     const cart = designCart();
     cart.memory.set([126, 127, 128, 129], MAP + 2 * 128 + 40);
     const run = (first: number, last: number): ListItem => ({ text: `${first}–${last}`, target: { tab: 'sprites', sprite: first, w: last - first + 1, h: 1 } });
-    const area = (shared: SharedRegion) => describeCells({ x: 40, y: 2, w: 4, h: 1 }, null, inputOf(cart, shared));
-    is(area('map'), item('Cells 40, 2 to 43, 2', 'map(40, 2, x, y, 4, 1)', [text('4 × 1 cells')], [list('uses 4 sprites: {0}', run(126, 127), { text: '128–129' })]));
-    for (const shared of ['undecided', 'sprites'] as const) {
-      is(area(shared), item('Cells 40, 2 to 43, 2', 'map(40, 2, x, y, 4, 1)', [text('4 × 1 cells')], [list('uses 4 sprites: {0}', run(126, 127), run(128, 129))]));
-    }
+    const area = (uses: PartUses) => describeCells({ x: 40, y: 2, w: 4, h: 1 }, null, inputOf(cart, uses));
+    is(area(ALL_MAP), item('Cells 40, 2 to 43, 2', 'map(40, 2, x, y, 4, 1)', [text('4 × 1 cells')], [list('uses 4 sprites: {0}', run(126, 127), { text: '128–129' })]));
+    is(area(ALL_SPRITES), item('Cells 40, 2 to 43, 2', 'map(40, 2, x, y, 4, 1)', [text('4 × 1 cells')], [list('uses 4 sprites: {0}', run(126, 127), run(128, 129))]));
+  });
+
+  // Sprites 128–143 are part 0, which SPLIT uses as map, and sprites 192–207 part 4, which it uses as sprites.
+  it('names a sprite of a part that is not sprites as plain text', () => {
+    assert.deepStrictEqual(spriteItems([126, 127, 128, 129], SPLIT),
+      [{ text: '126–127', target: { tab: 'sprites', sprite: 126, w: 2, h: 1 } }, { text: '128–129' }]);
+    const cart = designCart();
+    cart.memory.set([130, 200], MAP + 2 * 128 + 3);
+    const named = (x: number) => {
+      const info = describeCells(one(x, 2), null, inputOf(cart, SPLIT));
+      return info.kind === 'item' ? info.properties[0] : info;
+    };
+    assert.deepStrictEqual([named(3), named(4)], [text('sprite 130'), link('sprite 200', { tab: 'sprites', sprite: 200 })]);
+  });
+
+  // Each of sprites 130 and 200 fills two cells of row 2, which is map under every setting.
+  it('offers the highlight toggle on a cell only where its sprite lies in a place for sprites', () => {
+    const cart = designCart();
+    cart.memory.set([130, 130, 200, 200], MAP + 2 * 128 + 3);
+    const relations = (x: number) => {
+      const info = describeCells(one(x, 2), null, inputOf(cart, SPLIT));
+      return info.kind === 'item' ? info.relations : info;
+    };
+    assert.deepStrictEqual([relations(3), relations(5)], [[text('other cells use it as well')], [text('other cells use it as well'), highlight(false)]]);
   });
 
   it('describes an sfx: its state and settings on line 2, its instruments, then the patterns that play it, on line 3', () => {
@@ -269,6 +328,54 @@ describe('the info bar', () => {
       [none, none, none, none]);
   });
 
+  it('describes a cell of the current palette', () => {
+    const garden = paletteOf(gardenCode), place = (words: string, colour: number): InfoPart => ({ kind: 'place', text: words, colour });
+    is(describeColour(11, garden, coloursInput()),
+      { kind: 'item', title: 'Colour 11 shown as colour 139 (#00b543)', properties: [text('used on the sprite sheet')], relations: [place('set in garden.p8, line 6', 11)] });
+    assert.deepStrictEqual(linesOf(describeColour(4, garden, coloursInput())), ['Colour 4 (#ab5236)', 'not used on the sprite sheet', 'set in garden.p8, line 6']);
+    assert.deepStrictEqual([ALL_SPRITES, SPLIT].map(uses => linesOf(describeColour(13, garden, coloursInput(uses)))),
+      [['Colour 13 (#83769c)', 'used on the sprite sheet', 'set in garden.p8, line 6'], ['Colour 13 (#83769c)', 'not used on the sprite sheet', 'set in garden.p8, line 6']]);
+    is(describeColour(0, garden, coloursInput()), { kind: 'item', title: 'Colour 0 (#000000)', properties: [], relations: [place('set in garden.p8, line 6', 0)] });
+    // Entry 11 tried at 11, where the code sets 139; entry 4, which the try leaves as the code sets it, has the line of an
+    // entry that shows what the code sets.
+    const elevenTried = { ...paletteOf(gardenCode, tried(11, 11)), tried: true };
+    is(describeColour(11, elevenTried, coloursInput()),
+      { kind: 'item', title: 'Colour 11 (#00e436)', properties: [text('used on the sprite sheet')], relations: [place('the code sets colour 139 in garden.p8, line 6', 11)] });
+    assert.deepStrictEqual(linesOf(describeColour(4, elevenTried, coloursInput())), ['Colour 4 (#ab5236)', 'not used on the sprite sheet', 'set in garden.p8, line 6']);
+
+    // The code sets colours 1 and 11 by a call each, on lines 4 and 7.
+    const fourth = { file: 'garden.p8', line: 4 }, seventh = { file: 'garden.p8', line: 7 };
+    const values = STANDARD_PALETTE.map(value => (value === 1 ? 129 : value === 11 ? 139 : value));
+    const entries: CodePaletteShown = { kind: 'set', values, first: fourth, places: values.map((_, at) => (at === 1 ? fourth : at === 11 ? seventh : null)) };
+    const relations = (entry: number, palette: PaletteData) => {
+      const info = describeColour(entry, palette, coloursInput());
+      return info.kind === 'item' ? info.relations : info;
+    };
+    assert.deepStrictEqual([1, 5, 11].map(entry => relations(entry, paletteOf(entries, values))),
+      [[place('set in garden.p8, line 4', 1)], [text('no pal call sets this colour')], [place('set in garden.p8, line 7', 11)]]);
+    for (let entry = 0; entry < 16; entry++) {
+      assert.deepStrictEqual(relations(entry, paletteOf({ kind: 'none' }, STANDARD_PALETTE)), [text('no pal call sets this colour')], `entry ${entry} under none`);
+      for (const kind of ['unreadable', 'needsLs', 'notRead'] as const) assert.deepStrictEqual(relations(entry, paletteOf({ kind }, STANDARD_PALETTE)), [], `entry ${entry} under ${kind}`);
+    }
+    assert.equal(partText(place('set in garden.p8, line 6', 11), strings), 'set in garden.p8, line 6');
+  });
+
+  it('describes the image and its selection', () => {
+    is(describeImage(TILES, strings), { kind: 'item', title: 'tiles-x4.png: 256 × 192 pixels', properties: [text('resampled 1/4: 64 × 48 pixels')], relations: [] });
+    assert.deepStrictEqual(linesOf(describeImage({ ...TILES, scale: 1, source: { width: 256, height: 192 } }, strings)), ['tiles-x4.png: 256 × 192 pixels', '', '']);
+    assert.deepStrictEqual(linesOf(describeImage(selected({ x: 16, y: 0, w: 2, h: 2 }, fitOf(5, 3, false)), strings)),
+      ['tiles-x4.png: 2 × 2 sprites from pixel 16, 0', '3 of 5 colours replaced by the nearest in the palette', '']);
+    assert.deepStrictEqual(linesOf(describeImage(selected({ x: 19, y: 34, w: 1, h: 1 }, fitOf(3, 1, true)), strings)),
+      ['tiles-x4.png: 1 sprite from pixel 19, 34', '1 of 3 colours replaced by the nearest in the palette', 'transparent pixels become colour 0']);
+    const lines = (fitted: Fitted) => linesOf(describeImage(selected({ x: 0, y: 0, w: 1, h: 1 }, fitted), strings));
+    assert.deepStrictEqual([lines(fitOf(2, 0, false)), lines(fitOf(1, 0, true)), lines(fitOf(1, 1, false)), lines(fitOf(0, 0, true))], [
+      ['tiles-x4.png: 1 sprite from pixel 0, 0', 'all colours are in the current palette', ''],
+      ['tiles-x4.png: 1 sprite from pixel 0, 0', 'all colours are in the current palette', 'transparent pixels become colour 0'],
+      ['tiles-x4.png: 1 sprite from pixel 0, 0', 'its only colour is replaced by the nearest in the palette', ''],
+      ['tiles-x4.png: 1 sprite from pixel 0, 0', 'all pixels are transparent', ''],
+    ]);
+  });
+
   it('gives the Label tab its size, the size of the cart image for a .p8.png, and No label without one', () => {
     is(describeLabel('indexes', strings), { kind: 'item', title: 'Label 128 × 128', properties: [], relations: [] });
     is(describeLabel('image', strings), { kind: 'item', title: `Cart image ${PNG_WIDTH} × ${PNG_HEIGHT}`, properties: [], relations: [] });
@@ -298,7 +405,7 @@ describe('the Chinese of the info bar', () => {
     ['__music__', musicRows({ 0: '00 08090a0b', 1: '00 08090a0b', 2: '00 08090a0b', 3: '02 08090a0b' })],
   ]);
   const testCart: Cart = { format: 'p8', memory, label: undefined, hasLabel: false, unreadable: [], layout: undefined };
-  const enInput: DescribeInput = { memory, analysis: analyzeCart(testCart, 'undecided'), shared: 'undecided', strings };
+  const enInput: DescribeInput = { memory, analysis: analyzeCart(testCart, ALL_SPRITES), uses: ALL_SPRITES, strings };
   const zhInput: DescribeInput = { ...enInput, strings: zhStrings };
   const parts = (info: Info, s: WebviewStrings) => info.kind === 'item' ? info.relations.map(p => partText(p, s)).join(' · ') : '';
 
@@ -310,5 +417,25 @@ describe('the Chinese of the info bar', () => {
   it('gives the same English as on main with the new templates', () => {
     assert.equal(parts(describeSfx(9, enInput), strings), 'instruments SFX 6 · patterns 0–3, channel 1');
     assert.equal(parts(describeMusic({ kind: 'song', song: 0 }, enInput), strings), 'instruments SFX 6 · SFX 8–11');
+  });
+
+  // Each line built from its row of the String table, with the values of the English line in its places.
+  it('describes a cell of the current palette', () => {
+    const input = coloursInput(ALL_SPRITES, zhStrings), garden = paletteOf(gardenCode), zh = (info: Info) => linesOf(info, zhStrings);
+    assert.deepStrictEqual(zh(describeColour(11, garden, input)),
+      [format('颜色 {0} 显示为颜色 {1}（{2}）', 11, 139, '#00b543'), '精灵表中使用了此颜色', format('在 {0} 第 {1} 行设置', 'garden.p8', 6)]);
+    assert.deepStrictEqual(zh(describeColour(0, garden, input)), [format('颜色 {0}（{1}）', 0, '#000000'), '', format('在 {0} 第 {1} 行设置', 'garden.p8', 6)]);
+    assert.deepStrictEqual(zh(describeColour(11, { ...paletteOf(gardenCode, tried(11, 11)), tried: true }, input)),
+      [format('颜色 {0}（{1}）', 11, '#00e436'), '精灵表中使用了此颜色', format('代码在 {1} 第 {2} 行将其设为颜色 {0}', 139, 'garden.p8', 6)]);
+  });
+
+  it('describes the image and its selection', () => {
+    const zh = (info: Info) => linesOf(info, zhStrings);
+    assert.deepStrictEqual(zh(describeImage(TILES, zhStrings)),
+      [format('{0}：{1} × {2} 像素', 'tiles-x4.png', 256, 192), format('按 1/{0} 重新采样后为 {1} × {2} 像素', 4, 64, 48), '']);
+    assert.deepStrictEqual(zh(describeImage(selected({ x: 16, y: 0, w: 2, h: 2 }, fitOf(5, 3, false)), zhStrings)),
+      [format('{0}：自像素 {3}，{4} 起的 {1} × {2} 个精灵', 'tiles-x4.png', 2, 2, 16, 0), format('{1} 种颜色中有 {0} 种以最接近的颜色代替', 3, 5), '']);
+    assert.deepStrictEqual(zh(describeImage(selected({ x: 19, y: 34, w: 1, h: 1 }, fitOf(3, 1, true)), zhStrings)),
+      [format('{0}：自像素 {1}，{2} 起的 1 个精灵', 'tiles-x4.png', 19, 34), format('{1} 种颜色中有 {0} 种以最接近的颜色代替', 1, 3), '透明像素记为颜色 0']);
   });
 });

@@ -32,8 +32,18 @@ const ICONS = {
   copy: { size: 13, box: 16, stroke: 1.4, shapes: [rect(5.5, 5.5, 8, 8, 1.2), path('M10.5 3.5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v6.5a1 1 0 0 0 1 1h.5')] },
   check: { size: 13, box: 16, stroke: 1.6, shapes: [path('M3 8.5l3 3 7-7')] },
   chevronUp: { size: 12, box: 12, stroke: 1.3, shapes: [path('M3 7.5l3-3 3 3')] },
+  chevronRight: { size: 16, box: 16, stroke: 1.3, shapes: [path('M6 4l4 4-4 4')] },
+  chevronDown: { size: 16, box: 16, stroke: 1.3, shapes: [path('M4 6l4 4 4-4')] },
   code: { size: 13, box: 16, stroke: 1.4, shapes: [path('M5 4.5L1.5 8 5 11.5M11 4.5l3.5 3.5-3.5 3.5M9.5 3l-3 10')] },
   grid: { size: 14, box: 14, stroke: 1.2, shapes: [rect(1.5, 1.5, 11, 11), path('M1.5 5.2h11M1.5 8.8h11M5.2 1.5v11M8.8 1.5v11')] },
+  // The switches of the image's tools: Snap to the 8-Pixel Grid, a grid with its first square filled, and Show in the
+  // Cart's Palette, a painter's palette (m5 image Call 7).
+  snap: { size: 14, box: 14, stroke: 1.2, shapes: [path('M1.5 7.5h11M7.5 1.5v11M1.5 1.5h11v11h-11z'), solid(rect(2.5, 2.5, 4, 4))] },
+  swatch: {
+    size: 14, box: 14, stroke: 1.2,
+    shapes: [path('M7 1.5a5.5 5.5 0 1 0 0 11c1 0 1.3-.8.9-1.5-.4-.8.1-1.5 1-1.5h1.6a2 2 0 0 0 2-2A5.5 5.5 0 0 0 7 1.5z'),
+      solid(circle(4.2, 6.2, 1)), solid(circle(6.4, 3.9, 1)), solid(circle(9.4, 4.7, 1))],
+  },
   zoomOut: { size: 14, box: 14, stroke: 1.4, shapes: [path('M3 7h8')] },
   zoomIn: { size: 14, box: 14, stroke: 1.4, shapes: [path('M3 7h8M7 3v8')] },
   fit: { size: 14, box: 14, stroke: 1.3, shapes: [path('M1.5 4.5v-3h3M9.5 1.5h3v3M12.5 9.5v3h-3M4.5 12.5h-3v-3'), rect(4.5, 4.5, 5, 5)] },

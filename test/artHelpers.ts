@@ -2,14 +2,20 @@ import * as assert from 'assert';
 import { movedPieces } from '../src/art/moves';
 import type { MovedPiece } from '../src/art/moves';
 import { setCell, worldOf } from '../src/art/sheet';
-import type { Use, World } from '../src/art/sheet';
+import type { World } from '../src/art/sheet';
 import type { ArtDone, ArtStop, Step } from '../src/art/stops';
 import type { Rect } from '../src/art/target';
 import { blankMemory, FLAGS, spriteRowAddress } from '../src/cart/memory';
+import { ALL_SPRITES } from '../src/cart/parts';
+import type { PartUses } from '../src/cart/parts';
 import type { Call, CallName } from '../src/code/ls';
 
 // Every sprite number.
 export const SPRITES = Array.from({ length: 256 }, (_, sprite) => sprite);
+
+// Uses that split the shared memory: parts 0–3, sprites 128–191 and map rows 32–47, as map; parts 4–6, sprites 192–239
+// and rows 48–59, as sprites; part 7, sprites 240–255 and rows 60–63, as other data.
+export const SPLIT: PartUses = ['map', 'map', 'map', 'map', 'sprites', 'sprites', 'sprites', 'other'];
 
 // Pixel (x, y) of the sprite becomes 1 + (seed + x + 3 * y) % 15 and its flag byte flags: no painted sprite is empty, and
 // equal seeds and flags give equal sprites. Of the two pixels in a byte, the left one is in the low four bits.
@@ -50,9 +56,9 @@ export function withCells(memory: Uint8Array, at: { x: number; y: number }, rows
   return memory;
 }
 
-// The world of a memory under a use, the sprites use unless given, where calls in code use the sprites of code, none
-// unless given.
-export const W = (memory: Uint8Array, use: Use = 'sprites', code: number[] = []) => worldOf(memory, use, new Set(code));
+// The world of a memory under the uses of the parts, all sprites unless given, where calls in code use the sprites of
+// code, none unless given.
+export const W = (memory: Uint8Array, uses: PartUses = ALL_SPRITES, code: number[] = []) => worldOf(memory, uses, new Set(code));
 
 // Runs an operation and checks that it left the memory of its world as it was.
 export function keeping<T>(world: World, run: (world: World) => T): T {

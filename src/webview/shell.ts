@@ -1,4 +1,4 @@
-import type { CodeRegion, SharedRegion } from '../cart/cart';
+import type { PartUse } from '../cart/parts';
 import type { SharedSettingShown, TabId, WebviewStrings } from '../view/protocol';
 import type { Info, InfoPart, InfoTarget } from '../view/describe';
 import type { TabCounts } from '../view/viewState';
@@ -6,26 +6,29 @@ import { format, partText } from '../view/describe';
 import { element, icon, overflows, px } from './dom';
 import { PopupMenu } from './menu';
 
-// play is a press of the Play button of the sound tabs, which plays or stops; a press of a grey Play is not passed on.
-// more opens the menu of the tab from its button, with back, which takes the focus when the menu closes: the content
-// after a click with the mouse, and the button after a press from the keyboard (Call 12).
+// shared is a pick of a use in the options of the shared memory. play is a press of the Play button of the sound tabs,
+// which plays or stops; a press of a grey Play is not passed on. more opens the menu of the tab from its button, with
+// back, which takes the focus when the menu closes: the content after a click with the mouse, and the button after a
+// press from the keyboard (Call 12).
 export interface ShellEvents {
   tab(tab: TabId): void;
-  shared(shared: SharedRegion): void;
+  shared(use: PartUse): void;
   play(): void;
   more(button: HTMLButtonElement, back: HTMLElement): void;
 }
 
 // places lists the places in code of a result's code part, undo undoes the operation of a result, fix answers the
-// refusal of a result with the button named by option and does the operation it refused, and install installs PICO-8-LS.
+// refusal of a result with its button and does the operation it refused, install installs PICO-8-LS, and place opens
+// the code where it sets a colour of the palette (m5 palette Call 13).
 export interface InfoEvents {
   link(target: InfoTarget): void;
   highlight(): void;
   copy(text: string): void;
   places(id: number): void;
   undo(id: number): void;
-  fix(id: number, option?: number): void;
+  fix(id: number): void;
   install(): void;
+  place(colour: number): void;
 }
 
 // The buttons at the right of line 1: Play on the SFX and Music tabs, and More, and Undo left of them while a result
@@ -90,38 +93,32 @@ export function noticePanel(notice: NoticeView): HTMLElement {
 }
 
 // The options of the shared memory, which the item below the separator of the menu of Sprites and Map opens above More;
-// the button of the menu stays hidden (m4 design 7.1). The description of Not set gives the region taken from the code,
-// if any, whatever the setting.
-function sharedOptions(strings: WebviewStrings, content: HTMLElement, pick: (shared: SharedRegion) => void) {
-  const regionText: Record<SharedRegion, string> = { undecided: strings.sharedUndecided, sprites: strings.sharedSprites, map: strings.sharedMap };
-  const choices: [SharedRegion, string, string][] = [
-    ['undecided', strings.sharedUndecidedItem, strings.sharedUndecidedDesc],
-    ['sprites', strings.sharedSpritesItem, strings.sharedSpritesDesc],
-    ['map', strings.sharedMapItem, strings.sharedMapDesc],
-  ];
+// the button of the menu stays hidden (m4 design 7.1). Each option is the name of a use, with no description under it,
+// below the title that names the parts that they act on (m5 design 3.3).
+function sharedOptions(strings: WebviewStrings, content: HTMLElement, pick: (use: PartUse) => void) {
+  const choices: [PartUse, string][] = [['sprites', strings.sharedSpritesItem], ['map', strings.sharedMapItem], ['other', strings.sharedOtherItem]];
   const button = element('button');
   button.hidden = true;
-  const title = element('div', 'mtitle', strings.sharedMenuTitle);
+  const title = element('div', 'mtitle');
   title.id = 'shared-menu-title';
-  const descriptions = choices.map(([, , description]) => element('span', 'd', description));
-  const [undecidedDescription] = descriptions;
-  const items = choices.map(([, name], index) => {
-    const item = element('button', 'mitem', element('span', 'ck', icon('check', 14)), element('span', '', name), descriptions[index]);
+  const items = choices.map(([, name]) => {
+    const item = element('button', 'mitem', element('span', 'ck', icon('check', 14)), element('span', '', name));
     item.setAttribute('role', 'menuitemradio');
     return item;
   });
 
-  // A pick shows the new setting with the region from the code that the view last gave.
-  let fromCode: CodeRegion | undefined;
-  const show = (value: SharedSettingShown) => {
-    fromCode = value.fromCode;
-    undecidedDescription.textContent = fromCode === undefined ? strings.sharedUndecidedDesc : format(strings.sharedUndecidedFromCode, regionText[fromCode]);
-    choices.forEach(([region], index) => items[index].setAttribute('aria-checked', String(region === value.setting)));
+  const check = (use: PartUse | undefined) => {
+    choices.forEach(([each], index) => items[index].setAttribute('aria-checked', String(each === use)));
   };
+  const show = (value: SharedSettingShown) => {
+    title.textContent = value.title;
+    check(value.use);
+  };
+  // A pick checks the use at once, before the host shows the cart under it (m5 Call 10).
   const options = new PopupMenu('status', button, content, index => {
-    const [region] = choices[index];
-    show({ setting: region, fromCode });
-    pick(region);
+    const [use] = choices[index];
+    check(use);
+    pick(use);
   });
   options.menu.setAttribute('aria-labelledby', title.id);
   options.setItems(items, title);
@@ -217,10 +214,10 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
   let shownNotice = '';
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 
-  // A click with the mouse on a call's copy button, or on a link that lists places in code or opens the page of
-  // PICO-8-LS, leaves the keys with the content, as a click on Play does (Call 12). A click copies the whole call, however
-  // much of it the button shows; while line 1 is cut, the button's tooltip is the whole line, which fitInfo keeps in
-  // data-title.
+  // A click with the mouse on a call's copy button, or on a link that lists places in code, that opens the code where it
+  // sets a colour or that opens the page of PICO-8-LS, leaves the keys with the content, as a click on Play does (Call
+  // 12). A click copies the whole call, however much of it the button shows; while line 1 is cut, the button's tooltip
+  // is the whole line, which fitInfo keeps in data-title.
   const codeButton = (code: string) => {
     const mark = element('span', 'cp', icon('copy'));
     const button = element('button', 'codebtn', element('span', 'ctext', code), mark);
@@ -259,10 +256,10 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
   };
 
   // The fix runs an operation, whose result builds the bar again, so the keys go back to the content.
-  const fixButton = (text: string, id: number, option?: number) => {
+  const fixButton = (text: string, id: number) => {
     const button = element('button', 'lbtn fixbtn', text);
     button.addEventListener('click', () => {
-      infoEvents?.fix(id, option);
+      infoEvents?.fix(id);
       content.focus({ preventScroll: true });
     });
     return button;
@@ -292,12 +289,15 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
         });
         return element('span', 'part', toggle);
       }
+      // The link alone is a button, with its template's words around it (m5 Call 17).
       case 'code':
-        return element('span', 'part', actionLink(part.text, () => infoEvents?.places(part.id)));
+        return element('span', 'part', ...around(part.template ?? '{0}', actionLink(part.text, () => infoEvents?.places(part.id))));
       case 'fix':
-        return element('span', 'part', fixButton(part.text, part.id, part.option));
+        return element('span', 'part', fixButton(part.text, part.id));
       case 'install':
         return element('span', 'part', actionLink(part.text, () => infoEvents?.install()));
+      case 'place':
+        return element('span', 'part', actionLink(part.text, () => infoEvents?.place(part.colour)));
     }
   };
 

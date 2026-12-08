@@ -30,10 +30,10 @@ export interface SlotEvents {
 // data-body names the body that slotBody gives its tiles, which the stylesheet shows. The content takes the keys, so the
 // tiles stay out of the Tab order, and a click on one, or the release of a press on one, gives the focus back to the
 // content, which the press gave to the tile.
-// While tiles are dragged they fade, the tiles they would land on show a frame, of the accent colour where they can land
-// and of the error colour where they cannot, and the pointer shows which. Escape cancels the drag, and so do a lost
-// pointer, a window that loses the focus and a show of another version of the cart (cancel). The marks are data
-// attributes, which the tabs leave alone when they fill a tile anew.
+// While tiles are dragged they fade, the tiles they would land on show a frame, the ring of a selection with its middle
+// band in the accent colour where they can land and in the error colour where they cannot, and the pointer shows which.
+// Escape cancels the drag, and so do a lost pointer, a window that loses the focus and a show of another version of the
+// cart (cancel). The marks are data attributes, which the tabs leave alone when they fill a tile anew.
 export class SlotGrid {
   readonly element = element('div', 'sgrid');
   readonly tiles: HTMLButtonElement[] = [];

@@ -185,6 +185,11 @@ export function installLs(exports: unknown, options: { active?: boolean; failAct
   return installed;
 }
 
+// PICO-8-LS uninstalled or disabled, which extensions.getExtension no longer gives.
+export function uninstallLs(): void {
+  pico8Ls = undefined;
+}
+
 // What the editor holds and answers, which a test sets, and what the glue asked of it, which a test reads.
 // messages holds the text of the information messages, and notifications every message with its buttons.
 export const host = {
@@ -228,13 +233,16 @@ export const host = {
   clipboardText: '',
   // The files that workspace.findFiles gives.
   files: [] as StubUri[],
+  // The uris that workspace.fs.readFile was asked for, and what happens while it reads one, before it gives the bytes.
+  fileReads: [] as StubUri[],
+  reading: (uri: StubUri): void => undefined,
   // What workspace.applyEdit answers, and every edit it was given.
   applyResult: true,
   workspaceEdits: [] as WorkspaceEdit[],
-  // workspace.onDidSaveTextDocument, which a test fires for a document that it saves.
-  saved: new EventEmitter<StubDocument>(),
   // workspace.onDidChangeTextDocument, which workspace.applyEdit fires.
   changed: new EventEmitter<{ document: StubDocument; contentChanges: unknown[] }>(),
+  // extensions.onDidChange, which a test fires where VS Code's set of extensions would change.
+  extensionsChanged: new EventEmitter<void>(),
 };
 
 export function resetHost(): void {
@@ -271,10 +279,12 @@ export function resetHost(): void {
   host.clipboard = [];
   host.clipboardText = '';
   host.files = [];
+  host.fileReads = [];
+  host.reading = () => undefined;
   host.applyResult = true;
   host.workspaceEdits = [];
-  host.saved.dispose();
   host.changed.dispose();
+  host.extensionsChanged.dispose();
 }
 
 // The bundle that vscode.l10n.t looks its messages up in while translated runs, as VS Code does in another language.
@@ -404,10 +414,10 @@ const vscode = {
   extensions: {
     // VS Code matches an extension id in any case.
     getExtension: (id: string) => (id.toLowerCase() === 'bryant4n.pico-8-ls' ? pico8Ls : undefined),
+    onDidChange: host.extensionsChanged.event,
   },
   workspace: {
     get textDocuments() { return host.documents; },
-    onDidSaveTextDocument: host.saved.event,
     onDidChangeTextDocument: host.changed.event,
     applyEdit,
     findFiles: async () => [...host.files],
@@ -440,6 +450,8 @@ const vscode = {
     }),
     fs: {
       readFile: async (uri: StubUri) => {
+        host.fileReads.push(uri);
+        await host.reading(uri);
         const bytes = disk.get(uri.toString());
         if (!bytes) throw new Error('no file ' + uri.toString());
         return bytes;
@@ -449,6 +461,12 @@ const vscode = {
         return [...disk.keys()]
           .filter(key => key.startsWith(prefix) && !key.slice(prefix.length).includes('/'))
           .map(key => [key.slice(prefix.length), FILE]);
+      },
+      // The size of the bytes that the disk holds for the uri; a uri it holds none for cannot be read, as by readFile.
+      stat: async (uri: StubUri) => {
+        const bytes = disk.get(uri.toString());
+        if (!bytes) throw new Error('no file ' + uri.toString());
+        return { type: FILE, ctime: 0, mtime: 0, size: bytes.length };
       },
     },
   },

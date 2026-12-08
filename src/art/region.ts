@@ -1,8 +1,9 @@
 import { mapTile } from '../cart/memory';
+import { isSpritePlace, MAP_ROWS, partsOfMapRows } from '../cart/parts';
 import type { MapClip } from './clip';
 import { copySprite, isEmptySprite, isFree, setCell, spriteKey } from './sheet';
 import type { World } from './sheet';
-import { done, stopped } from './stops';
+import { done, otherUse, stopped } from './stops';
 import type { ArtDone, ArtStop, Step } from './stops';
 import type { Rect } from './target';
 
@@ -30,17 +31,17 @@ function placeOf(clip: MapClip, at: { x: number; y: number } | undefined): Rect 
   return { x, y, w: clip.rect.w, h: clip.rect.h };
 }
 
-// Past column 127 is checked before past the last row of the use's map (Call 11, design 2.8 item 1).
-function pastMapEdge(world: World, rect: Rect): ArtStop | undefined {
-  const last = world.rows === 64 ? 63 : 31;
-  if (rect.x + rect.w > 128) return { kind: 'pastMapEdge', rect, edge: 'column', last };
-  if (rect.y + rect.h > world.rows) return { kind: 'pastMapEdge', rect, edge: 'row', last };
+// Past column 127 is checked before past row 63, the last row of the map under every use (Call 11, design 2.8 item 1,
+// m5 Call 5).
+function pastMapEdge(rect: Rect): ArtStop | undefined {
+  if (rect.x + rect.w > 128) return { kind: 'pastMapEdge', rect, edge: 'column' };
+  if (rect.y + rect.h > MAP_ROWS) return { kind: 'pastMapEdge', rect, edge: 'row' };
   return undefined;
 }
 
-// The sprites of a region's values over a target under one use, with the target's free sprites and the keys of both read
-// once. Free sprites are judged on the target as it was before a replace (design 2.7). empty: the values whose sprite is
-// empty.
+// The sprites of a region's values over a target under the uses of its parts, with the target's free sprites and the
+// keys of both read once. Free sprites are judged on the target as it was before a replace (design 2.7). empty: the
+// values whose sprite is empty.
 interface Placing {
   clip: MapClip; world: World;
   free: readonly boolean[]; keys: readonly string[]; copied: ReadonlyMap<number, string>; empty: ReadonlySet<number>;
@@ -59,10 +60,10 @@ function placingOf(clip: MapClip, world: World): Placing {
 // The target's sprite equals the copy's sprite of the value: equal pixels and flags (design 3.1).
 const same = (placing: Placing, value: number, sprite: number) => placing.keys[sprite] === placing.copied.get(value);
 
-// A number that a value may keep or get: from 1 to the last sprite of the use, and had by no other value, also where the
-// sprites are equal (Call 11, design 3.5). Never 0, as map draws nothing for a cell of 0 (m4 §3, design 3.4).
+// A number that a value may keep or get: a place for sprites from 1 on, had by no other value, also where the sprites are
+// equal (Call 11, m5 Call 7). Never 0, as map draws nothing for a cell of 0 (m4 §3, design 3.4).
 const givable = (placing: Placing, had: ReadonlySet<number>, sprite: number) =>
-  sprite >= 1 && sprite <= placing.world.top && !had.has(sprite);
+  sprite >= 1 && isSpritePlace(placing.world.uses, sprite) && !had.has(sprite);
 
 const freeFor = (placing: Placing, had: ReadonlySet<number>, sprite: number) => givable(placing, had, sprite) && placing.free[sprite];
 
@@ -206,15 +207,18 @@ function writeSpritesAndCells(placing: Placing, landed: readonly Landing[], fiel
   return done({ kind: 'region', memory, ...fields, mapping, added: ascending(added), reused: ascending(reused) });
 }
 
-// Pastes a region with the sprites its cells use (design 2.5, 2.7). The stops come in the order of design 2.8: the edge,
-// the content, unless a replace was agreed, then the arrangement. The values that the target has equal on the same
-// numbers keep them; the others go as one group at the first place of the steps, else one by one once agreed.
+// Pastes a region with the sprites its cells use (design 2.5, 2.7). The stops come in the order of design 2.8 and m5
+// Call 5: the edge, the rows that are not map, the content, unless a replace was agreed, then the arrangement. The
+// values that the target has equal on the same numbers keep them; the others go as one group at the first place of the
+// steps, else one by one once agreed.
 export function pasteRegion(clip: MapClip, world: World, into: { at?: { x: number; y: number }; replace?: boolean; scatter?: boolean }): Step {
   const rect = placeOf(clip, into.at);
-  const edge = pastMapEdge(world, rect);
+  const edge = pastMapEdge(rect);
   if (edge !== undefined) return stopped(edge);
+  const other = otherUse(world.uses, 'map', partsOfMapRows(rect.y, rect.y + rect.h - 1));
+  if (other !== undefined) return stopped(other);
   const overwritten = cellsWithContent(world, rect);
-  if (overwritten > 0 && into.replace !== true) return stopped({ kind: 'cellsHaveContent', rect, cells: overwritten });
+  if (overwritten > 0 && into.replace !== true) return stopped({ kind: 'cellsHaveContent', rect });
   const placing = placingOf(clip, world);
   const group = groupOf(placing);
   const place = group.members.length === 0 ? [] : equalGroup(placing, group) ?? ownPlace(placing, group) ?? lowestPlace(placing, group);
@@ -223,13 +227,14 @@ export function pasteRegion(clip: MapClip, world: World, into: { at?: { x: numbe
   return 'stop' in byOne ? stopped(byOne.stop) : writeSpritesAndCells(placing, byOne.landed, { rect, overwritten, scattered: true });
 }
 
-// Writes 0 to every cell of the rectangle (design 4.1); with no cell of content it does nothing (Call 13). cells: those
-// that had content. The rectangle lies in the rows of the use's map: a view selects only the rows it shows, and the host
-// ignores a map target outside them, so no stop is built here.
+// Writes 0 to every cell of the rectangle (design 4.1); with no cell of content it does nothing (Call 13). A rectangle
+// that holds a row that is not map, whose bytes are sprites or other data, stops before its cells are counted, as a
+// clear of sprites stops for its sprites (m5 Call 4); the host ignores such a target before it comes here (m5 Call 8).
 export function clearRegion(world: World, rect: Rect): Step | undefined {
-  const cells = cellsWithContent(world, rect);
-  if (cells === 0) return undefined;
+  const other = otherUse(world.uses, 'map', partsOfMapRows(rect.y, rect.y + rect.h - 1));
+  if (other !== undefined) return stopped(other);
+  if (cellsWithContent(world, rect) === 0) return undefined;
   const memory = world.memory.slice();
   for (const { dx, dy } of offsetsOf(rect)) setCell(memory, rect.x + dx, rect.y + dy, 0);
-  return done({ kind: 'regionCleared', memory, rect, cells });
+  return done({ kind: 'regionCleared', memory, rect });
 }

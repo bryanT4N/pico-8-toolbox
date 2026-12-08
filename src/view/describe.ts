@@ -1,8 +1,12 @@
-import type { SharedRegion } from '../cart/cart';
 import type { CartAnalysis, GraphicsAnalysis, SfxState, SfxUsage, SoundAnalysis } from '../analysis/usage';
 import { isPlaceholder } from '../analysis/usage';
-import type { MusicSelection, OperationResult, Rect, StringKey, WebviewStrings } from './protocol';
-import { blankSprite, FIRST_SHARED_SPRITE, mapTile, spriteFlags } from '../cart/memory';
+import type { Fitted } from '../art/fit';
+import type { ImageSelection } from './imageSelect';
+import type { MusicSelection, OperationResult, PaletteData, Rect, StringKey, WebviewStrings } from './protocol';
+import { blankSprite, mapTile, spriteFlags, spritePixel } from '../cart/memory';
+import { colourHex } from '../cart/palette';
+import { isSpritePlace } from '../cart/parts';
+import type { PartUses } from '../cart/parts';
 import { isEmptySfx, sfxHeader, sfxLoop } from '../analysis/sfx';
 import { channelOn, channelSfx, isDefaultPattern, patternAt, Song, songIndexOf } from '../analysis/music';
 import { highlightsOnly, spriteRect } from './viewState';
@@ -24,9 +28,11 @@ export interface ListItem { text: string; target?: InfoTarget; template?: string
 
 // A list holds its items, joined by listSeparator, at {0} of its template. A highlight part is the map's toggle for the
 // cells that use the same sprite. A code part of a result is a link that lists the places in code that operation id
-// changed or that play what it replaced, a fix part of a refused result a button that answers the refusal and then does
-// operation id (design 2.7), with option naming which of the buttons of one result it is, and an install part the link
-// that installs PICO-8-LS (design 5).
+// changed or that play what it replaced, with the words of its template, if any, around it at {0}, as a move puts it
+// inside a sentence (m5 Call 17); a fix part of a refused result the one button that answers the refusal and then does
+// operation id (design 2.7), and an install part the link that installs PICO-8-LS (design 5). A place part is a link to
+// where the code sets colour, an entry of the palette, which the host finds, as the view names no file (m5 palette
+// Call 13).
 export type InfoPart =
   | { kind: 'text'; text: string }
   | { kind: 'flags'; text: string; flags: number[] }
@@ -34,9 +40,10 @@ export type InfoPart =
   | { kind: 'link'; text: string; target: InfoTarget }
   | { kind: 'list'; template: string; items: ListItem[] }
   | { kind: 'highlight'; text: string; on: boolean }
-  | { kind: 'code'; text: string; id: number }
-  | { kind: 'fix'; text: string; id: number; option?: number }
-  | { kind: 'install'; text: string };
+  | { kind: 'code'; text: string; id: number; template?: string }
+  | { kind: 'fix'; text: string; id: number }
+  | { kind: 'install'; text: string }
+  | { kind: 'place'; text: string; colour: number };
 
 // An item fills the three lines of the info bar: its title and call, its properties, and its relations with the actions
 // that apply to it. A none fills only the first line. A result of an operation fills them until it is dismissed.
@@ -45,7 +52,8 @@ export type Info =
   | { kind: 'item'; title: string; code?: string; properties: InfoPart[]; relations: InfoPart[] }
   | { kind: 'result'; result: OperationResult };
 
-export interface DescribeInput { memory: Uint8Array; analysis: CartAnalysis; shared: SharedRegion; strings: WebviewStrings }
+// uses are those of the parts of the cart's shared memory, which say which sprites the Sprites tab can select.
+export interface DescribeInput { memory: Uint8Array; analysis: CartAnalysis; uses: PartUses; strings: WebviewStrings }
 
 // The size of a cart image, PNG_WIDTH × PNG_HEIGHT of cart/p8png.ts, which imports pngjs and so stays out of the webview;
 // the test holds the two equal.
@@ -91,10 +99,12 @@ export function partText(part: InfoPart, strings: Pick<WebviewStrings, 'listSepa
     case 'state':
     case 'link':
     case 'highlight':
-    case 'code':
     case 'fix':
     case 'install':
+    case 'place':
       return part.text;
+    case 'code':
+      return format(part.template ?? '{0}', part.text);
     case 'flags':
       return `${part.text} ${part.flags.join(strings.listSeparator)}`;
     case 'list':
@@ -147,7 +157,7 @@ function patternsText(patterns: readonly number[], strings: WebviewStrings): str
 }
 
 // Sprite 0 and an empty sprite say what they are rather than which flags and map cells they lack.
-function describeSprite(sprite: number, graphics: GraphicsAnalysis, { memory, shared, strings }: DescribeInput): Info {
+function describeSprite(sprite: number, graphics: GraphicsAnalysis, { memory, strings }: DescribeInput): Info {
   const flags = flagList(memory, sprite);
   const empty = sprite !== 0 && flags.length === 0 && blankSprite(memory, sprite);
   const cells = graphics.mapCells[sprite];
@@ -156,12 +166,8 @@ function describeSprite(sprite: number, graphics: GraphicsAnalysis, { memory, sh
   else if (sprite !== 0 || flags.length > 0) properties.push(flagsPart(flags, strings));
   const relations: InfoPart[] = [];
   if (sprite === 0) relations.push(text(strings.spriteZero));
-  else if (cells > 0) relations.push(link(format(cells === 1 ? strings.mapCellsOne : strings.mapCellsMany, cells), { tab: 'map', highlight: spriteRect(sprite) }));
+  else if (cells > 0) relations.push(link(strings.onMap, { tab: 'map', highlight: spriteRect(sprite) }));
   else if (!empty) relations.push(text(strings.notOnMap));
-  if (sprite >= FIRST_SHARED_SPRITE && shared === 'undecided') {
-    const row = 32 + ((sprite - FIRST_SHARED_SPRITE) >> 4) * 4;
-    relations.push(text(format(strings.sharedRows, row, row + 3)));
-  }
   return { kind: 'item', title: format(strings.sprite, sprite), code: sprCall(sprite), properties, relations };
 }
 
@@ -171,8 +177,8 @@ export function describeSprites(selection: Rect | undefined, input: DescribeInpu
   const { x, y, w, h } = selection;
   const first = y * 16 + x;
   if (w === 1 && h === 1) return describeSprite(first, graphics, input);
-  // The map cells that any sprite of the block fills, a link that highlights them all, as a single sprite's does; sprite
-  // 0 fills none, since map() leaves its cells empty.
+  // The block is on the map where a map cell shows any of its sprites, a link that highlights all their cells, as a
+  // single sprite's does; sprite 0 fills none, since map() leaves its cells empty.
   let cells = 0;
   for (let row = y; row < y + h; row++) for (let column = x; column < x + w; column++) if (row + column > 0) cells += graphics.mapCells[row * 16 + column];
   return {
@@ -180,13 +186,14 @@ export function describeSprites(selection: Rect | undefined, input: DescribeInpu
     title: format(strings.spriteBlock, first, (y + h - 1) * 16 + x + w - 1),
     code: sprCall(first, w, h),
     properties: [text(format(strings.position, x * 8, y * 8)), text(format(strings.pixelSize, w * 8, h * 8)), text(format(strings.size, w, h))],
-    relations: [cells === 0 ? text(strings.notOnMap) : link(format(cells === 1 ? strings.mapCellsOne : strings.mapCellsMany, cells), { tab: 'map', highlight: { x, y, w, h } })],
+    relations: [cells === 0 ? text(strings.notOnMap) : link(strings.onMap, { tab: 'map', highlight: { x, y, w, h } })],
   };
 }
 
 // The runs of sprites as links that select them, a run split where a row of the sheet ends, so that each selects a
-// block. Sprites 128–255 are plain text while the shared region is the map, where they cannot be selected.
-export function spriteItems(sprites: readonly number[], shared: SharedRegion): ListItem[] {
+// block. A run so lies in one part, and one in a part that is not sprites is plain text, as the Sprites tab cannot
+// select it (m5 Call 3).
+export function spriteItems(sprites: readonly number[], uses: PartUses): ListItem[] {
   const rowRuns = runs(sprites).flatMap(([first, last]) => {
     const parts: [number, number][] = [];
     for (let start = first; start <= last; start = (start | 15) + 1) parts.push([start, Math.min(last, start | 15)]);
@@ -194,26 +201,24 @@ export function spriteItems(sprites: readonly number[], shared: SharedRegion): L
   });
   return rowRuns.map(run => ({
     text: runText(run),
-    ...(shared === 'map' && run[0] >= FIRST_SHARED_SPRITE ? {} : { target: { tab: 'sprites', sprite: run[0], w: run[1] - run[0] + 1, h: 1 } }),
+    ...(isSpritePlace(uses, run[0]) ? { target: { tab: 'sprites', sprite: run[0], w: run[1] - run[0] + 1, h: 1 } } : {}),
   }));
 }
 
-// While the shared region is the map, sprites 128–255 are map data, and the Sprites tab does not let them be selected.
-// The toggle shows Clear highlight while the highlight is this cell's sprite alone.
-function describeCell(x: number, y: number, highlight: Rect | null, graphics: GraphicsAnalysis, { memory, shared, strings }: DescribeInput): Info {
+// A number in a part that is not sprites is no sprite to the tool: it is named as plain text, as the Sprites tab cannot
+// select it (m5 Call 3), and has no highlight toggle, as a highlight of it would hold a dimmed row, which the next show
+// drops (m5 Call 12). The toggle shows Clear highlight while the highlight is this cell's sprite alone.
+function describeCell(x: number, y: number, highlight: Rect | null, graphics: GraphicsAnalysis, { memory, uses, strings }: DescribeInput): Info {
   const sprite = mapTile(memory, x, y);
   const title = format(strings.cell, x, y);
   const code = `mget(${x}, ${y})`;
   if (sprite === 0) return { kind: 'item', title, code, properties: [text(strings.cellSpriteZero)], relations: [] };
-  const count = graphics.mapCells[sprite];
+  const others = graphics.mapCells[sprite] > 1, place = isSpritePlace(uses, sprite);
   const name = format(strings.cellSprite, sprite);
-  const properties = [
-    shared === 'map' && sprite >= FIRST_SHARED_SPRITE ? text(name) : link(name, { tab: 'sprites', sprite }),
-    flagsPart(flagList(memory, sprite), strings),
-  ];
-  const relations = [text(format(count === 1 ? strings.sameSpriteOne : strings.sameSpriteMany, count))];
+  const properties = [place ? link(name, { tab: 'sprites', sprite }) : text(name), flagsPart(flagList(memory, sprite), strings)];
+  const relations = [text(others ? strings.otherCellsUseIt : strings.onlyThisCellUsesIt)];
   const on = highlightsOnly(highlight, sprite);
-  if (count > 1) relations.push({ kind: 'highlight', text: on ? strings.clearHighlight : strings.highlight, on });
+  if (others && place) relations.push({ kind: 'highlight', text: on ? strings.clearHighlight : strings.highlight, on });
   return { kind: 'item', title, code, properties, relations };
 }
 
@@ -232,7 +237,87 @@ export function describeCells(selection: Rect | undefined, highlight: Rect | nul
     title: format(strings.cells, x, y, x + w - 1, y + h - 1),
     code: mapCall(selection),
     properties: [text(format(strings.cellsSize, w, h))],
-    relations: sprites.length === 0 ? [text(strings.allCellsEmpty)] : [{ kind: 'list', template, items: spriteItems(sprites, input.shared) }],
+    relations: sprites.length === 0 ? [text(strings.allCellsEmpty)] : [{ kind: 'list', template, items: spriteItems(sprites, input.uses) }],
+  };
+}
+
+// Whether a pixel of a place for sprites holds the colour (m5 palette Call 13): a part of the shared memory that is not
+// sprites is no part of the sprite sheet to the tool (m5 Call 3).
+function usedOnSheet(memory: Uint8Array, uses: PartUses, colour: number): boolean {
+  for (let sprite = 0; sprite < 256; sprite++) {
+    if (!isSpritePlace(uses, sprite)) continue;
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) if (spritePixel(memory, sprite, x, y) === colour) return true;
+  }
+  return false;
+}
+
+// Where the code sets an entry, a link, with the code's colour where a try shows another; that no call sets it, where
+// the code was read; and nothing where the code was not read (m5 palette Call 13).
+function whereSet(entry: number, { current, code }: PaletteData, strings: WebviewStrings): InfoPart[] {
+  if (code.kind === 'none') return [text(strings.noPalCall)];
+  if (code.kind !== 'set') return [];
+  const place = code.places[entry];
+  if (place === null) return [text(strings.noPalCall)];
+  const value = code.values[entry];
+  const words = current[entry] === value ? format(strings.setIn, place.file, place.line) : format(strings.codeSetsColour, value, place.file, place.line);
+  return [{ kind: 'place', text: words, colour: entry }];
+}
+
+// A cell of the current palette (m5 palette Call 13): line 1 names the entry and the colour it shows, with its #rrggbb,
+// and the colour's number only where it is another; line 2 says whether the sprite sheet uses the entry, and is empty
+// for entry 0, as every empty place is colour 0 (m5 design 4.5); line 3 says where the code sets it.
+export function describeColour(entry: number, palette: PaletteData, { memory, uses, strings }: DescribeInput): Info {
+  const colour = palette.current[entry], hex = colourHex(colour);
+  return {
+    kind: 'item',
+    title: colour === entry ? format(strings.colour, entry, hex) : format(strings.colourShown, entry, colour, hex),
+    properties: entry === 0 ? [] : [text(usedOnSheet(memory, uses, entry) ? strings.colourUsed : strings.colourNotUsed)],
+    relations: whereSet(entry, palette, strings),
+  };
+}
+
+type Size = { width: number; height: number };
+
+// A selection of the image as line 1 of the info bar names it, which the result of its copy repeats on line 2: the
+// file's name, the selection's size in sprites and the source pixel of its top left (m5 image Calls 11 and 12).
+export function imageSelectionTitle(
+  name: string, { x, y, w, h }: ImageSelection, strings: Pick<WebviewStrings, 'imageSprite' | 'imageSprites'>,
+): string {
+  return w === 1 && h === 1 ? format(strings.imageSprite, name, x, y) : format(strings.imageSprites, name, w, h, x, y);
+}
+
+// The sentence of the colours of a block of the image that the palette lacks, each replaced by the nearest entry, for a
+// block that lacks one at least: its only colour, or how many of its colours (m5 design 5.5; m5 image Calls 11 and 13).
+export function coloursReplaced(
+  { colours, replaced }: Pick<Fitted, 'colours' | 'replaced'>, strings: Pick<WebviewStrings, 'onlyColourReplaced' | 'coloursReplaced'>,
+): string {
+  return colours === 1 ? strings.onlyColourReplaced : format(strings.coloursReplaced, replaced, colours);
+}
+
+// Line 2 of a selection of the image, for its opaque pixels under the current palette: that none is replaced, how many
+// of its colours are, its only one, or that it has no opaque pixel (m5 design 5.5, 7.3; m5 image Call 11).
+function coloursOf(fitted: Fitted, strings: WebviewStrings): string {
+  if (!fitted.opaque) return strings.allTransparent;
+  return fitted.replaced === 0 ? strings.coloursAllIn : coloursReplaced(fitted, strings);
+}
+
+// The image, an item with no call (m5 image Call 11). With nothing selected, line 1 names the file and its size in
+// pixels, and line 2 the size of the source picture where the scale is not 1. With a selection, line 1 says where it
+// starts and how many sprites it has; line 2 what the palette replaces of its colours, fitted, the selection under the
+// current palette; and line 3 that its transparent pixels become colour 0, where it has them beside opaque ones.
+export function describeImage(
+  image: { name: string; file: Size; scale: number; source: Size; selection?: ImageSelection; fitted?: Fitted }, strings: WebviewStrings,
+): Info {
+  const { name, file, scale, source, selection, fitted } = image;
+  if (!selection) {
+    const properties = scale === 1 ? [] : [text(format(strings.imageScaled, scale, source.width, source.height))];
+    return { kind: 'item', title: format(strings.imageSize, name, file.width, file.height), properties, relations: [] };
+  }
+  return {
+    kind: 'item',
+    title: imageSelectionTitle(name, selection, strings),
+    properties: fitted ? [text(coloursOf(fitted, strings))] : [],
+    relations: fitted?.transparent && fitted.opaque ? [text(strings.transparentToZero)] : [],
   };
 }
 

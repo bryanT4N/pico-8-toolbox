@@ -4,17 +4,20 @@ import * as assert from 'assert';
 import type * as vscode from 'vscode';
 import type { SectionName } from '../src/cart/cart';
 import { readP8 } from '../src/cart/p8';
-import type { Call, CallName, CartCode, Incomplete } from '../src/code/ls';
+import type { Arg, Call, CallName, CartCode, Incomplete } from '../src/code/ls';
 import { CartClipboard } from '../src/view/cartClipboard';
 import { CartSource, CartViewDeps, refreshOnSettings, showCartView } from '../src/view/cartView';
+import { CodePalettes } from '../src/view/codePalettes';
 import { partText } from '../src/view/describe';
 import { MapFollowsStore } from '../src/view/mapFollows';
+import { PaletteStore } from '../src/view/paletteStore';
 import { CartPanels } from '../src/view/panels';
+import { PartUsesStore } from '../src/view/partUses';
 import type { HostMessage, OperationResult, ViewMessage } from '../src/view/protocol';
 import { loadP8 } from '../src/view/providers';
 import { RecentCarts } from '../src/view/recent';
 import { ReloadNotice } from '../src/view/reloadNotice';
-import { SharedRegionStore } from '../src/view/sharedRegion';
+import { SheetPanelsStore } from '../src/view/sheetPanels';
 import { resultStrings } from '../src/view/strings';
 import { delay, FakePlayer } from './helpers';
 
@@ -42,6 +45,63 @@ export function callsIn(file: StubUri, text: string, names: readonly CallName[])
       return /^\d+$/.test(written.trim()) ? { range, value: Number(written) } : { range };
     });
     return { name, file: file.toString(), range: { start: positionIn(text, at), end: positionIn(text, at + m[0].length) }, certain: true, args };
+  });
+}
+
+// The pal calls of a text as PICO-8-LS gives them, for the three forms written plainly: pal({…},p), whose table holds
+// numbers, positional or [k]=, on one line or on several, with comments among them; pal(split"…",p); and pal(c0,c1,p).
+// callsIn reads neither a table nor a string. An argument's range is its text without the blanks around it, and that of
+// a split runs from split to the closing quote; a table item's range is that of its value alone, and a split item's its
+// text inside the string. A number written plainly has its value.
+export function palCallsIn(file: StubUri, source: string): Call[] {
+  // The text with each comment blanked, which leaves every offset where it was.
+  const text = source.replace(/--[^\r\n]*/g, comment => ' '.repeat(comment.length));
+  const span = (start: number, end: number) => ({ start: positionIn(text, start), end: positionIn(text, end) });
+  const valued = <T extends object>(item: T, written: string): T & { value?: number } =>
+    (/^-?\d+(\.\d+)?$/.test(written) ? { ...item, value: Number(written) } : item);
+  // The pieces of the text from start to end between the commas outside braces and quotes, each without the blanks
+  // around it, and none that is blank.
+  const pieces = (start: number, end: number) => {
+    const found: { start: number; end: number }[] = [];
+    let depth = 0, quoted = false, from = start;
+    for (let i = start; i <= end; i++) {
+      if (i === end || (text[i] === ',' && depth === 0 && !quoted)) {
+        const piece = text.slice(from, i), kept = piece.trim();
+        if (kept !== '') found.push({ start: from + piece.indexOf(kept), end: from + piece.indexOf(kept) + kept.length });
+        from = i + 1;
+      } else if (text[i] === '"') quoted = !quoted;
+      else if (!quoted && text[i] === '{') depth++;
+      else if (!quoted && text[i] === '}') depth--;
+    }
+    return found;
+  };
+  return [...text.matchAll(/\bpal\(([^()]*)\)/g)].map(m => {
+    const open = m.index! + 'pal('.length;
+    const args = pieces(open, open + m[1].length).map(({ start, end }): Arg => {
+      const written = text.slice(start, end), range = span(start, end);
+      if (written.startsWith('{')) {
+        let positional = 0;
+        const table = pieces(start + 1, end - 1).map(item => {
+          const keyed = /^\[\s*(\d+)\s*\]\s*=\s*/.exec(text.slice(item.start, item.end));
+          const from = item.start + (keyed?.[0].length ?? 0);
+          const key = keyed ? { positional: false, key: Number(keyed[1]) } : { positional: true, key: ++positional };
+          return valued({ ...key, range: span(from, item.end) }, text.slice(from, item.end));
+        });
+        return { range, table };
+      }
+      const string = /^split\s*"([^"]*)"$/.exec(written);
+      if (string) {
+        let from = end - 1 - string[1].length;
+        const items = string[1].split(',').map(item => {
+          const at = from;
+          from += item.length + 1;
+          return valued({ range: span(at, at + item.length) }, item);
+        });
+        return { range, split: { separator: ',', items } };
+      }
+      return valued({ range }, written);
+    });
+    return { name: 'pal', file: file.toString(), range: span(m.index!, m.index! + m[0].length), certain: true, args };
   });
 }
 
@@ -77,6 +137,8 @@ export const results = (posted: HostMessage[]) => posted.flatMap(m => (m.type ==
 export const lastResult = (posted: HostMessage[]) => results(posted).at(-1);
 export const undoables = (posted: HostMessage[]) => posted.flatMap(m => (m.type === 'undoable' ? [m.id] : []));
 export const clipboards = (posted: HostMessage[]) => posted.flatMap(m => (m.type === 'clipboard' ? [m.holds] : []));
+// The palette of each show.
+export const palettes = (posted: HostMessage[]) => posted.flatMap(m => (m.type === 'show' ? [m.data.palette] : []));
 
 // The three lines of a result in English.
 export const lines = (r: OperationResult) => [
@@ -98,24 +160,44 @@ export async function waitFor<T>(find: () => T | undefined, ms = 3000): Promise<
 // What the views wrote to the log channel as errors since the test began, each with its arguments.
 export const logged: unknown[][] = [];
 
-// The hooks of a describe of host tests. Each test ends with the stub reset. An operation that fails unexpectedly is
-// logged and changes nothing, so every test that sees nothing happen must also see nothing logged; each test that makes
-// an operation fail empties the log itself.
+// A service that reads the code of carts, which disposeReaders disposes with every other that a test made. A suite whose
+// tests make them has disposeReaders as a hook after each test, so that a wait that one test starts asks nothing of the
+// PICO-8-LS of the next.
+const readers: CodePalettes[] = [];
+export function reader(): CodePalettes {
+  const made = new CodePalettes();
+  readers.push(made);
+  return made;
+}
+export const disposeReaders = () => { readers.splice(0).forEach(made => made.dispose()); };
+
+// The hooks of a describe of host tests. Each test ends with the readings of the code disposed and the stub reset. An
+// operation that fails unexpectedly is logged and changes nothing, so every test that sees nothing happen must also see
+// nothing logged; each test that makes an operation fail empties the log itself.
 export function hostHooks(): void {
+  afterEach(disposeReaders);
   afterEach(resetHost);
   beforeEach(() => { logged.length = 0; });
   afterEach(() => { assert.deepStrictEqual(logged.map(args => args.map(String).join(' ')), []); });
 }
 
-// The views of one window, which share the panels, the clipboard, the reload notice and the settings of the carts. As in
-// the extension, a change of a cart's setting shows every view of the cart again.
+// The views of one window, which share the panels, the clipboard, the reload notice, the settings of the carts, among
+// them the palette tried and the panels expanded, and the readings of their code. As in the extension, a change of a
+// cart's setting or of the reading of its code shows every view of the cart again. stored is what the global state
+// holds, where the notice keeps its answer, and settings what the workspace state holds, where the stores keep the
+// settings of the carts under their keys.
 export function world() {
   const { stored, state } = memento();
+  const workspace = memento();
+  const codePalettes = reader();
   const deps: CartViewDeps = {
     extensionUri: stubUri('/extension') as unknown as vscode.Uri,
     panels: new CartPanels(),
-    shared: new SharedRegionStore(memento().state),
-    mapFollows: new MapFollowsStore(memento().state),
+    shared: new PartUsesStore(workspace.state),
+    mapFollows: new MapFollowsStore(workspace.state),
+    palette: new PaletteStore(workspace.state),
+    codePalettes,
+    sheetPanels: new SheetPanelsStore(workspace.state),
     recent: new RecentCarts(),
     actions: { run: async () => undefined, locate: async () => undefined },
     clipboard: new CartClipboard(),
@@ -124,14 +206,14 @@ export function world() {
     log: { error: (...args: unknown[]) => { logged.push(args); } },
   };
   refreshOnSettings(deps);
-  return { deps, stored, state };
+  return { deps, stored, state, settings: workspace.stored };
 }
 
 export type View = ReturnType<typeof open>;
 
 // The messages that write, which name the version of the show they were sent from.
 const WRITING: ReadonlySet<ViewMessage['type']> = new Set<ViewMessage['type']>([
-  'paste', 'clearArt', 'moveSprites', 'moveSfx', 'moveSong', 'swapSong', 'clearSfx', 'deleteSong', 'fix',
+  'paste', 'clearArt', 'moveSprites', 'moveSfx', 'moveSong', 'swapSong', 'clearSfx', 'deleteSong', 'fix', 'writePalette', 'pasteImage',
 ]);
 
 // A message as a test sends it: one that writes may leave out its version, and then has that of the document, as from a

@@ -14,18 +14,23 @@ export interface PixelScrollerInput {
   dpr: number;
   // The saved scroll, in PICO-8 pixels.
   scroll: Point;
+  // The most zoom that the picture allows, MAX_ZOOM unless given (m5 image Call 8).
+  most?: number;
 }
 
-// A picture of PICO-8 pixels in a scroller, as the Sprites and the Label tabs show theirs. The zoom counts device pixels
-// a PICO-8 pixel: at Fit the largest whole number at which the picture fits its room, else the number set, past which
-// the scroller scrolls. The scroll is saved in PICO-8 pixels, which keep their place through a change of zoom or of
-// devicePixelRatio.
+// A picture of PICO-8 pixels in a scroller, as the Sprites and the Label tabs show theirs, and the image panel its source
+// picture. The zoom counts device pixels a PICO-8 pixel: at Fit the largest whole number at which the picture fits its
+// room, else the number set, past which the scroller scrolls; either is held to the most that the picture allows, and
+// the zoom shown is the one held, while the zoom set stays as it was saved (m5 image Call 8). The scroll is saved in
+// PICO-8 pixels, which keep their place through a change of zoom or of devicePixelRatio.
 export class PixelScroller {
   readonly element = element('div', 'scroller');
   // Device pixels per PICO-8 pixel, as shown.
   zoom = 1;
   // CSS pixels per PICO-8 pixel at the last layout, and none before the first.
   scale: number | undefined;
+  // The most zoom of the picture at the last layout, to which Zoom in goes.
+  private most = MAX_ZOOM;
   private readonly saver: ScrollSaver;
 
   // picture is the element in the scroller that the picture fills.
@@ -38,7 +43,7 @@ export class PixelScroller {
   }
 
   zoomedIn(): number {
-    return Math.min(MAX_ZOOM, this.zoom + 1);
+    return Math.min(this.most, this.zoom + 1);
   }
 
   // The room of the scroller less the padding of box, which holds the picture.
@@ -55,7 +60,8 @@ export class PixelScroller {
   // scroll is saved at the new scale.
   layout(input: PixelScrollerInput, resize: (scale: number) => void, keep?: () => void): void {
     const { element: scroller, picture } = this;
-    this.zoom = input.zoom === 'fit' ? fitZoom(input.room, input.size, input.dpr) : input.zoom;
+    this.most = input.most ?? MAX_ZOOM;
+    this.zoom = input.zoom === 'fit' ? fitZoom(input.room, input.size, input.dpr, this.most) : Math.min(input.zoom, this.most);
     const scale = this.zoom / input.dpr, before = this.scale;
     const middle = before !== undefined && before !== scale ? {
       x: (scroller.scrollLeft + scroller.clientWidth / 2 - picture.offsetLeft) / before,

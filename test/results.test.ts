@@ -4,6 +4,7 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import { detectSongs } from '../src/analysis/music';
 import { analyzeSound } from '../src/analysis/usage';
+import type { ImageClip } from '../src/art/clip';
 import type { Call, CartCode } from '../src/code/ls';
 import { deleteSong, moveSfx, moveSong, orphans, swapSongs } from '../src/sound/arrange';
 import type { ArrangeResult, Arranged } from '../src/sound/arrange';
@@ -12,11 +13,11 @@ import { makeClip, paste, replace } from '../src/sound/paste';
 import type { PasteInto, PasteResult, Pasted, SoundClip } from '../src/sound/paste';
 import type { Action, Refusal } from '../src/sound/refusal';
 import { codeSlots } from '../src/sound/slots';
-import { partText } from '../src/view/describe';
+import { format, partText } from '../src/view/describe';
 import type { InfoPart } from '../src/view/describe';
 import type { OperationResult, SoundTarget } from '../src/view/protocol';
-import { wordEditRefusal, wordResult } from '../src/view/results';
-import type { CodeNote, Outcome, ResultStrings } from '../src/view/results';
+import { wordEditRefusal, wordImageCopy, wordImageRefusal, wordPaletteResult, wordResult } from '../src/view/results';
+import type { CodeNote, ImageRefusal, Outcome, PaletteOutcome, ResultStrings } from '../src/view/results';
 import { resultStrings } from '../src/view/strings';
 import { codeOf, memoryOf, musicRows, repoFile, sfxLine, sfxRows, span } from './helpers';
 
@@ -337,39 +338,68 @@ describe('the words of results', () => {
     const code = codeOf([DST], [call('sfx', 9, 2), call('sfx', 4, 5), call('sfx', undefined, 8)]);
     const done = arranged(moveSfx(swapCart(), [9], 4, code));
     const r = says({ kind: 'movedSfx', selected: [9], arranged: done, code: checked(code, done) },
-      ['Swapped SFX 9 and 4', 'patterns 0–3 · 2 places in code', 'Not checked: 1 call with an argument that is not a number'],
-      ['已交换音效 9 与 4', '模式 0–3 · 代码中 2 处', '未检查：1 处调用的参数不是字面量']);
+      ['Swapped SFX 9 and 4', 'also updated: patterns 0–3 and 2 places in code', 'Not checked: 1 call with an argument that is not a number'],
+      ['已交换音效 9 与 4', '已同时更新模式 0–3 和代码中 2 处的音效编号', '未检查：1 处调用的参数不是字面量']);
     assert.deepStrictEqual([r.tab, r.undo, r.select], ['sfx', true, { tab: 'sfx', sfx: [4] }]);
-    assert.deepStrictEqual(r.changed[1], { kind: 'code', text: '2 places in code', id: 7 });
+    assert.deepStrictEqual(r.changed, [{ kind: 'code', text: '2 places in code', id: 7, template: 'also updated: patterns 0–3 and {0}' }]);
+  });
+
+  // Line 2 of a move of sfx is one sentence, as that of a move of sprites: the patterns that it rewrote, then the sfx
+  // whose notes play a moved one as an instrument, both as words, then the places in code, the one link of the line.
+  it('words what a move of sfx updated in one sentence', () => {
+    // The songs at 0–4 and 8–11 play sfx 2 on channel 0 and sfx 9 on channel 1, sfx 6 plays sfx 2 as an instrument
+    // (digit a), and nothing plays the notes of sfx 4.
+    const memory = memoryOf([
+      ['__sfx__', sfxRows({ 2: INSTRUMENT, 4: note('20'), 6: sfxLine('00100000', ['24a50']), 9: note('18') })],
+      ['__music__', musicRows({ ...rowsOf([1, 2, 3, 9, 10], '00 02094344'), 0: '01 02094344', 4: '02 02094344', 8: '01 02094344', 11: '02 02094344' })],
+    ]);
+    const twice = (sfx: number) => codeOf([DST], [call('sfx', sfx, 3), call('sfx', sfx, 7)]);
+    const move = (sfx: number, to: number, code?: CartCode): Outcome => {
+      const done = arranged(moveSfx(memory, [sfx], to, code));
+      return { kind: 'movedSfx', selected: [sfx], arranged: done, code: code === undefined ? CHECKED : checked(code, done) };
+    };
+    const both = says(move(9, 20, twice(9)),
+      ['Moved SFX 9 to 20 sfx(20)', 'also updated: patterns 0–4, 8–11 and 2 places in code', ''],
+      ['已将音效 9 移至 20 sfx(20)', '已同时更新模式 0–4、8–11 和代码中 2 处的音效编号', '']);
+    assert.deepStrictEqual([both.changed, word(move(9, 20, twice(9))).zh.changed], [
+      [{ kind: 'code', text: '2 places in code', id: 7, template: 'also updated: patterns 0–4, 8–11 and {0}' }],
+      [{ kind: 'code', text: '代码中 2 处', id: 7, template: '已同时更新模式 0–4、8–11 和{0}的音效编号' }],
+    ]);
+    says(move(2, 3, twice(2)),
+      ['Moved SFX 2 to 3 sfx(3)', 'also updated: patterns 0–4, 8–11, SFX 6 and 2 places in code', ''],
+      ['已将音效 2 移至 3 sfx(3)', '已同时更新模式 0–4、8–11、音效 6 和代码中 2 处的音效编号', '']);
+    const memoryAlone = says(move(9, 20),
+      ['Moved SFX 9 to 20 sfx(20)', 'also updated: patterns 0–4, 8–11', ''], ['已将音效 9 移至 20 sfx(20)', '已同时更新模式 0–4、8–11 中的音效编号', '']);
+    assert.deepStrictEqual(memoryAlone.changed, [{ kind: 'text', text: 'also updated: patterns 0–4, 8–11' }]);
+    const codeAlone = says(move(4, 20, twice(4)),
+      ['Moved SFX 4 to 20 sfx(20)', 'also updated: 2 places in code', ''], ['已将音效 4 移至 20 sfx(20)', '已同时更新代码中 2 处的音效编号', '']);
+    assert.deepStrictEqual(codeAlone.changed, [{ kind: 'code', text: '2 places in code', id: 7, template: 'also updated: {0}' }]);
+    says(move(4, 20), ['Moved SFX 4 to 20 sfx(20)', '', ''], ['已将音效 4 移至 20 sfx(20)', '', '']);
   });
 
   it('words moves of sfx to free slots, of a run, of scattered sfx and of an instrument', () => {
     const memory = swapCart();
-    const one = arranged(moveSfx(memory, [9], 20, undefined));
-    const r = says({ kind: 'movedSfx', selected: [9], arranged: one, code: CHECKED },
-      ['Moved SFX 9 to 20 sfx(20)', 'patterns 0–3', ''], ['已将音效 9 移至 20 sfx(20)', '模式 0–3', '']);
-    assert.deepStrictEqual(listPart(r.changed[0]).items.map(item => item.target), [songAt(0)]);
+    says({ kind: 'movedSfx', selected: [9], arranged: arranged(moveSfx(memory, [9], 20, undefined)), code: CHECKED },
+      ['Moved SFX 9 to 20 sfx(20)', 'also updated: patterns 0–3', ''], ['已将音效 9 移至 20 sfx(20)', '已同时更新模式 0–3 中的音效编号', '']);
     says({ kind: 'movedSfx', selected: [8, 9], arranged: arranged(moveSfx(memory, [8, 9], 30, undefined)), code: CHECKED },
-      ['Moved SFX 8–9 to 30–31', 'patterns 0–3', ''], ['已将音效 8–9 移至 30–31', '模式 0–3', '']);
+      ['Moved SFX 8–9 to 30–31', 'also updated: patterns 0–3', ''], ['已将音效 8–9 移至 30–31', '已同时更新模式 0–3 中的音效编号', '']);
     const gathered = says({ kind: 'movedSfx', selected: [4, 9], arranged: arranged(moveSfx(memory, [4, 9], 20, undefined)), code: CHECKED },
-      ['Moved 2 SFX', 'patterns 0–3', ''], ['已移动 2 个音效', '模式 0–3', '']);
+      ['Moved 2 SFX', 'also updated: patterns 0–3', ''], ['已移动 2 个音效', '已同时更新模式 0–3 中的音效编号', '']);
     assert.deepStrictEqual(gathered.select, { tab: 'sfx', sfx: [20, 21] });
     says({ kind: 'movedSfx', selected: [6], arranged: arranged(moveSfx(instrumentCart(), [6], 3, undefined)), code: CHECKED },
-      ['Moved SFX 6 to 3 sfx(3)', 'instruments in SFX 9', ''], ['已将音效 6 移至 3 sfx(3)', '音效 9 中的乐器编号', '']);
+      ['Moved SFX 6 to 3 sfx(3)', 'also updated: SFX 9', ''], ['已将音效 6 移至 3 sfx(3)', '已同时更新音效 9 中的音效编号', '']);
   });
 
-  it('links a group of patterns to the songs that hold them, and leaves a group in no song as words', () => {
-    // Sfx 9 plays in the song at 0 and in the song at 8–9: each run selects both songs.
+  it('names the patterns of every song in the sentence, and those in no song', () => {
+    // Sfx 9 plays in the song at 0 and in the song at 8–9.
     const two = says({ kind: 'movedSfx', selected: [9], arranged: arranged(moveSfx(twoSongs(), [9], 20, undefined)), code: CHECKED },
-      ['Moved SFX 9 to 20 sfx(20)', 'patterns 0, 8–9', ''], ['已将音效 9 移至 20 sfx(20)', '模式 0、8–9', '']);
-    const both: SoundTarget = { tab: 'music', selection: { kind: 'songs', songs: [0, 1] } };
-    assert.deepStrictEqual(listPart(two.changed[0]).items.map(item => item.target), [both, both]);
+      ['Moved SFX 9 to 20 sfx(20)', 'also updated: patterns 0, 8–9', ''], ['已将音效 9 移至 20 sfx(20)', '已同时更新模式 0、8–9 中的音效编号', '']);
+    assert.deepStrictEqual(two.changed, [{ kind: 'text', text: 'also updated: patterns 0, 8–9' }]);
 
     // Sfx 11 is muted in pattern 30, which no song spans.
     const muted = memoryOf([['__sfx__', sfxRows({ 11: note('18') })], ['__music__', musicRows({ 30: '00 4b424344' })]]);
-    const alone = says({ kind: 'movedSfx', selected: [11], arranged: arranged(moveSfx(muted, [11], 20, undefined)), code: CHECKED },
-      ['Moved SFX 11 to 20 sfx(20)', 'pattern 30', ''], ['已将音效 11 移至 20 sfx(20)', '模式 30', '']);
-    assert.deepStrictEqual(alone.changed, [{ kind: 'text', text: 'pattern 30' }]);
+    says({ kind: 'movedSfx', selected: [11], arranged: arranged(moveSfx(muted, [11], 20, undefined)), code: CHECKED },
+      ['Moved SFX 11 to 20 sfx(20)', 'also updated: pattern 30', ''], ['已将音效 11 移至 20 sfx(20)', '已同时更新模式 30 中的音效编号', '']);
   });
 
   it('words the refusal to move an instrument', () => {
@@ -381,26 +411,32 @@ describe('the words of results', () => {
   it('notes the code as not checked, with the install link only when PICO-8-LS is absent', () => {
     const done = arranged(moveSfx(swapCart(), [9], 4, undefined));
     const absent = says({ kind: 'movedSfx', selected: [9], arranged: done, code: { kind: 'absent' } },
-      ['Swapped SFX 9 and 4', 'patterns 0–3', 'numbers in code not checked · Install PICO-8-LS'],
-      ['已交换音效 9 与 4', '模式 0–3', '未检查代码中的编号 · 安装 PICO-8-LS']);
+      ['Swapped SFX 9 and 4', 'also updated: patterns 0–3', 'numbers in code not checked · Install PICO-8-LS'],
+      ['已交换音效 9 与 4', '已同时更新模式 0–3 中的音效编号', '未检查代码中的编号 · 安装 PICO-8-LS']);
     assert.deepStrictEqual(absent.notes[1], { kind: 'install', text: 'Install PICO-8-LS' });
     says({ kind: 'movedSfx', selected: [9], arranged: done, code: { kind: 'unread' } },
-      ['Swapped SFX 9 and 4', 'patterns 0–3', 'numbers in code not checked'], ['已交换音效 9 与 4', '模式 0–3', '未检查代码中的编号']);
+      ['Swapped SFX 9 and 4', 'also updated: patterns 0–3', 'numbers in code not checked'], ['已交换音效 9 与 4', '已同时更新模式 0–3 中的音效编号', '未检查代码中的编号']);
     const range = { start: { line: 4, character: 0 }, end: { line: 4, character: 3 } };
     const partial = codeOf([DST], [call('sfx', 9, 2)], [{ kind: 'syntax-error', file: DST, range, message: 'unexpected symbol' }]);
     const read = arranged(moveSfx(swapCart(), [9], 4, partial));
     says({ kind: 'movedSfx', selected: [9], arranged: read, code: checked(partial, read) },
-      ['Swapped SFX 9 and 4', 'patterns 0–3 · 1 place in code', 'Not checked: code that PICO-8-LS could not read'],
-      ['已交换音效 9 与 4', '模式 0–3 · 代码中 1 处', '未检查：语言服务器未能读取的代码']);
+      ['Swapped SFX 9 and 4', 'also updated: patterns 0–3 and 1 place in code', 'Not checked: code that PICO-8-LS could not read'],
+      ['已交换音效 9 与 4', '已同时更新模式 0–3 和代码中 1 处的音效编号', '未检查：语言服务器未能读取的代码']);
   });
 
+  // A song moves with its own patterns, so the sentence of line 2 names the places in code alone.
   it('words a move and a swap of songs and a clear of sfx', () => {
     const memory = twoSongs();
     const code = codeOf([DST, MAIN], [call('music', 8, 39, MAIN)]);
     const moved = arranged(moveSong(memory, 1, 20, code));
     const r = says({ kind: 'movedSong', songs: [8], arranged: moved, code: checked(code, moved) },
-      ['Moved the song to pattern 20 music(20)', '1 place in code', ''], ['已将歌曲移至模式 20 music(20)', '代码中 1 处', '']);
+      ['Moved the song to pattern 20 music(20)', 'also updated: 1 place in code', ''], ['已将歌曲移至模式 20 music(20)', '已同时更新代码中 1 处的模式编号', '']);
     assert.deepStrictEqual([r.tab, r.select], ['music', songAt(1)]);
+    const twice = codeOf([DST, MAIN], [call('music', 8, 39, MAIN), call('music', 8, 41, MAIN)]);
+    const both = arranged(moveSong(memory, 1, 20, twice));
+    const two = says({ kind: 'movedSong', songs: [8], arranged: both, code: checked(twice, both) },
+      ['Moved the song to pattern 20 music(20)', 'also updated: 2 places in code', ''], ['已将歌曲移至模式 20 music(20)', '已同时更新代码中 2 处的模式编号', '']);
+    assert.deepStrictEqual(two.changed, [{ kind: 'code', text: '2 places in code', id: 7, template: 'also updated: {0}' }]);
     // The song at 0 goes after the one at 8–9, to pattern 9, where it is the second song.
     const swapped = says({ kind: 'swappedSongs', songs: [0, 8], arranged: arranged(swapSongs(memory, 0, 1, undefined)), code: CHECKED },
       ['Swapped the songs at patterns 0 and 8', '', ''], ['已对调起始于模式 0 与模式 8 的歌曲', '', '']);
@@ -436,7 +472,7 @@ describe('the words of results', () => {
 
     const onePattern = memoryOf([['__sfx__', sfxRows({ 9: note('18') })], ['__music__', musicRows({ 0: '04 09424344' })]]);
     says({ kind: 'movedSfx', selected: [9], arranged: arranged(moveSfx(onePattern, [9], 20, undefined)), code: CHECKED },
-      ['Moved SFX 9 to 20 sfx(20)', 'pattern 0', ''], ['已将音效 9 移至 20 sfx(20)', '模式 0', '']);
+      ['Moved SFX 9 to 20 sfx(20)', 'also updated: pattern 0', ''], ['已将音效 9 移至 20 sfx(20)', '已同时更新模式 0 中的音效编号', '']);
 
     // The song of one pattern replaces the song at 8–9, which alone played sfx 14.
     const shorter = pasted(replace(clipOf(songAt(0), oneBar()), into(twoSongs(), { at: songAt(1) })));
@@ -482,6 +518,61 @@ describe('the words of results', () => {
   it('words an Undo, which has no Undo of its own and keeps the selection', () => {
     const r = says({ kind: 'undone', tab: 'music' }, ['Undid the change', '', ''], ['已撤销修改', '', '']);
     assert.deepStrictEqual([r.tab, r.outcome, r.undo, r.call, 'select' in r], ['music', 'done', false, undefined, false]);
+  });
+
+  // The result names no selection, so that the selected cell of the palette stays (m5 palette Call 17). A write names
+  // each colour that it changed as its entry call, whatever form the code has (m5 palette Ruling 16). Each Chinese line
+  // is built from its row of the String table, with the values of the English line in its places.
+  it('words a write of the palette and a copy of its call', () => {
+    const palette = (outcome: PaletteOutcome) => ({ en: wordPaletteResult(7, outcome, en), zh: wordPaletteResult(7, outcome, zh) });
+    const written = palette({ kind: 'written', file: 'file:///carts/garden.p8', line: 6, calls: ['pal(11,138,1)'] });
+    assert.deepStrictEqual([lines(written.en, en), lines(written.zh, zh)],
+      [['Wrote the palette to garden.p8, line 6', 'pal(11,138,1)', ''], [format('已将调色板写入 {0} 第 {1} 行', 'garden.p8', 6), 'pal(11,138,1)', '']]);
+    assert.deepStrictEqual([written.en.id, written.en.tab, written.en.outcome, written.en.undo, written.en.call, 'select' in written.en],
+      [7, 'sprites', 'done', true, undefined, false]);
+    const two = palette({ kind: 'written', file: 'file:///carts/garden.p8', line: 4, calls: ['pal(1,130,1)', 'pal(11,138,1)'] });
+    assert.deepStrictEqual([lines(two.en, en), lines(two.zh, zh)], [
+      ['Wrote the palette to garden.p8, line 4', 'pal(1,130,1), pal(11,138,1)', ''],
+      [format('已将调色板写入 {0} 第 {1} 行', 'garden.p8', 4), 'pal(1,130,1)、pal(11,138,1)', ''],
+    ]);
+    // A copy gives the call of the whole palette.
+    const call = 'pal({[0]=0,129,2,131,4,5,6,7,8,9,10,138,12,13,14,15},1)';
+    const copied = palette({ kind: 'copied', call });
+    assert.deepStrictEqual([lines(copied.en, en), lines(copied.zh, zh)], [['Copied the call', call, ''], ['已复制调用', call, '']]);
+    assert.deepStrictEqual([copied.en.tab, copied.en.outcome, copied.en.undo, copied.en.call, 'select' in copied.en], ['sprites', 'done', false, undefined, false]);
+  });
+
+  it('words the refusals of an image', () => {
+    const rows: [ImageRefusal, string, string][] = [
+      ['unreadable', 'The image cannot be read', '无法读取该图片'],
+      ['tooLarge', 'The image is larger than 4096 × 4096 pixels', '图片超过 4096 × 4096 像素'],
+      ['tooManyBytes', 'The image file is larger than 16 MB', '图片文件超过 16 MB'],
+    ];
+    for (const [why, english, chinese] of rows) {
+      const r = wordImageRefusal(7, why, en);
+      assert.deepStrictEqual([lines(r, en), lines(wordImageRefusal(7, why, zh), zh)], [[english, '', ''], [chinese, '', '']], why);
+      assert.deepStrictEqual([r.id, r.tab, r.outcome, r.undo, r.call, r.select], [7, 'sprites', 'refused', false, undefined, undefined]);
+    }
+  });
+
+  // Line 1 counts the sprites that are not empty, and line 2 has the words of line 1 of the info bar for the selection
+  // (m5 image Call 12). Each Chinese line is built from its row of the String table, with the values of the English line
+  // in its places.
+  it('words a copy from an image', () => {
+    const copy = (x: number, y: number, w: number, h: number, sprites: number) => {
+      const clip: ImageClip = { kind: 'image', uri: '', file: 'tiles-x4.png', x, y, w, h, pixels: new Uint8Array(256 * w * h), sprites };
+      const r = { en: wordImageCopy(7, clip, en), zh: wordImageCopy(7, clip, zh) };
+      assert.deepStrictEqual([r.en.id, r.en.tab, r.en.outcome, r.en.undo, r.en.call, 'select' in r.en], [7, 'sprites', 'done', false, undefined, false]);
+      return [lines(r.en, en), lines(r.zh, zh)];
+    };
+    const copied = (count: number) => format('已从图片复制 {0} 个精灵', count);
+    const square = '{0}：自像素 {1}，{2} 起的 1 个精灵', squares = '{0}：自像素 {3}，{4} 起的 {1} × {2} 个精灵';
+    assert.deepStrictEqual(copy(16, 0, 2, 2, 4), [['Copied 4 sprites from the image', 'tiles-x4.png: 2 × 2 sprites from pixel 16, 0', ''],
+      [copied(4), format(squares, 'tiles-x4.png', 2, 2, 16, 0), '']]);
+    assert.deepStrictEqual(copy(19, 34, 1, 1, 1), [['Copied 1 sprite from the image', 'tiles-x4.png: 1 sprite from pixel 19, 34', ''],
+      [copied(1), format(square, 'tiles-x4.png', 19, 34), '']]);
+    assert.deepStrictEqual(copy(16, 32, 2, 2, 2), [['Copied 2 sprites from the image', 'tiles-x4.png: 2 × 2 sprites from pixel 16, 32', ''],
+      [copied(2), format(squares, 'tiles-x4.png', 2, 2, 16, 32), '']]);
   });
 
   it('words every other refusal', () => {
@@ -636,6 +727,11 @@ describe('the words of results', () => {
       {
         refusal: { kind: 'fileUnavailable', file: 'file:///carts/lib.lua' }, action: 'move',
         en: alone('Can\'t change the cart: lib.lua could not be opened'), zh: alone('无法修改卡带：未能打开 lib.lua'),
+      },
+      {
+        refusal: { kind: 'sectionInRange', file: 'file:///carts/garden.p8', line: 6 }, action: 'move',
+        en: alone('Can\'t change the cart: the code to replace in garden.p8, from line 6, holds a section header line'),
+        zh: alone(`无法修改卡带：${format('{0} 第 {1} 行起待替换的代码中包含段标题行', 'garden.p8', 6)}`),
       },
       // An operation that writes failed, whatever was asked, or a copy did.
       {

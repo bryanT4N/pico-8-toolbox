@@ -1,5 +1,6 @@
 import type { ArtTarget, Rect } from '../art/target';
-import type { CodeRegion, SharedRegion } from '../cart/cart';
+import { MAP_ROWS, PART_COUNT } from '../cart/parts';
+import type { PartUse } from '../cart/parts';
 import type { CartAnalysis } from '../analysis/usage';
 import type { MusicSelection, SoundTarget } from '../sound/target';
 import type { InfoPart } from './describe';
@@ -39,6 +40,27 @@ export function sfxNumbers(value: unknown): number[] | undefined {
   return [...new Set(value as number[])].sort((a, b) => a - b);
 }
 
+// The parts of the shared memory that a setParts message names: distinct whole numbers from 0 to 7, at least one.
+export function partList(value: unknown): number[] | undefined {
+  if (!Array.isArray(value) || value.length === 0 || !value.every(part => isIndex(part, PART_COUNT))) return undefined;
+  return new Set(value).size === value.length ? [...value as number[]] : undefined;
+}
+
+// A panel under the sheet of the Sprites tab, Palette above Import from Image. In code a panel is a SheetPanel, since
+// panels names the webview panels of CartPanels (m5 palette Call 10, m5 image Call 6).
+export type SheetPanel = 'palette' | 'image';
+
+const SHEET_PANELS: readonly SheetPanel[] = ['palette', 'image'];
+
+// The panels that a message or a store names: those of the names it knows, each once at its first place, in the order
+// given, which is the order in which they were expanded, and none for anything that is not a list (m5 image Call 6).
+export function sheetPanelList(value: unknown): SheetPanel[] {
+  if (!Array.isArray(value)) return [];
+  const panels: SheetPanel[] = [];
+  for (const name of value) if (SHEET_PANELS.includes(name) && !panels.includes(name)) panels.push(name);
+  return panels;
+}
+
 // The version of the cart's document that the view last showed, which every message that writes names but undo: a whole
 // number, and 0 for a cart without a document.
 export function isVersion(value: unknown): value is number {
@@ -64,7 +86,7 @@ const within = (start: unknown, length: unknown, count: number) =>
 // numbers, of a width and a height from 1, inside the 16 × 16 sprites of the sheet or the 128 × 64 cells of the map.
 export function artTarget(value: unknown): ArtTarget | undefined {
   const { tab, rect } = fields(value);
-  const size = tab === 'sprites' ? [16, 16] : tab === 'map' ? [128, 64] : undefined;
+  const size = tab === 'sprites' ? [16, 16] : tab === 'map' ? [128, MAP_ROWS] : undefined;
   const { x, y, w, h } = fields(rect);
   if (size === undefined || !within(x, w, size[0]) || !within(y, h, size[1])) return undefined;
   const copy = { x: x as number, y: y as number, w: w as number, h: h as number };
@@ -90,30 +112,43 @@ export type LabelData = { kind: 'indexes'; data: string } | { kind: 'image'; dat
 // Why a section cannot be read, and its line in the .p8, counted from 1.
 export type Notice = { text: string; line: number };
 
-// memory and the indexes of a label are base64. shared is the region that the view draws: the setting, or while the
-// setting is Not set, the region that the code shows, if any. mapFollows is the cart's switch Update the Map When
-// Sprites Move, which the view shows as the host sends it and never keeps (m4 move Call 6).
+// memory and the indexes of a label are base64. uses are those of the eight parts of the cart's shared memory,
+// part 0 first, which the view draws the cart under (m5 design 3.1). Like mapFollows, the cart's switch Update the Map
+// When Sprites Move, the view shows them as the host sends them and never keeps them (m4 move Call 6, m5 Call 10), and
+// so it shows the cart's palette and the panels under the sheet that the cart has expanded (m5 palette Calls 1 and 10).
 export interface ViewData {
   fileName: string;
   format: 'p8' | 'p8png';
   memory: string;
   label: LabelData;
   notices: { graphics?: Notice; sound?: Notice; label?: Notice };
-  shared: SharedRegion;
-  sharedSetting: SharedRegion;
-  sharedFromCode?: CodeRegion;
+  uses: PartUse[];
   mapFollows: boolean;
   analysis: CartAnalysis;
+  palette: PaletteData;
+  expanded: SheetPanel[];
 }
 
-// What the shared-memory item of the menu and the options it opens show.
-export interface SharedSettingShown { setting: SharedRegion; fromCode?: CodeRegion }
+// A place where the code sets a colour, as a view shows it: the file's name, and the line counted from 1.
+export interface CodePlaceShown { file: string; line: number }
+
+// What the code says of the palette, as a view shows it: the reading of the code (m5 palette Call 5), with a colour that
+// no call sets at the place null, or notRead for a .p8.png and for a .p8 before its first reading.
+export type CodePaletteShown =
+  | { kind: 'set'; values: number[]; first: CodePlaceShown; places: (CodePlaceShown | null)[] }
+  | { kind: 'none' | 'unreadable' | 'needsLs' | 'notRead' };
+
+// The palette of a cart as a view draws it, which the view never keeps (m5 palette Call 1). current: the palette tried,
+// else the one the code sets, else the standard one. tried: a palette is tried and differs from what shows without it
+// (m5 palette Call 7). canWrite: Write to Code can make the code set the palette tried (m5 palette Call 17).
+export interface PaletteData { current: number[]; tried: boolean; canWrite: boolean; code: CodePaletteShown }
+
+// What the options of the shared memory show for the parts that they act on (m5 Call 11): the use that those parts have
+// in common, which is checked, or none where their uses differ, and the title that names them.
+export interface SharedSettingShown { use: PartUse | undefined; title: string }
 
 // A string with {0}, {1}, … gets its values in the webview.
 export type StringKey =
-  | 'sharedSprites'
-  | 'sharedMap'
-  | 'sharedUndecided'
   | 'tabSprites'
   | 'tabMap'
   | 'tabSfx'
@@ -156,28 +191,24 @@ export type StringKey =
   | 'size'
   | 'pixelSize'
   | 'flagsText'
-  | 'mapCellsOne'
-  | 'mapCellsMany'
+  | 'onMap'
   | 'notOnMap'
   | 'empty'
   | 'spriteZero'
-  | 'sharedRows'
   | 'boundaryTitle'
   | 'boundaryShared'
-  | 'boundaryMap'
   | 'cell'
   | 'cells'
   | 'cellsSize'
   | 'cellSprite'
   | 'cellSpriteZero'
-  | 'sameSpriteOne'
-  | 'sameSpriteMany'
+  | 'otherCellsUseIt'
+  | 'onlyThisCellUsesIt'
   | 'highlight'
   | 'clearHighlight'
   | 'hoverCell'
   | 'visibleCells'
   | 'mapSize'
-  | 'rowsBelow'
   | 'filterAll'
   | 'patternOne'
   | 'patternMany'
@@ -208,15 +239,10 @@ export type StringKey =
   | 'loopStartFact'
   | 'loopEndFact'
   | 'stopFact'
-  | 'sharedFromCode'
   | 'sharedMenuTitle'
-  | 'sharedUndecidedItem'
-  | 'sharedUndecidedDesc'
-  | 'sharedUndecidedFromCode'
   | 'sharedSpritesItem'
-  | 'sharedSpritesDesc'
   | 'sharedMapItem'
-  | 'sharedMapDesc'
+  | 'sharedOtherItem'
   | 'labelTitle'
   | 'cartImageTitle'
   | 'noLabel'
@@ -251,12 +277,58 @@ export type StringKey =
   | 'playAllOff'
   | 'selectAll'
   | 'sharedMemoryItem'
+  | 'sharedByRow'
   | 'updateMap'
   | 'spritesCount'
+  | 'oneSprite'
   | 'mapCellsClip'
   | 'usesSprite'
   | 'usesSprites'
-  | 'allCellsEmpty';
+  | 'allCellsEmpty'
+  | 'palette'
+  | 'currentPalette'
+  | 'standardColours'
+  | 'hiddenColours'
+  | 'colour'
+  | 'colourShown'
+  | 'noRoomForSheet'
+  | 'applyAll'
+  | 'applyStandard'
+  | 'applyHidden'
+  | 'colourUsed'
+  | 'colourNotUsed'
+  | 'setIn'
+  | 'codeSetsColour'
+  | 'noPalCall'
+  | 'selectColourFirst'
+  | 'setByCode'
+  | 'codeSetsNone'
+  | 'codeUnreadable'
+  | 'paletteNeedsLs'
+  | 'differsFromCode'
+  | 'revert'
+  | 'revertToCode'
+  | 'revertToStandard'
+  | 'writeToCode'
+  | 'copyPalCall'
+  | 'importFromImage'
+  | 'chooseImage'
+  | 'imageFormats'
+  | 'scale'
+  | 'scaleValue'
+  | 'scaleAuto'
+  | 'scaleTip'
+  | 'snapToGrid'
+  | 'showInPalette'
+  | 'imageSize'
+  | 'imageScaled'
+  | 'imageSprite'
+  | 'imageSprites'
+  | 'coloursAllIn'
+  | 'coloursReplaced'
+  | 'onlyColourReplaced'
+  | 'allTransparent'
+  | 'transparentToZero';
 
 export type WebviewStrings = Record<StringKey, string>;
 
@@ -267,7 +339,10 @@ export type Clip =
   | { id: number; kind: 'sfx'; sfx: number[]; file: string }
   // The sprites of a copied rectangle that are not empty, and the size of a copied map region.
   | { id: number; kind: 'sprites'; sprites: number[]; file: string }
-  | { id: number; kind: 'map'; w: number; h: number; file: string };
+  | { id: number; kind: 'map'; w: number; h: number; file: string }
+  // A copy from an image: how many of its squares are not empty under the palette of the cart it was copied in, and the
+  // name of the image's file (m5 image Call 12).
+  | { id: number; kind: 'image'; sprites: number; file: string };
 
 // The playback state of a cart view, which comes only from the host. starting covers a play only until the
 // ready line of a player that was not yet ready; a ready player says playing at once (Call 10). pattern is
@@ -279,11 +354,12 @@ export type Playback =
 
 // The result of an operation of the sound tabs or of the Sprites and Map tabs, which the host words. It takes the place
 // of the three lines of the info bar of its tab until the next selection, a click on a tile, Escape or the next
-// operation: line 1 the summary, after a check for an operation done or a warning for one refused, line 2 what changed
-// with it and line 3 the numbering and what was not checked. id names the operation for Undo, for the places in code
-// that a part of kind code lists and for the button of a part of kind fix. call, if any, follows the summary as a button
-// that copies it. select is what the selection becomes, as it follows what moved or what a paste placed, and the view
-// shows its tab; null selects nothing, as after Delete Song, and none keeps the selection (design 7.6, Call 27).
+// operation, or for a refusal a show of other uses (m5 Call 10): line 1 the summary, after a check for an operation
+// done or a warning for one refused, line 2 what changed with it and line 3 the numbering and what was not checked. id
+// names the operation for Undo, for the places in code that a part of kind code lists and for the button of a part of
+// kind fix. call, if any, follows the summary as a button that copies it. select is what the selection becomes, as it
+// follows what moved or what a paste placed, and the view shows its tab; null selects nothing, as after Delete Song,
+// and none keeps the selection (design 7.6, Call 27).
 // version, on the result of an operation that could edit the cart, is the version of the cart's document that select
 // names: the one the edit gave it, or the one it had where the edit changed only other files or nothing; the view
 // applies select once it shows that version or a later one, and at once without a version.
@@ -311,9 +387,14 @@ export type HostMessage =
   | { type: 'result'; result: OperationResult }
   | { type: 'clipboard'; holds: Clip | null }
   | { type: 'undoable'; id: number | null }
+  // The image last chosen in the view, which the host keeps while the view lives and posts again after the first show
+  // that follows a ready: id is that of its choice, name the file's name and data the file's bytes in base64 (m5 image
+  // Call 3).
+  | { type: 'image'; id: number; name: string; data: string }
   | { type: 'playback'; playback: Playback };
 
-// run, goToLine and openAsText come from the buttons of the empty label and of the notices; line counts from 1. The
+// setParts comes from the options of the shared memory and sets the use of the parts it names (m5 Call 10). run,
+// goToLine and openAsText come from the buttons of the empty label and of the notices; line counts from 1. The
 // rest come from the sound tabs and from Sprites and Map, and the host answers each operation that it runs to its end
 // with a result, but not one that the person cancels in its question or that finds nothing to do, and not play or stop,
 // which the host answers with playback. A paste with nothing selected places what the clipboard holds where design 2.4
@@ -325,14 +406,36 @@ export type HostMessage =
 // show it was sent from; the host ignores a play whose version is not the document's, since the target counts songs and
 // sfx as that show had them, and a play on a newer text would play and mark something other than the selection
 // (Call 11). stop names none: it acts on no selection and stops whatever this view plays.
+// setPanel expands or collapses a panel under the sheet for the cart (m5 palette Call 10). tryColour, tryAll and
+// revertPalette name a change of the cart's palette, not the palette, which the host applies to the palette it has:
+// entry is the entry of the current palette, colour one of the 32, and hidden picks colours 128–143 over 0–15
+// (m5 palette Call 8). showPaletteCode opens the code where it sets the colour, or without one its first setting call
+// (m5 palette Calls 13 and 14). writePalette writes the palette tried to the code, and names the version of the show as
+// every message that writes does; copyPalCall copies the pal call of the current palette (m5 palette Calls 17 and 19).
 export type ViewMessage =
   | { type: 'ready' }
-  | { type: 'setShared'; shared: SharedRegion }
+  | { type: 'setParts'; parts: number[]; use: PartUse }
   | { type: 'setMapFollows'; on: boolean }
+  | { type: 'setPanel'; panel: SheetPanel; expanded: boolean }
+  | { type: 'tryColour'; entry: number; colour: number }
+  | { type: 'tryAll'; hidden: boolean }
+  | { type: 'revertPalette' }
+  | { type: 'showPaletteCode'; colour?: number }
+  | { type: 'writePalette'; version: number }
+  | { type: 'copyPalCall' }
   | { type: 'copy'; text: string }
   | { type: 'run' }
   | { type: 'goToLine'; line: number }
   | { type: 'openAsText' }
+  // chooseImage opens the dialog of Choose Image…, and imageFailed names an image that the view could not decode, which
+  // the host forgets (m5 image Calls 2 and 3).
+  | { type: 'chooseImage' }
+  | { type: 'imageFailed'; id: number }
+  // A copy of a selection of the image, and its drop on the sheet, which pastes it at the sprite to: each names the image
+  // by its id, the source pixel of the block's top left, its size in squares, 1–16 each way, and its 8w × 8h pixels of
+  // red, green, blue and alpha in base64, as the source picture has them (m5 image Calls 12 and 14).
+  | { type: 'copyImage'; id: number; x: number; y: number; w: number; h: number; pixels: string }
+  | { type: 'pasteImage'; id: number; x: number; y: number; w: number; h: number; pixels: string; to: number; version: number }
   | { type: 'copySound'; target: SoundTarget }
   | { type: 'paste'; tab: EditTab; at?: SoundTarget | ArtTarget; replace: boolean; version: number }
   | { type: 'copyToCart'; target: SoundTarget | ArtTarget }
@@ -347,7 +450,7 @@ export type ViewMessage =
   | { type: 'clearSfx'; sfx: number[]; version: number }
   | { type: 'deleteSong'; song: number; version: number }
   | { type: 'undo'; id: number }
-  | { type: 'fix'; id: number; option?: number; version: number }
+  | { type: 'fix'; id: number; version: number }
   | { type: 'showPlaces'; id: number }
   | { type: 'installLs' }
   | { type: 'play'; target: SoundTarget; version: number }

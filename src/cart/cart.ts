@@ -30,23 +30,6 @@ export function cartFormat(name: string): Cart['format'] | undefined {
   return /\.p8$/i.test(name) ? 'p8' : undefined;
 }
 
-export type SharedRegion = 'sprites' | 'map' | 'undecided';
-
-const SHARED_REGIONS: Record<SharedRegion, true> = { sprites: true, map: true, undecided: true };
-
-export function isSharedRegion(value: unknown): value is SharedRegion {
-  return typeof value === 'string' && Object.hasOwn(SHARED_REGIONS, value);
-}
-
-// The map has rows 0–63 under the map use of the shared memory, and rows 0–31 under the sprites use or while it is not
-// set.
-export function mapRowsUnder(use: SharedRegion): 32 | 64 {
-  return use === 'map' ? 64 : 32;
-}
-
-// The use of the shared memory that the code of a cart shows.
-export type CodeRegion = Exclude<SharedRegion, 'undecided'>;
-
 export const GRAPHICS_SECTIONS: readonly DataSection[] = ['gfx', 'gff', 'map'];
 export const SOUND_SECTIONS: readonly DataSection[] = ['sfx', 'music'];
 

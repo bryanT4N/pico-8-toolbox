@@ -59,7 +59,8 @@ export function basicCart(): Cart {
   return read.cart;
 }
 
-// The exports of PICO-8-LS 0.8.2, whose answers hold no file, call or cart unless a test overrides them.
+// The exports of PICO-8-LS with version 1 of the interface, as 0.8.2 gives it, unless a test names another version; its
+// answers hold no file, call or cart unless a test overrides them.
 export function lsApi(overrides: object = {}) {
   return { apiVersion: 1, cartCode: async () => codeOf([]), cartsIncluding: async () => [], ...overrides };
 }
