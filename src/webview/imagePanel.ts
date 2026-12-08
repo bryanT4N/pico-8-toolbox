@@ -84,8 +84,8 @@ export class ImagePanel {
   private readonly wheelStep = wheelSteps();
   private input: ImagePanelInput | undefined;
   private anchor: Anchor | undefined;
-  // The id of the image whose picture the viewport last laid out, none before the first.
-  private laidOut: number | undefined;
+  // The id and the scale of the picture that the viewport last laid out, none before the first.
+  private laidOut: { id: number; scale: number } | undefined;
   // The source picture fitted to a palette, kept for the picture and the palette it was made from, so that the fit is made
   // again only when either changes (m5 image Call 5), and in its own colours, kept for the picture; and what the canvas
   // shows.
@@ -192,10 +192,13 @@ export class ImagePanel {
   // A picture larger than the viewport scrolls at Fit as well, so a view built again and a new image open where the
   // settings of their id have the picture scrolled, at any zoom: a new image at its top left, since its settings are set
   // back (m5 image Call 3). That scroll is read before the layout, whose change of scale saves the scroll it keeps.
+  // A step of the scale keeps the point of the image under the middle of the viewport, as a change of zoom keeps its
+  // pixel: the middle in source pixels of the scale before, times that scale over the new one (m5 image Ruling 14).
   private layout(picture: Picture, { state, palette, dpr }: ImagePanelInput): void {
-    const { source } = picture, anchor = this.anchor, opens = picture.id === this.laidOut ? undefined : state.scroll;
+    const { source } = picture, anchor = this.anchor, last = this.laidOut, same = picture.id === last?.id;
+    const opens = same ? undefined : state.scroll, middle = same && picture.scale !== last.scale ? this.middle(last.scale / picture.scale) : undefined;
     this.anchor = undefined;
-    this.laidOut = picture.id;
+    this.laidOut = { id: picture.id, scale: picture.scale };
     this.showTools(picture, state);
     this.box.style.padding = px(Math.max(PADDING, ringMargin(dpr) / dpr));
     this.box.classList.toggle('own', !state.fitted);
@@ -206,7 +209,21 @@ export class ImagePanel {
       this.canvas.style.width = px(source.width * scale);
       this.canvas.style.height = px(source.height * scale);
     }, anchor && (() => this.keep(anchor, dpr)));
-    if (opens) scrollToOffset(this.scroller.element, opens.x * this.scroller.scale!, opens.y * this.scroller.scale!, dpr);
+    const viewport = this.scroller.element, scale = this.scroller.scale!;
+    if (opens) scrollToOffset(viewport, opens.x * scale, opens.y * scale, dpr);
+    else if (middle) {
+      scrollToOffset(viewport, this.canvas.offsetLeft + middle.x * scale - viewport.clientWidth / 2, this.canvas.offsetTop + middle.y * scale - viewport.clientHeight / 2, dpr);
+    }
+  }
+
+  // The point of the picture at the middle of the viewport, in source pixels, times by; none before the first layout.
+  private middle(by: number): { x: number; y: number } | undefined {
+    const scale = this.scroller.scale, viewport = this.scroller.element, canvas = this.canvas;
+    if (scale === undefined) return undefined;
+    return {
+      x: (viewport.scrollLeft + viewport.clientWidth / 2 - canvas.offsetLeft) / scale * by,
+      y: (viewport.scrollTop + viewport.clientHeight / 2 - canvas.offsetTop) / scale * by,
+    };
   }
 
   // The stepper shows 1/k, with auto after it while k is the scale found and its tooltip for a scale other than 1. Its
