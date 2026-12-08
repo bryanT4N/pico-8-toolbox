@@ -192,6 +192,11 @@ export function webviewStrings(): WebviewStrings {
     revertToStandard: vscode.l10n.t('Show the standard palette'),
     writeToCode: vscode.l10n.t('Write to Code'),
     copyPalCall: vscode.l10n.t('Copy pal Call'),
+    // The panel Import from Image: its title, the button of its header row and the line of its body while no image is
+    // chosen (m5 image Call 7).
+    importFromImage: vscode.l10n.t('Import from Image'),
+    chooseImage: vscode.l10n.t('Choose Image…'),
+    imageFormats: vscode.l10n.t('PNG, GIF and BMP images.'),
   };
 }
 

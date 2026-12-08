@@ -2,6 +2,7 @@ import type { PartUses } from '../cart/parts';
 import type { Song } from '../analysis/music';
 import type { CartAnalysis, SfxState } from '../analysis/usage';
 import type { InfoTarget } from './describe';
+import type { ImageSelection } from './imageSelect';
 import type { MusicSelection, Rect, RevealTarget, SheetPanel, TabId } from './protocol';
 import { blankSprite, spriteFlags } from '../cart/memory';
 import { isMapRow, isSpritePlace, isSpriteRow, MAP_ROWS, PART_COUNT, partRun, partsOfMapRows, partsOfSheetRows } from '../cart/parts';
@@ -20,7 +21,10 @@ export type SfxFilter = 'all' | SfxState;
 // two was made last, latest (m5 palette Call 12). The selected sfx run from selection, where a Shift+click or Shift with
 // an arrow starts, to end, which they move; without end the selection is the one sfx. picked, which Ctrl+click makes,
 // holds two sfx or more in order and is then the selection, with selection the one clicked last. The map's highlight is
-// a sprite or a block of sprites, in columns and rows of the sprite sheet, whose cells the map marks.
+// a sprite or a block of sprites, in columns and rows of the sprite sheet, whose cells the map marks. image holds the
+// settings of the image last chosen in the view, with id, the id of its choice, which a new image sets back: the scale
+// set by hand, absent while it is the one found, the switches Snap to the 8-Pixel Grid and Show in the Cart's Palette,
+// the zoom, the scroll in source pixels, the origin of the grid, 0–7 each way, and the selection (m5 image Call 3).
 export interface ViewState {
   tab: TabId;
   flag: number | null;
@@ -29,6 +33,9 @@ export interface ViewState {
   sfx: { filter: SfxFilter; selection?: number; end?: number; picked?: number[] };
   music: { selection?: MusicSelection };
   label: { zoom: ZoomSetting; scroll: { x: number; y: number } };
+  image: {
+    id?: number; scale?: number; snap: boolean; fitted: boolean; zoom: ZoomSetting; scroll: { x: number; y: number }; origin: Cell; selection?: ImageSelection;
+  };
 }
 
 const TABS: readonly TabId[] = ['sprites', 'map', 'sfx', 'music', 'label'];
@@ -43,6 +50,7 @@ export function defaultViewState(): ViewState {
     sfx: { filter: 'all' },
     music: {},
     label: { zoom: 'fit', scroll: { x: 0, y: 0 } },
+    image: { snap: true, fitted: true, zoom: 'fit', scroll: { x: 0, y: 0 }, origin: { x: 0, y: 0 } },
   };
 }
 
@@ -56,6 +64,18 @@ function isInteger(value: unknown): value is number {
 
 function isZoom(value: unknown): value is number {
   return isInteger(value) && value >= 1 && value <= MAX_ZOOM;
+}
+
+// The scale of an image, and the squares of a selection in it each way, are 1 to 16 (m5 image Calls 4 and 9).
+function isOneTo16(value: unknown): value is number {
+  return isInteger(value) && value >= 1 && value <= 16;
+}
+
+// A selection of an image whose x and y are whole numbers from 0, which the picture alone bounds, and whose w and h are
+// 1 to 16 (m5 image Call 9).
+function imageSelection(value: unknown): ImageSelection | undefined {
+  const { x, y, w, h } = fields(value);
+  return isInteger(x) && x >= 0 && isInteger(y) && y >= 0 && isOneTo16(w) && isOneTo16(h) ? { x, y, w, h } : undefined;
 }
 
 function rectIn(value: unknown, columns: number, rows: number): Rect | undefined {
@@ -73,7 +93,7 @@ function scrollOffset(value: unknown): { x: number; y: number } {
 // VS Code gives back whatever state the webview saved, which may be in the shape of an older version or damaged.
 export function parseViewState(saved: unknown): ViewState {
   const state = fields(saved);
-  const sprites = fields(state.sprites), map = fields(state.map), sfx = fields(state.sfx), label = fields(state.label);
+  const sprites = fields(state.sprites), map = fields(state.map), sfx = fields(state.sfx), label = fields(state.label), image = fields(state.image);
   const parsed = defaultViewState();
   if (isOneOf(TABS, state.tab)) parsed.tab = state.tab;
   if (isIndex(state.flag, 8)) parsed.flag = state.flag;
@@ -108,6 +128,17 @@ export function parseViewState(saved: unknown): ViewState {
 
   if (isZoom(label.zoom)) parsed.label.zoom = label.zoom;
   parsed.label.scroll = scrollOffset(label.scroll);
+
+  if (isInteger(image.id)) parsed.image.id = image.id;
+  if (isOneTo16(image.scale)) parsed.image.scale = image.scale;
+  if (typeof image.snap === 'boolean') parsed.image.snap = image.snap;
+  if (typeof image.fitted === 'boolean') parsed.image.fitted = image.fitted;
+  if (isZoom(image.zoom)) parsed.image.zoom = image.zoom;
+  parsed.image.scroll = scrollOffset(image.scroll);
+  const origin = fields(image.origin);
+  if (isIndex(origin.x, 8) && isIndex(origin.y, 8)) parsed.image.origin = { x: origin.x, y: origin.y };
+  const imageSelected = imageSelection(image.selection);
+  if (imageSelected) parsed.image.selection = imageSelected;
   return parsed;
 }
 
@@ -172,11 +203,14 @@ export function toggleSong(music: ViewState['music'], song: number, songs: reado
 
 // What the info bar of the Sprites tab shows: the selection made last, of sprites or of a cell of the current palette,
 // or the other where that one is gone, and undefined where neither is selected. While a result stands in the bar, it is
-// the selection that shows again once the result is closed (m5 palette Call 12).
-export function shownSelection({ selection, entry, latest }: ViewState['sprites']): 'sprites' | 'entry' | undefined {
-  if (selection !== undefined && entry !== undefined) return latest;
+// the selection that shows again once the result is closed (m5 palette Call 12). A cell is there to show while the body
+// of Palette shows, as the tab last told: one whose body has no room stays selected, and is neither shown nor acted on
+// (m5 image Calls 6 and 10).
+export function shownSelection({ sprites }: ViewState, there: { palette: boolean }): 'sprites' | 'entry' | undefined {
+  const { selection, latest } = sprites, cell = there.palette && sprites.entry !== undefined;
+  if (selection !== undefined && cell) return latest;
   if (selection !== undefined) return 'sprites';
-  return entry === undefined ? undefined : 'entry';
+  return cell ? 'entry' : undefined;
 }
 
 // The operations of the Sprites tab that act on what the info bar shows; Paste, Paste and Replace and Select All belong
@@ -189,8 +223,8 @@ const SPRITE_OPERATIONS: readonly ShownOperation[] = ['copy', 'copyToCart', 'cle
 // What such an operation acts on: the selection that the info bar shows, where a selection of its kind has the
 // operation, and undefined where it has none, so that while the bar shows a cell the keys post nothing and the items of
 // the menu are grey, though sprites are selected. The keys and the menu ask this and nothing else (m5 palette Call 12).
-export function operand(sprites: ViewState['sprites'], operation: ShownOperation): 'sprites' | undefined {
-  return shownSelection(sprites) === 'sprites' && SPRITE_OPERATIONS.includes(operation) ? 'sprites' : undefined;
+export function operand(state: ViewState, there: { palette: boolean }, operation: ShownOperation): 'sprites' | undefined {
+  return shownSelection(state, there) === 'sprites' && SPRITE_OPERATIONS.includes(operation) ? 'sprites' : undefined;
 }
 
 // Whether rows first to last of the sheet hold a row that is not sprites, which the Sprites tab dims (m5 Call 13).

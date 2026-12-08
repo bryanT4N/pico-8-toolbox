@@ -63,4 +63,8 @@ describe('reveal targets', () => {
     assert.deepStrictEqual([['palette'], ['palette', 'palette', 'x']].map(sheetPanelList), [['palette'], ['palette']]);
     assert.deepStrictEqual(['palette', [7], undefined].map(sheetPanelList), [[], [], []]);
   });
+  it('keeps each panel at its first place, in the order given', () => {
+    assert.deepStrictEqual([['image', 'palette', 'image'], ['palette', 'x', 'image', 'palette'], ['image']].map(sheetPanelList),
+      [['image', 'palette'], ['palette', 'image'], ['image']]);
+  });
 });

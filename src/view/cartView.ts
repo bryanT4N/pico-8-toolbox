@@ -260,7 +260,9 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
           // it drew at the click (m4 move Call 6).
           void deps.mapFollows.set(source.uri, message.on).then(undefined, () => send());
           break;
-        // The panel expands or collapses for the cart, and every view of it when the show comes (m5 palette Call 10).
+        // The panel expands or collapses for the cart, and every view of it when the show comes (m5 palette Call 10). The
+        // panels are stored in the order in which they were expanded, so that one expanded is put last, also where it
+        // was in the list: its body is the one that shows where the pane has no room for both (m5 image Call 6).
         case 'setPanel': {
           const [panel] = sheetPanelList([message.panel]);
           if (panel === undefined || typeof message.expanded !== 'boolean') break;

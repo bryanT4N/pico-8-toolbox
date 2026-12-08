@@ -9,23 +9,28 @@ import { ringBands, ringMargin } from '../view/ring';
 import {
   ARROW_STEPS, clampCell, cornersRect, growSelection, moveSelection, rectCorners, rectHolds, selectionCorners, spriteRun,
 } from '../view/viewState';
-import { SHEET, sheetLayout, zoomPercent } from '../view/zoom';
+import { imageBody, SHEET, sheetLayout, stackLayout, zoomPercent } from '../view/zoom';
 import { clamp, element, MAC, px } from './dom';
 import { DIM, GRID, hatchTile, PixelImage, RING_MIDDLE, scrollBoxIntoView, selectionRing, themeColour } from './draw';
+import { ImageEvents, ImagePanel, Picture } from './imagePanel';
 import { PaletteEvents, PalettePanel } from './palettePanel';
 import { PixelScroller } from './pixelScroller';
 import { artTools, ArtTools } from './tools';
 
-// uses are those of the parts of the shared memory; palette is the cart's palette, whose current one the sheet shows;
-// expanded are the panels under the sheet that the host shows expanded; state holds the selected cell of the current
-// palette beside the selection of sprites, and the panel shows it; version is that of the show the sheet was drawn
-// from, which a move names; writable is false for a .p8.png, whose sprites do not move.
+// uses are those of the parts of the shared memory; palette is the cart's palette, whose current one the sheet and the
+// picture show; expanded are the panels under the sheet that the host shows expanded, in the order in which they were
+// expanded; state holds the selected cell of the current palette beside the selection of sprites, and the panel shows
+// it; picture is the image last chosen in the view, once decoded, and image its settings (m5 image Call 3); version is
+// that of the show the sheet was drawn from, which a move names; writable is false for a .p8.png, whose sprites do not
+// move.
 export interface SpriteTabInput {
   memory: Uint8Array;
   uses: PartUses;
   palette: PaletteData;
   expanded: readonly SheetPanel[];
   state: ViewState['sprites'];
+  picture: Picture | undefined;
+  image: ViewState['image'];
   flag: number | null;
   dpr: number;
   version: number;
@@ -35,8 +40,9 @@ export interface SpriteTabInput {
 // scroll is in pixels of the sheet. menu opens the menu of the tab at a point of the window, after a right-click has
 // selected the sprite under it where the selection did not hold it; part is the part of the shared memory under a
 // right-click on a dimmed row. move asks to move the block rect so that its top left lands on sprite to, in the cart at
-// version. palette has the events of the Palette panel, and room says when the sheet starts or stops showing, as the
-// room that the panels leave comes to hold it at zoom 1 or no longer does (m5 palette Call 11).
+// version. palette and image have the events of the two panels. room says when the sheet starts or stops showing, as
+// the room that the panels leave comes to hold it at zoom 1 or no longer does (m5 palette Call 11), and bodies which
+// panels' bodies show, the first layout included, whenever they change (m5 image Call 6).
 export interface SpriteTabEvents {
   zoom(zoom: ZoomSetting): void;
   grid(grid: boolean): void;
@@ -46,7 +52,9 @@ export interface SpriteTabEvents {
   menu(at: { x: number; y: number }, part?: number): void;
   move(rect: Rect, to: number, version: number): void;
   palette: PaletteEvents;
+  image: ImageEvents;
   room(shows: boolean): void;
+  bodies(shown: readonly SheetPanel[]): void;
 }
 
 // A press inside the selection becomes a move once the pointer has gone farther than this, in CSS px, as a drag of the
@@ -77,7 +85,8 @@ function sheetImage(memory: Uint8Array, palette: readonly number[]): HTMLCanvasE
   return image.done();
 }
 
-// The pane is one column: the sheet's area, or the row that takes its place, then the panels (m5 palette Call 11).
+// The pane is one column: the sheet's area, or the row that takes its place, then the Palette panel and the panel Import
+// from Image (m5 palette Call 11, m5 image Call 6).
 export class SpriteTab {
   readonly element = element('div', 'pane sprites');
   private readonly content: HTMLElement;
@@ -88,6 +97,7 @@ export class SpriteTab {
   private readonly area = element('div', 'sheetarea');
   private readonly noRoom = element('div', 'noroom');
   private readonly palette: PalettePanel;
+  private readonly imagePanel: ImagePanel;
   private readonly sheetbox = element('div', 'sheetbox');
   private readonly sheet = element('div', 'sheet');
   private readonly canvas = element('canvas');
@@ -106,8 +116,10 @@ export class SpriteTab {
   private corners: Corners | undefined;
   private dragging = false;
   private move: Move | undefined;
-  // Whether the sheet showed at the last layout, which the room event follows.
+  // Whether the sheet showed at the last layout, which the room event follows, and the panels whose bodies showed, none
+  // before the first, which the bodies event follows.
   private shows = true;
+  private bodies: readonly SheetPanel[] = [];
   // Escape ends a move from the press on and does nothing else then, so it neither closes the result nor clears the
   // selection, and goes no further, as the view's other keys (move Call 11; main.ts). The hover and the cursor then
   // follow the pointer again, as after a release.
@@ -142,6 +154,7 @@ export class SpriteTab {
     });
     this.scroller = new PixelScroller(this.sheet, scroll => events.scroll(scroll));
     this.palette = new PalettePanel(strings, content, events.palette);
+    this.imagePanel = new ImagePanel(strings, events.image);
 
     const columns = element('div', 'colnums', ...Array.from({ length: 16 }, (_, x) => element('span', '', x.toString(16).toUpperCase())));
     const rows = element('div', 'rownums', ...Array.from({ length: 16 }, (_, y) => element('span', y >= BOUNDARY_ROW ? 'sh' : '', String(y * 16))));
@@ -160,7 +173,7 @@ export class SpriteTab {
     this.area.append(this.scroller.element, this.hoverCell, this.tag);
     this.noRoom.textContent = strings.noRoomForSheet;
     this.noRoom.hidden = true;
-    this.element.append(this.area, this.noRoom, this.palette.element);
+    this.element.append(this.area, this.noRoom, this.palette.element, this.imagePanel.element);
 
     this.canvas.addEventListener('pointerdown', event => {
       this.shiftHeld = event.shiftKey;
@@ -208,10 +221,8 @@ export class SpriteTab {
     return this.toolbar.elements;
   }
 
-  // The panels show first, as their heights set the room of the sheet.
   render(input: SpriteTabInput): void {
     this.input = input;
-    this.palette.show({ palette: input.palette, expanded: input.expanded.includes('palette'), entry: input.state.entry });
     this.layout();
   }
 
@@ -231,6 +242,7 @@ export class SpriteTab {
     document.removeEventListener('keyup', this.onShift, true);
     window.removeEventListener('blur', this.onBlur);
     this.scroller.dispose();
+    this.imagePanel.dispose();
   }
 
   // Ends a move as Escape ends it, dropping nothing, for a show of another version, whose host would ignore the drop
@@ -246,25 +258,31 @@ export class SpriteTab {
     this.endMove(false);
   }
 
-  // The sheet has the room that the header rows and the expanded bodies of the panels leave in the pane, and sheetLayout
-  // gives its zoom and the height of its area, in which its numbers take the padding of its box; where that room does
-  // not hold it at zoom 1, the row takes its place (m5 palette Call 11). A sheet that stops showing first ends a drag or
-  // a move that it holds, as a show of other uses does, so that no block lands on a sheet that is not shown and the page
-  // keeps no cursor of a move: a hidden canvas has no size by which a release could tell where it drops the block, and
-  // no pointer over it. A change of zoom keeps the selection in view. The panel measures its last line and its labels at
-  // its width.
+  // stackLayout says which bodies of the panels show, by the pane's height alone, and the sheet has the room that the two
+  // header rows and those bodies keep, in which sheetLayout gives its zoom and the height of its area, its numbers taking
+  // the padding of its box; where that room does not hold it at zoom 1, the row takes its place. The image's body takes
+  // what the pane has left, so that with an image the stack ends at the pane's bottom (m5 palette Call 11, m5 image Call
+  // 6). A sheet that stops showing first ends a drag or a move that it holds, as a show of other uses does, so that no
+  // block lands on a sheet that is not shown and the page keeps no cursor of a move: a hidden canvas has no size by which
+  // a release could tell where it drops the block, and no pointer over it. A change of zoom keeps the selection in view.
+  // The panels measure what they may cut at their width.
   private layout(): void {
     const input = this.input;
     if (!input || this.element.hidden) return;
-    this.palette.fit();
-    const { state, dpr } = input, { selection } = state;
+    const { state, dpr, picture } = input, { selection } = state;
     const pane = this.element.getBoundingClientRect(), box = getComputedStyle(this.sheetbox);
     const padding = {
       width: parseFloat(box.paddingLeft) + parseFloat(box.paddingRight),
       height: parseFloat(box.paddingTop) + parseFloat(box.paddingBottom),
     };
-    const panels = this.palette.head.getBoundingClientRect().height + this.palette.body.getBoundingClientRect().height;
+    const { shown, panels } = stackLayout(pane.height, input.expanded, picture !== undefined);
     const sheet = sheetLayout(pane, panels, padding, state.zoom, dpr);
+    this.palette.show({ palette: input.palette, expanded: shown.includes('palette'), entry: state.entry });
+    this.palette.fit();
+    this.imagePanel.show({
+      picture, state: input.image, palette: input.palette.current, shows: shown.includes('image'),
+      height: imageBody(pane.height, shown, picture !== undefined, sheet), dpr, draggable: input.writable && sheet.shows,
+    });
     if (this.shows && !sheet.shows) {
       this.cancelDrag();
       this.pointer = undefined;
@@ -274,6 +292,10 @@ export class SpriteTab {
     if (this.shows !== sheet.shows) {
       this.shows = sheet.shows;
       this.events.room(sheet.shows);
+    }
+    if (this.bodies.join() !== shown.join()) {
+      this.bodies = shown;
+      this.events.bodies(shown);
     }
     if (!sheet.shows) return;
     this.area.style.height = px(sheet.height);

@@ -1,20 +1,24 @@
 import type {
-  ArtTarget, Clip, EditTab, HostMessage, Notice, OperationResult, Playback, Rect, RevealTarget, SharedSettingShown, SoundTarget, TabId, ViewData,
-  ViewMessage, WebviewStrings,
+  ArtTarget, Clip, EditTab, HostMessage, Notice, OperationResult, Playback, Rect, RevealTarget, SharedSettingShown, SheetPanel, SoundTarget, TabId,
+  ViewData, ViewMessage, WebviewStrings,
 } from '../view/protocol';
 import type { Info, InfoTarget } from '../view/describe';
 import type { Playable } from '../sound/playable';
+import { detectScale, sourcePicture } from '../art/picture';
 import { mapTile } from '../cart/memory';
 import { commonUse, mapRowRunsOf, PART_COUNT, spriteRunsOf } from '../cart/parts';
 import { songIndexOf } from '../analysis/music';
 import { playable, sameTarget } from '../sound/playable';
 import { describeCells, describeColour, describeLabel, describeMusic, describeSfxSet, describeSprites, format, runText, sfxTitle } from '../view/describe';
 import {
-  ARROW_STEPS, blockInRun, clickSfx, cornersRect, dropStaleSelections, highlightsOnly, mapRun, moveSelection, openTarget, operand, parseViewState,
-  rectCorners, selectedSfx, selectSfx, settingScope, ShownOperation, shownSelection, spriteRect, spriteRun, TabCounts, tabCounts, toggleSong,
+  ARROW_STEPS, blockInRun, clickSfx, cornersRect, defaultViewState, dropStaleSelections, highlightsOnly, mapRun, moveSelection, openTarget, operand,
+  parseViewState, rectCorners, selectedSfx, selectSfx, settingScope, ShownOperation, shownSelection, spriteRect, spriteRun, TabCounts, tabCounts,
+  toggleSong,
 } from '../view/viewState';
+import { decodeImage } from './decode';
 import { MAC, primaryKey } from './dom';
 import { fromBase64 } from './draw';
+import type { Picture } from './imagePanel';
 import { LabelTab } from './label';
 import { MapTab } from './map';
 import { ActionMenu, MenuAction } from './menu';
@@ -80,6 +84,17 @@ let playback: Playback = { state: 'stopped' };
 // Whether the Sprites tab shows the sheet, as its room event last said: where the panels leave the sheet no room, its
 // tools have nothing to act on (m5 palette Call 11).
 let sheetShows = true;
+// The panels under the sheet whose bodies show, as the bodies event of the Sprites tab last said, none before the first:
+// only the tab's layout knows them, since they go by the height of the pane, and the toggles and what the info bar shows
+// go by them (m5 image Calls 6 and 10).
+let bodies: readonly SheetPanel[] = [];
+// The image last chosen in the view once it is decoded, which the view keeps in memory and saves nothing of, and the
+// count of the image messages, of which only the latest is decoded to the end (m5 image Calls 1 and 3).
+let picture: Picture | undefined;
+let images = 0;
+
+// What is there for the info bar to show beside the sprites: a cell while the body of Palette shows (m5 image Call 10).
+const there = () => ({ palette: bodies.includes('palette') });
 
 function change(update: () => void): void {
   update();
@@ -384,7 +399,7 @@ function selectAll(): void {
 // it for the cart and shows every view of the cart again (m4 move Call 6).
 function artActions(tab: 'sprites' | 'map', strings: WebviewStrings, png: boolean): TabAction[][] {
   const target = artTarget(), version = shown?.version ?? 0, mapFollows = shown?.data.mapFollows ?? true;
-  const shownTarget = (operation: ShownOperation) => (tab === 'map' || operand(state.sprites, operation) === 'sprites' ? target : undefined);
+  const shownTarget = (operation: ShownOperation) => (tab === 'map' || operand(state, there(), operation) === 'sprites' ? target : undefined);
   const copied = shownTarget('copy'), toCart = shownTarget('copyToCart'), cleared = shownTarget('clear');
   const groups: TabAction[][] = [
     [
@@ -429,7 +444,7 @@ function takesAltArrow(event: KeyboardEvent): boolean {
 // sprite 0 (m4 move Call 4).
 function spriteMove(event: KeyboardEvent, version: number): ViewMessage | undefined {
   const step = ARROW_STEPS[event.key], rect = state.sprites.selection;
-  if (!step || !altArrow(event, 'sprites') || !rect || !shown || operand(state.sprites, 'move') !== 'sprites') return undefined;
+  if (!step || !altArrow(event, 'sprites') || !rect || !shown || operand(state, there(), 'move') !== 'sprites') return undefined;
   const { x, y } = cornersRect(moveSelection(rectCorners(rect), step, spriteRun(shown.data.uses, rect.y)));
   return x === rect.x && y === rect.y ? undefined : { type: 'moveSprites', rect, to: y * 16 + x, version };
 }
@@ -513,12 +528,12 @@ function buildUi(strings: WebviewStrings): Ui {
     },
     menu: openArtMenu,
     move: (rect, to, version) => operate({ type: 'moveSprites', rect, to, version }),
-    // A click on the header row asks the host for the opposite of what it shows, and closes no result, as the switch of
-    // the menu does; the panel expands or collapses with the show that follows (m5 palette Call 10).
+    // A click on a header row asks the host for the opposite of what the panel shows, by the bodies that the tab last told
+    // of: to expand a panel whose body does not show, which then shows in place of the other where the pane has no room
+    // for both, and to collapse one whose body shows. It closes no result, as the switch of the menu does; the panel
+    // changes with the show that follows (m5 palette Call 10, m5 image Call 6).
     palette: {
-      toggle: () => {
-        if (shown) vscode.postMessage({ type: 'setPanel', panel: 'palette', expanded: !shown.data.expanded.includes('palette') });
-      },
+      toggle: () => vscode.postMessage({ type: 'setPanel', panel: 'palette', expanded: !bodies.includes('palette') }),
       // A click on a cell selects it and closes a result, as a selection of sprites does, and leaves the selection of
       // sprites that a result is still waiting to apply (m5 palette Call 12).
       select: entry => change(() => {
@@ -550,11 +565,25 @@ function buildUi(strings: WebviewStrings): Ui {
       // The link opens the code and closes no result, as the links of a result do.
       showCode: () => vscode.postMessage({ type: 'showPaletteCode' }),
     },
+    // Choose Image… asks the host to open its dialog and closes no result, which the host's answer does (m5 image Call 3).
+    image: {
+      toggle: () => vscode.postMessage({ type: 'setPanel', panel: 'image', expanded: !bodies.includes('image') }),
+      choose: () => vscode.postMessage({ type: 'chooseImage' }),
+    },
     // The tab says this when its sheet starts or stops showing, as it lays itself out inside a render or at a new size,
     // and the tools follow it without a render of their own.
     room: shows => {
       sheetShows = shows;
       shell.tools.classList.toggle('idle', !shows);
+    },
+    // The tab says this when the bodies that show change, as it lays itself out inside a render, which built the info bar
+    // before, or at a new size, which renders nothing. What the bar shows goes by them, so the bar is built again as
+    // render builds it, with its fit, and nothing else is (m5 image Calls 6 and 10).
+    bodies: panels => {
+      bodies = panels;
+      if (!shown || state.tab !== 'sprites') return;
+      shell.showInfo(infoOf(shown), infoEvents);
+      fit();
     },
   });
   const map = new MapTab(strings, shell.content, {
@@ -618,7 +647,8 @@ function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: 
       return () => {
         ui.sprites.element.hidden = false;
         ui.sprites.render({
-          memory, uses: data.uses, palette: data.palette, expanded: data.expanded, state: state.sprites, flag: state.flag, dpr: devicePixelRatio, version, writable,
+          memory, uses: data.uses, palette: data.palette, expanded: data.expanded, state: state.sprites, picture, image: state.image, flag: state.flag,
+          dpr: devicePixelRatio, version, writable,
         });
         if (scroll.selection) ui.sprites.scrollToSelected();
       };
@@ -661,7 +691,7 @@ function infoOf({ data, memory, strings }: Shown): Info | undefined {
   switch (state.tab) {
     case 'sprites': {
       const entry = state.sprites.entry;
-      if (entry !== undefined && shownSelection(state.sprites) === 'entry') return describeColour(entry, data.palette, input);
+      if (entry !== undefined && shownSelection(state, there()) === 'entry') return describeColour(entry, data.palette, input);
       return describeSprites(state.sprites.selection, input);
     }
     case 'map': return describeCells(state.map.selection, state.map.highlight, input);
@@ -752,7 +782,7 @@ const infoEvents: InfoEvents = {
 // Whether the info bar shows a selection of the tab, which Escape would clear.
 function hasSelection(tab: TabId): boolean {
   switch (tab) {
-    case 'sprites': return shownSelection(state.sprites) !== undefined;
+    case 'sprites': return shownSelection(state, there()) !== undefined;
     case 'map': return state.map.selection !== undefined;
     case 'sfx': return state.sfx.selection !== undefined;
     case 'music': return state.music.selection !== undefined;
@@ -780,7 +810,7 @@ function clearSelection(tab: TabId): void {
 // Escape clears the selection that the info bar shows, and the other shows again: on the Sprites tab the cell of the
 // palette where the bar shows it, and else the sprites (m5 palette Call 12).
 function clearShown(tab: TabId): void {
-  if (tab === 'sprites' && shownSelection(state.sprites) === 'entry') {
+  if (tab === 'sprites' && shownSelection(state, there()) === 'entry') {
     delete state.sprites.entry;
     state.sprites.latest = 'sprites';
   } else clearSelection(tab);
@@ -796,9 +826,18 @@ function showInstead(notice: NoticeView): void {
   ui = undefined;
   shown = undefined;
   toolsOf = undefined;
-  // The Sprites tab of the view built next starts with its sheet shown.
+  // The Sprites tab of the view built next starts with its sheet shown and no body told of. The picture stays: the host
+  // posts the image again only to a webview built again (m5 image Call 3).
   sheetShows = true;
+  bodies = [];
   document.body.replaceChildren(noticePanel(notice));
+}
+
+// A new image, one whose id is not that of the settings saved, sets them back but for the two switches (m5 image Call 3).
+function takeImage(id: number): void {
+  if (state.image.id === id) return;
+  const { snap, fitted } = state.image;
+  state.image = { ...defaultViewState().image, id, snap, fitted };
 }
 
 // Escape closes a result, or else clears the selection that the info bar shows (m5 palette Call 12). On a sound tab the
@@ -978,6 +1017,25 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       undoable = message.id;
       render();
       break;
+    // The platform decodes the image off the page's thread. A decoded image becomes the picture, at the scale found for
+    // it, so that the header row names a file only once its picture shows, and takes the settings saved for its id. Of
+    // two images, the later counts: one that it replaced before its decoding ended shows nothing, and is not refused.
+    // One that does not decode leaves no picture, and the host forgets it and refuses it (m5 image Calls 1 to 4).
+    case 'image': {
+      const { id, name } = message, image = ++images;
+      decodeImage(fromBase64(message.data)).then(file => {
+        if (image !== images) return;
+        const found = detectScale(file);
+        picture = { id, name, file, found, scale: found, source: sourcePicture(file, found) };
+        change(() => takeImage(id));
+      }, () => {
+        if (image !== images) return;
+        picture = undefined;
+        vscode.postMessage({ type: 'imageFailed', id });
+        render();
+      });
+      break;
+    }
     // The player tells what plays about 30 times a second while it plays. A frame of the same play changes only the
     // channels or the pattern, and moves the marks alone, on both tabs, without a render (Call 13). Anything else
     // renders, as the buttons show what this view starts or plays. An open menu stays as it opened, with its items, also

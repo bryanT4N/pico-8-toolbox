@@ -1254,6 +1254,54 @@ canvas {
   box-shadow: 0 0 0 1px #000000, 0 0 0 3px #ffffff, 0 0 0 4px #000000;
 }
 
+/* The header row of Import from Image has the name of the image's file after its title, in the colour of a
+   description, which ends in an ellipsis where the row is too narrow for it, and imagePanel.ts then gives it its whole
+   name as its tooltip; Choose Image… stands in the place for controls while the body shows (m5 image Call 7). */
+.pfile {
+  min-width: 0;
+  margin-left: 8px;
+  overflow: hidden;
+  color: var(--fg2);
+  font-weight: 400;
+  text-overflow: ellipsis;
+}
+
+.pcontrols .lbtn {
+  margin-right: 6px;
+}
+
+/* The body of Import from Image, as high as sprites.ts makes it: with no image one line of 24 px in the colour of a
+   description; with an image a row of 30 px for the tools, and under it the viewport, the scroller of the picture, on
+   the ground of the sheet (m5 image Calls 6 and 7). */
+.image .pbody {
+  position: relative;
+}
+
+.pempty {
+  height: 24px;
+  padding: 0 12px;
+  color: var(--fg2);
+  font-size: 12px;
+  line-height: 24px;
+  white-space: nowrap;
+}
+
+.itools {
+  height: 30px;
+}
+
+.image .scroller {
+  top: 30px;
+  background: var(--well);
+}
+
+/* The picture sits at the top, in the middle across, as the sheet does, and its box keeps the height of the picture for
+   the same reason; imagePanel.ts gives the box the padding that holds the margin of the ring (m5 image Call 8). */
+.ibox {
+  align-self: flex-start;
+  margin: 0 auto;
+}
+
 /* A drag on the map selects cells, pans or moves the view by the minimap, and selects no text: Chromium would carry a
    text selection begun here over the minimap's caption and on to the header. The press still moves the focus into the
    content, as a cancelled mousedown would not. */

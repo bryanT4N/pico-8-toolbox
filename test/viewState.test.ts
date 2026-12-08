@@ -38,6 +38,7 @@ describe('saved view state', () => {
       sfx: { filter: 'instrument', selection: 9 },
       music: { selection: { kind: 'song', song: 1 } },
       label: { zoom: 1, scroll: { x: 6, y: 20.5 } },
+      image: { id: 7, scale: 3, snap: false, fitted: true, zoom: 5, scroll: { x: 2.5, y: 0 }, origin: { x: 1, y: 2 }, selection: { x: 8, y: 0, w: 1, h: 2 } },
     };
     assert.deepStrictEqual(parseViewState(JSON.parse(JSON.stringify(valid))), valid);
     const damaged = {
@@ -88,33 +89,68 @@ describe('saved view state', () => {
     }
     for (const latest of ['sprites', 'image', 'x', 1, undefined]) assert.equal(sprites({ entry: 4, latest }).latest, 'sprites', `latest ${latest}`);
   });
+
+  it('keeps the settings of the image', () => {
+    const image = (saved: unknown) => parseViewState({ image: saved }).image;
+    const defaults = defaultViewState().image;
+    assert.deepStrictEqual(defaults, { snap: true, fitted: true, zoom: 'fit', scroll: { x: 0, y: 0 }, origin: { x: 0, y: 0 } });
+    const settings = [
+      { id: 281474976710655, scale: 16, snap: false, fitted: false, zoom: 16, scroll: { x: 40.5, y: 3 }, origin: { x: 7, y: 7 }, selection: { x: 4089, y: 0, w: 16, h: 16 } },
+      { id: 2, scale: 1, snap: true, fitted: false, zoom: 1, scroll: { x: 0, y: 2 }, origin: { x: 0, y: 3 }, selection: { x: 0, y: 19, w: 1, h: 1 } },
+      { id: 9, snap: false, fitted: true, zoom: 'fit', scroll: { x: 0, y: 0 }, origin: { x: 3, y: 0 } },
+    ];
+    for (const kept of settings) assert.deepStrictEqual(image(JSON.parse(JSON.stringify(kept))), kept);
+    // Anything else gives the defaults, and no id, scale or selection.
+    const damaged = [
+      { id: 1.5, scale: 17, snap: 'yes', fitted: 1, zoom: 17, scroll: { x: -1, y: 'x' }, origin: { x: 8, y: 0 }, selection: { x: 0, y: 0, w: 17, h: 1 } },
+      { id: '3', scale: 0, snap: null, zoom: 2.5, origin: { x: 0, y: -1 }, selection: { x: -1, y: 0, w: 1, h: 1 } },
+      { scale: 2.5, origin: { x: 1.5, y: 0 }, selection: { x: 0, y: 0.5, w: 1, h: 1 } },
+      { origin: { x: 1 }, selection: { x: 0, y: 0, w: 0, h: 1 } },
+      { selection: { x: 0, y: 0, w: 1, h: 17 } },
+      { selection: { x: 0, y: 0, w: 1 } },
+      { selection: 'all', origin: 3 },
+    ];
+    for (const saved of damaged) assert.deepStrictEqual(image(saved), defaults, JSON.stringify(saved));
+    for (const saved of [undefined, null, 3, 'image', []]) assert.deepStrictEqual(image(saved), defaults, JSON.stringify(saved));
+  });
 });
 
 describe('the two selections of the Sprites tab', () => {
   const cell = { x: 3, y: 0, w: 1, h: 1 };
-  const sprites = (change: Partial<ViewState['sprites']>): ViewState['sprites'] => ({ ...defaultViewState().sprites, ...change });
-  const latests = ['sprites', 'entry'] as const;
+  const sprites = (change: Partial<ViewState['sprites']>): ViewState => stateWith(state => { Object.assign(state.sprites, change); });
+  const latests = ['sprites', 'entry'] as const, operations = ['copy', 'copyToCart', 'clear', 'move'] as const;
+  // The Palette panel's body shows, and its cell is there to show.
+  const there = { palette: true };
 
   it('shows the selection made last, and the other where that one is gone', () => {
-    assert.equal(shownSelection(sprites({ selection: cell, entry: 11, latest: 'entry' })), 'entry');
-    assert.equal(shownSelection(sprites({ selection: cell, entry: 11, latest: 'sprites' })), 'sprites');
+    assert.equal(shownSelection(sprites({ selection: cell, entry: 11, latest: 'entry' }), there), 'entry');
+    assert.equal(shownSelection(sprites({ selection: cell, entry: 11, latest: 'sprites' }), there), 'sprites');
     for (const latest of latests) {
-      assert.equal(shownSelection(sprites({ selection: cell, latest })), 'sprites', `sprites alone, latest ${latest}`);
-      assert.equal(shownSelection(sprites({ entry: 0, latest })), 'entry', `a cell alone, latest ${latest}`);
-      assert.equal(shownSelection(sprites({ latest })), undefined, `neither, latest ${latest}`);
+      assert.equal(shownSelection(sprites({ selection: cell, latest }), there), 'sprites', `sprites alone, latest ${latest}`);
+      assert.equal(shownSelection(sprites({ entry: 0, latest }), there), 'entry', `a cell alone, latest ${latest}`);
+      assert.equal(shownSelection(sprites({ latest }), there), undefined, `neither, latest ${latest}`);
     }
   });
 
   it('gives what an operation acts on by what the info bar shows', () => {
-    for (const operation of ['copy', 'copyToCart', 'clear', 'move'] as const) {
-      assert.equal(operand(sprites({ selection: cell, entry: 11, latest: 'sprites' }), operation), 'sprites', operation);
-      assert.equal(operand(sprites({ selection: cell, entry: 11, latest: 'entry' }), operation), undefined, operation);
+    for (const operation of operations) {
+      assert.equal(operand(sprites({ selection: cell, entry: 11, latest: 'sprites' }), there, operation), 'sprites', operation);
+      assert.equal(operand(sprites({ selection: cell, entry: 11, latest: 'entry' }), there, operation), undefined, operation);
       for (const latest of latests) {
-        assert.equal(operand(sprites({ selection: cell, latest }), operation), 'sprites', `${operation} on sprites alone, latest ${latest}`);
-        assert.equal(operand(sprites({ entry: 11, latest }), operation), undefined, `${operation} on a cell alone, latest ${latest}`);
-        assert.equal(operand(sprites({ latest }), operation), undefined, `${operation} on neither, latest ${latest}`);
+        assert.equal(operand(sprites({ selection: cell, latest }), there, operation), 'sprites', `${operation} on sprites alone, latest ${latest}`);
+        assert.equal(operand(sprites({ entry: 11, latest }), there, operation), undefined, `${operation} on a cell alone, latest ${latest}`);
+        assert.equal(operand(sprites({ latest }), there, operation), undefined, `${operation} on neither, latest ${latest}`);
       }
     }
+  });
+
+  // The body of Palette does not show where the pane has no room for it beside the image's (m5 image Call 10).
+  it('does not show a cell whose body does not show', () => {
+    const both = sprites({ selection: cell, entry: 11, latest: 'entry' }), away = { palette: false };
+    assert.equal(shownSelection(both, there), 'entry');
+    assert.equal(shownSelection(both, away), 'sprites');
+    for (const operation of operations) assert.equal(operand(both, away, operation), 'sprites', operation);
+    for (const latest of latests) assert.equal(shownSelection(sprites({ entry: 11, latest }), away), undefined, `a cell alone, latest ${latest}`);
   });
 });
 

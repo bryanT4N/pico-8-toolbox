@@ -46,17 +46,19 @@ export function partList(value: unknown): number[] | undefined {
   return new Set(value).size === value.length ? [...value as number[]] : undefined;
 }
 
-// A panel under the sheet of the Sprites tab. In code a panel is a SheetPanel, since panels names the webview panels of
-// CartPanels (m5 palette Call 10).
-export type SheetPanel = 'palette';
+// A panel under the sheet of the Sprites tab, Palette above Import from Image. In code a panel is a SheetPanel, since
+// panels names the webview panels of CartPanels (m5 palette Call 10, m5 image Call 6).
+export type SheetPanel = 'palette' | 'image';
 
-// The panels in their order down the pane.
-const SHEET_PANELS: readonly SheetPanel[] = ['palette'];
+const SHEET_PANELS: readonly SheetPanel[] = ['palette', 'image'];
 
-// The panels that a message or a store names: those of the names it knows, each once, in their order down the pane, and
-// none for anything that is not a list.
+// The panels that a message or a store names: those of the names it knows, each once at its first place, in the order
+// given, which is the order in which they were expanded, and none for anything that is not a list (m5 image Call 6).
 export function sheetPanelList(value: unknown): SheetPanel[] {
-  return Array.isArray(value) ? SHEET_PANELS.filter(panel => value.includes(panel)) : [];
+  if (!Array.isArray(value)) return [];
+  const panels: SheetPanel[] = [];
+  for (const name of value) if (SHEET_PANELS.includes(name) && !panels.includes(name)) panels.push(name);
+  return panels;
 }
 
 // The version of the cart's document that the view last showed, which every message that writes names but undo: a whole
@@ -309,7 +311,10 @@ export type StringKey =
   | 'revertToCode'
   | 'revertToStandard'
   | 'writeToCode'
-  | 'copyPalCall';
+  | 'copyPalCall'
+  | 'importFromImage'
+  | 'chooseImage'
+  | 'imageFormats';
 
 export type WebviewStrings = Record<StringKey, string>;
 

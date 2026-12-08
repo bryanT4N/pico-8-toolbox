@@ -554,6 +554,24 @@ describe('the palette of a cart view', () => {
     }
     assert.deepStrictEqual(await after({ type: 'setPanel', panel: 'palette', expanded: false }), [[], [[[]], [[]]]]);
   });
+  // The panel expanded last is the one whose body shows where the pane has no room for both (m5 image Call 6).
+  it('keeps the panels in the order in which they were expanded', async () => {
+    const { deps, settings } = harness.world();
+    const [view] = await viewsOfA(deps, 1);
+    await deps.sheetPanels.set(cart, ['palette', 'image']);
+    await flush();
+    // What the workspace state holds under the key of the cart's panels after the message, and the panels of the show
+    // that it brings.
+    const after = async (message: ViewMessage) => {
+      view.posted.length = 0;
+      view.receive.fire(message);
+      await flush();
+      return [settings.get('pico-8-toolbox.sheetPanels:' + harness.A.toString()), view.posted.flatMap(m => (m.type === 'show' ? [m.data.expanded] : []))];
+    };
+    assert.deepStrictEqual(await after({ type: 'setPanel', panel: 'palette', expanded: true }), [['image', 'palette'], [['image', 'palette']]]);
+    assert.deepStrictEqual(await after({ type: 'setPanel', panel: 'image', expanded: false }), [['palette'], [['palette']]]);
+    assert.deepStrictEqual(await after({ type: 'setPanel', panel: 'image', expanded: true }), [['palette', 'image'], [['palette', 'image']]]);
+  });
   it('opens the code where the palette is set', async () => {
     setting(GARDEN);
     const { deps } = harness.world();

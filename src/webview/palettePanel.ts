@@ -21,8 +21,9 @@ export interface PaletteEvents {
   showCode(): void;
 }
 
-// palette is the cart's palette, of which the panel shows the current one; expanded says that the host shows the panel
-// expanded (m5 palette Call 10); entry is the selected cell of the current palette, if any (m5 palette Call 12).
+// palette is the cart's palette, of which the panel shows the current one; expanded says that its body shows, where the
+// host shows the panel expanded and the pane has room for the body (m5 palette Call 10, m5 image Call 6); entry is the
+// selected cell of the current palette, if any (m5 palette Call 12).
 export interface PalettePanelInput {
   palette: PaletteData;
   expanded: boolean;

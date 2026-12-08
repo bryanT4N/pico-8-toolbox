@@ -55,6 +55,9 @@ describe('runtime strings', () => {
       ['{0} of {1} colours replaced by the nearest in the palette', '{1} 种颜色中有 {0} 种以最接近的颜色代替'],
       ['its only colour is replaced by the nearest in the palette', '其中唯一的颜色以最接近的颜色代替'],
       ['1 sprite', '1 个精灵'],
+      ['Import from Image', '从图片导入'],
+      ['Choose Image…', '选择图片…'],
+      ['PNG, GIF and BMP images.', '支持 PNG、GIF 和 BMP 格式的图片。'],
     ];
     assert.deepStrictEqual(rows.map(([english]) => bundleZh[english]), rows.map(([, chinese]) => chinese));
   });
