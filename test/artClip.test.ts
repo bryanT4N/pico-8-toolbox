@@ -3,7 +3,8 @@ import { imageSprites, makeArtClip } from '../src/art/clip';
 import type { ImageClip } from '../src/art/clip';
 import { setCell } from '../src/art/sheet';
 import type { ArtTarget, Rect } from '../src/art/target';
-import { blankMemory, spriteRowAddress } from '../src/cart/memory';
+import { blankMemory, spritePixel, spriteRowAddress } from '../src/cart/memory';
+import { colourHex } from '../src/cart/palette';
 import { ALL_MAP, ALL_SPRITES } from '../src/cart/parts';
 import type { PartUses } from '../src/cart/parts';
 import { paint, sheet, SPLIT } from './artHelpers';
@@ -85,5 +86,16 @@ describe('copying sprites and map regions', () => {
     assert.deepEqual(imageSprites(green, HIDDEN), made(spriteZeroAt(10), 1, 1));
     assert.equal(imageSprites(image(2, 1, () => [255, 0, 77, 127]), STANDARD), undefined);
     assert.equal(imageSprites(image(1, 1, () => rgb('#000000')), STANDARD), undefined);
+  });
+
+  // Sprites 0–2 and 16–18 of a sheet, drawn in the colours of the standard palette as a block of 3 × 2 squares, come back
+  // as that sheet (m5 image Call 13). The block is not square, its squares differ, and paint draws no sprite that is the
+  // same turned over its diagonal, so a square written at another sprite or turned shows.
+  it('puts each square of a block of an image at the sprite of its column and row', () => {
+    const memory = sheet({ 0: 1, 1: 2, 2: 3, 16: 4, 17: 5, 18: 6 });
+    const at = (x: number, y: number) => rgb(colourHex(spritePixel(memory, 16 * (y >> 3) + (x >> 3), x & 7, y & 7)));
+    const clip: ImageClip = { kind: 'image', uri: '', file: 'tiles.png', x: 0, y: 0, w: 3, h: 2, pixels: new Uint8Array(pixels(24, 16, at).data), sprites: 6 };
+    assert.deepEqual(imageSprites(clip, STANDARD),
+      { clip: { kind: 'sprites', uri: '', file: 'tiles.png', memory, rect: { x: 0, y: 0, w: 3, h: 2 }, sprites: [0, 1, 2, 16, 17, 18] }, colours: 15, replaced: 0 });
   });
 });

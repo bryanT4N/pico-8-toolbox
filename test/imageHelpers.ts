@@ -33,8 +33,9 @@ export function block(w: number, h: number, at: (x: number, y: number) => readon
 // The five colours of the tile of flowers of tiles-x4.png, at 16, 0. Under the standard palette the first three take
 // entries 3, 11 and 8, which show other colours, and the last two are entries 10 and 7 themselves.
 const FLOWER_COLOURS = ['#3a9d4a', '#6cc24a', '#d8343a', '#ffec27', '#fff1e8'].map(rgb);
-// A block of 2 × 2 squares, each of which holds all five, along its diagonals.
-export const FLOWERS = block(2, 2, (x, y) => FLOWER_COLOURS[(x + y) % 5]);
+// A block of 2 × 2 squares, each of which holds all five. No two squares are alike, and none is the same turned over its
+// diagonal, so that a square pasted at another sprite or turned shows.
+export const FLOWERS = block(2, 2, (x, y) => FLOWER_COLOURS[(x + 2 * y) % 5]);
 
 // A block of one square with the colours of the key of tiles-x4.png, at 19, 34: black, yellow, orange and transparent.
 const KEY_PIXELS: (readonly number[])[] = [rgb('#000000'), rgb('#ffec27'), rgb('#e88a2c'), [0, 0, 0, 0]];

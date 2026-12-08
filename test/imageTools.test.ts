@@ -249,7 +249,7 @@ const square = (hex: string) => block(1, 1, () => rgb(hex));
 // The pixels of the square of FLOWERS at the column and row given under the standard palette, which gives its five
 // colours entries 3, 11, 8, 10 and 7.
 const flowerSquare = (column: number, row: number) =>
-  Array.from({ length: 64 }, (_, i) => [3, 11, 8, 10, 7][(8 * (column + row) + i % 8 + Math.floor(i / 8)) % 5]);
+  Array.from({ length: 64 }, (_, i) => [3, 11, 8, 10, 7][(8 * column + i % 8 + 2 * (8 * row + Math.floor(i / 8))) % 5]);
 
 describe('a copy from the image of a cart view, and its paste', () => {
   hostHooks();
@@ -290,6 +290,13 @@ describe('a copy from the image of a cart view, and its paste', () => {
       { kind: 'image', uri: '', file: 'tiles.png', x: 16, y: 0, ...FLOWERS, sprites: 4 });
     await a.act({ type: 'copyImage', id, x: 19, y: 34, ...KEY });
     assert.equal(host.clipboardText, 'PICO-8 Toolbox: 1 sprite at pixel 19,34 from tiles.png');
+    // FLOWERS is 16 pixels each way, so these blocks end on the last column and on the last row of the image.
+    a.posted.length = 0;
+    await a.act({ type: 'copyImage', id, x: 240, y: 0, ...FLOWERS });
+    await a.act({ type: 'copyImage', id, x: 0, y: 176, ...FLOWERS });
+    assert.deepStrictEqual(results(a.posted).map(said), [
+      ['sprites', 'done', false, 'Copied 4 sprites from the image', 'tiles.png: 2 × 2 sprites from pixel 240, 0', ''],
+      ['sprites', 'done', false, 'Copied 4 sprites from the image', 'tiles.png: 2 × 2 sprites from pixel 0, 176', '']]);
     // A .p8.png, which takes no paste, gives a copy as well.
     const { view: png, id: pngId } = await withImage(deps, stubUri('/carts/c.p8.png'), BLANK, { format: 'p8png' });
     await png.act({ type: 'copyImage', id: pngId, x: 16, y: 0, ...FLOWERS });
@@ -467,6 +474,13 @@ describe('a copy from the image of a cart view, and its paste', () => {
       ['sprites', 'done', true, 'Pasted spr(64, x, y, 2, 2)', 'added sprites 64–65, 80–81', COLOURS], { tab: 'sprites', rect: { x: 0, y: 4, w: 2, h: 2 } }, 1]);
     await a.act({ type: 'undo', id: dropped.id });
     assert.equal(a.document.getText(), BLANK);
+    // The block from sprite 14 ends on the last column of the sheet, and the one from sprite 224 on its last row.
+    a.posted.length = 0;
+    await drop(a, id, 14);
+    await drop(a, id, 224);
+    assert.deepStrictEqual(results(a.posted).map(said), [
+      ['sprites', 'done', true, 'Pasted spr(14, x, y, 2, 2)', 'added sprites 14–15, 30–31', COLOURS],
+      ['sprites', 'done', true, 'Pasted spr(224, x, y, 2, 2)', 'added sprites 224–225, 240–241', COLOURS]]);
     const edits = host.workspaceEdits.length;
     // Each cart has a view of its own with the image. Sprite 65 of B is painted. Sprite 64 of C is empty and cell 3, 0 of
     // its map names it, which keeps a paste that names no exact place from it. D's parts are split, so that the block
@@ -502,8 +516,10 @@ describe('a copy from the image of a cart view, and its paste', () => {
     for (const to of [15, 240, 256, -1, 1.5]) await drop(a, to);
     await drop(a, 64, { id: id + 1 });
     await drop(a, 64, { version: a.document.version + 1 });
-    // Sprite 136 lies in a row that is map under SPLIT, which no view can select.
+    // Sprite 136 lies in a row that is map under SPLIT, which no view can select. Such a target is ignored before the block
+    // is fitted, so a block that is empty under B's palette gets no stop there either.
     await drop(b, 136, { id: split });
+    await drop(b, 136, { id: split, ...square('#000000') });
     await drop(png, 64, { id: fromPng });
     // C's view has no image.
     await drop(c, 64);

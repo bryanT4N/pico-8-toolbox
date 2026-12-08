@@ -87,7 +87,7 @@ function numbering(done: Placed, strings: ResultStrings): InfoPart[] {
 }
 
 // The sentence of the colours of a paste from an image that the palette lacks, each replaced by its nearest entry, or
-// none where it lacks none (m5 image Call 13, design 5.5).
+// none where it lacks none (m5 image Call 13, m5 design 5.5).
 function coloursReplaced({ colours, replaced }: ImageColours, strings: ResultStrings): InfoPart[] {
   if (replaced === 0) return [];
   return [text(colours === 1 ? strings.onlyColourReplaced : format(strings.coloursReplaced, replaced, colours))];
