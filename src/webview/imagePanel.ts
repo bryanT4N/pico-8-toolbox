@@ -1,14 +1,17 @@
 import type { Pixels } from '../art/fit';
+import type { ImageGrid, ImageSelection } from '../view/imageSelect';
 import type { WebviewStrings } from '../view/protocol';
 import type { Cell, ViewState, ZoomSetting } from '../view/viewState';
 import { fitPixels } from '../art/fit';
 import { mostScale } from '../art/picture';
 import { paletteIndex } from '../cart/palette';
 import { format } from '../view/describe';
-import { ringMargin } from '../view/ring';
+import { dragImage, firstSquare, originOf, stepImage } from '../view/imageSelect';
+import { ringBands, ringMargin } from '../view/ring';
+import { ARROW_STEPS } from '../view/viewState';
 import { mostZoom, zoomPercent } from '../view/zoom';
 import { element, MAC, overflows, px } from './dom';
-import { GRID, PixelImage, scrollToOffset } from './draw';
+import { GRID, PixelImage, RING_MIDDLE, scrollBoxIntoView, scrollToOffset, selectionRing } from './draw';
 import { Pan, wheelSteps } from './pan';
 import { PixelScroller } from './pixelScroller';
 import { panelFrame, PanelFrame } from './sheetPanel';
@@ -21,7 +24,8 @@ export interface Picture { id: number; name: string; file: Pixels; found: number
 // toggle asks the host to expand or collapse the panel, and choose to open the dialog of Choose Image… (m5 image Calls 3
 // and 6). The tools change the settings of the image: scale sets the scale by hand, undefined for the one found, snap
 // and fitted press or release the two switches, zoom sets the zoom, and scroll saves the scroll, in source pixels (m5
-// image Calls 4, 7 and 8).
+// image Calls 4, 7 and 8). select selects in the picture, with the grid's origin that the selection brings (m5 image
+// Call 9).
 export interface ImageEvents {
   toggle(): void;
   choose(): void;
@@ -30,6 +34,7 @@ export interface ImageEvents {
   fitted(on: boolean): void;
   zoom(zoom: ZoomSetting): void;
   scroll(scroll: { x: number; y: number }): void;
+  select(selection: ImageSelection, origin: Cell): void;
 }
 
 // picture is the image, once decoded, and state its settings; palette is the cart's current palette; shows and height
@@ -55,10 +60,16 @@ interface Anchor { x: number; y: number; at: { x: number; y: number } }
 
 let scaleGroups = 0;
 
+// The grid of the squares over the source picture shown, from the origin of the settings (m5 image Call 9).
+const gridOf = ({ source }: Picture, { origin }: ViewState['image']): ImageGrid => ({ origin, size: source });
+
+const covers = ({ x, y, w, h }: ImageSelection, pixel: Cell) => pixel.x >= x && pixel.x < x + 8 * w && pixel.y >= y && pixel.y < y + 8 * h;
+const sameSelection = (a: ImageSelection, b: ImageSelection) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+
 // The panel Import from Image under the Palette panel (m5 design 5.1, 7.1): a header row with the title, the file's name
 // once its picture shows and Choose Image… while the body shows, and a body that holds a line while no image is chosen,
 // and with one the row of tools over the viewport, a PixelScroller of the source picture, which pans and zooms as the
-// map does (m5 image Calls 7 and 8).
+// map does, and in which the pointer and the arrows select squares of the picture (m5 image Calls 7 to 9).
 export class ImagePanel {
   readonly element: HTMLElement;
   readonly head: HTMLElement;
@@ -80,10 +91,20 @@ export class ImagePanel {
   private readonly scroller: PixelScroller;
   private readonly box = element('div', 'ibox');
   private readonly canvas = element('canvas');
+  // The ring of the selection, over the picture and ringMargin device pixels past it on every side, in the padding of the
+  // box, so that the picture's canvas and every conversion from the pointer stay as they are (m5 Call 18).
+  private readonly ring = element('canvas', 'ring');
   private readonly pan: Pan;
   private readonly wheelStep = wheelSteps();
   private input: ImagePanelInput | undefined;
   private anchor: Anchor | undefined;
+  // The source pixel pressed of a drag that selects; that pressed inside a selection that can be dragged, where the
+  // release selects (m5 image Call 9); the last place of the pointer in the viewport, in the coordinates of the window;
+  // and whether the next layout brings the selection into view, as after an arrow.
+  private selecting: Cell | undefined;
+  private held: Cell | undefined;
+  private pointer: { x: number; y: number } | undefined;
+  private follow = false;
   // The id and the scale of the picture that the viewport last laid out, none before the first.
   private laidOut: { id: number; scale: number } | undefined;
   // The source picture fitted to a palette, kept for the picture and the palette it was made from, so that the fit is made
@@ -131,12 +152,15 @@ export class ImagePanel {
     this.tools.append(scale, element('div', 'vsep'), this.snapButton, this.paletteButton, this.zoom.element);
 
     this.scroller = new PixelScroller(this.canvas, scroll => events.scroll(scroll));
-    this.box.append(this.canvas);
+    // The ring comes first, so that its static place is the picture's top left, from which its margins take it out.
+    this.ring.setAttribute('aria-hidden', 'true');
+    this.box.append(this.ring, this.canvas);
     this.scroller.element.append(this.box);
     this.body.append(this.empty, this.tools, this.scroller.element);
 
     const viewport = this.scroller.element;
-    // The viewport is a stop of the Tab key, where Space would page it down (m5 image Call 9).
+    // The viewport is a stop of the Tab key, where Space would page it down, and, being focusable, takes the focus at a
+    // press, so that the arrows then act on the picture (m5 image Call 9).
     viewport.tabIndex = 0;
     this.pan = new Pan({
       viewport,
@@ -145,13 +169,15 @@ export class ImagePanel {
       // The viewport's classes are all that the pan changes here.
       changed: () => undefined,
     });
-    // A press of the main button does nothing but pan with Space held; on macOS with Ctrl held it is the secondary click,
-    // which starts nothing, as on the map.
-    viewport.addEventListener('pointerdown', event => {
-      if (!(MAC && event.ctrlKey && event.button === 0)) this.pan.press(event);
-    });
-    viewport.addEventListener('pointermove', event => this.pan.move(event));
-    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) viewport.addEventListener(type, () => this.pan.release());
+    viewport.addEventListener('pointerdown', event => this.press(event));
+    viewport.addEventListener('pointermove', event => this.move(event));
+    // A release ends a drag or a pan, and selects where a press inside a selection that can be dragged was held; a cancel,
+    // or the loss of the pointer, selects nothing.
+    viewport.addEventListener('pointerup', () => this.release(true));
+    for (const type of ['pointercancel', 'lostpointercapture'] as const) viewport.addEventListener(type, () => this.release(false));
+    viewport.addEventListener('pointerleave', () => { this.pointer = undefined; });
+    viewport.addEventListener('scroll', () => this.scrolled());
+    viewport.addEventListener('keydown', event => this.key(event));
     viewport.addEventListener('wheel', event => this.wheel(event), { passive: false });
   }
 
@@ -194,6 +220,9 @@ export class ImagePanel {
   // back (m5 image Call 3). That scroll is read before the layout, whose change of scale saves the scroll it keeps.
   // A step of the scale keeps the point of the image under the middle of the viewport, as a change of zoom keeps its
   // pixel: the middle in source pixels of the scale before, times that scale over the new one (m5 image Ruling 14).
+  // The ring, cheap to draw, is drawn anew at each layout, on a canvas of the picture's size and ringMargin more on every
+  // side. After an arrow the selection comes into view, and the marks of the cursor follow what the layout changed under
+  // the pointer.
   private layout(picture: Picture, { state, palette, dpr }: ImagePanelInput): void {
     const { source } = picture, anchor = this.anchor, last = this.laidOut, same = picture.id === last?.id;
     const opens = same ? undefined : state.scroll, middle = same && picture.scale !== last.scale ? this.middle(last.scale / picture.scale) : undefined;
@@ -208,12 +237,20 @@ export class ImagePanel {
       this.draw(source, palette, state);
       this.canvas.style.width = px(source.width * scale);
       this.canvas.style.height = px(source.height * scale);
+      this.drawRing(source, state.selection, dpr);
+      const margin = ringMargin(dpr) / dpr;
+      this.ring.style.width = px(source.width * scale + 2 * margin);
+      this.ring.style.height = px(source.height * scale + 2 * margin);
+      this.ring.style.margin = `${px(-margin)} 0 0 ${px(-margin)}`;
     }, anchor && (() => this.keep(anchor, dpr)));
     const viewport = this.scroller.element, scale = this.scroller.scale!;
     if (opens) scrollToOffset(viewport, opens.x * scale, opens.y * scale, dpr);
     else if (middle) {
       scrollToOffset(viewport, this.canvas.offsetLeft + middle.x * scale - viewport.clientWidth / 2, this.canvas.offsetTop + middle.y * scale - viewport.clientHeight / 2, dpr);
     }
+    if (this.follow && state.selection) this.bringIntoView(state.selection, dpr);
+    this.follow = false;
+    this.mark();
   }
 
   // The point of the picture at the middle of the viewport, in source pixels, times by; none before the first layout.
@@ -270,6 +307,120 @@ export class ImagePanel {
     scrollToOffset(this.scroller.element, canvas.offsetLeft + x * scale - at.x, canvas.offsetTop + y * scale - at.y, dpr);
   }
 
+  // A press selects the square under it, or without Snap the squares from the pixel under it, and a drag the squares
+  // from there to the pointer; a press for which dragImage gives nothing does nothing at all. A press inside a selection
+  // that can be dragged selects nothing yet, and its release selects what a press there selects (m5 image Call 9). A
+  // press of the middle button, or of the main one with Space held, pans. On macOS a press of the main button with Ctrl
+  // held is the secondary click, which starts nothing here, as on the sheet and on the map: the menu event that follows
+  // it is the right-click.
+  private press(event: PointerEvent): void {
+    const input = this.input, picture = input?.picture;
+    if (!input || !picture || this.selecting || this.held || this.pan.panning || (MAC && event.ctrlKey && event.button === 0)) return;
+    if (this.pan.press(event) || event.button !== 0) return;
+    const pixel = this.pixelAt({ x: event.clientX, y: event.clientY }, picture), { selection, snap } = input.state;
+    if (!dragImage(pixel, pixel, gridOf(picture, input.state), snap)) return;
+    this.scroller.element.setPointerCapture(event.pointerId);
+    if (input.draggable && selection && covers(selection, pixel)) {
+      this.held = pixel;
+      return;
+    }
+    this.selecting = pixel;
+    this.selectAt(pixel);
+  }
+
+  // A release that the viewport did not see, outside the webview, shows as a move with no button down.
+  private move(event: PointerEvent): void {
+    this.pointer = { x: event.clientX, y: event.clientY };
+    if (this.pan.move(event)) return;
+    if ((this.selecting || this.held) && event.buttons === 0) this.release(false);
+    else if (this.selecting) this.extend();
+    else if (!this.held) this.mark();
+  }
+
+  private release(selects: boolean): void {
+    if (this.pan.release()) return;
+    const held = this.held;
+    this.selecting = this.held = undefined;
+    if (selects && held) this.selectAt(held);
+    this.mark();
+  }
+
+  // A scroll under a pointer that stays put, as by the wheel, brings another pixel under it, which a drag reaches and the
+  // marks follow.
+  private scrolled(): void {
+    if (this.selecting) this.extend();
+    else this.mark();
+  }
+
+  // The squares from the press to the pointer, selected anew only where they change.
+  private extend(): void {
+    const input = this.input, picture = input?.picture, from = this.selecting, pointer = this.pointer;
+    if (!input || !picture || !from || !pointer) return;
+    const selection = dragImage(from, this.pixelAt(pointer, picture), gridOf(picture, input.state), input.state.snap), now = input.state.selection;
+    if (selection && !(now && sameSelection(now, selection))) this.events.select(selection, originOf(selection));
+  }
+
+  // What a press at a source pixel selects outside a selection.
+  private selectAt(pixel: Cell): void {
+    const input = this.input, picture = input?.picture;
+    if (!input || !picture) return;
+    const selection = dragImage(pixel, pixel, gridOf(picture, input.state), input.state.snap);
+    if (selection) this.events.select(selection, originOf(selection));
+  }
+
+  // The source pixel under a point of the window, which may lie off the picture.
+  private pixelAt({ x, y }: { x: number; y: number }, { source }: Picture): Cell {
+    const box = this.canvas.getBoundingClientRect();
+    return { x: Math.floor((x - box.left) * source.width / box.width), y: Math.floor((y - box.top) * source.height / box.height) };
+  }
+
+  // The cursor says what a press would do (m5 design 2.2, m5 image Call 9). The viewport is locked wherever the pointer
+  // is in it and a press there selects nothing, off the picture as on a square that does not lie wholly inside it, and
+  // marked grab over a selection that can be dragged, also with Shift held, which has no part in a press here. The marks
+  // follow the pointer while nothing is held, and stay as they were at the press through a drag or a pan, as those of
+  // the sheet and the map do (m5 Call 20).
+  private mark(): void {
+    const input = this.input, picture = input?.picture, pointer = this.pointer, viewport = this.scroller.element;
+    if (!input || !picture || !pointer || this.selecting || this.held || this.pan.panning) return;
+    const pixel = this.pixelAt(pointer, picture), { selection, snap } = input.state;
+    viewport.classList.toggle('locked', !dragImage(pixel, pixel, gridOf(picture, input.state), snap));
+    viewport.classList.toggle('grab', input.draggable && !!selection && covers(selection, pixel));
+  }
+
+  // The arrows alone and with Shift alone move the selection or change its size by stepImage, and with nothing selected
+  // select the first whole square in view, else the first of the picture; the viewport takes them, so that a picture
+  // zoomed past Fit does not scroll as well, and brings the selection into view, as the sheet does. Every other key goes
+  // on to the document, Alt with an arrow among them, as a grid of the Palette panel lets it go (m5 image Calls 9 and 10).
+  private key(event: KeyboardEvent): void {
+    const step = ARROW_STEPS[event.key], input = this.input, picture = input?.picture;
+    if (!step || !input || !picture || event.altKey || event.ctrlKey || event.metaKey || this.selecting || this.held || this.pan.panning) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const grid = gridOf(picture, input.state), { selection, snap } = input.state;
+    const next = selection ? stepImage(selection, step, grid, snap, event.shiftKey) : firstSquare(grid, this.inView(picture)) ?? firstSquare(grid, { x: 0, y: 0 });
+    if (!next) return;
+    this.follow = true;
+    this.events.select(next, originOf(next));
+  }
+
+  // The source pixel nearest the top left of the view, from 0, 0 on: a square that it cuts short comes into view whole
+  // once it is selected.
+  private inView({ source }: Picture): Cell {
+    const view = this.scroller.element.getBoundingClientRect(), box = this.canvas.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.round((view.left - box.left) * source.width / box.width)),
+      y: Math.max(0, Math.round((view.top - box.top) * source.height / box.height)),
+    };
+  }
+
+  // Scrolls the least that brings a selection into view with its ring around it.
+  private bringIntoView({ x, y, w, h }: ImageSelection, dpr: number): void {
+    const scale = this.scroller.scale, canvas = this.canvas;
+    if (scale === undefined) return;
+    const margin = ringBands(8 * this.scroller.zoom, dpr).reach / dpr;
+    scrollBoxIntoView(this.scroller.element, canvas.offsetLeft + x * scale - margin, canvas.offsetTop + y * scale - margin, 8 * w * scale + 2 * margin, 8 * h * scale + 2 * margin);
+  }
+
   // zoom device pixels a source pixel: the picture fitted to the palette, opaque everywhere, as an import gives it, or in
   // its own colours with their alpha over the chequered ground of the box; and a line on every eighth source pixel from
   // the grid's origin, none on the picture's edge, drawn as the sheet's grid where a source pixel has 2 device pixels or
@@ -292,6 +443,23 @@ export class ImagePanel {
       for (let y = origin.y || 8; y < source.height; y += 8) context.fillRect(0, y * zoom, width, 1);
     }
     this.drawn = { image, zoom, origin: { ...origin } };
+  }
+
+  // The ring's canvas is drawn from the picture's top left, ringMargin device pixels in, with the bands of a square of 8
+  // source pixels at the zoom, as the sheet's ring has those of a sprite (m5 Call 18, m5 image Call 9).
+  private drawRing(source: Pixels, selection: ImageSelection | undefined, dpr: number): void {
+    const ring = this.ring, zoom = this.scroller.zoom, margin = ringMargin(dpr), square = 8 * zoom;
+    const width = source.width * zoom + 2 * margin, height = source.height * zoom + 2 * margin;
+    if (ring.width !== width || ring.height !== height) {
+      ring.width = width;
+      ring.height = height;
+    }
+    const context = ring.getContext('2d')!;
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.clearRect(0, 0, width, height);
+    if (!selection) return;
+    context.setTransform(1, 0, 0, 1, margin, margin);
+    selectionRing(context, { x: selection.x * zoom, y: selection.y * zoom, w: selection.w * square, h: selection.h * square }, ringBands(square, dpr), RING_MIDDLE);
   }
 
   // The picture as an import gives it: each pixel fitted to the palette shows what its entry shows, a transparent one

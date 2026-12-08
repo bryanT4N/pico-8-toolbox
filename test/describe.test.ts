@@ -10,9 +10,11 @@ import { analyzeCart, SfxState } from '../src/analysis/usage';
 import { ALL_MAP, ALL_SPRITES } from '../src/cart/parts';
 import type { PartUses } from '../src/cart/parts';
 import {
-  describeCells, describeColour, DescribeInput, describeLabel, describeMusic, describeSfx, describeSfxSet, describeSprites, format, Info, InfoPart,
-  InfoTarget, ListItem, listItems, partText, ranges, spriteItems,
+  describeCells, describeColour, describeImage, DescribeInput, describeLabel, describeMusic, describeSfx, describeSfxSet, describeSprites, format, Info,
+  InfoPart, InfoTarget, ListItem, listItems, partText, ranges, spriteItems,
 } from '../src/view/describe';
+import type { Fitted } from '../src/art/fit';
+import type { ImageSelection } from '../src/view/imageSelect';
 import type { CodePaletteShown, PaletteData, WebviewStrings } from '../src/view/protocol';
 import { webviewStrings } from '../src/view/strings';
 import { SPLIT } from './artHelpers';
@@ -62,6 +64,13 @@ const tried = (entry: number, colour: number) => GARDEN.map((value, at) => (at =
 // The three lines of an item as the info bar words them.
 const linesOf = (info: Info, words: WebviewStrings = strings) =>
   (info.kind === 'item' ? [info.title, ...[info.properties, info.relations].map(parts => parts.map(part => partText(part, words)).join(' · '))] : info);
+// tiles-x4.png of the UI check, a file of 256 × 192 pixels at the scale 4, whose source picture is 64 × 48, and a
+// selection in it with a fit of so many colours, of which so many are replaced, and with transparent pixels or none (m5
+// image Call 11); describeImage reads only the counts of the fit.
+const TILES = { name: 'tiles-x4.png', file: { width: 256, height: 192 }, scale: 4, source: { width: 64, height: 48 } };
+const fitOf = (colours: number, replaced: number, transparent: boolean): Fitted =>
+  ({ width: 8, height: 8, values: new Uint8Array(64), colours, replaced, transparent, opaque: colours > 0 });
+const selected = (selection: ImageSelection, fitted: Fitted) => ({ ...TILES, selection, fitted });
 
 describe('the info bar', () => {
   it('describes one sprite: its place and flags on line 2, its map cells on line 3', () => {
@@ -341,6 +350,22 @@ describe('the info bar', () => {
     assert.equal(partText(place('set in garden.p8, line 6', 11), strings), 'set in garden.p8, line 6');
   });
 
+  it('describes the image and its selection', () => {
+    is(describeImage(TILES, strings), { kind: 'item', title: 'tiles-x4.png: 256 × 192 pixels', properties: [text('scaled 1/4: 64 × 48 pixels')], relations: [] });
+    assert.deepStrictEqual(linesOf(describeImage({ ...TILES, scale: 1, source: { width: 256, height: 192 } }, strings)), ['tiles-x4.png: 256 × 192 pixels', '', '']);
+    assert.deepStrictEqual(linesOf(describeImage(selected({ x: 16, y: 0, w: 2, h: 2 }, fitOf(5, 3, false)), strings)),
+      ['tiles-x4.png: 2 × 2 sprites from pixel 16, 0', '3 of 5 colours replaced by the nearest in the palette', '']);
+    assert.deepStrictEqual(linesOf(describeImage(selected({ x: 19, y: 34, w: 1, h: 1 }, fitOf(3, 1, true)), strings)),
+      ['tiles-x4.png: 1 sprite from pixel 19, 34', '1 of 3 colours replaced by the nearest in the palette', 'transparent pixels become colour 0']);
+    const lines = (fitted: Fitted) => linesOf(describeImage(selected({ x: 0, y: 0, w: 1, h: 1 }, fitted), strings));
+    assert.deepStrictEqual([lines(fitOf(2, 0, false)), lines(fitOf(1, 0, true)), lines(fitOf(1, 1, false)), lines(fitOf(0, 0, true))], [
+      ['tiles-x4.png: 1 sprite from pixel 0, 0', 'all colours are in the current palette', ''],
+      ['tiles-x4.png: 1 sprite from pixel 0, 0', 'all colours are in the current palette', 'transparent pixels become colour 0'],
+      ['tiles-x4.png: 1 sprite from pixel 0, 0', 'its only colour is replaced by the nearest in the palette', ''],
+      ['tiles-x4.png: 1 sprite from pixel 0, 0', 'all pixels are transparent', ''],
+    ]);
+  });
+
   it('gives the Label tab its size, the size of the cart image for a .p8.png, and No label without one', () => {
     is(describeLabel('indexes', strings), { kind: 'item', title: 'Label 128 × 128', properties: [], relations: [] });
     is(describeLabel('image', strings), { kind: 'item', title: `Cart image ${PNG_WIDTH} × ${PNG_HEIGHT}`, properties: [], relations: [] });
@@ -392,5 +417,15 @@ describe('the Chinese of the info bar', () => {
     assert.deepStrictEqual(zh(describeColour(0, garden, input)), [format('颜色 {0}（{1}）', 0, '#000000'), '', format('在 {0} 第 {1} 行设置', 'garden.p8', 6)]);
     assert.deepStrictEqual(zh(describeColour(11, { ...paletteOf(gardenCode, tried(11, 11)), tried: true }, input)),
       [format('颜色 {0}（{1}）', 11, '#00e436'), '精灵表中使用了此颜色', format('代码在 {1} 第 {2} 行将其设为颜色 {0}', 139, 'garden.p8', 6)]);
+  });
+
+  it('describes the image and its selection', () => {
+    const zh = (info: Info) => linesOf(info, zhStrings);
+    assert.deepStrictEqual(zh(describeImage(TILES, zhStrings)),
+      [format('{0}：{1} × {2} 像素', 'tiles-x4.png', 256, 192), format('按 1/{0} 缩放后为 {1} × {2} 像素', 4, 64, 48), '']);
+    assert.deepStrictEqual(zh(describeImage(selected({ x: 16, y: 0, w: 2, h: 2 }, fitOf(5, 3, false)), zhStrings)),
+      [format('{0}：自像素 {3}，{4} 起的 {1} × {2} 个精灵', 'tiles-x4.png', 2, 2, 16, 0), format('{1} 种颜色中有 {0} 种以最接近的颜色代替', 3, 5), '']);
+    assert.deepStrictEqual(zh(describeImage(selected({ x: 19, y: 34, w: 1, h: 1 }, fitOf(3, 1, true)), zhStrings)),
+      [format('{0}：自像素 {1}，{2} 起的 1 个精灵', 'tiles-x4.png', 19, 34), format('{1} 种颜色中有 {0} 种以最接近的颜色代替', 1, 3), '透明像素记为颜色 0']);
   });
 });

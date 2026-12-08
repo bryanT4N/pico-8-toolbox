@@ -64,6 +64,13 @@ describe('runtime strings', () => {
       ['Every {0} × {0} pixels of the image make 1 pixel', '图片中每 {0} × {0} 个像素合并为 1 个像素'],
       ['Snap to the 8-Pixel Grid', '吸附到 8 像素网格'],
       ['Show in the Cart\'s Palette', '按卡带的调色板显示'],
+      // The rows of task 6 whose English is new; its other four have the English and the Chinese of four rows of task 3
+      // above.
+      ['{0}: {1} × {2} pixels', '{0}：{1} × {2} 像素'],
+      ['scaled 1/{0}: {1} × {2} pixels', '按 1/{0} 缩放后为 {1} × {2} 像素'],
+      ['all colours are in the current palette', '所有颜色均在当前调色板中'],
+      ['all pixels are transparent', '所选像素均为透明'],
+      ['transparent pixels become colour 0', '透明像素记为颜色 0'],
     ];
     assert.deepStrictEqual(rows.map(([english]) => bundleZh[english]), rows.map(([, chinese]) => chinese));
   });

@@ -320,7 +320,16 @@ export type StringKey =
   | 'scaleAuto'
   | 'scaleTip'
   | 'snapToGrid'
-  | 'showInPalette';
+  | 'showInPalette'
+  | 'imageSize'
+  | 'imageScaled'
+  | 'imageSprite'
+  | 'imageSprites'
+  | 'coloursAllIn'
+  | 'coloursReplaced'
+  | 'onlyColourReplaced'
+  | 'allTransparent'
+  | 'transparentToZero';
 
 export type WebviewStrings = Record<StringKey, string>;
 

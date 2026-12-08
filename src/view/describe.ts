@@ -1,5 +1,7 @@
 import type { CartAnalysis, GraphicsAnalysis, SfxState, SfxUsage, SoundAnalysis } from '../analysis/usage';
 import { isPlaceholder } from '../analysis/usage';
+import type { Fitted } from '../art/fit';
+import type { ImageSelection } from './imageSelect';
 import type { MusicSelection, OperationResult, PaletteData, Rect, StringKey, WebviewStrings } from './protocol';
 import { blankSprite, mapTile, spriteFlags, spritePixel } from '../cart/memory';
 import { colourHex } from '../cart/palette';
@@ -271,6 +273,37 @@ export function describeColour(entry: number, palette: PaletteData, { memory, us
     title: colour === entry ? format(strings.colour, entry, hex) : format(strings.colourShown, entry, colour, hex),
     properties: entry === 0 ? [] : [text(usedOnSheet(memory, uses, entry) ? strings.colourUsed : strings.colourNotUsed)],
     relations: whereSet(entry, palette, strings),
+  };
+}
+
+type Size = { width: number; height: number };
+
+// Line 2 of a selection of the image, for its opaque pixels under the current palette: that none is replaced, how many
+// of its colours are, its only one, or that it has no opaque pixel (m5 design 5.5, 7.3; m5 image Call 11).
+function coloursOf({ colours, replaced, opaque }: Fitted, strings: WebviewStrings): string {
+  if (!opaque) return strings.allTransparent;
+  if (replaced === 0) return strings.coloursAllIn;
+  return colours === 1 ? strings.onlyColourReplaced : format(strings.coloursReplaced, replaced, colours);
+}
+
+// The image, an item with no call (m5 image Call 11). With nothing selected, line 1 names the file and its size in
+// pixels, and line 2 the size of the source picture where the scale is not 1. With a selection, line 1 says where it
+// starts and how many sprites it has; line 2 what the palette replaces of its colours, fitted, the selection under the
+// current palette; and line 3 that its transparent pixels become colour 0, where it has them beside opaque ones.
+export function describeImage(
+  image: { name: string; file: Size; scale: number; source: Size; selection?: ImageSelection; fitted?: Fitted }, strings: WebviewStrings,
+): Info {
+  const { name, file, scale, source, selection, fitted } = image;
+  if (!selection) {
+    const properties = scale === 1 ? [] : [text(format(strings.imageScaled, scale, source.width, source.height))];
+    return { kind: 'item', title: format(strings.imageSize, name, file.width, file.height), properties, relations: [] };
+  }
+  const { x, y, w, h } = selection;
+  return {
+    kind: 'item',
+    title: w === 1 && h === 1 ? format(strings.imageSprite, name, x, y) : format(strings.imageSprites, name, w, h, x, y),
+    properties: fitted ? [text(coloursOf(fitted, strings))] : [],
+    relations: fitted?.transparent && fitted.opaque ? [text(strings.transparentToZero)] : [],
   };
 }
 

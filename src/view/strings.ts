@@ -206,6 +206,18 @@ export function webviewStrings(): WebviewStrings {
     scaleTip: vscode.l10n.t('Every {0} × {0} pixels of the image make 1 pixel'),
     snapToGrid: vscode.l10n.t('Snap to the 8-Pixel Grid'),
     showInPalette: vscode.l10n.t('Show in the Cart\'s Palette'),
+    // The info lines of the image: with nothing selected the file's name and size and the size after scaling; with a
+    // selection where it starts and its size in sprites, what the palette replaces of its colours, and that transparent
+    // pixels become colour 0 (m5 image Call 11).
+    imageSize: vscode.l10n.t('{0}: {1} × {2} pixels'),
+    imageScaled: vscode.l10n.t('scaled 1/{0}: {1} × {2} pixels'),
+    imageSprite: vscode.l10n.t('{0}: 1 sprite from pixel {1}, {2}'),
+    imageSprites: vscode.l10n.t('{0}: {1} × {2} sprites from pixel {3}, {4}'),
+    coloursAllIn: vscode.l10n.t('all colours are in the current palette'),
+    coloursReplaced: vscode.l10n.t('{0} of {1} colours replaced by the nearest in the palette'),
+    onlyColourReplaced: vscode.l10n.t('its only colour is replaced by the nearest in the palette'),
+    allTransparent: vscode.l10n.t('all pixels are transparent'),
+    transparentToZero: vscode.l10n.t('transparent pixels become colour 0'),
   };
 }
 

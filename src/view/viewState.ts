@@ -17,19 +17,19 @@ export type SfxFilter = 'all' | SfxState;
 
 // flag is the flag filter that Sprites and Map share. A map zoom is one of MAP_LEVELS, and null is the level nearest
 // 200 %. The scroll of the sprite sheet and of the label counts their pixels, and that of the map counts cells. The
-// Sprites tab keeps beside its selection of sprites the selected cell of the current palette, entry, and which of the
-// two was made last, latest (m5 palette Call 12). The selected sfx run from selection, where a Shift+click or Shift with
-// an arrow starts, to end, which they move; without end the selection is the one sfx. picked, which Ctrl+click makes,
-// holds two sfx or more in order and is then the selection, with selection the one clicked last. The map's highlight is
-// a sprite or a block of sprites, in columns and rows of the sprite sheet, whose cells the map marks. image holds the
-// settings of the image last chosen in the view, with id, the id of its choice: the scale set by hand, absent while it
-// is the one found, the switches Snap to the 8-Pixel Grid and Show in the Cart's Palette, the zoom, the scroll in
-// source pixels, the origin of the grid, 0–7 each way, and the selection, which a new image sets back, but the two
-// switches (m5 image Call 3).
+// Sprites tab keeps beside its selection of sprites the selected cell of the current palette, entry, and in latest which
+// of the three was made last, the sprites, the cell or the image (m5 palette Call 12, m5 image Call 10). The selected
+// sfx run from selection, where a Shift+click or Shift with an arrow starts, to end, which they move; without end the
+// selection is the one sfx. picked, which Ctrl+click makes, holds two sfx or more in order and is then the selection,
+// with selection the one clicked last. The map's highlight is a sprite or a block of sprites, in columns and rows of the
+// sprite sheet, whose cells the map marks. image holds the settings of the image last chosen in the view, with id, the
+// id of its choice: the scale set by hand, absent while it is the one found, the switches Snap to the 8-Pixel Grid and
+// Show in the Cart's Palette, the zoom, the scroll in source pixels, the origin of the grid, 0–7 each way, and the
+// selection, which a new image sets back, but the two switches (m5 image Call 3).
 export interface ViewState {
   tab: TabId;
   flag: number | null;
-  sprites: { zoom: ZoomSetting; grid: boolean; selection?: Rect; entry?: number; latest: 'sprites' | 'entry'; scroll: { x: number; y: number } };
+  sprites: { zoom: ZoomSetting; grid: boolean; selection?: Rect; entry?: number; latest: 'sprites' | 'entry' | 'image'; scroll: { x: number; y: number } };
   map: { zoom: number | null; grid: boolean; selection?: Rect; highlight: Rect | null; scroll: { x: number; y: number } };
   sfx: { filter: SfxFilter; selection?: number; end?: number; picked?: number[] };
   music: { selection?: MusicSelection };
@@ -104,7 +104,7 @@ export function parseViewState(saved: unknown): ViewState {
   const spriteSelection = rectIn(sprites.selection, 16, 16);
   if (spriteSelection) parsed.sprites.selection = spriteSelection;
   if (isIndex(sprites.entry, 16)) parsed.sprites.entry = sprites.entry;
-  if (sprites.latest === 'entry') parsed.sprites.latest = 'entry';
+  if (sprites.latest === 'entry' || sprites.latest === 'image') parsed.sprites.latest = sprites.latest;
   parsed.sprites.scroll = scrollOffset(sprites.scroll);
 
   if (isOneOf(MAP_LEVELS, map.zoom)) parsed.map.zoom = map.zoom;
@@ -202,30 +202,67 @@ export function toggleSong(music: ViewState['music'], song: number, songs: reado
   music.selection = list.length === 0 ? undefined : list.length === 1 ? { kind: 'song', song: list[0] } : { kind: 'songs', songs: list };
 }
 
-// What the info bar of the Sprites tab shows: the selection made last, of sprites or of a cell of the current palette,
-// or the other where that one is gone, and undefined where neither is selected. While a result stands in the bar, it is
-// the selection that shows again once the result is closed (m5 palette Call 12). A cell is there to show while the body
-// of Palette shows, as the tab last told: one whose body has no room stays selected, and is neither shown nor acted on
-// (m5 image Calls 6 and 10).
-export function shownSelection({ sprites }: ViewState, there: { palette: boolean }): 'sprites' | 'entry' | undefined {
+// What is there for the info bar of the Sprites tab to show beside the sprites, as the tab last told of the bodies that
+// show: a cell while the body of Palette shows, and the image while a picture is decoded and its body shows. One whose
+// body has no room keeps its selection, and is neither shown nor acted on (m5 image Calls 6 and 10).
+export interface ShownThere { palette: boolean; image: boolean }
+
+// What the info bar of the Sprites tab shows: the image where it is the latest and there, whether it has a selection or
+// not; else the selection made last, of sprites or of a cell of the current palette; else the first there is of the
+// sprites', the cell's and the image's; and undefined where none is. While a result stands in the bar, it is what shows
+// again once the result is closed (m5 palette Call 12, m5 image Call 10).
+export function shownSelection({ sprites, image }: ViewState, there: ShownThere): 'sprites' | 'entry' | 'image' | undefined {
   const { selection, latest } = sprites, cell = there.palette && sprites.entry !== undefined;
-  if (selection !== undefined && cell) return latest;
+  if (latest === 'image' && there.image) return 'image';
+  if (latest === 'sprites' && selection !== undefined) return 'sprites';
+  if (latest === 'entry' && cell) return 'entry';
   if (selection !== undefined) return 'sprites';
-  return cell ? 'entry' : undefined;
+  if (cell) return 'entry';
+  return there.image && image.selection !== undefined ? 'image' : undefined;
 }
 
 // The operations of the Sprites tab that act on what the info bar shows; Paste, Paste and Replace and Select All belong
 // to the tab (m5 palette Call 12).
 export type ShownOperation = 'copy' | 'copyToCart' | 'clear' | 'move';
 
-// Sprites have all four, and a cell of the palette has none (m5 design 7.2).
+// Sprites have all four, a cell of the palette has none, and a selection of the image has Copy alone (m5 design 7.2).
 const SPRITE_OPERATIONS: readonly ShownOperation[] = ['copy', 'copyToCart', 'clear', 'move'];
+const IMAGE_OPERATIONS: readonly ShownOperation[] = ['copy'];
 
 // What such an operation acts on: the selection that the info bar shows, where a selection of its kind has the
-// operation, and undefined where it has none, so that while the bar shows a cell the keys post nothing and the items of
-// the menu are grey, though sprites are selected. The keys and the menu ask this and nothing else (m5 palette Call 12).
-export function operand(state: ViewState, there: { palette: boolean }, operation: ShownOperation): 'sprites' | undefined {
-  return shownSelection(state, there) === 'sprites' && SPRITE_OPERATIONS.includes(operation) ? 'sprites' : undefined;
+// operation, and undefined where it has none, so that while the bar shows a cell, or the image, the keys post nothing
+// and the items of the menu are grey, though sprites are selected. The image shown with nothing selected has nothing to
+// copy. The keys and the menu ask this and nothing else (m5 palette Call 12, m5 image Call 10).
+export function operand(state: ViewState, there: ShownThere, operation: ShownOperation): 'sprites' | 'image' | undefined {
+  switch (shownSelection(state, there)) {
+    case 'sprites': return SPRITE_OPERATIONS.includes(operation) ? 'sprites' : undefined;
+    case 'image': return state.image.selection !== undefined && IMAGE_OPERATIONS.includes(operation) ? 'image' : undefined;
+    default: return undefined;
+  }
+}
+
+// What Escape does on the Sprites tab while no result shows: it clears the selection that the info bar shows, and
+// something else shows. A cell cleared, and the image shown, with a selection or without, leave the sprites the latest,
+// so that the bar then shows the sprites' selection, else the cell, else nothing, in that fixed order, and one Escape
+// never does nothing while the bar shows the image. false: the bar shows none of the three, and nothing changed (m5
+// design 7.2, m5 palette Call 12, m5 image Call 10).
+export function clearShown(state: ViewState, there: ShownThere): boolean {
+  const { sprites } = state;
+  switch (shownSelection(state, there)) {
+    case 'sprites':
+      sprites.selection = undefined;
+      return true;
+    case 'entry':
+      delete sprites.entry;
+      sprites.latest = 'sprites';
+      return true;
+    case 'image':
+      delete state.image.selection;
+      sprites.latest = 'sprites';
+      return true;
+    default:
+      return false;
+  }
 }
 
 // Whether rows first to last of the sheet hold a row that is not sprites, which the Sprites tab dims (m5 Call 13).
@@ -370,12 +407,16 @@ export function openTarget(state: ViewState, target: InfoTarget | RevealTarget):
 // not map (m5 Call 12); these read the uses alone. Only the sfx and the songs are checked against the analysis, so only
 // they wait, while their section cannot be read, for a show in which it can. The selected cell of the current palette
 // goes with its panel, once the cart shows the panel collapsed, and the sprites are then the latest selection (m5
-// palette Call 12).
+// palette Call 12); so does the selection in the image, and the image is then no longer the latest (m5 image Call 10).
 export function dropStaleSelections(state: ViewState, { sound }: CartAnalysis, uses: PartUses, expanded: readonly SheetPanel[]): void {
-  const { sprites, map, sfx, music } = state;
+  const { sprites, map, sfx, music, image } = state;
   if (sprites.entry !== undefined && !expanded.includes('palette')) {
     delete sprites.entry;
     sprites.latest = 'sprites';
+  }
+  if (!expanded.includes('image')) {
+    delete image.selection;
+    if (sprites.latest === 'image') sprites.latest = 'sprites';
   }
   const selected = selectedSfx(sfx);
   if (sound && selected.some(n => n >= sound.sfx.length)) {

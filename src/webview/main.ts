@@ -2,18 +2,24 @@ import type {
   ArtTarget, Clip, EditTab, HostMessage, Notice, OperationResult, Playback, Rect, RevealTarget, SharedSettingShown, SheetPanel, SoundTarget, TabId,
   ViewData, ViewMessage, WebviewStrings,
 } from '../view/protocol';
+import type { Fitted, Pixels } from '../art/fit';
 import type { Info, InfoTarget } from '../view/describe';
+import type { ImageSelection } from '../view/imageSelect';
 import type { Playable } from '../sound/playable';
-import { detectScale, mostScale, sourcePicture } from '../art/picture';
+import { fitPixels } from '../art/fit';
+import { blockOf, detectScale, mostScale, sourcePicture } from '../art/picture';
 import { mapTile } from '../cart/memory';
 import { commonUse, mapRowRunsOf, PART_COUNT, spriteRunsOf } from '../cart/parts';
 import { songIndexOf } from '../analysis/music';
 import { playable, sameTarget } from '../sound/playable';
-import { describeCells, describeColour, describeLabel, describeMusic, describeSfxSet, describeSprites, format, runText, sfxTitle } from '../view/describe';
 import {
-  ARROW_STEPS, blockInRun, clickSfx, cornersRect, defaultViewState, dropStaleSelections, highlightsOnly, mapRun, moveSelection, openTarget, operand,
-  parseViewState, rectCorners, selectedSfx, selectSfx, settingScope, ShownOperation, shownSelection, spriteRect, spriteRun, TabCounts, tabCounts,
-  toggleSong,
+  describeCells, describeColour, describeImage, describeLabel, describeMusic, describeSfxSet, describeSprites, format, runText, sfxTitle,
+} from '../view/describe';
+import { holdsSelection } from '../view/imageSelect';
+import {
+  ARROW_STEPS, blockInRun, clearShown, clickSfx, cornersRect, defaultViewState, dropStaleSelections, highlightsOnly, mapRun, moveSelection, openTarget,
+  operand, parseViewState, rectCorners, selectedSfx, selectSfx, settingScope, ShownOperation, shownSelection, ShownThere, spriteRect, spriteRun, TabCounts,
+  tabCounts, toggleSong,
 } from '../view/viewState';
 import { decodeImage } from './decode';
 import { MAC, primaryKey } from './dom';
@@ -71,7 +77,8 @@ let undoable: number | null = null;
 // The selection of a result names what the operation placed, as songs and patterns of the cart at the version that the
 // result names, which comes with the show of that version or a later one; until then the view keeps showing the cart
 // before the edit with its selection. A selection made in the view in the meantime takes its place; a cell of the
-// palette, which no result selects, and Escape, which clears what the view shows now, do not (m5 palette Call 12).
+// palette and a selection in the image, which no result selects, and Escape, which clears what the view shows now, do
+// not (m5 palette Call 12, m5 image Call 10).
 let pending: { tab: EditTab; select: SoundTarget | ArtTarget | null; version: number } | undefined;
 // What takes the focus when the options of the shared memory, which the menu opens, close.
 let menuBack: HTMLElement | undefined;
@@ -93,9 +100,13 @@ let bodies: readonly SheetPanel[] = [];
 // message overtook (m5 image Calls 1 and 3).
 let picture: Picture | undefined;
 let images = 0;
+// The selection in the image fitted to the current palette, kept for the source picture, the selection and the palette
+// it was worked out from, so that it is worked out again only when one of them changes (m5 image Calls 5 and 11).
+let selectionFit: { source: Pixels; key: string; fitted: Fitted } | undefined;
 
-// What is there for the info bar to show beside the sprites: a cell while the body of Palette shows (m5 image Call 10).
-const there = () => ({ palette: bodies.includes('palette') });
+// What is there for the info bar to show beside the sprites: a cell while the body of Palette shows, and the image
+// while a picture is decoded and its body shows (m5 image Call 10).
+const there = (): ShownThere => ({ palette: bodies.includes('palette'), image: picture !== undefined && bodies.includes('image') });
 
 function change(update: () => void): void {
   update();
@@ -394,8 +405,9 @@ function selectAll(): void {
 // .p8.png, which cannot be written, has Copy, Copy to Another Cart…, Select All and the shared memory: its sprites do
 // not move, so it has no switch either.
 // On Sprites, Copy, Copy to Another Cart… and Clear act on the selected sprites only where operand gives them, so that
-// they are grey, and their keys post nothing, while the info bar shows a cell of the palette; Paste and Paste and
-// Replace take their place from the selected sprites whatever the bar shows (m5 palette Call 12).
+// they are grey, and their keys post nothing, while the info bar shows a cell of the palette or the image, Copy too
+// where operand gives the image; Paste and Paste and Replace take their place from the selected sprites whatever the bar
+// shows (m5 palette Call 12, m5 image Call 10).
 // The switch shows what the host sent and posts its change without operate, so that it closes no result; the host keeps
 // it for the cart and shows every view of the cart again (m4 move Call 6).
 function artActions(tab: 'sprites' | 'map', strings: WebviewStrings, png: boolean): TabAction[][] {
@@ -429,10 +441,11 @@ function altArrow(event: KeyboardEvent, tab: 'sprites' | 'sfx' | 'music'): boole
 }
 
 // Alt with an arrow is taken on Sprites whenever sprites are selected, and on SFX and Music whenever something is
-// selected there: also where its step does nothing, as while the info bar of Sprites shows a cell of the palette (m5
-// palette Call 12), on a .p8.png and while the menu of the tab is open, so that the same key never moves in one press
-// and leaves the cart view in the next (m4 move Call 10). The options of the shared memory and the menu of +N take every
-// arrow themselves, with Alt or without, before it comes here (PopupMenu of menu.ts).
+// selected there: also where its step does nothing, as while the info bar of Sprites shows a cell of the palette or the
+// image (m5 palette Call 12, m5 image Call 10), on a .p8.png and while the menu of the tab is open, so that the same key
+// never moves in one press and leaves the cart view in the next (m4 move Call 10). The options of the shared memory and
+// the menu of +N take every arrow themselves, with Alt or without, before it comes here (PopupMenu of menu.ts); the
+// viewport of the image lets it go on.
 function takesAltArrow(event: KeyboardEvent): boolean {
   const tab = artTab() === 'sprites' ? 'sprites' : soundTab();
   if (tab === undefined || !altArrow(event, tab)) return false;
@@ -569,7 +582,9 @@ function buildUi(strings: WebviewStrings): Ui {
     // Choose Image… asks the host to open its dialog and closes no result, which the host's answer does (m5 image Call 3).
     // The tools change the settings of the image and render, as those of the sheet do. A step of the scale shows another
     // source picture, whose pixels the selection and the grid's origin no longer name, so it clears the one and puts the
-    // other back at 0, 0; the zoom stays (m5 image Call 4).
+    // other back at 0, 0; the zoom stays (m5 image Call 4). A selection in the picture keeps the grid's origin that it
+    // brings, makes the image the latest of the tab's three and closes a result, and leaves the selection of sprites that
+    // a result is still waiting to apply, as a click on a cell does (m5 image Calls 9 and 10).
     image: {
       toggle: () => vscode.postMessage({ type: 'setPanel', panel: 'image', expanded: !bodies.includes('image') }),
       choose: () => vscode.postMessage({ type: 'chooseImage' }),
@@ -587,6 +602,12 @@ function buildUi(strings: WebviewStrings): Ui {
         state.image.scroll = scroll;
         save();
       },
+      select: (selection, origin) => change(() => {
+        dismiss();
+        state.image.selection = selection;
+        state.image.origin = origin;
+        state.sprites.latest = 'image';
+      }),
     },
     // The tab says this when its sheet starts or stops showing, as it lays itself out inside a render or at a new size,
     // and the tools follow it without a render of their own.
@@ -701,15 +722,27 @@ function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: 
   }
 }
 
-// The Sprites tab describes the selection that the info bar shows, of sprites or of a cell of the palette (m5 palette
-// Call 12).
+// The selection in the image fitted to the current palette: its block of the source picture, which holds it.
+function fittedSelection(source: Pixels, { x, y, w, h }: ImageSelection, palette: readonly number[]): Fitted {
+  const key = `${x},${y},${w},${h}:${palette.join()}`;
+  if (selectionFit?.source !== source || selectionFit.key !== key) selectionFit = { source, key, fitted: fitPixels(blockOf(source, x, y, 8 * w, 8 * h), palette) };
+  return selectionFit.fitted;
+}
+
+// The Sprites tab describes what the info bar shows: the sprites, a cell of the palette, or the image, with its selection
+// fitted to the current palette (m5 palette Call 12, m5 image Calls 10 and 11).
 function infoOf({ data, memory, strings }: Shown): Info | undefined {
   const input = { memory, analysis: data.analysis, uses: data.uses, strings };
   if (result && result.tab === state.tab) return { kind: 'result', result };
   switch (state.tab) {
     case 'sprites': {
-      const entry = state.sprites.entry;
-      if (entry !== undefined && shownSelection(state, there()) === 'entry') return describeColour(entry, data.palette, input);
+      const entry = state.sprites.entry, shows = shownSelection(state, there());
+      if (entry !== undefined && shows === 'entry') return describeColour(entry, data.palette, input);
+      if (picture && shows === 'image') {
+        const { name, file, scale, source } = picture, selection = state.image.selection;
+        const fitted = selection && fittedSelection(source, selection, data.palette.current);
+        return describeImage({ name, file, scale, source, selection, fitted }, strings);
+      }
       return describeSprites(state.sprites.selection, input);
     }
     case 'map': return describeCells(state.map.selection, state.map.highlight, input);
@@ -797,10 +830,9 @@ const infoEvents: InfoEvents = {
   place: colour => vscode.postMessage({ type: 'showPaletteCode', colour }),
 };
 
-// Whether the info bar shows a selection of the tab, which Escape would clear.
-function hasSelection(tab: TabId): boolean {
+// Whether a tab other than Sprites has a selection, which Escape would clear.
+function hasSelection(tab: Exclude<TabId, 'sprites'>): boolean {
   switch (tab) {
-    case 'sprites': return shownSelection(state, there()) !== undefined;
     case 'map': return state.map.selection !== undefined;
     case 'sfx': return state.sfx.selection !== undefined;
     case 'music': return state.music.selection !== undefined;
@@ -808,6 +840,8 @@ function hasSelection(tab: TabId): boolean {
   }
 }
 
+// A result that selects nothing and a right-click on a dimmed row clear the selection of the tab: on Sprites the
+// sprites, which leaves the cell of the palette and the image's selection.
 function clearSelection(tab: TabId): void {
   switch (tab) {
     case 'sprites':
@@ -825,13 +859,17 @@ function clearSelection(tab: TabId): void {
   }
 }
 
-// Escape clears the selection that the info bar shows, and the other shows again: on the Sprites tab the cell of the
-// palette where the bar shows it, and else the sprites (m5 palette Call 12).
-function clearShown(tab: TabId): void {
-  if (tab === 'sprites' && shownSelection(state, there()) === 'entry') {
-    delete state.sprites.entry;
-    state.sprites.latest = 'sprites';
-  } else clearSelection(tab);
+// Escape closes a result, or else moves on from the selection that the info bar shows, and something else shows: on the
+// Sprites tab by clearShown, from the sprites, a cell of the palette or the image, with a selection or without (m5
+// palette Call 12, m5 image Call 10), and elsewhere by clearing the tab's selection. false: there was nothing to close
+// or to clear, and nothing changed.
+function escape(): boolean {
+  const tab = state.tab;
+  if (result?.tab === tab) dismiss();
+  else if (tab === 'sprites') return clearShown(state, there());
+  else if (hasSelection(tab)) clearSelection(tab);
+  else return false;
+  return true;
 }
 
 function disposeUi({ sprites, map, sfx, music, label }: Ui): void {
@@ -851,11 +889,15 @@ function showInstead(notice: NoticeView): void {
   document.body.replaceChildren(noticePanel(notice));
 }
 
-// A new image, one whose id is not that of the settings saved, sets them back but for the two switches (m5 image Call 3).
+// A new image, one whose id is not that of the settings saved, sets them back but for the two switches, and takes the
+// info bar as a selection does: it is the latest of the tab's three, and a result closes, so that the refusal of one
+// choice does not stand over the picture of the next (m5 image Calls 3 and 10).
 function takeImage(id: number): void {
   if (state.image.id === id) return;
   const { snap, fitted } = state.image;
   state.image = { ...defaultViewState().image, id, snap, fitted };
+  state.sprites.latest = 'image';
+  dismiss();
 }
 
 // The picture at the scale shown: the one set by hand where the image can be scaled by it, else the one found. A saved
@@ -866,12 +908,12 @@ function scaled(picture: Omit<Picture, 'scale' | 'source'>): Picture {
   return { ...picture, scale, source: sourcePicture(picture.file, scale) };
 }
 
-// Escape closes a result, or else clears the selection that the info bar shows (m5 palette Call 12). On a sound tab the
-// keys of the menu's items act from wherever the focus is in the view while no menu is open (design 7.4, Call 31), as
-// their items would: a key whose item is grey does nothing, but that of Paste and Replace, which acts whenever there is
-// a copy, so that the host says where to select first (keyActs). Space, which plays or stops as the first item does, is
-// the exception to where they act: on a button, a link or a field it presses or types as everywhere else, so that
-// keyboard users can still press the tabs and the chips (Call 12).
+// Escape closes a result, or else moves on from the selection that the info bar shows (escape), and the view takes it
+// only where it did either. On a sound tab the keys of the menu's items act from wherever the focus is in the view while
+// no menu is open (design 7.4, Call 31), as their items would: a key whose item is grey does nothing, but that of Paste
+// and Replace, which acts whenever there is a copy, so that the host says where to select first (keyActs). Space, which
+// plays or stops as the first item does, is the exception to where they act: on a button, a link or a field it presses
+// or types as everywhere else, so that keyboard users can still press the tabs and the chips (Call 12).
 // Ctrl+V pastes with nothing selected too, where design 2.4 puts what the clipboard holds. Ctrl+C with text selected in
 // the page leaves the browser to copy the text. A key held down acts once, as its item does for one pick, rather than
 // making edit after edit, or play and stop after each other, while it is held. A message names the selection as the
@@ -888,10 +930,10 @@ document.addEventListener('keydown', event => {
     event.stopPropagation();
   };
   if (event.key === 'Escape') {
-    const closes = result?.tab === state.tab;
-    if (!closes && !hasSelection(state.tab)) return;
+    if (!escape()) return;
     take();
-    change(() => (closes ? dismiss() : clearShown(state.tab)));
+    save();
+    render();
     return;
   }
   // Ctrl+A selects everything on Sprites and Map while no menu is open; elsewhere the view takes it and does nothing, so
@@ -1045,9 +1087,10 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       break;
     // The platform decodes the image off the page's thread. A decoded image becomes the picture, so that the header row
     // names a file only once its picture shows; it takes the settings saved for its id, and shows at the scale set by hand
-    // in them, else at the scale found for it. Of two images, the later counts: one that it replaced before its decoding
-    // ended shows nothing, and is not refused. One that does not decode leaves no picture, and the host forgets it and
-    // refuses it (m5 image Calls 1 to 4).
+    // in them, else at the scale found for it. A saved selection that its source picture does not hold, as one saved for
+    // another scale, goes. Of two images, the later counts: one that it replaced before its decoding ended shows nothing,
+    // and is not refused. One that does not decode leaves no picture, and the host forgets it and refuses it (m5 image
+    // Calls 1 to 4 and 9).
     case 'image': {
       const { id, name } = message, image = ++images;
       decodeImage(fromBase64(message.data)).then(file => {
@@ -1056,6 +1099,8 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
         change(() => {
           takeImage(id);
           picture = scaled({ id, name, file, found });
+          const selection = state.image.selection;
+          if (selection && !holdsSelection(picture.source, selection)) delete state.image.selection;
         });
       }, () => {
         if (image !== images) return;

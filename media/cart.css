@@ -1342,13 +1342,24 @@ canvas {
   visibility: hidden;
 }
 
-/* The viewport of the picture, a stop of the Tab key. A press does nothing there but pan, so it keeps the arrow, with
-   the hands of a pan by the marks space and panning that pan.ts gives it, as the map's viewport has them, and a drag
-   selects no text (m5 image Call 8). */
+/* The viewport of the picture, a stop of the Tab key, where a drag selects squares and no text. The cursor says what a
+   press would do (m5 design 2.2, m5 image Call 9): the crosshair over a square that can be selected, the arrow by the
+   mark locked wherever a press does nothing, and the open hand by the mark grab over a selection that can be dragged,
+   which imagePanel.ts gives the viewport, as map.ts gives its own. The hands of Space held and of a pan, by the marks
+   space and panning that pan.ts gives it, come after them, so that they win, as on the map. */
 .image .scroller {
   top: 30px;
   background: var(--well);
+  cursor: crosshair;
   user-select: none;
+}
+
+.image .scroller.locked {
+  cursor: default;
+}
+
+.image .scroller.grab {
+  cursor: grab;
 }
 
 .image .scroller.space {
@@ -1364,6 +1375,14 @@ canvas {
 .ibox {
   align-self: flex-start;
   margin: 0 auto;
+}
+
+/* The canvas of the ring takes its static place at the picture's top left, and imagePanel.ts gives it negative margins
+   of the ring's margin, which the padding of the box holds. It lies over the picture, which is not positioned, and lets
+   the pointer through to it (m5 Call 18, m5 image Call 9). */
+.ibox > .ring {
+  position: absolute;
+  pointer-events: none;
 }
 
 /* The picture in its own colours lies over a chequered ground of squares of 8 px, which only the picture covers, from

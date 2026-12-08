@@ -7,9 +7,9 @@ import type { PartUses } from '../src/cart/parts';
 import type { InfoTarget } from '../src/view/describe';
 import type { Rect, RevealTarget, SheetPanel } from '../src/view/protocol';
 import {
-  blockInRun, clampCell, clickSfx, cornersRect, defaultViewState, dropStaleSelections, growSelection, mapRun, moveSelection, openTarget, operand,
-  parseViewState, rectCorners, rectHolds, selectedSfx, selectedSongs, selectionCorners, selectSfx, settingScope, shownSelection, spriteRun, tabCounts,
-  toggleSong, ViewState,
+  blockInRun, clampCell, clearShown, clickSfx, cornersRect, defaultViewState, dropStaleSelections, growSelection, mapRun, moveSelection, openTarget,
+  operand, parseViewState, rectCorners, rectHolds, selectedSfx, selectedSongs, selectionCorners, selectSfx, settingScope, shownSelection, spriteRun,
+  tabCounts, toggleSong, ViewState,
 } from '../src/view/viewState';
 import { others, SPLIT } from './artHelpers';
 import { designCart } from './helpers';
@@ -87,7 +87,11 @@ describe('saved view state', () => {
       assert.ok(!('entry' in parsed), `entry ${entry}`);
       assert.equal(parsed.latest, 'entry', `entry ${entry}`);
     }
-    for (const latest of ['sprites', 'image', 'x', 1, undefined]) assert.equal(sprites({ entry: 4, latest }).latest, 'sprites', `latest ${latest}`);
+    for (const latest of ['sprites', 'x', 1, undefined]) assert.equal(sprites({ entry: 4, latest }).latest, 'sprites', `latest ${latest}`);
+  });
+
+  it('keeps image as the latest', () => {
+    assert.deepStrictEqual(parseViewState({ sprites: { latest: 'image' } }).sprites, { ...defaultViewState().sprites, latest: 'image' });
   });
 
   it('keeps the settings of the image', () => {
@@ -119,8 +123,8 @@ describe('the two selections of the Sprites tab', () => {
   const cell = { x: 3, y: 0, w: 1, h: 1 };
   const sprites = (change: Partial<ViewState['sprites']>): ViewState => stateWith(state => { Object.assign(state.sprites, change); });
   const latests = ['sprites', 'entry'] as const, operations = ['copy', 'copyToCart', 'clear', 'move'] as const;
-  // The Palette panel's body shows, and its cell is there to show.
-  const there = { palette: true };
+  // The Palette panel's body shows, and its cell is there to show; the image is not.
+  const there = { palette: true, image: false };
 
   it('shows the selection made last, and the other where that one is gone', () => {
     assert.equal(shownSelection(sprites({ selection: cell, entry: 11, latest: 'entry' }), there), 'entry');
@@ -146,11 +150,73 @@ describe('the two selections of the Sprites tab', () => {
 
   // The body of Palette does not show where the pane has no room for it beside the image's (m5 image Call 10).
   it('does not show a cell whose body does not show', () => {
-    const both = sprites({ selection: cell, entry: 11, latest: 'entry' }), away = { palette: false };
+    const both = sprites({ selection: cell, entry: 11, latest: 'entry' }), away = { palette: false, image: false };
     assert.equal(shownSelection(both, there), 'entry');
     assert.equal(shownSelection(both, away), 'sprites');
     for (const operation of operations) assert.equal(operand(both, away, operation), 'sprites', operation);
     for (const latest of latests) assert.equal(shownSelection(sprites({ entry: 11, latest }), away), undefined, `a cell alone, latest ${latest}`);
+  });
+});
+
+describe('the three selections of the Sprites tab', () => {
+  const block = { x: 3, y: 0, w: 1, h: 1 }, tile = { x: 16, y: 0, w: 2, h: 2 };
+  // Sprite 3, cell 11 and the tile of the image selected, but those named, with latest given.
+  const state = (latest: ViewState['sprites']['latest'], { sprites = true, entry = true, image = true } = {}): ViewState => stateWith(s => {
+    s.sprites.latest = latest;
+    if (sprites) s.sprites.selection = block;
+    if (entry) s.sprites.entry = 11;
+    if (image) s.image.selection = tile;
+  });
+  // The bodies of both panels show and a picture is decoded, so that a cell and the image are there to show (m5 image
+  // Call 10).
+  const all = { palette: true, image: true }, noPalette = { palette: false, image: true }, noImage = { palette: true, image: false };
+  const operations = ['copy', 'copyToCart', 'clear', 'move'] as const;
+  const copy = (s: ViewState): ViewState => JSON.parse(JSON.stringify(s));
+
+  it('shows the selection made last among three, and another where that one is gone', () => {
+    for (const latest of ['sprites', 'entry', 'image'] as const) assert.equal(shownSelection(state(latest), all), latest, `all three, latest ${latest}`);
+    const empty = state('image', { image: false });
+    assert.deepStrictEqual([shownSelection(empty, all), shownSelection(empty, noImage)], ['image', 'sprites']);
+    assert.equal(shownSelection(state('entry'), noPalette), 'sprites');
+    assert.deepStrictEqual([shownSelection(state('entry', { sprites: false }), noPalette), shownSelection(state('entry', { sprites: false }), { palette: false, image: false }),
+      shownSelection(state('entry', { sprites: false, image: false }), noPalette)], ['image', undefined, undefined]);
+    for (const latest of ['sprites', 'entry'] as const) {
+      assert.equal(shownSelection(state(latest, { sprites: false, entry: false, image: false }), all), undefined, `nothing selected, latest ${latest}`);
+    }
+  });
+
+  it('gives what an operation acts on among three', () => {
+    for (const operation of operations) {
+      for (const sprites of [true, false]) {
+        assert.equal(operand(state('image', { sprites }), all, operation), operation === 'copy' ? 'image' : undefined, `${operation} on the image, sprites ${sprites}`);
+        assert.equal(operand(state('image', { sprites, image: false }), all, operation), undefined, `${operation} on the image with nothing selected in it, sprites ${sprites}`);
+      }
+      assert.equal(operand(state('sprites'), all, operation), 'sprites', `${operation} on the sprites`);
+      assert.equal(operand(state('entry'), all, operation), undefined, `${operation} on a cell`);
+    }
+  });
+
+  it('moves on from what the info bar shows at Escape', () => {
+    const all3 = state('image'), steps: unknown[][] = [];
+    for (let i = 0; i < 3; i++) {
+      const moved = clearShown(all3, all);
+      steps.push([moved, all3.image.selection, all3.sprites.selection, all3.sprites.entry, all3.sprites.latest]);
+    }
+    assert.deepStrictEqual(steps, [[true, undefined, block, 11, 'sprites'], [true, undefined, undefined, 11, 'sprites'], [true, undefined, undefined, undefined, 'sprites']]);
+    const cleared = copy(all3);
+    assert.deepStrictEqual([clearShown(all3, all), copy(all3)], [false, cleared]);
+
+    const empty = state('image', { entry: false, image: false }), before = copy(empty);
+    assert.deepStrictEqual([clearShown(empty, all), copy(empty)], [true, { ...before, sprites: { ...before.sprites, latest: 'sprites' } }]);
+    const none = state('image', { sprites: false, entry: false, image: false });
+    assert.deepStrictEqual([clearShown(none, all), none.sprites.latest, clearShown(none, all)], [true, 'sprites', false]);
+
+    const hidden = state('image', { entry: false }), unseen = copy(hidden);
+    delete unseen.sprites.selection;
+    assert.deepStrictEqual([clearShown(hidden, noImage), copy(hidden)], [true, unseen]);
+    const both = state('sprites', { entry: false });
+    assert.deepStrictEqual([clearShown(both, all), both.sprites.selection, both.image.selection], [true, undefined, tile]);
+    assert.deepStrictEqual([clearShown(both, all), both.image.selection, both.sprites.latest], [true, undefined, 'sprites']);
   });
 });
 
@@ -346,6 +412,20 @@ describe('selections the cart no longer has', () => {
     const sprites = (expanded: SheetPanel[]) => after(ALL_SPRITES, selected, designCart(), expanded).sprites;
     assert.deepStrictEqual(sprites([]), { ...defaultViewState().sprites, selection: one(3, 0), latest: 'sprites' });
     assert.deepStrictEqual(sprites(['palette']), { ...defaultViewState().sprites, selection: one(3, 0), entry: 11, latest: 'entry' });
+  });
+
+  it('drops the selection of the image when its panel is not expanded', () => {
+    const tile = { x: 16, y: 0, w: 2, h: 2 };
+    const selected = (s: ViewState) => {
+      s.image.selection = tile;
+      s.sprites.latest = 'image';
+    };
+    const kept = (expanded: SheetPanel[]) => {
+      const { image, sprites } = after(ALL_SPRITES, selected, designCart(), expanded);
+      return [image.selection, sprites.latest];
+    };
+    assert.deepStrictEqual([kept(['palette']), kept([])], [[undefined, 'sprites'], [undefined, 'sprites']]);
+    assert.deepStrictEqual([kept(['palette', 'image']), kept(['image'])], [[tile, 'image'], [tile, 'image']]);
   });
 });
 
