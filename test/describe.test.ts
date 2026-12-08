@@ -351,7 +351,7 @@ describe('the info bar', () => {
   });
 
   it('describes the image and its selection', () => {
-    is(describeImage(TILES, strings), { kind: 'item', title: 'tiles-x4.png: 256 × 192 pixels', properties: [text('scaled 1/4: 64 × 48 pixels')], relations: [] });
+    is(describeImage(TILES, strings), { kind: 'item', title: 'tiles-x4.png: 256 × 192 pixels', properties: [text('resampled 1/4: 64 × 48 pixels')], relations: [] });
     assert.deepStrictEqual(linesOf(describeImage({ ...TILES, scale: 1, source: { width: 256, height: 192 } }, strings)), ['tiles-x4.png: 256 × 192 pixels', '', '']);
     assert.deepStrictEqual(linesOf(describeImage(selected({ x: 16, y: 0, w: 2, h: 2 }, fitOf(5, 3, false)), strings)),
       ['tiles-x4.png: 2 × 2 sprites from pixel 16, 0', '3 of 5 colours replaced by the nearest in the palette', '']);
@@ -422,7 +422,7 @@ describe('the Chinese of the info bar', () => {
   it('describes the image and its selection', () => {
     const zh = (info: Info) => linesOf(info, zhStrings);
     assert.deepStrictEqual(zh(describeImage(TILES, zhStrings)),
-      [format('{0}：{1} × {2} 像素', 'tiles-x4.png', 256, 192), format('按 1/{0} 缩放后为 {1} × {2} 像素', 4, 64, 48), '']);
+      [format('{0}：{1} × {2} 像素', 'tiles-x4.png', 256, 192), format('按 1/{0} 重新采样后为 {1} × {2} 像素', 4, 64, 48), '']);
     assert.deepStrictEqual(zh(describeImage(selected({ x: 16, y: 0, w: 2, h: 2 }, fitOf(5, 3, false)), zhStrings)),
       [format('{0}：自像素 {3}，{4} 起的 {1} × {2} 个精灵', 'tiles-x4.png', 2, 2, 16, 0), format('{1} 种颜色中有 {0} 种以最接近的颜色代替', 3, 5), '']);
     assert.deepStrictEqual(zh(describeImage(selected({ x: 19, y: 34, w: 1, h: 1 }, fitOf(3, 1, true)), zhStrings)),

@@ -200,7 +200,7 @@ export function webviewStrings(): WebviewStrings {
     // The tools of the image: the label of the stepper of the scale, its value, which is also the label of each of its
     // buttons, the word after the value while it is the scale found and the value's tooltip, and the two switches, each
     // as its label and its tooltip (m5 image Calls 4 and 7).
-    scale: vscode.l10n.t('Scale'),
+    scale: vscode.l10n.t('Resample'),
     scaleValue: vscode.l10n.t('1/{0}'),
     scaleAuto: vscode.l10n.t('auto'),
     scaleTip: vscode.l10n.t('Every {0} × {0} pixels of the image make 1 pixel'),
@@ -210,7 +210,7 @@ export function webviewStrings(): WebviewStrings {
     // selection where it starts and its size in sprites, what the palette replaces of its colours, and that transparent
     // pixels become colour 0 (m5 image Call 11).
     imageSize: vscode.l10n.t('{0}: {1} × {2} pixels'),
-    imageScaled: vscode.l10n.t('scaled 1/{0}: {1} × {2} pixels'),
+    imageScaled: vscode.l10n.t('resampled 1/{0}: {1} × {2} pixels'),
     imageSprite: vscode.l10n.t('{0}: 1 sprite from pixel {1}, {2}'),
     imageSprites: vscode.l10n.t('{0}: {1} × {2} sprites from pixel {3}, {4}'),
     coloursAllIn: vscode.l10n.t('all colours are in the current palette'),

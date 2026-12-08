@@ -58,7 +58,7 @@ describe('runtime strings', () => {
       ['Import from Image', '从图片导入'],
       ['Choose Image…', '选择图片…'],
       ['PNG, GIF and BMP images.', '支持 PNG、GIF 和 BMP 格式的图片。'],
-      ['Scale', '缩放'],
+      ['Resample', '重新采样'],
       ['1/{0}', '1/{0}'],
       ['auto', '自动'],
       ['Every {0} × {0} pixels of the image make 1 pixel', '图片中每 {0} × {0} 个像素合并为 1 个像素'],
@@ -67,7 +67,7 @@ describe('runtime strings', () => {
       // The rows of task 6 whose English is new; its other four have the English and the Chinese of four rows of task 3
       // above.
       ['{0}: {1} × {2} pixels', '{0}：{1} × {2} 像素'],
-      ['scaled 1/{0}: {1} × {2} pixels', '按 1/{0} 缩放后为 {1} × {2} 像素'],
+      ['resampled 1/{0}: {1} × {2} pixels', '按 1/{0} 重新采样后为 {1} × {2} 像素'],
       ['all colours are in the current palette', '所有颜色均在当前调色板中'],
       ['all pixels are transparent', '所选像素均为透明'],
       ['transparent pixels become colour 0', '透明像素记为颜色 0'],
