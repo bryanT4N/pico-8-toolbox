@@ -3,7 +3,7 @@ import * as vscode from 'vscode';
 import { Cart, firstUnreadable, SOUND_SECTIONS } from '../cart/cart';
 import { HIDDEN_COLOURS, isPaletteValue, samePalette, STANDARD_PALETTE } from '../cart/palette';
 import { isPartUse, withUse } from '../cart/parts';
-import { givenPalette } from '../code/palette';
+import { currentPalette, givenPalette } from '../code/palette';
 import type { PalettePlace } from '../code/palette';
 import type { Pico8Actions } from '../pico8/actions';
 import { Audition } from './audition';
@@ -13,7 +13,7 @@ import { CartTools } from './cartTools';
 import type { CodePalettes } from './codePalettes';
 import { cartViewHtml } from './html';
 import type { MapFollowsStore } from './mapFollows';
-import { writable } from './operations';
+import { paletteReading, writable } from './operations';
 import type { PaletteStore } from './paletteStore';
 import { CartPanels } from './panels';
 import type { PartUsesStore } from './partUses';
@@ -127,7 +127,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
   // The code of a cart is read where the cart can be written, a .p8 open as a document. A .p8.png has no reading, and
   // its palette is the one tried or the standard one (m5 palette Call 9).
   const readsCode = writable(source);
-  const reading = () => (readsCode ? deps.codePalettes.last(source.uri) : undefined);
+  const reading = () => paletteReading(source, deps.codePalettes);
   const post = (message: HostMessage) => void webview.postMessage(message);
   // The tools and the audition post after waits and questions, by when the view may have closed.
   const postWhileOpen = (message: HostMessage) => { if (!disposed) post(message); };
@@ -214,10 +214,9 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
   // A try is applied to the palette tried, else to what shows without a try, and a palette that comes to equal what shows
   // without a try is not kept (m5 palette Calls 7 and 8). A try that changes nothing stores nothing.
   const tryPalette = (change: (palette: readonly number[]) => number[]) => {
-    const given = givenPalette(reading());
-    const current = deps.palette.get(source.uri) ?? given;
+    const code = reading(), current = currentPalette(deps.palette.get(source.uri), code);
     const next = change(current);
-    if (!samePalette(next, current)) storePalette(samePalette(next, given) ? undefined : next);
+    if (!samePalette(next, current)) storePalette(samePalette(next, givenPalette(code)) ? undefined : next);
   };
   // Where the code sets the colour, or without a colour its first setting call; nothing where the code read sets no
   // palette or not that colour (m5 palette Calls 13 and 14).

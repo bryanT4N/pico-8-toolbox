@@ -485,21 +485,23 @@ describe('the words of results', () => {
     assert.deepStrictEqual([r.tab, r.outcome, r.undo, r.call, 'select' in r], ['music', 'done', false, undefined, false]);
   });
 
-  // The result names no selection, so that the selected cell of the palette stays (m5 palette Call 17). Each Chinese line
+  // The result names no selection, so that the selected cell of the palette stays (m5 palette Call 17). A write names
+  // each colour that it changed as its entry call, whatever form the code has (m5 palette Ruling 16). Each Chinese line
   // is built from its row of the String table, with the values of the English line in its places.
   it('words a write of the palette and a copy of its call', () => {
     const palette = (outcome: PaletteOutcome) => ({ en: wordPaletteResult(7, outcome, en), zh: wordPaletteResult(7, outcome, zh) });
-    const call = 'pal({[0]=0,129,2,131,4,5,6,7,8,9,10,138,12,13,14,15},1)';
-    const written = palette({ kind: 'written', file: 'file:///carts/garden.p8', line: 6, calls: [call] });
+    const written = palette({ kind: 'written', file: 'file:///carts/garden.p8', line: 6, calls: ['pal(11,138,1)'] });
     assert.deepStrictEqual([lines(written.en, en), lines(written.zh, zh)],
-      [['Wrote the palette to garden.p8, line 6', call, ''], [format('已将调色板写入 {0} 第 {1} 行', 'garden.p8', 6), call, '']]);
+      [['Wrote the palette to garden.p8, line 6', 'pal(11,138,1)', ''], [format('已将调色板写入 {0} 第 {1} 行', 'garden.p8', 6), 'pal(11,138,1)', '']]);
     assert.deepStrictEqual([written.en.id, written.en.tab, written.en.outcome, written.en.undo, written.en.call, 'select' in written.en],
       [7, 'sprites', 'done', true, undefined, false]);
-    const entries = palette({ kind: 'written', file: 'file:///carts/garden.p8', line: 4, calls: ['pal(1,130,1)', 'pal(11,138,1)'] });
-    assert.deepStrictEqual([lines(entries.en, en), lines(entries.zh, zh)], [
+    const two = palette({ kind: 'written', file: 'file:///carts/garden.p8', line: 4, calls: ['pal(1,130,1)', 'pal(11,138,1)'] });
+    assert.deepStrictEqual([lines(two.en, en), lines(two.zh, zh)], [
       ['Wrote the palette to garden.p8, line 4', 'pal(1,130,1), pal(11,138,1)', ''],
       [format('已将调色板写入 {0} 第 {1} 行', 'garden.p8', 4), 'pal(1,130,1)、pal(11,138,1)', ''],
     ]);
+    // A copy gives the call of the whole palette.
+    const call = 'pal({[0]=0,129,2,131,4,5,6,7,8,9,10,138,12,13,14,15},1)';
     const copied = palette({ kind: 'copied', call });
     assert.deepStrictEqual([lines(copied.en, en), lines(copied.zh, zh)], [['Copied the call', call, ''], ['已复制调用', call, '']]);
     assert.deepStrictEqual([copied.en.tab, copied.en.outcome, copied.en.undo, copied.en.call, 'select' in copied.en], ['sprites', 'done', false, undefined, false]);

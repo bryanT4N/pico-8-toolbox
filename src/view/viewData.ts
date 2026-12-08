@@ -2,7 +2,7 @@ import { Cart, DataSection, firstUnreadable, GRAPHICS_SECTIONS, SOUND_SECTIONS, 
 import { analyzeCart } from '../analysis/usage';
 import { samePalette } from '../cart/palette';
 import type { PartUses } from '../cart/parts';
-import { givenPalette, paletteEdits } from '../code/palette';
+import { currentPalette, givenPalette, paletteEdits } from '../code/palette';
 import type { CodePalette, PalettePlace } from '../code/palette';
 import { CodePaletteShown, CodePlaceShown, LabelData, PaletteData, SheetPanel, ViewData } from './protocol';
 import { fileName } from './results';
@@ -65,10 +65,9 @@ function codeShown(code: CodePalette | undefined): CodePaletteShown {
 // reading of its code, undefined before the first, and writable says that Write to Code may change the cart's code, as
 // it may not for a .p8.png. A tried palette that equals what shows without it is no try (m5 palette Call 7).
 export function paletteData(tried: readonly number[] | undefined, code: CodePalette | undefined, writable: boolean): PaletteData {
-  const given = givenPalette(code);
-  const isTried = tried !== undefined && !samePalette(tried, given);
+  const isTried = tried !== undefined && !samePalette(tried, givenPalette(code));
   return {
-    current: [...(isTried ? tried : given)],
+    current: [...currentPalette(tried, code)],
     tried: isTried,
     canWrite: isTried && writable && code !== undefined && paletteEdits(code, tried) !== undefined,
     code: codeShown(code),

@@ -1,15 +1,14 @@
-import { samePalette, shownColour, STANDARD_PALETTE } from '../cart/palette';
+import { shownColour, STANDARD_PALETTE } from '../cart/palette';
 import type { CodeEdit } from './codeEdit';
-import type { Arg, Call, CartCode, LsRange } from './ls';
+import type { Arg, Call, CartCode, LsRange, Split } from './ls';
 
 // Where the code sets a colour, or where a call is.
 export interface PalettePlace { file: string; range: LsRange }
 
-// What Write to Code rewrites (m5 palette Call 17): argument 0 of the one setting call, or by colour argument 1 of the
-// one call that sets that colour, and nothing for a colour that no call or several calls set.
-export type PaletteTarget =
-  | { kind: 'table'; place: PalettePlace }
-  | { kind: 'entries'; places: (PalettePlace | undefined)[] };
+// What Write to Code rewrites (m5 palette Call 17, Ruling 16): by colour, the one place where the code sets it, where
+// that place is a literal of its own, an item of a table, an item of a split string or c1 of pal(c0, c1, p); none for a
+// colour that no place sets, that several places set or whose place is no literal of its own.
+export type PaletteTarget = (PalettePlace | undefined)[];
 
 // The display palette that the code sets. values: what each of the 16 colours shows. places: where the code sets each,
 // the first place in reading order, and none for a colour that no call sets. first: the first setting call, by its
@@ -61,8 +60,19 @@ function roleOf(call: Call): Role {
   return role === 'sets' && !call.certain ? 'may' : role;
 }
 
-// A colour that a setting call sets, the colour it shows, and where.
-interface Setting { colour: number; shown: number; place: PalettePlace }
+// A colour that a setting call sets, the colour it shows, and where. own: the place is a literal of its own, which
+// Write to Code may replace (m5 palette Call 17).
+interface Setting { colour: number; shown: number; place: PalettePlace; own: boolean }
+
+// PICO-8-LS gives an item of a split its text in the string, or the whole string where the string's text is not its
+// value, as with an escape. The ranges of the items then coincide, and in a split of one item the two cannot be told
+// apart, so only the items of a split of two or more whose ranges differ are literals of their own. A separator may be
+// a digit, which a number written into an item could hold, so the items of such a split are not literals of their own
+// either.
+const ownItems = ({ separator, items }: Split) => {
+  const [one, two] = items.map(item => item.range.start);
+  return !/\d/.test(separator) && two !== undefined && (one.line !== two.line || one.character !== two.character);
+};
 
 // What a setting call sets, or undefined where a colour or a value is not a literal number (m5 palette Call 4).
 // pal(c0, c1, p) sets colour c0 at the range of c1. A table sets the colour of each item's key at the item: a positional
@@ -70,9 +80,10 @@ interface Setting { colour: number; shown: number; place: PalettePlace }
 // no colour that can be told. A split sets colour n by its item n, from 1, the last one too (m5 findings §5).
 function settingsOf(call: Call): Setting[] | undefined {
   const [first, second] = call.args;
+  const own = first.split === undefined || ownItems(first.split);
   const setting = (colour: number | undefined, value: number | undefined, range: LsRange): Setting | undefined =>
     (colour === undefined || value === undefined ? undefined
-      : { colour: colourOf(colour), shown: shownOf(value), place: { file: call.file, range } });
+      : { colour: colourOf(colour), shown: shownOf(value), place: { file: call.file, range }, own });
   const settings = first.value !== undefined ? [setting(first.value, second.value, second.range)]
     : first.table !== undefined ? first.table.map(item => setting(item.key, item.value, item.range))
     : first.split !== undefined ? first.split.items.map((item, i) => setting(i + 1, item.value, item.range))
@@ -80,52 +91,39 @@ function settingsOf(call: Call): Setting[] | undefined {
   return settings.every(given => given !== undefined) ? settings : undefined;
 }
 
-// What Write to Code would rewrite (m5 palette Call 17): argument 0 of the one setting call where it is a table or a
-// split; else, where every setting call is pal(c0, c1, p), argument 1 of the one call of each colour.
-function targetOf(setting: readonly Call[]): PaletteTarget | undefined {
-  const forms = setting.map(call => call.args[0]);
-  if (forms.length === 1 && (forms[0].table !== undefined || forms[0].split !== undefined)) {
-    return { kind: 'table', place: { file: setting[0].file, range: forms[0].range } };
-  }
-  const colours = forms.map(form => (form.value === undefined ? undefined : colourOf(form.value)));
-  if (colours.includes(undefined)) return undefined;
-  const places = Array.from({ length: 16 }, (_, colour): PalettePlace | undefined => {
-    const calls = setting.filter((_, i) => colours[i] === colour);
-    return calls.length === 1 ? { file: calls[0].file, range: calls[0].args[1].range } : undefined;
-  });
-  return { kind: 'entries', places };
-}
-
 // The display palette that the pal calls of the code set, read in their order (m5 palette Calls 3 and 4). It is
 // unreadable where a call may set it, where a colour or a value of a setting call is not a literal number, and where two
 // places give one colour different values, in one table or in two calls: which runs last, or which item Lua puts in the
 // table last, is not read. Every call is read on its own, each reading of a call that a file pasted in twice leaves open
-// as well. Of what the code lacks only whether it lacks anything counts, for the target.
+// as well, so that a colour that both readings set has two places. Of what the code lacks only whether it lacks
+// anything counts, for the target.
 export function readPalette(code: CartCode): CodePalette {
   const values = [...STANDARD_PALETTE];
   const places: (PalettePlace | undefined)[] = Array(16).fill(undefined);
-  const setting: Call[] = [];
+  // By colour, every place that sets it, as undefined where it is no literal of its own.
+  const found: (PalettePlace | undefined)[][] = Array.from({ length: 16 }, () => []);
+  let first: PalettePlace | undefined;
   for (const call of code.calls) {
     if (call.name !== 'pal') continue;
     const role = roleOf(call);
     if (role === 'neither') continue;
     const settings = role === 'sets' ? settingsOf(call) : undefined;
     if (settings === undefined) return { kind: 'unreadable' };
-    for (const { colour, shown, place } of settings) {
+    for (const { colour, shown, place, own } of settings) {
       if (places[colour] === undefined) {
         values[colour] = shown;
         places[colour] = place;
       } else if (values[colour] !== shown) {
         return { kind: 'unreadable' };
       }
+      found[colour].push(own ? place : undefined);
     }
-    setting.push(call);
+    first ??= { file: call.file, range: call.range };
   }
-  if (setting.length === 0) return { kind: 'none' };
-  const first = { file: setting[0].file, range: setting[0].range };
+  if (first === undefined) return { kind: 'none' };
   // Write to Code is offered only for code that PICO-8-LS read whole (m5 palette Call 5).
-  const target = code.complete ? targetOf(setting) : undefined;
-  return target === undefined ? { kind: 'set', values, places, first } : { kind: 'set', values, places, first, target };
+  if (!code.complete) return { kind: 'set', values, places, first };
+  return { kind: 'set', values, places, first, target: found.map(all => (all.length === 1 ? all[0] : undefined)) };
 }
 
 // The reading of an answer of PICO-8-LS, given the cart's last reading (m5 palette Call 5). No answer, and one for a cart
@@ -144,29 +142,30 @@ export function givenPalette(code: CodePalette | undefined): readonly number[] {
   return code?.kind === 'set' ? code.values : STANDARD_PALETTE;
 }
 
-// A palette as a table on one line: {[0]=v0,v1,…,v15}.
-const tableOf = (values: readonly number[]) => `{[0]=${values.join(',')}}`;
+// The current palette of a cart: the one tried, else what shows without a try (m5 palette Call 1). code: the latest
+// reading of the cart's code, undefined before the first and for code that is not read.
+export function currentPalette(tried: readonly number[] | undefined, code: CodePalette | undefined): readonly number[] {
+  return tried ?? givenPalette(code);
+}
 
 export function palCall(values: readonly number[]): string {
-  return `pal(${tableOf(values)},1)`;
+  return `pal({[0]=${values.join(',')}},1)`;
 }
 
 export function entryCall(colour: number, value: number): string {
   return `pal(${colour},${value},1)`;
 }
 
-// The edits that make the code set tried (m5 palette Call 17): undefined wherever nothing can be rewritten, as for a
-// reading without a target or where a colour that the try changes has no call of its own; else [] where the code sets
-// tried already. Numbers are written in decimal and a table on one line, so that the text of an edit holds no line break.
+// The edits that make the code set tried (m5 palette Call 17, Ruling 16): for each colour that the try changes, its
+// number in its one place, in colour order, written in decimal, so that every other character of the code stays and the
+// text of an edit holds no line break. undefined wherever nothing can be rewritten, as for a reading without a target
+// or where a colour that the try changes has no place; else [] where the code sets tried already.
 export function paletteEdits(code: CodePalette, tried: readonly number[]): CodeEdit[] | undefined {
   if (code.kind !== 'set' || code.target === undefined) return undefined;
-  if (samePalette(code.values, tried)) return [];
-  const { target } = code;
-  if (target.kind === 'table') return [{ file: target.place.file, range: target.place.range, text: tableOf(tried) }];
   const edits: CodeEdit[] = [];
   for (let colour = 0; colour < 16; colour++) {
     if (tried[colour] === code.values[colour]) continue;
-    const place = target.places[colour];
+    const place = code.target[colour];
     if (place === undefined) return undefined;
     edits.push({ file: place.file, range: place.range, text: String(tried[colour]) });
   }

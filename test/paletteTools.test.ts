@@ -5,26 +5,26 @@ import type * as vscode from 'vscode';
 import { HIDDEN_COLOURS, STANDARD_PALETTE } from '../src/cart/palette';
 import type { Incomplete } from '../src/code/ls';
 import type { CartViewDeps } from '../src/view/cartView';
-import type { HostMessage } from '../src/view/protocol';
 import { cartText, delay, lsApi, range } from './helpers';
 import {
-  A, answer, B, C, clipboards, D, flush, hostHooks, lastResult, LIB, lines, open, palCallsIn, results, textOf, View, ViewOptions, waitFor, world,
+  A, answer, B, C, clipboards, D, flush, hostHooks, lastResult, LIB, lines, open, palCallsIn, palettes, results, textOf, View, ViewOptions, waitFor,
+  world,
 } from './hostHarness';
 import { GARDEN } from './paletteHelpers';
 
 // The palette tried unless a test names another: GARDEN with entry 11 at 138.
 const TRIED = GARDEN.map((value, colour) => (colour === 11 ? 138 : value));
-// The call that sets GARDEN, and that of TRIED, which a write makes of it and Copy pal Call copies.
+// The call that sets GARDEN; that of TRIED, which a write makes of it in place and Copy pal Call copies; and line 2 of
+// such a write, the entry call of the one colour that it changes.
 const TABLE = 'pal({[0]=0,129,2,131,4,5,6,7,8,9,10,139,12,13,14,15},1)';
 const WRITTEN = 'pal({[0]=0,129,2,131,4,5,6,7,8,9,10,138,12,13,14,15},1)';
+const ELEVEN = 'pal(11,138,1)';
 // A cart whose code holds these lines, the first of them line 4 of the file, counted from 1.
 const cartWith = (...lua: string[]) => cartText([['__lua__', lua]]);
 // garden.p8 of the storyboard, whose line 6 sets GARDEN by one table call.
 const GARDEN_TEXT = cartWith('-- garden', 'function _init()', ` ${TABLE}`, 'end');
 
 const uriOf = (uri: StubUri) => uri as unknown as vscode.Uri;
-// The palette of each show.
-const palettes = (posted: HostMessage[]) => posted.flatMap(m => (m.type === 'show' ? [m.data.palette] : []));
 
 // PICO-8-LS of version 2. It answers for a cart with the open documents of the cart and of the files that includes
 // gives, each with the pal calls of its text as it is then; carts gives the carts that include a file, and incomplete
@@ -53,7 +53,7 @@ async function viewOf(deps: CartViewDeps, uri: StubUri, text: string, tried: rea
 describe('the palette tools in the host', () => {
   hostHooks();
 
-  it('writes the tried palette over the table of the one pal call, as one edit that Undo reverses', async function () {
+  it('writes the number of the changed colour in its item of the table, as one edit that Undo reverses', async function () {
     // The reading after Undo comes once the text has stood still for 300 ms (m5 palette Call 6).
     this.timeout(3000);
     answering();
@@ -62,7 +62,7 @@ describe('the palette tools in the host', () => {
     await a.act({ type: 'writePalette' });
     const written = lastResult(a.posted)!;
     assert.deepStrictEqual([host.workspaceEdits.length, a.document.getText()], [1, GARDEN_TEXT.replace(TABLE, WRITTEN)]);
-    assert.deepStrictEqual([lines(written), written.tab, written.outcome, written.undo], [['Wrote the palette to a.p8, line 6', WRITTEN, ''], 'sprites', 'done', true]);
+    assert.deepStrictEqual([lines(written), written.tab, written.outcome, written.undo], [['Wrote the palette to a.p8, line 6', ELEVEN, ''], 'sprites', 'done', true]);
     a.posted.length = 0;
     await a.act({ type: 'undo', id: written.id });
     assert.deepStrictEqual([a.document.getText(), lines(lastResult(a.posted)!)], [GARDEN_TEXT, ['Undid the change', '', '']]);
@@ -71,20 +71,28 @@ describe('the palette tools in the host', () => {
     assert.deepStrictEqual([shown.current, shown.tried, deps.palette.get(uriOf(A))], [[...GARDEN], false, undefined]);
   });
 
-  it('writes over a split string, and over a table on several lines', async () => {
+  it('keeps the form of a split, and the lines and the comment of a table written over three', async () => {
     answering();
     const { deps } = world();
-    const split = await viewOf(deps, A, cartWith('-- garden', ' pal(split"129,2,131,4,5,6,7,8,9,10,139,12,13,14,15,0",1)', 'end'));
-    const table = await viewOf(deps, B, cartWith('-- garden', ' pal({[0]=0,129,2,131,', '  4,5,6,7,8,9,10,139,', '  12,13,14,15},1)', 'end'));
-    // The split sets GARDEN, colour 0 by its sixteenth item.
-    const code = palettes(split.posted)[0].code;
-    assert.deepStrictEqual(code.kind === 'set' ? code.values : code, [...GARDEN]);
+    const splitText = (eleven: number) => cartWith('-- garden', ` pal(split"129,2,131,4,5,6,7,8,9,10,${eleven},12,13,14,15,0",1)`, 'end');
+    // GARDEN over lines 5 to 7, with a comment after its first items.
+    const tableText = (eleven: number, thirteen: number) =>
+      cartWith('-- garden', ' pal({[0]=0,129,2,131, -- blues', `  4,5,6,7,8,9,10,${eleven},`, `  12,${thirteen},14,15},1)`, 'end');
+    const split = await viewOf(deps, A, splitText(139));
+    const table = await viewOf(deps, B, tableText(139, 13), TRIED.map((value, colour) => (colour === 13 ? 141 : value)));
+    // The split sets GARDEN, colour 0 by its sixteenth item, and so does the table.
+    const values = (view: View) => {
+      const { code } = palettes(view.posted)[0];
+      return code.kind === 'set' ? code.values : code.kind;
+    };
+    assert.deepStrictEqual([values(split), values(table)], [[...GARDEN], [...GARDEN]]);
     await split.act({ type: 'writePalette' });
     await table.act({ type: 'writePalette' });
-    const one = cartWith('-- garden', ` ${WRITTEN}`, 'end');
-    assert.deepStrictEqual([split.document.getText(), table.document.getText()], [one, one]);
-    assert.deepStrictEqual([lines(lastResult(split.posted)!)[0], lines(lastResult(table.posted)!)[0]],
-      ['Wrote the palette to a.p8, line 5', 'Wrote the palette to b.p8, line 5']);
+    // Only the numbers change: the split is still a split, of as many tokens, and the table keeps its lines and comment.
+    assert.deepStrictEqual([split.document.getText(), table.document.getText()], [splitText(138), tableText(138, 141)]);
+    // Line 1 names the line of the first colour rewritten, and line 2 each colour as its entry call.
+    assert.deepStrictEqual([lines(lastResult(split.posted)!), lines(lastResult(table.posted)!)],
+      [['Wrote the palette to a.p8, line 5', ELEVEN, ''], ['Wrote the palette to b.p8, line 6', `${ELEVEN}, pal(13,141,1)`, '']]);
   });
 
   it('rewrites the second argument of the calls of the changed colours', async () => {
@@ -137,7 +145,7 @@ describe('the palette tools in the host', () => {
     await a.act({ type: 'writePalette' });
     const written = lastResult(a.posted)!;
     assert.deepStrictEqual([a.document.getText(), lib.getText(), lines(written), modals()],
-      [text, `-- lib.lua\n${WRITTEN}\n`, ['Wrote the palette to lib.lua, line 2', WRITTEN, ''], []]);
+      [text, `-- lib.lua\n${WRITTEN}\n`, ['Wrote the palette to lib.lua, line 2', ELEVEN, ''], []]);
     // Undone and tried again, where B includes lib.lua as well.
     await a.act({ type: 'undo', id: written.id });
     await deps.palette.set(uriOf(A), [...TRIED]);
@@ -155,9 +163,11 @@ describe('the palette tools in the host', () => {
   it('writes nothing where nothing can be rewritten, and reads the code again', async () => {
     const ls = answering();
     const { deps } = world();
-    // Two table calls; a tried colour, 3, that no call sets; nothing tried; and code that a syntax error cuts after the call.
+    // Two table calls, which both set colour 11; a tried colour, 3, that no call sets, and one that no item of a sparse
+    // table sets; nothing tried; and code that a syntax error cuts after the call.
     const two = await viewOf(deps, A, cartWith(` ${TABLE}`, ` ${TABLE}`));
     const noCall = await viewOf(deps, B, cartWith('pal(1,129,1)'));
+    const sparse = await viewOf(deps, stubUri('/carts/e.p8'), cartWith('pal({[1]=129,[11]=139},1)'));
     const untried = await viewOf(deps, C, GARDEN_TEXT, null);
     const cut = await viewOf(deps, D, cartWith(` ${TABLE}`, 'x = = 1'));
     // What PICO-8-LS was asked by the time a write had ended: once by the write's plan, and once for the reading after it.
@@ -166,13 +176,14 @@ describe('the palette tools in the host', () => {
       await view.act({ type: 'writePalette' });
       return answers.asked;
     };
-    const counts = [await asked(two), await asked(noCall), await asked(untried)];
+    const counts = [await asked(two), await asked(noCall), await asked(sparse), await asked(untried)];
     const error: Incomplete = { kind: 'syntax-error', file: D.toString(), range: range(4, 4, 5), message: 'unexpected symbol' };
     counts.push(await asked(cut, answering({ incomplete: [error] })));
     // Nothing is written for code that PICO-8-LS did not read whole, so the question before an edit of such code does not
     // come either (m5 palette Call 5).
-    assert.deepStrictEqual([host.workspaceEdits.length, [two, noCall, untried, cut].map(view => results(view.posted).length), counts, host.notifications.filter(n => n.modal).map(n => n.message)],
-      [0, [0, 0, 0, 0], [2, 2, 2, 2], []]);
+    const views = [two, noCall, sparse, untried, cut];
+    assert.deepStrictEqual([host.workspaceEdits.length, views.map(view => results(view.posted).length), counts, host.notifications.filter(n => n.modal).map(n => n.message)],
+      [0, [0, 0, 0, 0, 0], [2, 2, 2, 2, 2], []]);
   });
 
   it('refuses a write while PICO-8-LS has not read the latest text', async function () {

@@ -49,11 +49,13 @@ export function callsIn(file: StubUri, text: string, names: readonly CallName[])
 }
 
 // The pal calls of a text as PICO-8-LS gives them, for the three forms written plainly: pal({…},p), whose table holds
-// numbers, positional or [k]=, on one line or on several; pal(split"…",p); and pal(c0,c1,p). callsIn reads neither a
-// table nor a string. An argument's range is its text without the blanks around it, and that of a split runs from split
-// to the closing quote; a table item's range is that of its value alone, and a split item's its text inside the string.
-// A number written plainly has its value.
-export function palCallsIn(file: StubUri, text: string): Call[] {
+// numbers, positional or [k]=, on one line or on several, with comments among them; pal(split"…",p); and pal(c0,c1,p).
+// callsIn reads neither a table nor a string. An argument's range is its text without the blanks around it, and that of
+// a split runs from split to the closing quote; a table item's range is that of its value alone, and a split item's its
+// text inside the string. A number written plainly has its value.
+export function palCallsIn(file: StubUri, source: string): Call[] {
+  // The text with each comment blanked, which leaves every offset where it was.
+  const text = source.replace(/--[^\r\n]*/g, comment => ' '.repeat(comment.length));
   const span = (start: number, end: number) => ({ start: positionIn(text, start), end: positionIn(text, end) });
   const valued = <T extends object>(item: T, written: string): T & { value?: number } =>
     (/^-?\d+(\.\d+)?$/.test(written) ? { ...item, value: Number(written) } : item);
@@ -135,6 +137,8 @@ export const results = (posted: HostMessage[]) => posted.flatMap(m => (m.type ==
 export const lastResult = (posted: HostMessage[]) => results(posted).at(-1);
 export const undoables = (posted: HostMessage[]) => posted.flatMap(m => (m.type === 'undoable' ? [m.id] : []));
 export const clipboards = (posted: HostMessage[]) => posted.flatMap(m => (m.type === 'clipboard' ? [m.holds] : []));
+// The palette of each show.
+export const palettes = (posted: HostMessage[]) => posted.flatMap(m => (m.type === 'show' ? [m.data.palette] : []));
 
 // The three lines of a result in English.
 export const lines = (r: OperationResult) => [
@@ -156,15 +160,22 @@ export async function waitFor<T>(find: () => T | undefined, ms = 3000): Promise<
 // What the views wrote to the log channel as errors since the test began, each with its arguments.
 export const logged: unknown[][] = [];
 
-// The readings of the code that world made in the test, which the hooks dispose, so that a wait that one test starts
-// asks nothing of the PICO-8-LS of the next.
+// A service that reads the code of carts, which disposeReaders disposes with every other that a test made. A suite whose
+// tests make them has disposeReaders as a hook after each test, so that a wait that one test starts asks nothing of the
+// PICO-8-LS of the next.
 const readers: CodePalettes[] = [];
+export function reader(): CodePalettes {
+  const made = new CodePalettes();
+  readers.push(made);
+  return made;
+}
+export const disposeReaders = () => { readers.splice(0).forEach(made => made.dispose()); };
 
 // The hooks of a describe of host tests. Each test ends with the readings of the code disposed and the stub reset. An
 // operation that fails unexpectedly is logged and changes nothing, so every test that sees nothing happen must also see
 // nothing logged; each test that makes an operation fail empties the log itself.
 export function hostHooks(): void {
-  afterEach(() => { readers.splice(0).forEach(made => made.dispose()); });
+  afterEach(disposeReaders);
   afterEach(resetHost);
   beforeEach(() => { logged.length = 0; });
   afterEach(() => { assert.deepStrictEqual(logged.map(args => args.map(String).join(' ')), []); });
@@ -178,8 +189,7 @@ export function hostHooks(): void {
 export function world() {
   const { stored, state } = memento();
   const workspace = memento();
-  const codePalettes = new CodePalettes();
-  readers.push(codePalettes);
+  const codePalettes = reader();
   const deps: CartViewDeps = {
     extensionUri: stubUri('/extension') as unknown as vscode.Uri,
     panels: new CartPanels(),

@@ -1,7 +1,7 @@
 import * as assert from 'assert';
 import type { CodeEdit } from '../src/code/codeEdit';
 import type { Call, Incomplete, LsRange } from '../src/code/ls';
-import { decidePalette, entryCall, givenPalette, palCall, paletteEdits, readPalette } from '../src/code/palette';
+import { currentPalette, decidePalette, entryCall, givenPalette, palCall, paletteEdits, readPalette } from '../src/code/palette';
 import type { CodePalette, PalettePlace } from '../src/code/palette';
 import { codeOf, range, span } from './helpers';
 import { A, atRangeOf, codeWith, expr, GARDEN, inFile, lit, more, pal, spl, tbl, unsure } from './paletteHelpers';
@@ -159,33 +159,51 @@ describe('the palette that the pal calls set', () => {
     assert.deepEqual(valuesOf(read(pal(3, tbl([0, 0], 129, 2), lit(1)), on9)), S({ 1: 129 }), 'a table and pal(1,129,1)');
   });
 
-  it('says what a write would rewrite', () => {
+  it('says where a write would rewrite each colour', () => {
     const targetOf = (...calls: Call[]) => setOf(read(...calls)).target;
+    // The place of each item of a table or of a split, in A, in order.
+    const itemsOf = (call: Call) => (call.args[0].table ?? call.args[0].split!.items).map(item => at(item.range));
+    // Each colour that one place sets has that place: an item of a table, an item of a split, or c1 of an entry call.
     const table = () => pal(3, tbl([0, 0], 129, 2, 131), lit(1));
+    const [zero, one, two, three] = itemsOf(table());
+    assert.deepEqual(targetOf(table()), placesWith({ 0: zero, 1: one, 2: two, 3: three }), 'a table');
     const split = pal(3, spl(129, 2, 131), lit(1));
-    assert.deepEqual(targetOf(table()), { kind: 'table', place: at(table().args[0].range) });
-    assert.deepEqual(targetOf(split), { kind: 'table', place: at(split.args[0].range) });
-    assert.equal(targetOf(table(), pal(9, tbl(129), lit(1))), undefined, 'two table calls');
-    assert.equal(targetOf(table(), pal(9, lit(1), lit(129), lit(1))), undefined, 'a table call and an entry call');
-
+    const inSplit = itemsOf(split);
+    assert.deepEqual(targetOf(split), placesWith({ 1: inSplit[0], 2: inSplit[1], 3: inSplit[2] }), 'a split');
     const lib = 'file:///carts/lib.lua';
-    const one = pal(3, lit(1), lit(129), lit(1)), eleven = inFile(lib, pal(4, lit(11), lit(139), lit(1)));
-    const entries = { kind: 'entries', places: placesWith({ 1: at(one.args[1].range), 11: at(eleven.args[1].range, lib) }) };
-    assert.deepEqual(targetOf(one, eleven), entries);
-    assert.deepEqual(targetOf(one), { kind: 'entries', places: placesWith({ 1: at(one.args[1].range) }) }, 'one entry call');
-    const withoutOne = { kind: 'entries', places: placesWith({ 11: at(eleven.args[1].range, lib) }) };
-    const again = setOf(read(one, eleven, pal(9, lit(1), lit(129), lit(1))));
-    assert.deepEqual([again.target, again.places[1]], [withoutOne, at(one.args[1].range)], 'a second pal(1,129,1)');
-    // A colour's call is found by its colour as cut (m5 findings §2).
+    const first = pal(3, lit(1), lit(129), lit(1)), eleven = inFile(lib, pal(4, lit(11), lit(139), lit(1)));
+    const entries = placesWith({ 1: at(first.args[1].range), 11: at(eleven.args[1].range, lib) });
+    assert.deepEqual(targetOf(first, eleven), entries, 'two entry calls');
+
+    // Forms mix, and a colour that two places set has none, in one table or in two calls.
+    const five = pal(9, lit(5), lit(133), lit(1));
+    assert.deepEqual(targetOf(table(), five), placesWith({ 0: zero, 1: one, 2: two, 3: three, 5: at(five.args[1].range) }), 'a table and pal(5,133,1)');
+    assert.deepEqual(targetOf(table(), pal(9, lit(1), lit(129), lit(1))), placesWith({ 0: zero, 2: two, 3: three }), 'a table and pal(1,129,1)');
+    assert.deepEqual(targetOf(table(), pal(9, tbl(129), lit(1))), placesWith({ 0: zero, 2: two, 3: three }), 'two tables');
+    const again = setOf(read(first, eleven, pal(9, lit(1), lit(129), lit(1))));
+    const withoutOne = placesWith({ 11: at(eleven.args[1].range, lib) });
+    assert.deepEqual([again.target, again.places[1]], [withoutOne, at(first.args[1].range)], 'a second pal(1,129,1)');
+    const agreeing = pal(3, tbl([1, 130], 130), lit(1));
+    assert.deepEqual(targetOf(agreeing), placesWith({}), '{[1]=130,130}');
+    // A colour's place is found by its colour as cut (m5 findings §2).
     const seventeen = pal(5, lit(17), lit(129), lit(1));
-    assert.deepEqual(targetOf(seventeen), { kind: 'entries', places: placesWith({ 1: at(seventeen.args[1].range) }) }, 'pal(17,129,1)');
-    assert.deepEqual(targetOf(seventeen, one), { kind: 'entries', places: placesWith({}) }, 'pal(17,129,1) and pal(1,129,1)');
+    assert.deepEqual(targetOf(seventeen), placesWith({ 1: at(seventeen.args[1].range) }), 'pal(17,129,1)');
+    assert.deepEqual(targetOf(seventeen, first), placesWith({}), 'pal(17,129,1) and pal(1,129,1)');
 
     // Two readings of one open call at one range are two setting calls.
-    const openTable = read(table(), atRangeOf(table(), table()));
-    assert.deepEqual([openTable.kind, setOf(openTable).target], ['set', undefined], 'two readings of a table call');
-    const openEntry = setOf(read(one, atRangeOf(one, pal(3, lit(1), lit(129), lit(1))), eleven));
+    assert.deepEqual(targetOf(table(), atRangeOf(table(), table())), placesWith({}), 'two readings of a table call');
+    const openEntry = setOf(read(first, atRangeOf(first, pal(3, lit(1), lit(129), lit(1))), eleven));
     assert.deepEqual([openEntry.values, openEntry.target], [S({ 1: 129, 11: 139 }), withoutOne], 'two readings of pal(1,129,1)');
+
+    // PICO-8-LS gives every item of a split the range of the whole string where the string's text is not its value, as
+    // with an escape: such an item is no literal of its own, nor is the item of a split of one, which cannot tell, nor an
+    // item of a split whose separator is a digit, which a number written into the item could hold.
+    const escaped = pal(3, spl(129, 2), lit(1));
+    for (const item of escaped.args[0].split!.items) item.range = escaped.args[0].range;
+    const byDigit = pal(3, spl(129, 2), lit(1));
+    byDigit.args[0].split!.separator = '5';
+    const splits: [string, Call][] = [['items at one range', escaped], ['one item', pal(3, spl(129), lit(1))], ['the separator 5', byDigit]];
+    for (const [text, call] of splits) assert.deepEqual([targetOf(call), valuesOf(read(call))], [placesWith({}), S({ 1: 129 })], text);
 
     const missing: Incomplete = { kind: 'missing-include', file: A, range: range(1, 0, 16), name: 'b.lua' };
     const notWhole = setOf(readPalette(codeOf([A], [table()], [missing])));
@@ -220,12 +238,26 @@ describe('the palette that the pal calls set', () => {
   });
 
   it('gives the edits of a write', () => {
+    // GARDEN with entry 3 back at 3 and entry 11 at 138: the number of each in its place, by colour, and nothing else.
+    const tried = GARDEN.map((value, entry) => (entry === 3 ? 3 : entry === 11 ? 138 : value));
     const table = pal(3, tbl([0, 0], ...GARDEN.slice(1)), lit(1));
     const garden = readPalette(codeWith(table));
     assert.deepEqual(valuesOf(garden), GARDEN);
-    const tried = GARDEN.map((value, entry) => (entry === 11 ? 138 : value));
-    const rewritten = paletteEdits(garden, tried);
-    assert.deepEqual(rewritten, [{ file: A, range: table.args[0].range, text: '{[0]=0,129,2,131,4,5,6,7,8,9,10,138,12,13,14,15}' }]);
+    const items = table.args[0].table!;
+    const inTable = paletteEdits(garden, tried);
+    assert.deepEqual(inTable, [{ file: A, range: items[3].range, text: '3' }, { file: A, range: items[11].range, text: '138' }], 'a table');
+    // split"129,2,…,15,0": item n sets colour n, and the sixteenth colour 0.
+    const split = pal(3, spl(...GARDEN.slice(1), 0), lit(1));
+    const parts = split.args[0].split!.items;
+    const inSplit = paletteEdits(readPalette(codeWith(split)), tried);
+    assert.deepEqual(inSplit, [{ file: A, range: parts[2].range, text: '3' }, { file: A, range: parts[10].range, text: '138' }], 'a split');
+
+    // A sparse table sets only the colours of its items, and a try that changes another colour gets no edit.
+    const sparse = pal(5, tbl([1, 129], [11, 139]), lit(1));
+    const fromSparse = readPalette(codeWith(sparse));
+    const inSparse = paletteEdits(fromSparse, S({ 1: 129, 11: 138 }));
+    assert.deepEqual(inSparse, [{ file: A, range: sparse.args[0].table![1].range, text: '138' }], 'a sparse table');
+    assert.equal(paletteEdits(fromSparse, S({ 1: 129, 3: 131, 11: 138 })), undefined, 'colour 3, which no item sets');
 
     const lib = 'file:///carts/lib.lua';
     const one = pal(3, lit(1), lit(129), lit(1)), eleven = inFile(lib, pal(4, lit(11), lit(139), lit(1)));
@@ -235,20 +267,27 @@ describe('the palette that the pal calls set', () => {
     const both = paletteEdits(entries, S({ 1: 130, 11: 138 }));
     assert.deepEqual(both, [{ file: A, range: one.args[1].range, text: '130' }, { file: lib, range: eleven.args[1].range, text: '138' }]);
     assert.equal(paletteEdits(entries, S({ 1: 130, 5: 133, 11: 139 })), undefined, 'colour 5, which no call sets');
+    // A colour that two places set has no place, even where both forms would take the number.
+    assert.equal(paletteEdits(read(sparse, one), S({ 1: 130, 11: 139 })), undefined, 'colour 1, set by the table and by pal(1,129,1)');
 
     assert.deepEqual([paletteEdits(garden, GARDEN), paletteEdits(entries, S({ 1: 129, 11: 139 }))], [[], []]);
     const missing: Incomplete = { kind: 'missing-include', file: A, range: range(1, 0, 16), name: 'b.lua' };
     const notWhole = readPalette(codeOf([A], [table], [missing]));
     for (const reading of [notWhole, NONE, UNREADABLE, NEEDS_LS]) assert.equal(paletteEdits(reading, tried), undefined, JSON.stringify(reading));
 
-    const edits: CodeEdit[] = [...rewritten!, ...renumbered!, ...both!];
+    const edits: CodeEdit[] = [...inTable!, ...inSplit!, ...inSparse!, ...renumbered!, ...both!];
     assert.ok(edits.every(edit => !/[\r\n]/.test(edit.text)));
   });
 
-  it('writes the call of a palette', () => {
+  it('writes the call of a palette, and gives the current one', () => {
     assert.equal(palCall(GARDEN), 'pal({[0]=0,129,2,131,4,5,6,7,8,9,10,139,12,13,14,15},1)');
     assert.equal(entryCall(11, 139), 'pal(11,139,1)');
-    assert.deepEqual(givenPalette(read(pal(3, tbl([0, 0], ...GARDEN.slice(1)), lit(1)))), GARDEN);
+    const garden = read(pal(3, tbl([0, 0], ...GARDEN.slice(1)), lit(1)));
+    assert.deepEqual(givenPalette(garden), GARDEN);
     for (const reading of [NONE, UNREADABLE, NEEDS_LS, undefined]) assert.deepEqual(givenPalette(reading), span(0, 15), JSON.stringify(reading));
+    // The palette tried, else what shows without a try (m5 palette Call 1).
+    const tried = S({ 11: 138 });
+    assert.deepEqual([currentPalette(tried, garden), currentPalette(tried, undefined)], [tried, tried]);
+    assert.deepEqual([currentPalette(undefined, garden), currentPalette(undefined, UNREADABLE), currentPalette(undefined, undefined)], [GARDEN, span(0, 15), span(0, 15)]);
   });
 });

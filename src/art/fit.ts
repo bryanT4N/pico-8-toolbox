@@ -1,5 +1,4 @@
-import { PALETTE } from '../cart/memory';
-import { paletteIndex } from '../cart/palette';
+import { colourRgb } from '../cart/palette';
 
 // Pixels of 8 bits a channel, red, green, blue and alpha, row by row.
 export interface Pixels { width: number; height: number; data: Uint8Array | Uint8ClampedArray }
@@ -25,14 +24,11 @@ function oklab(colour: number, lab: Float64Array, at: number): void {
   lab[at + 2] = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
 }
 
-// The colour that a palette value shows, as 24 bits of red, green and blue.
-const shownColour = (value: number) => PALETTE[paletteIndex(value)];
-
 // The OKLab of the shown colour of each entry, three numbers an entry, and three more for the colour being fitted, so
 // that no array is made for a colour (m5 image Call 5).
 function labOf(palette: readonly number[]): Float64Array {
   const lab = new Float64Array(palette.length * 3 + 3);
-  palette.forEach((value, entry) => oklab(shownColour(value), lab, entry * 3));
+  palette.forEach((value, entry) => oklab(colourRgb(value), lab, entry * 3));
   return lab;
 }
 
@@ -105,7 +101,7 @@ function placesFor(pixels: number): Places {
 export function fitPixels(pixels: Pixels, palette: readonly number[]): Fitted {
   const { width, height, data } = pixels;
   const values = new Uint8Array(width * height);
-  const lab = labOf(palette), shown = palette.map(shownColour);
+  const lab = labOf(palette), shown = palette.map(colourRgb);
   const { kept, slot } = values.length <= BLOCK_PIXELS ? placesFor(values.length) : everyColour();
   let colours = 0, replaced = 0, transparent = false;
   for (let pixel = 0; pixel < values.length; pixel++) {

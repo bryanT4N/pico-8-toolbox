@@ -23,8 +23,13 @@ export function paletteIndex(value: number): number {
   return value < 128 ? value : 16 + value - 128;
 }
 
+// The colour that a palette value shows, as 24 bits of red, green and blue.
+export function colourRgb(value: number): number {
+  return PALETTE[paletteIndex(value)];
+}
+
 export function colourHex(value: number): string {
-  return '#' + PALETTE[paletteIndex(value)].toString(16).padStart(6, '0');
+  return '#' + colourRgb(value).toString(16).padStart(6, '0');
 }
 
 // A palette kept somewhere that may hold anything: 16 palette values, or undefined.

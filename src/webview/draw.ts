@@ -36,8 +36,6 @@ export class PixelImage {
   }
 }
 
-export const paletteColour = (colour: number) => `#${PALETTE[colour].toString(16).padStart(6, '0')}`;
-
 // Diagonal lines 1 device pixel wide over the dimmed rows, a dark one and a light one in every 6, so that the hatching
 // shows on light art and on black art alike.
 export function hatchTile(): HTMLCanvasElement {

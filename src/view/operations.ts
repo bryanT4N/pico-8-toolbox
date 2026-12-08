@@ -9,8 +9,10 @@ import type { CodeEdit } from '../code/codeEdit';
 import { pathKey } from '../code/includes';
 import { lsCartCode, lsPresent, PICO8_LS, showingWait } from '../code/ls';
 import type { CartCode, Incomplete, LsRange } from '../code/ls';
+import type { CodePalette } from '../code/palette';
 import { showCode } from './cartView';
 import type { CartSource, CartViewDeps } from './cartView';
+import type { CodePalettes } from './codePalettes';
 import { applyReplacements, stillApplied } from './edits';
 import type { AppliedEdit } from './edits';
 import type { EditTab, HostMessage, OperationResult } from './protocol';
@@ -27,6 +29,11 @@ export function nextId(): number {
 
 // Only the text of a .p8 open as a document takes an edit; a .p8.png is read-only.
 export const writable = (source: CartSource) => source.format === 'p8' && source.document !== undefined;
+
+// The latest reading of the palette that the source's code sets, undefined before the first. Only the code of a source
+// that can be written is read: a .p8.png has no reading (m5 palette Call 9).
+export const paletteReading = (source: CartSource, codePalettes: CodePalettes): CodePalette | undefined =>
+  (writable(source) ? codePalettes.last(source.uri) : undefined);
 
 const lsRange = ({ start, end }: LsRange) => new vscode.Range(start.line, start.character, end.line, end.character);
 // PICO-8-LS writes a uri as vscode.Uri.toString() does; reading it back the same way makes it compare with a document's.
@@ -89,8 +96,8 @@ async function askCode(cart: vscode.Uri): Promise<CodeAnswer> {
   }
 }
 
-// What an operation that writes found to do. next: the new memory. edits: the arguments of calls in code that it
-// rewrites, literal numbers, or the table or the split of a pal call (m5 palette Call 17). renumbers: the edit is made
+// What an operation that writes found to do. next: the new memory. edits: the literal numbers in code that it rewrites,
+// arguments of calls or items of a table or of a split given to pal (m5 palette Call 17). renumbers: the edit is made
 // by what PICO-8-LS read of the code, as a move's literals and a write of the palette are, so that the questions about
 // code come before it. result: its words, under the id of its result. uses: the plan's own list of places in code, with
 // its title, as the calls that play what a replace of sfx overwrote or those whose rectangle a move of sprites did not
@@ -240,7 +247,7 @@ export class Operations implements vscode.Disposable {
 
   // One operation that writes (Calls 17–21): the text as it is now, whose sections that the edit reads must be readable,
   // an answer of PICO-8-LS for that text, the plan with its own questions, the questions about code, and one edit of the
-  // rows that change and of the arguments of calls that it rewrites. The code files of the edit are opened before the
+  // rows that change and of the literals in code that it rewrites. The code files of the edit are opened before the
   // last check, so that the ranges are made for the text of each open document and nothing awaits between that check
   // and the edit, where an edit of code that would replace a line that starts a section is refused (m5 palette Call 18).
   // A change of any of them while the operation waits starts it again, as the ranges would point at other text, up to

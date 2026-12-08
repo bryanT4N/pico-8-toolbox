@@ -299,8 +299,9 @@ export class SpriteTab {
     }
     if (!sheet.shows) return;
     this.area.style.height = px(sheet.height);
+    // The scroller fits the sheet in the room that sheetLayout fits it in, and restores a saved scroll only past Fit.
     const room = { width: pane.width - padding.width, height: pane.height - panels - padding.height };
-    this.scroller.layout({ zoom: sheet.zoom, room, size: SHEET, dpr, scroll: state.scroll }, scale => {
+    this.scroller.layout({ zoom: state.zoom, room, size: SHEET, dpr, scroll: state.scroll }, scale => {
       this.toolbar.show({ flag: input.flag, grid: state.grid, zoom: zoomPercent(this.scroller.zoom, dpr), fitting: state.zoom === 'fit' });
       this.draw(input);
       this.canvas.style.width = this.canvas.style.height = px(128 * scale);

@@ -1,6 +1,6 @@
-import { entryCall, givenPalette, palCall, paletteEdits, readPalette } from '../code/palette';
+import { currentPalette, entryCall, palCall, paletteEdits, readPalette } from '../code/palette';
 import type { CartSource, CartViewDeps } from './cartView';
-import { codeOf, nextId, writable } from './operations';
+import { codeOf, nextId, paletteReading, writable } from './operations';
 import type { Operations } from './operations';
 import { isVersion } from './protocol';
 import type { ViewMessage } from './protocol';
@@ -8,8 +8,9 @@ import { wordPaletteResult } from './results';
 import type { PaletteOutcome } from './results';
 import { resultStrings } from './strings';
 
-// The tools of the Palette panel of one cart view: Write to Code, which rewrites the pal calls of the code to the palette
-// tried as an edit of the operations that every tab of the view shares, and Copy pal Call (m5 palette Calls 17 and 19).
+// The tools of the Palette panel of one cart view: Write to Code, which rewrites in place the numbers of the pal calls
+// that set the colours of the palette tried, as an edit of the operations that every tab of the view shares, and Copy
+// pal Call (m5 palette Calls 17 and 19).
 export class PaletteTools {
   constructor(private readonly source: CartSource, private readonly deps: CartViewDeps, private readonly operations: Operations) {}
 
@@ -47,10 +48,10 @@ export class PaletteTools {
         const code = codeOf(answer), tried = this.deps.palette.get(this.source.uri);
         if (code === undefined || tried === undefined) return undefined;
         const reading = readPalette(code), edits = paletteEdits(reading, tried);
-        if (reading.kind !== 'set' || reading.target === undefined || edits === undefined || edits.length === 0) return undefined;
-        // Line 1 names the first range rewritten, by colour, as paletteEdits orders them, and line 2 what was written.
-        const calls = reading.target.kind === 'table' ? [palCall(tried)]
-          : tried.flatMap((value, colour) => (value === reading.values[colour] ? [] : [entryCall(colour, value)]));
+        if (reading.kind !== 'set' || edits === undefined || edits.length === 0) return undefined;
+        // Line 1 names the first place rewritten, by colour, as paletteEdits orders them, and line 2 each colour that
+        // changed as its entry call, whatever form the code has (m5 palette Ruling 16).
+        const calls = tried.flatMap((value, colour) => (value === reading.values[colour] ? [] : [entryCall(colour, value)]));
         const [first] = edits;
         const outcome: PaletteOutcome = { kind: 'written', file: first.file, line: first.range.start.line + 1, calls };
         return { next: memory, edits, renumbers: true, result: id => wordPaletteResult(id, outcome, resultStrings()) };
@@ -60,12 +61,10 @@ export class PaletteTools {
     });
   }
 
-  // The call of the current palette, the one tried or else the one that the code sets as last read, written to the
-  // system clipboard as a text that is no copy of the window. A .p8.png has no reading of its code (m5 palette Calls 9
-  // and 19).
+  // The call of the current palette, written to the system clipboard as a text that is no copy of the window (m5
+  // palette Call 19).
   private async copy(): Promise<void> {
-    const code = writable(this.source) ? this.deps.codePalettes.last(this.source.uri) : undefined;
-    const call = palCall(this.deps.palette.get(this.source.uri) ?? givenPalette(code));
+    const call = palCall(currentPalette(this.deps.palette.get(this.source.uri), paletteReading(this.source, this.deps.codePalettes)));
     await this.deps.clipboard.writeText(call);
     this.operations.show(wordPaletteResult(nextId(), { kind: 'copied', call }, resultStrings()));
   }

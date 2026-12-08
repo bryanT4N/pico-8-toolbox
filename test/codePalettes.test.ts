@@ -5,9 +5,8 @@ import type * as vscode from 'vscode';
 import type { Call, CartCode, Incomplete } from '../src/code/ls';
 import { readPalette } from '../src/code/palette';
 import type { CodePalette } from '../src/code/palette';
-import { CodePalettes } from '../src/view/codePalettes';
 import { delay, lsApi, range } from './helpers';
-import { A, answer, B, flush, LIB, MAIN, waitFor } from './hostHarness';
+import { A, answer, B, disposeReaders, flush, LIB, MAIN, reader, waitFor } from './hostHarness';
 import { GARDEN, lit, pal, tbl } from './paletteHelpers';
 
 const NEEDS_LS: CodePalette = { kind: 'needsLs' };
@@ -32,19 +31,11 @@ function answering(answerFor: (cart: string) => CartCode | Promise<CartCode>): s
 const change = (file: StubUri) => host.changed.fire({ document: textDocument(file, ''), contentChanges: [] });
 
 describe('the readings of the palette that the code of a cart sets', () => {
-  // Every service that a test makes is disposed when the test ends, so that a wait that one test starts asks nothing of
-  // the PICO-8-LS of the next.
-  const made: CodePalettes[] = [];
-  const service = () => {
-    const palettes = new CodePalettes();
-    made.push(palettes);
-    return palettes;
-  };
-  afterEach(() => { made.splice(0).forEach(palettes => palettes.dispose()); });
+  afterEach(disposeReaders);
   afterEach(resetHost);
 
   it('needs PICO-8-LS with version 2 of the interface', async () => {
-    const palettes = service();
+    const palettes = reader();
     const without = await palettes.read(a);
     let asked = 0;
     installLs(lsApi({ cartCode: async () => { asked++; return answer([A], [entry(129)]); } }));
@@ -56,7 +47,7 @@ describe('the readings of the palette that the code of a cart sets', () => {
   });
 
   it('tells when the reading of a cart is another than before, and not when it is the same', async () => {
-    const palettes = service();
+    const palettes = reader();
     const told: string[] = [];
     palettes.onDidChange(cart => told.push(cart.toString()));
     let calls = [entry(129)];
@@ -81,13 +72,14 @@ describe('the readings of the palette that the code of a cart sets', () => {
     await read();
     const withoutTarget = palettes.last(a);
     await read();
-    const targetOf = (reading: CodePalette | undefined) => (reading?.kind === 'set' ? reading.target?.kind : reading?.kind);
-    assert.deepEqual([counts, targetOf(withTarget), targetOf(withoutTarget)], [[1, 1, 2, 3, 4, 4], 'entries', undefined]);
+    // Whether a set reading has a target, or the kind of another.
+    const targeted = (reading: CodePalette | undefined) => (reading?.kind === 'set' ? reading.target !== undefined : reading?.kind);
+    assert.deepEqual([counts, targeted(withTarget), targeted(withoutTarget)], [[1, 1, 2, 3, 4, 4], true, false]);
     assert.deepEqual(told, Array(4).fill(A.toString()));
   });
 
   it('only the latest answer of a cart counts', async () => {
-    const palettes = service();
+    const palettes = reader();
     const answers: ((code: CartCode) => void)[] = [];
     answering(() => new Promise<CartCode>(resolve => { answers.push(resolve); }));
     const first = palettes.read(a), second = palettes.read(a);
@@ -101,7 +93,7 @@ describe('the readings of the palette that the code of a cart sets', () => {
 
   it('reads again once the text of the cart\'s code has stood still for 300 ms', async function () {
     this.timeout(5000);
-    const palettes = service();
+    const palettes = reader();
     const asked = answering(cart => (cart === A.toString() ? answer([A, LIB], []) : answer([B], [])));
     const ofA = () => asked.filter(cart => cart === A.toString()).length;
     palettes.watch(a);
@@ -144,7 +136,7 @@ describe('the readings of the palette that the code of a cart sets', () => {
 
   it('ends a wait with the last watch of the cart', async function () {
     this.timeout(5000);
-    const palettes = service();
+    const palettes = reader();
     const asked = answering(() => answer([A], []));
     const only = palettes.watch(a);
     change(A);
@@ -162,7 +154,7 @@ describe('the readings of the palette that the code of a cart sets', () => {
     // A change once both are disposed asks nothing of the first service, and a second service, which watches A, is
     // disposed within the wait that the same change starts.
     other.dispose();
-    const second = service();
+    const second = reader();
     second.watch(a);
     change(A);
     await delay(100);
@@ -171,9 +163,9 @@ describe('the readings of the palette that the code of a cart sets', () => {
     assert.deepEqual(asked, [A.toString()]);
   });
 
-  it('reads again when a missing include appears', async function () {
+  it('reads again when the text of a missing include changes in an editor', async function () {
     this.timeout(3000);
-    const palettes = service();
+    const palettes = reader();
     const missing: Incomplete = { kind: 'missing-include', file: A.toString(), range: range(3, 0, 18), name: 'tiles.lua' };
     const asked = answering(() => answer([A], [], { incomplete: [missing] }));
     palettes.watch(a);
@@ -185,7 +177,7 @@ describe('the readings of the palette that the code of a cart sets', () => {
   });
 
   it('reads at once when the extensions change', async () => {
-    const palettes = service();
+    const palettes = reader();
     const told: string[] = [];
     palettes.onDidChange(cart => told.push(cart.toString()));
     palettes.watch(a);
@@ -200,7 +192,7 @@ describe('the readings of the palette that the code of a cart sets', () => {
   });
 
   it('keeps the last reading through a syntax error, without what could be written', async () => {
-    const palettes = service();
+    const palettes = reader();
     const table = pal(1, tbl([0, 0], ...GARDEN.slice(1)), lit(1));
     const error = (file: StubUri): Incomplete => ({ kind: 'syntax-error', file: file.toString(), range: range(2, 0, 1), message: 'unexpected symbol near \'=\'' });
     let incomplete: Incomplete[] = [];
@@ -209,13 +201,13 @@ describe('the readings of the palette that the code of a cart sets', () => {
     if (whole.kind !== 'set') assert.fail(`read as ${whole.kind}`);
     const { target, ...withoutTarget } = whole;
     incomplete = [error(A)];
-    assert.deepEqual([target?.kind, await palettes.read(a), palettes.last(a)], ['table', withoutTarget, withoutTarget]);
+    assert.deepEqual([target !== undefined, await palettes.read(a), palettes.last(a)], [true, withoutTarget, withoutTarget]);
     assert.deepEqual(await palettes.read(b), UNREADABLE);
   });
 
   it('gives the reading soon or the latest one', async function () {
     this.timeout(3000);
-    const palettes = service();
+    const palettes = reader();
     answering(() => answer([A], [entry(129)]));
     const soon = await palettes.soon(a);
     assert.deepEqual(soon, readingOf(entry(129)));

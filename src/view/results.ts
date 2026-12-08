@@ -411,9 +411,9 @@ function refusedResult(id: number, tab: EditTab, action: Action, refusal: Refusa
   }
 }
 
-// What Write to Code wrote, or what Copy pal Call copied. file: the uri of the file of the first range rewritten, by
-// colour, and line its line, from 1; calls: what was written, in its plain form, the call of the table or the call of
-// each colour that changed (m5 palette Calls 17 and 19).
+// What Write to Code wrote, or what Copy pal Call copied. file: the uri of the file of the first place rewritten, by
+// colour, and line its line, from 1; calls: each colour that changed as its entry call, pal(c0,c1,1), whatever form the
+// code has (m5 palette Calls 17 and 19).
 export type PaletteOutcome =
   | { kind: 'written'; file: string; line: number; calls: string[] }
   | { kind: 'copied'; call: string };

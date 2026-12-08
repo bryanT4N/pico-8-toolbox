@@ -13,13 +13,13 @@ import { isMapRow, isSpriteRow } from '../cart/parts';
 import type { PartUses } from '../cart/parts';
 import { writeGraphics } from '../cart/write';
 import type { Call, CartCode } from '../code/ls';
-import { givenPalette } from '../code/palette';
+import { currentPalette } from '../code/palette';
 import { callsUsing, codeSprites, unreadSpriteCalls } from '../code/spriteCalls';
 import { mapCellsCount, wordArtResult } from './artResults';
 import type { ArtWords, ImageColours } from './artResults';
 import type { CartSource, CartViewDeps } from './cartView';
 import { ranges } from './describe';
-import { askClear, codeNote, codeOf, nextId, placeList, writable } from './operations';
+import { askClear, codeNote, codeOf, nextId, paletteReading, placeList, writable } from './operations';
 import type { FreshAnswer, Operations, Plan } from './operations';
 import { artTarget, isVersion } from './protocol';
 import type { ArtTarget, EditTab, SoundTarget, ViewMessage } from './protocol';
@@ -46,12 +46,6 @@ function inShownRows({ tab, rect }: ArtTarget, uses: PartUses): boolean {
     if (!(tab === 'sprites' ? isSpriteRow(uses, row) : isMapRow(uses, row))) return false;
   }
   return true;
-}
-
-// The current palette of a cart (m5 palette Call 1): the one tried, else the one that the code sets as last read, else
-// the standard one. A .p8.png has no reading of its code (m5 palette Call 9).
-export function currentPalette(source: CartSource, deps: Pick<CartViewDeps, 'palette' | 'codePalettes'>): readonly number[] {
-  return deps.palette.get(source.uri) ?? givenPalette(writable(source) ? deps.codePalettes.last(source.uri) : undefined);
 }
 
 // The sprites that a replace or a clear of sprites changed, whose uses its result names (Call 20); the other operations
@@ -175,7 +169,8 @@ export class ArtTools {
     const place = at !== undefined && (at.tab === 'sprites' || at.tab === 'map') ? at : undefined;
     const uses = this.uses();
     if (place !== undefined && !inShownRows(place, uses)) return;
-    const fitted = imageSprites(clip, currentPalette(this.source, this.deps));
+    const palette = currentPalette(this.deps.palette.get(this.source.uri), paletteReading(this.source, this.deps.codePalettes));
+    const fitted = imageSprites(clip, palette);
     if (fitted === undefined) {
       const words: ArtWords = { kind: 'stopped', tab, action: replacing ? 'replace' : 'paste', stop: { kind: 'emptySprites' }, options: [] };
       this.operations.show(wordArtResult(nextId(), words, uses, resultStrings()));

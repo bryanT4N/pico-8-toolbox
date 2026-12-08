@@ -19,7 +19,8 @@ export type CallName = 'sfx' | 'music' | 'spr' | 'sspr' | 'fget' | 'fset' | 'mge
 // name = v and any other key. range and value: those of the item's value, as an argument's.
 export interface TableItem { positional: boolean; key?: number; range: LsRange; value?: number }
 // An item of the string given to split, in order, whose key is its place, from 1. value: absent where PICO-8's reading of
-// the item is not known.
+// the item is not known. range: the item's text in the string, or the whole string where the string's text is not its
+// value, as with an escape.
 export interface SplitItem { range: LsRange; value?: number }
 // separator: the one character between the items.
 export interface Split { separator: string; items: SplitItem[] }

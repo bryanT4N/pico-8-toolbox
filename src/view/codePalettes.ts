@@ -27,7 +27,9 @@ interface CartReadings {
 const keyOf = (file: string) => pathKey(file, process.platform);
 
 // The files whose text the reading of the cart depends on, after the cart: those of the answer, and for each missing
-// include the file that its name gives, so that the include is read once it appears (m5 palette Call 6).
+// include the file that its name gives, so that a change of its text made in VS Code starts the wait, as a change of
+// any file of the code does; a closed file changed on disk, as by a checkout, is read when a view opens or a write ends
+// (m5 palette Call 6, Ruling 17).
 function filesOf(cart: vscode.Uri, code: CartCode): Set<string> {
   const files = code.files.slice(1).map(file => vscode.Uri.parse(file.uri).fsPath);
   for (const part of code.incomplete) {

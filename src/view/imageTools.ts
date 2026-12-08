@@ -4,12 +4,12 @@ import * as vscode from 'vscode';
 import type { ImageClip } from '../art/clip';
 import { filledSquares, fitPixels } from '../art/fit';
 import { imageHeader, MAX_IMAGE_SIDE } from '../art/picture';
+import { currentPalette } from '../code/palette';
 import { wordArtResult } from './artResults';
 import type { ArtWords } from './artResults';
-import { currentPalette } from './artTools';
 import type { ArtTools } from './artTools';
 import type { CartSource, CartViewDeps } from './cartView';
-import { nextId, writable } from './operations';
+import { nextId, paletteReading, writable } from './operations';
 import type { Operations } from './operations';
 import { fields, isIndex, isVersion } from './protocol';
 import type { ArtTarget, HostMessage, ViewMessage } from './protocol';
@@ -164,7 +164,8 @@ export class ImageTools {
   // The copy of a block, with how many of its squares are not empty under the current palette of this cart. Its uri is
   // the empty string, which is no cart's (m5 image Call 12).
   private clipOf(block: Block): ImageClip {
-    const fitted = fitPixels({ width: 8 * block.w, height: 8 * block.h, data: block.pixels }, currentPalette(this.source, this.deps));
+    const palette = currentPalette(this.deps.palette.get(this.source.uri), paletteReading(this.source, this.deps.codePalettes));
+    const fitted = fitPixels({ width: 8 * block.w, height: 8 * block.h, data: block.pixels }, palette);
     return { kind: 'image', uri: '', ...block, sprites: filledSquares(fitted).length };
   }
 

@@ -4,7 +4,7 @@ import { readP8 } from '../cart/p8';
 import { callAt } from '../code/calls';
 import type { CallAt } from '../code/calls';
 import { chooseCart } from '../code/includes';
-import { givenPalette } from '../code/palette';
+import { currentPalette } from '../code/palette';
 import { includerName, includersOf, readText } from '../commands/openCartView';
 import { SHOW_IN_CART_VIEW } from '../commands/showInCartView';
 import type { CodePalettes } from '../view/codePalettes';
@@ -88,14 +88,14 @@ export class CartHoverProvider implements vscode.HoverProvider {
     return new vscode.Hover(hoverMarkdown(preview, cart), new vscode.Range(position.line, call.start, position.line, call.end));
   }
 
-  // The cart's current palette: the one tried, else what its code sets (m5 palette Call 1). The picture of a sprite is
-  // the one part of a hover that shows a palette (m5 palette Call 20), so only a hover that shows that picture asks
+  // The cart's current palette (m5 palette Call 1). The picture of a sprite is the one part of a hover that shows a
+  // palette (m5 palette Call 20), so only a hover that shows that picture, of a cart with nothing tried, asks
   // PICO-8-LS, and waits 300 ms at most for the answer (m5 palette Call 6): a note asks for no palette, and the item of
   // another call, which draws none, gets the reading that the host has, without a request.
   private async paletteOf(cart: vscode.Uri, call: CallAt): Promise<readonly number[]> {
     const tried = this.palette.get(cart);
-    if (tried !== undefined) return tried;
-    return givenPalette(call.kind === 'spr' ? await this.codePalettes.soon(cart) : this.codePalettes.last(cart));
+    const asks = tried === undefined && call.kind === 'spr';
+    return currentPalette(tried, asks ? await this.codePalettes.soon(cart) : this.codePalettes.last(cart));
   }
 
   // A .lua file has no data of its own: its previews come from a cart that includes it, which is named with its folder

@@ -2,12 +2,12 @@ import type { SfxState, SoundAnalysis } from '../analysis/usage';
 import type { Playback, WebviewStrings } from '../view/protocol';
 import type { SfxClick, SfxFilter, ViewState } from '../view/viewState';
 import { SFX_GRAPH_COLOURS, sfxGraphMarks, sfxHeader } from '../analysis/sfx';
+import { colourHex } from '../cart/palette';
 import { sfxMoveAllowed } from '../sound/moves';
 import { format, waveformName } from '../view/describe';
 import { SLOT_COUNT } from '../view/slotLayout';
 import { ARROW_STEPS, selectedSfx, SFX_FILTERS } from '../view/viewState';
 import { element, icon, primaryKey } from './dom';
-import { paletteColour } from './draw';
 import { SlotGrid } from './slots';
 
 // version is that of the show that the memory came from, writable whether the cart can be written, as a .p8.png
@@ -33,10 +33,10 @@ export interface SfxTabEvents {
 
 function drawGraph(canvas: HTMLCanvasElement, memory: Uint8Array, sfx: number): void {
   const context = canvas.getContext('2d')!;
-  context.fillStyle = paletteColour(SFX_GRAPH_COLOURS.background);
+  context.fillStyle = colourHex(SFX_GRAPH_COLOURS.background);
   context.fillRect(0, 0, canvas.width, canvas.height);
   for (const { x, y, width, height, colour } of sfxGraphMarks(memory, sfx, canvas.width, canvas.height)) {
-    context.fillStyle = paletteColour(colour);
+    context.fillStyle = colourHex(colour);
     context.fillRect(x, y, width, height);
   }
 }

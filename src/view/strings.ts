@@ -439,7 +439,8 @@ export function resultStrings() {
     usesRowsAsSprites: vscode.l10n.t('this cart uses rows {0} as sprites'),
     usesRowsForOther: vscode.l10n.t('this cart uses rows {0} for other data'),
     spriteZeroStays: vscode.l10n.t('sprite 0 stands for an empty map cell'),
-    // Write to Code and Copy pal Call of the Palette panel, with the call on line 2 (m5 palette Calls 17 and 19).
+    // Write to Code and Copy pal Call of the Palette panel, with the calls written or the call copied on line 2 (m5
+    // palette Calls 17 and 19).
     wrotePalette: vscode.l10n.t('Wrote the palette to {0}, line {1}'),
     copiedCall: vscode.l10n.t('Copied the call'),
   };

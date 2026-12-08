@@ -2,8 +2,8 @@ import { PNG } from 'pngjs';
 import { noteAt, pitchColour, SFX_GRAPH_COLOURS, sfxHeader } from '../analysis/sfx';
 import { analyzeCart } from '../analysis/usage';
 import { Cart, DataSection, firstUnreadable, GRAPHICS_SECTIONS, SOUND_SECTIONS } from '../cart/cart';
-import { PALETTE, spritePixel } from '../cart/memory';
-import { paletteIndex } from '../cart/palette';
+import { spritePixel } from '../cart/memory';
+import { colourRgb } from '../cart/palette';
 import { partOfSprite } from '../cart/parts';
 import type { PartUses } from '../cart/parts';
 import { CallAt } from '../code/calls';
@@ -32,7 +32,7 @@ export function spritePng(memory: Uint8Array, sprite: number, palette: readonly 
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const value = spritePixel(memory, sprite, Math.floor(x / SPRITE_SCALE), Math.floor(y / SPRITE_SCALE));
-      setPixel(png, x, y, PALETTE[paletteIndex(palette[value])]);
+      setPixel(png, x, y, colourRgb(palette[value]));
     }
   }
   return PNG.sync.write(png);
@@ -42,13 +42,13 @@ export function spritePng(memory: Uint8Array, sprite: number, palette: readonly 
 export function sfxPng(memory: Uint8Array, sfx: number): Buffer {
   const { width, height } = SFX_GRAPH;
   const png = new PNG({ width, height });
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) setPixel(png, x, y, PALETTE[SFX_GRAPH_COLOURS.background]);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) setPixel(png, x, y, colourRgb(SFX_GRAPH_COLOURS.background));
   for (let k = 0; k < NOTES; k++) {
     const note = noteAt(memory, sfx, k);
     if (note.volume === 0) continue;
     for (let x = k * NOTE_WIDTH; x < (k + 1) * NOTE_WIDTH; x++) {
-      setPixel(png, x, TOP_PITCH - note.pitch, PALETTE[pitchColour(note)]);
-      for (let y = height - note.volume; y < height; y++) setPixel(png, x, y, PALETTE[SFX_GRAPH_COLOURS.volume]);
+      setPixel(png, x, TOP_PITCH - note.pitch, colourRgb(pitchColour(note)));
+      for (let y = height - note.volume; y < height; y++) setPixel(png, x, y, colourRgb(SFX_GRAPH_COLOURS.volume));
     }
   }
   return PNG.sync.write(png);
