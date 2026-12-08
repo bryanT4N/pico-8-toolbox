@@ -285,7 +285,8 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
             void showPaletteCode(message.colour).then(undefined, error => { deps.log.error('An operation failed:', error); });
           }
           break;
-        // The call of the info bar is no copy of the window, which the clipboard forgets (m5 palette Call 19).
+        // The call of the info bar is no copy of the window: the clipboard forgets the window's last copy, and every view
+        // is told that it holds nothing to paste (m5 palette Call 19).
         case 'copy':
           if (typeof message.text === 'string' && message.text.length <= MAX_COPY) void deps.clipboard.writeText(message.text);
           break;

@@ -176,7 +176,7 @@ export class PalettePanel {
   // The last line is built again only when it changes, so that a show leaves the focus on its link or on a button. A
   // line built again has taken away the control that had the keys, and the content takes them, as after the button of a
   // result (shell.ts). The first button, which brings the try to the code or copies its call, has the colours of a
-  // primary button (m5 palette Call 14).
+  // primary button, as frames B5 and B7 of the storyboard of prototype B have it.
   private showLine(palette: PaletteData): void {
     const line = lastLine(palette, this.strings), key = JSON.stringify(line);
     if (key === this.shownLine) return;

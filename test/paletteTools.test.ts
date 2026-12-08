@@ -169,7 +169,10 @@ describe('the palette tools in the host', () => {
     const counts = [await asked(two), await asked(noCall), await asked(untried)];
     const error: Incomplete = { kind: 'syntax-error', file: D.toString(), range: range(4, 4, 5), message: 'unexpected symbol' };
     counts.push(await asked(cut, answering({ incomplete: [error] })));
-    assert.deepStrictEqual([host.workspaceEdits.length, [two, noCall, untried, cut].map(view => results(view.posted).length), counts], [0, [0, 0, 0, 0], [2, 2, 2, 2]]);
+    // Nothing is written for code that PICO-8-LS did not read whole, so the question before an edit of such code does not
+    // come either (m5 palette Call 5).
+    assert.deepStrictEqual([host.workspaceEdits.length, [two, noCall, untried, cut].map(view => results(view.posted).length), counts, host.notifications.filter(n => n.modal).map(n => n.message)],
+      [0, [0, 0, 0, 0], [2, 2, 2, 2], []]);
   });
 
   it('refuses a write while PICO-8-LS has not read the latest text', async function () {

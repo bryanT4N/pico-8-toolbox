@@ -551,7 +551,7 @@ svg {
 
 /* A button in the colours of a primary button: that of a refused result that answers the refusal and does the operation
    (design 2.7), and the first button of the last line of Palette while a palette is tried, Write to Code or Copy pal
-   Call (m5 palette Call 14). */
+   Call, as frames B5 and B7 of the storyboard of prototype B have it. */
 .lbtn.fixbtn, .lbtn.primary {
   border-color: var(--button-border);
   background: var(--button);
