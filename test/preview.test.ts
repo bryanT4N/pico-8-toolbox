@@ -58,8 +58,8 @@ describe('hover previews', () => {
       return preview.kind === 'item' ? preview.facts : preview;
     };
     assert.deepEqual(previewOf(cart, 'spr', 1),
-      { kind: 'item', title: 'Sprite 1', png: spritePng(m, 1, STANDARD_PALETTE), facts: ['x 8, y 0', 'flags 0', '1 map cell'], target: { tab: 'sprites', sprite: 1 } });
-    assert.deepEqual(facts('spr', 2), ['x 16, y 0', 'flags 0, 2, 7', '2 map cells']);
+      { kind: 'item', title: 'Sprite 1', png: spritePng(m, 1, STANDARD_PALETTE), facts: ['x 8, y 0', 'flags 0', 'on the map'], target: { tab: 'sprites', sprite: 1 } });
+    assert.deepEqual(facts('spr', 2), ['x 16, y 0', 'flags 0, 2, 7', 'on the map']);
     assert.deepEqual(previewOf(cart, 'spr', 200, ALL_MAP), { kind: 'spriteShared', sprite: 200, use: 'map' });
     assert.deepEqual([127, 128].map(s => previewOf(cart, 'spr', s, ALL_MAP).kind), ['item', 'spriteShared']);
     assert.equal(previewOf(cart, 'spr', 200, ALL_SPRITES).kind, 'item');

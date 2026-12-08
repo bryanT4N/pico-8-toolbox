@@ -56,11 +56,11 @@ Facts on one line are separated by middle dots. No line wraps: a line too long f
 
 | Selection | Line 1 | Line 2 | Line 3 |
 | --- | --- | --- | --- |
-| A sprite | Sprite n, `spr(n, x, y)` | Its position on the sheet and its flags | The number of map cells that use it |
-| A block of sprites | Sprites n to m, `spr(n, x, y, w, h)` | Its position, its size in pixels and its size in sprites | The number of map cells that use any of its sprites, or not on the map |
+| A sprite | Sprite n, `spr(n, x, y)` | Its position on the sheet and its flags | On the map, or not on the map |
+| A block of sprites | Sprites n to m, `spr(n, x, y, w, h)` | Its position, its size in pixels and its size in sprites | On the map, where a map cell uses any of its sprites, or not on the map |
 | A colour of the current palette | Colour n, or Colour n shown as colour m, with the RGB value of the colour shown | Whether the sprite sheet uses it | Where the code sets it |
 | A selection in the picture of an image | The file, the size in sprites and the pixel where it starts, as in tiles-x4.png: 2 × 2 sprites from pixel 16, 0 | How its colours fit the current palette | Whether transparent pixels become colour 0 |
-| A map cell | Cell x, y, `mget(x, y)` | Its sprite and the sprite's flags | The number of cells that use the sprite and, if there are several, Highlight them |
+| A map cell | Cell x, y, `mget(x, y)` | Its sprite and the sprite's flags | Other cells use it as well, with Highlight them, or only this cell uses it |
 | An area of cells | Cells x, y to x, y, `map(cx, cy, x, y, w, h)` | Its size in cells | The sprites that its cells use, as in uses 13 sprites: 1, 3, 16–18, 25–26, 32–35, 48–49, or all cells are empty |
 | A sound effect | SFX n, `sfx(n)` | Its state, its speed, its loop or length, and, where its waveform flag is set, waveform instrument for SFX 0 to 7 or waveform flag for the others | Its instruments, the patterns and channels that play it, the sound effects that use it as an instrument, and the patterns that hold it on a channel that is off |
 | Several sound effects | SFX n–m for a run, or the number of sound effects, as in 3 SFX | How many are in each state | Their instruments, the patterns that hold any of them, and the sound effects that use any of them as an instrument |
@@ -72,7 +72,7 @@ Facts on one line are separated by middle dots. No line wraps: a line too long f
 Some items differ from the table:
 
 - Sprite 0: line 2 gives only its position, and its flags if it has any. Line 3 says that `map()` leaves its cells empty.
-- An empty sprite other than sprite 0, one with no flags and only pixels of colour 0: line 2 says empty in place of its flags. Line 3 gives the number of map cells that use it, or nothing if no cell does.
+- An empty sprite other than sprite 0, one with no flags and only pixels of colour 0: line 2 says empty in place of its flags. Line 3 says on the map where a map cell uses it, and nothing otherwise.
 - A sprite that is not empty and that no map cell uses: line 3 says not on the map.
 - A cell of sprite 0: line 2 says sprite 0, drawn as empty, and line 3 is empty.
 - An empty pattern: it has no call, and its line 2 says empty.
@@ -304,7 +304,7 @@ In a `.p8`, sound effects and songs can be moved to make room, above all in SFX 
 - Clear empties the selected sound effects, as PICO-8 writes an empty one. A sound effect that a pattern, an instrument or a literal in code still uses is cleared only after a dialog lists those uses, as in SFX 9 is still in use. Clear it?
 - Delete Song turns the patterns of the song into empty ones. When some sound effects are then used by nothing, a list offers to clear them with the song (Select the SFX to clear with the song). They are picked when PICO-8-LS 0.8.2 or later read all of the code, and unpicked otherwise. Line 3 of the result names each `music` call that no longer plays anything, as in music(8) in main.lua, line 40, no longer plays anything.
 
-A move changes the sound effect numbers in every pattern, on channels on and off but not in placeholders, and the instrument numbers in the notes of every sound effect without the waveform flag. The note bytes of a sound effect with the flag are the samples of a waveform instrument, and stay as they are. A move is refused when an instrument would leave SFX 0 to 7, as in Can't move: SFX 6 is an instrument, when sound effects or patterns would pass 63, and when a song or a `music` call with a literal number would play differently, which also keeps songs from running on into each other. While a drag goes on, the tiles dragged fade, and the tiles they would land on have the ring of a selection with its middle band in the accent colour, or in the error colour where they cannot land. These frames are a first judgement from the cart; after the drop the full playback check and the calls in code decide, and the result says why a move was refused. Escape cancels a drag.
+A move changes the sound effect numbers in every pattern, on channels on and off but not in placeholders, and the instrument numbers in the notes of every sound effect without the waveform flag. The note bytes of a sound effect with the flag are the samples of a waveform instrument, and stay as they are. Line 2 of the result says so in one sentence, which names the patterns, the sound effects whose notes changed and the places in code, as in also updated: patterns 0–4, 8–11 and 2 places in code; for a song, whose patterns move with it, it names the places in code alone. A move is refused when an instrument would leave SFX 0 to 7, as in Can't move: SFX 6 is an instrument, when sound effects or patterns would pass 63, and when a song or a `music` call with a literal number would play differently, which also keeps songs from running on into each other. While a drag goes on, the tiles dragged fade, and the tiles they would land on have the ring of a selection with its middle band in the accent colour, or in the error colour where they cannot land. These frames are a first judgement from the cart; after the drop the full playback check and the calls in code decide, and the result says why a move was refused. Escape cancels a drag.
 
 ### Numbers in code
 
@@ -421,7 +421,7 @@ A paste that cannot go on as asked changes nothing. Line 1 of the result says wh
 
 1. Can't paste: past the edge of the map. Line 2 names the column or the row, as in 16 × 16 cells from cell 120, 0 reach past column 127. There is no button.
 2. Can't paste: this cart uses rows 48–55 as sprites, or the same line for other data. The region would lie on rows that the cart does not use as map (see [Shared memory](#shared-memory)), and line 1 names them. There is no button.
-3. Can't paste: the target cells have content. Line 2 counts them, as in 66 of cells 4, 6 to 19, 21 are not empty, and Replace These Cells goes on as a replace (see [Replacing sprites and map regions](#replacing-sprites-and-map-regions)).
+3. Can't paste: the target cells have content. Line 2 names them, as in cells 4, 6 to 19, 21, a link that selects them, and Replace These Cells goes on as a replace (see [Replacing sprites and map regions](#replacing-sprites-and-map-regions)).
 4. No place keeps the arrangement.
    - For a group of sprites, line 1 says No room: no free place of 2 × 2. Line 2 gives the free sprites and the largest free place, as in 16 free sprites · the largest free place is 2 × 1, at sprite 100, and a click selects that place. Place One by One puts each sprite on the lowest free sprite. The arrangement is then given up: line 1 says Pasted 4 sprites, with no call, line 3 lists every new number, as in renumbered: sprite 32 → 9 · 33 → 20 · 48 → 37 · 49 → 54, and the view selects the sprite with the lowest of them.
    - For the sprites of a region, line 1 says Can't paste: the sprites it uses cannot keep their arrangement, and line 2 says 13 sprites to place, free: 16. Place the Sprites One by One then gives each sprite an identical sprite elsewhere, else its own number where that is free, else the lowest free sprite.
@@ -431,8 +431,8 @@ A paste that cannot go on as asked changes nothing. Line 1 of the result says wh
 
 Paste and Replace puts the copy over the selection of the tab that the copy belongs to, from its top left; the size of the selection does not matter. It asks nothing first: the result says what changed, and Undo reverts it. Without a selection there, line 1 says To replace sprites, select the place on the Sprites tab first, or To replace map cells, select the place on the Map tab first. While the tab shown has no selection, Paste and Replace is grey, and its keys still answer on line 1.
 
-- Sprites: the rectangle of the target becomes the copied rectangle, with its pixels and flags, and an empty sprite of the copy empties the sprite under it. The map cells and the calls that name these numbers then show the new sprites, with no change of their own. Only the sprites that differ are written. Line 1 says Replaced with the call. Line 2 names the sprites emptied, then the others changed, as in cleared sprites 13–15 · changed sprites 32–33, 48–49, and then how many sprites changed their flags. Line 3 names what now looks different, as in affected: 8 map cells · 2 places in code, where the places in code open a list of the calls. A replace that would change nothing says Already here, as a paste does. To make the sheet of one cart the same as that of another, copy the whole sheet with Select All and replace at sprite 0.
-- A map region: every cell of the region is overwritten, also by the cells of 0 of the copy. The sprites it uses come with it as in a paste, and may ask to be placed one by one. Line 3 adds how many cells with content were overwritten, as in same numbers as in the source cart · over 66 cells that had content. The sprites that the overwritten cells used stay as they are, since code may still draw them.
+- Sprites: the rectangle of the target becomes the copied rectangle, with its pixels and flags, and an empty sprite of the copy empties the sprite under it. The map cells and the calls that name these numbers then show the new sprites, with no change of their own. Only the sprites that differ are written. Line 1 says Replaced with the call. Line 2 names the sprites emptied, then the others changed, as in cleared sprites 13–15 · changed sprites 32–33, 48–49, and then how many sprites changed their flags. Line 3 names what now looks different, as in affected: the map · 2 places in code, where the places in code open a list of the calls. A replace that would change nothing says Already here, as a paste does. To make the sheet of one cart the same as that of another, copy the whole sheet with Select All and replace at sprite 0.
+- A map region: every cell of the region is overwritten, also by the cells of 0 of the copy. The sprites it uses come with it as in a paste, and may ask to be placed one by one. Line 3 adds over cells that had content where it overwrote any, as in same numbers as in the source cart · over cells that had content. The sprites that the overwritten cells used stay as they are, since code may still draw them.
 
 A replace is refused where the rectangle of sprites would reach past the sheet, where the region would reach past the map, and where it would change sprites or cells of a part of the shared memory that is dimmed on their tab, as in Can't replace: this cart uses sprites 128–143 as map rows.
 
@@ -440,8 +440,8 @@ A replace is refused where the rectangle of sprites would reach past the sheet, 
 
 Clear empties the selection of a `.p8`.
 
-- Sprites: the pixels and the flags of the selected sprites become 0. Where map cells or calls in code still use some of them, a dialog asks first and counts those uses, as in Sprites 32–33 are still in use. Clear them? with 3 map cells · 1 place in code. Line 2 of the result names the sprites cleared, and line 3 what the clear affected.
-- A map region: the selected cells become 0. No dialog asks, since the map shows what happened and Undo reverts it. Line 2 says how many cells had content, as in 16 × 16 cells, 66 of them had content.
+- Sprites: the pixels and the flags of the selected sprites become 0. Where map cells or calls in code still use some of them, a dialog asks first and names those uses, as in Sprites 32–33 are still in use. Clear them? with the map · 1 place in code. Line 2 of the result names the sprites cleared, and line 3 what the clear affected.
+- A map region: the selected cells become 0. No dialog asks, since the map shows what happened and Undo reverts it. Line 2 gives the size of the region, as in 16 × 16 cells.
 
 A selection with nothing to clear is left as it is, with no result.
 

@@ -14,7 +14,7 @@ import type { PartUses } from '../cart/parts';
 import { writeGraphics } from '../cart/write';
 import type { Call, CartCode } from '../code/ls';
 import { callsUsing, codeSprites, unreadSpriteCalls } from '../code/spriteCalls';
-import { mapCellsCount, wordArtResult } from './artResults';
+import { wordArtResult } from './artResults';
 import type { ArtWords, ImageColours } from './artResults';
 import type { CartSource, CartViewDeps } from './cartView';
 import { ranges } from './describe';
@@ -262,8 +262,9 @@ export class ArtTools {
     };
   }
 
-  // Sprites that map cells or calls still use are cleared only once the person has seen how many uses (Call 20). The
-  // question names the sprites in use under the uses the clear ran under.
+  // Sprites that map cells or calls still use are cleared only once the person has seen what uses them (Call 20): the
+  // map, as the result names it, and the places in code. The question names the sprites in use under the uses the clear
+  // ran under.
   private async confirmClear(done: Cleared, memory: Uint8Array, uses: PartUses, sprites: ReadonlySet<number>,
     code: CartCode | undefined, calls: number): Promise<boolean> {
     if (done.cells === 0 && calls === 0) return true;
@@ -274,7 +275,7 @@ export class ArtTools {
     const message = used.length === 1
       ? vscode.l10n.t('Sprite {0} is still in use. Clear it?', list)
       : vscode.l10n.t('Sprites {0} are still in use. Clear them?', list);
-    const detail = [...(done.cells > 0 ? [mapCellsCount(done.cells, strings)] : []), ...(calls > 0 ? [placesCount(calls, strings)] : [])];
+    const detail = [...(done.cells > 0 ? [strings.theMap] : []), ...(calls > 0 ? [placesCount(calls, strings)] : [])];
     return askClear(message, detail);
   }
 }

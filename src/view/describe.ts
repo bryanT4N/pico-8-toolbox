@@ -166,7 +166,7 @@ function describeSprite(sprite: number, graphics: GraphicsAnalysis, { memory, st
   else if (sprite !== 0 || flags.length > 0) properties.push(flagsPart(flags, strings));
   const relations: InfoPart[] = [];
   if (sprite === 0) relations.push(text(strings.spriteZero));
-  else if (cells > 0) relations.push(link(format(cells === 1 ? strings.mapCellsOne : strings.mapCellsMany, cells), { tab: 'map', highlight: spriteRect(sprite) }));
+  else if (cells > 0) relations.push(link(strings.onMap, { tab: 'map', highlight: spriteRect(sprite) }));
   else if (!empty) relations.push(text(strings.notOnMap));
   return { kind: 'item', title: format(strings.sprite, sprite), code: sprCall(sprite), properties, relations };
 }
@@ -177,8 +177,8 @@ export function describeSprites(selection: Rect | undefined, input: DescribeInpu
   const { x, y, w, h } = selection;
   const first = y * 16 + x;
   if (w === 1 && h === 1) return describeSprite(first, graphics, input);
-  // The map cells that any sprite of the block fills, a link that highlights them all, as a single sprite's does; sprite
-  // 0 fills none, since map() leaves its cells empty.
+  // The block is on the map where a map cell shows any of its sprites, a link that highlights all their cells, as a
+  // single sprite's does; sprite 0 fills none, since map() leaves its cells empty.
   let cells = 0;
   for (let row = y; row < y + h; row++) for (let column = x; column < x + w; column++) if (row + column > 0) cells += graphics.mapCells[row * 16 + column];
   return {
@@ -186,7 +186,7 @@ export function describeSprites(selection: Rect | undefined, input: DescribeInpu
     title: format(strings.spriteBlock, first, (y + h - 1) * 16 + x + w - 1),
     code: sprCall(first, w, h),
     properties: [text(format(strings.position, x * 8, y * 8)), text(format(strings.pixelSize, w * 8, h * 8)), text(format(strings.size, w, h))],
-    relations: [cells === 0 ? text(strings.notOnMap) : link(format(cells === 1 ? strings.mapCellsOne : strings.mapCellsMany, cells), { tab: 'map', highlight: { x, y, w, h } })],
+    relations: [cells === 0 ? text(strings.notOnMap) : link(strings.onMap, { tab: 'map', highlight: { x, y, w, h } })],
   };
 }
 
@@ -213,12 +213,12 @@ function describeCell(x: number, y: number, highlight: Rect | null, graphics: Gr
   const title = format(strings.cell, x, y);
   const code = `mget(${x}, ${y})`;
   if (sprite === 0) return { kind: 'item', title, code, properties: [text(strings.cellSpriteZero)], relations: [] };
-  const count = graphics.mapCells[sprite], place = isSpritePlace(uses, sprite);
+  const others = graphics.mapCells[sprite] > 1, place = isSpritePlace(uses, sprite);
   const name = format(strings.cellSprite, sprite);
   const properties = [place ? link(name, { tab: 'sprites', sprite }) : text(name), flagsPart(flagList(memory, sprite), strings)];
-  const relations = [text(format(count === 1 ? strings.sameSpriteOne : strings.sameSpriteMany, count))];
+  const relations = [text(others ? strings.otherCellsUseIt : strings.onlyThisCellUsesIt)];
   const on = highlightsOnly(highlight, sprite);
-  if (count > 1 && place) relations.push({ kind: 'highlight', text: on ? strings.clearHighlight : strings.highlight, on });
+  if (others && place) relations.push({ kind: 'highlight', text: on ? strings.clearHighlight : strings.highlight, on });
   return { kind: 'item', title, code, properties, relations };
 }
 

@@ -193,7 +193,7 @@ describe('the art tools in the host', () => {
     await flush();
     const modals = () => host.notifications.filter(n => n.modal);
     const asked = {
-      kind: 'warning', message: 'Sprites 32–33 are still in use. Clear them?', modal: true, items: ['Clear'], detail: '3 map cells · 1 place in code',
+      kind: 'warning', message: 'Sprites 32–33 are still in use. Clear them?', modal: true, items: ['Clear'], detail: 'the map · 1 place in code',
     };
     const sprites: ArtTarget = { tab: 'sprites', rect: { x: 0, y: 2, w: 3, h: 1 } };
     await b.act({ type: 'clearArt', target: sprites });
@@ -202,7 +202,7 @@ describe('the art tools in the host', () => {
     await b.act({ type: 'clearArt', target: sprites });
     const cleared = lastResult(b.posted)!;
     assert.deepStrictEqual([modals(), host.workspaceEdits.length, lines(cleared)], [[asked, asked], 1,
-      ['Cleared 3 sprites', 'pixels and flags of sprites 32–34', 'affected: 3 map cells · 1 place in code']]);
+      ['Cleared 3 sprites', 'pixels and flags of sprites 32–34', 'affected: the map · 1 place in code']]);
     // Empty sprites leave nothing to clear.
     await b.act({ type: 'clearArt', target: { tab: 'sprites', rect: { x: 4, y: 6, w: 2, h: 1 } } });
     assert.deepStrictEqual([modals().length, host.workspaceEdits.length, results(b.posted).length], [2, 1, 1]);

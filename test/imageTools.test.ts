@@ -419,7 +419,7 @@ describe('a copy from the image of a cart view, and its paste', () => {
     // Sprites 3 and 4 of C are painted, and its cell 0, 0 names sprite 3.
     const c = await shownView(deps, C, {}, cartWith(withCells(others(3, 4), { x: 0, y: 0 }, [[3]])));
     const replaced = await paste(c, { at: { tab: 'sprites', rect: { x: 3, y: 0, w: 1, h: 1 } }, replace: true });
-    assert.deepStrictEqual(lines(replaced), ['Replaced spr(3, x, y, 2, 2)', 'changed sprites 3–4, 19–20', `${COLOURS} · affected: 1 map cell`]);
+    assert.deepStrictEqual(lines(replaced), ['Replaced spr(3, x, y, 2, 2)', 'changed sprites 3–4, 19–20', `${COLOURS} · affected: the map`]);
     // D has four free sprites and no free place of 2 × 2. Its palette is the standard one when the paste stops, and the
     // hidden colours are tried there before the button, which places the four as the stop's fit had them.
     const d = await shownView(deps, D, {}, cartWith(crowded(15, 16, 31, 32)));

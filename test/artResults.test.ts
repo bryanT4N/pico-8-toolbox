@@ -181,8 +181,8 @@ describe('the words of the results of sprites and map', () => {
     saysImage(done(at64, { ...image(5, 3), code: { ...CHECKED, unnumbered: 1 } }),
       [...placed, `${sentence} · Not checked: 1 call with an argument that is not a number`], [...zhPlaced, `${zhSentence} · 未检查：1 处调用的参数不是字面量`]);
     saysImage(done(replacedSprites(64, 2, 2, { cleared: [], changed: [64, 65, 80, 81], flags: 0, cells: 8 }), { action: 'replace', calls: 2, ...image(5, 3) }),
-      ['Replaced spr(64, x, y, 2, 2)', 'changed sprites 64–65, 80–81', `${sentence} · affected: 8 map cells · 2 places in code`],
-      ['已替换 spr(64, x, y, 2, 2)', '更改精灵 64–65、80–81', `${zhSentence} · 受影响：地图中 8 格 · 代码中 2 处`]);
+      ['Replaced spr(64, x, y, 2, 2)', 'changed sprites 64–65, 80–81', `${sentence} · affected: the map · 2 places in code`],
+      ['已替换 spr(64, x, y, 2, 2)', '更改精灵 64–65、80–81', `${zhSentence} · 受影响：地图 · 代码中 2 处`]);
     saysImage(done(block(undefined, 2, 2, [[0, 9], [1, 20], [16, 37], [17, 54]], [9, 20, 37, 54]), image(5, 3)),
       ['Pasted 4 sprites', 'added sprites 9, 20, 37, 54', sentence], ['已粘贴 4 个精灵', '新增精灵 9、20、37、54', zhSentence]);
     for (const line of shown) assert.doesNotMatch(line, /renumbered|same numbers|编号/);
@@ -226,51 +226,54 @@ describe('the words of the results of sprites and map', () => {
       ['已粘贴 map(16, 0, x, y, 16, 16)', '新增精灵 9、31 · 复用精灵 1', '编号变更：精灵 3 → 9 · 25 → 31']);
   });
 
+  // Line 3 counts no cells: a region replaced over 66 cells that had content reads as one over 1, and the map that shows
+  // a replaced sprite is named alone, whether 8 cells show it or 1.
   it('words a replace', () => {
     const r = says(done(region(AT_4_6, same(VALUES), ADDED, REUSED, 66), { action: 'replace' }),
-      ['Replaced map(4, 6, x, y, 16, 16)', 'added sprites 3, 25, 32–35, 48–49 · reused sprites 1, 16–18, 26', 'same numbers as in the source cart · over 66 cells that had content'],
-      ['已替换 map(4, 6, x, y, 16, 16)', '新增精灵 3、25、32–35、48–49 · 复用精灵 1、16–18、26', '编号与来源卡带一致 · 覆盖 66 格原有内容']);
+      ['Replaced map(4, 6, x, y, 16, 16)', 'added sprites 3, 25, 32–35, 48–49 · reused sprites 1, 16–18, 26', 'same numbers as in the source cart · over cells that had content'],
+      ['已替换 map(4, 6, x, y, 16, 16)', '新增精灵 3、25、32–35、48–49 · 复用精灵 1、16–18、26', '编号与来源卡带一致 · 覆盖原有内容']);
     assert.deepStrictEqual([r.tab, r.outcome, r.undo], ['map', 'done', true]);
     says(done(region(AT_4_6, same(VALUES), ADDED, REUSED, 0), { action: 'replace' }),
       ['Replaced map(4, 6, x, y, 16, 16)', 'added sprites 3, 25, 32–35, 48–49 · reused sprites 1, 16–18, 26', 'same numbers as in the source cart'],
       ['已替换 map(4, 6, x, y, 16, 16)', '新增精灵 3、25、32–35、48–49 · 复用精灵 1、16–18、26', '编号与来源卡带一致']);
     says(done(region(AT_4_6, same(VALUES), ADDED, REUSED, 1), { action: 'replace' }),
-      ['Replaced map(4, 6, x, y, 16, 16)', 'added sprites 3, 25, 32–35, 48–49 · reused sprites 1, 16–18, 26', 'same numbers as in the source cart · over 1 cell that had content'],
-      ['已替换 map(4, 6, x, y, 16, 16)', '新增精灵 3、25、32–35、48–49 · 复用精灵 1、16–18、26', '编号与来源卡带一致 · 覆盖 1 格原有内容']);
+      ['Replaced map(4, 6, x, y, 16, 16)', 'added sprites 3, 25, 32–35, 48–49 · reused sprites 1, 16–18, 26', 'same numbers as in the source cart · over cells that had content'],
+      ['已替换 map(4, 6, x, y, 16, 16)', '新增精灵 3、25、32–35、48–49 · 复用精灵 1、16–18、26', '编号与来源卡带一致 · 覆盖原有内容']);
 
     const changed = says(done(replacedSprites(32, 2, 2, { cleared: [], changed: [32, 33, 48, 49], flags: 0, cells: 8 }), { action: 'replace', calls: 2 }),
-      ['Replaced spr(32, x, y, 2, 2)', 'changed sprites 32–33, 48–49', 'affected: 8 map cells · 2 places in code'],
-      ['已替换 spr(32, x, y, 2, 2)', '更改精灵 32–33、48–49', '受影响：地图中 8 格 · 代码中 2 处']);
+      ['Replaced spr(32, x, y, 2, 2)', 'changed sprites 32–33, 48–49', 'affected: the map · 2 places in code'],
+      ['已替换 spr(32, x, y, 2, 2)', '更改精灵 32–33、48–49', '受影响：地图 · 代码中 2 处']);
     assert.deepStrictEqual([changed.tab, changed.outcome, changed.undo], ['sprites', 'done', true]);
-    assert.deepStrictEqual(changed.notes[1], { kind: 'code', text: '2 places in code', id: 7 });
+    assert.deepStrictEqual(changed.notes, [{ kind: 'text', text: 'affected: the map' }, { kind: 'code', text: '2 places in code', id: 7 }]);
     // Sprites 13–15 of the replaced rows are empty in the copy.
     says(done(replacedSprites(0, 16, 4, { cleared: [13, 14, 15], changed: [32, 33, 48, 49], flags: 2, cells: 8 }), { action: 'replace', calls: 2 }),
-      ['Replaced spr(0, x, y, 16, 4)', 'cleared sprites 13–15 · changed sprites 32–33, 48–49 · the flags of 2 sprites changed', 'affected: 8 map cells · 2 places in code'],
-      ['已替换 spr(0, x, y, 16, 4)', '清空精灵 13–15 · 更改精灵 32–33、48–49 · 2 个精灵的标志有变更', '受影响：地图中 8 格 · 代码中 2 处']);
+      ['Replaced spr(0, x, y, 16, 4)', 'cleared sprites 13–15 · changed sprites 32–33, 48–49 · the flags of 2 sprites changed', 'affected: the map · 2 places in code'],
+      ['已替换 spr(0, x, y, 16, 4)', '清空精灵 13–15 · 更改精灵 32–33、48–49 · 2 个精灵的标志有变更', '受影响：地图 · 代码中 2 处']);
     const inCode = says(done(replacedSprites(32, 2, 1, { cleared: [32], changed: [33], flags: 1, cells: 0 }), { action: 'replace', calls: 1 }),
       ['Replaced spr(32, x, y, 2, 1)', 'cleared sprite 32 · changed sprite 33 · the flags of 1 sprite changed', 'affected: 1 place in code'],
       ['已替换 spr(32, x, y, 2, 1)', '清空精灵 32 · 更改精灵 33 · 1 个精灵的标志有变更', '受影响：代码中 1 处']);
     assert.deepStrictEqual(inCode.notes, [{ kind: 'code', text: 'affected: 1 place in code', id: 7 }]);
     says(done(replacedSprites(32, 1, 1, { cleared: [], changed: [32], flags: 0, cells: 1 }), { action: 'replace' }),
-      ['Replaced spr(32, x, y)', 'changed sprite 32', 'affected: 1 map cell'], ['已替换 spr(32, x, y)', '更改精灵 32', '受影响：地图中 1 格']);
+      ['Replaced spr(32, x, y)', 'changed sprite 32', 'affected: the map'], ['已替换 spr(32, x, y)', '更改精灵 32', '受影响：地图']);
     says(done(replacedSprites(32, 1, 1, { cleared: [], changed: [32], flags: 0, cells: 0 }), { action: 'replace' }),
       ['Replaced spr(32, x, y)', 'changed sprite 32', ''], ['已替换 spr(32, x, y)', '更改精灵 32', '']);
   });
 
+  // Line 3 of a clear of sprites names the map without its cells, and line 2 of a clear of a region gives its size alone.
   it('words a clear', () => {
     says(done({ kind: 'spritesCleared', memory: MEMORY, rect: { x: 2, y: 2, w: 2, h: 2 }, sprites: [34, 35, 50, 51], cells: 24 }, { action: 'clear' }),
-      ['Cleared 4 sprites', 'pixels and flags of sprites 34–35, 50–51', 'affected: 24 map cells'],
-      ['已清空 4 个精灵', '精灵 34–35、50–51 的像素和标志', '受影响：地图中 24 格']);
+      ['Cleared 4 sprites', 'pixels and flags of sprites 34–35, 50–51', 'affected: the map'],
+      ['已清空 4 个精灵', '精灵 34–35、50–51 的像素和标志', '受影响：地图']);
     // A clear keeps the selection it was asked on, the empty sprites in it included.
     const wider = { x: 2, y: 2, w: 3, h: 2 };
     const kept = says(done({ kind: 'spritesCleared', memory: MEMORY, rect: wider, sprites: [34, 35, 50, 51], cells: 24 }, { action: 'clear', calls: 2 }),
-      ['Cleared 4 sprites', 'pixels and flags of sprites 34–35, 50–51', 'affected: 24 map cells · 2 places in code'],
-      ['已清空 4 个精灵', '精灵 34–35、50–51 的像素和标志', '受影响：地图中 24 格 · 代码中 2 处']);
+      ['Cleared 4 sprites', 'pixels and flags of sprites 34–35, 50–51', 'affected: the map · 2 places in code'],
+      ['已清空 4 个精灵', '精灵 34–35、50–51 的像素和标志', '受影响：地图 · 代码中 2 处']);
     assert.deepStrictEqual([kept.tab, kept.outcome, kept.undo, kept.select], ['sprites', 'done', true, { tab: 'sprites', rect: wider }]);
     says(done({ kind: 'spritesCleared', memory: MEMORY, rect: { x: 2, y: 2, w: 1, h: 1 }, sprites: [34], cells: 0 }, { action: 'clear', calls: 1 }),
       ['Cleared sprite 34', 'pixels and flags of sprite 34', 'affected: 1 place in code'], ['已清空精灵 34', '精灵 34 的像素和标志', '受影响：代码中 1 处']);
-    const map = says(done({ kind: 'regionCleared', memory: MEMORY, rect: AT_16_0, cells: 66 }, { action: 'clear' }),
-      ['Cleared the map region', '16 × 16 cells, 66 of them had content', ''], ['已清空地图区域', '共 16 × 16 格，其中 66 格原有内容', '']);
+    const map = says(done({ kind: 'regionCleared', memory: MEMORY, rect: AT_16_0 }, { action: 'clear' }),
+      ['Cleared the map region', '16 × 16 cells', ''], ['已清空地图区域', '共 16 × 16 格', '']);
     assert.deepStrictEqual([map.tab, map.outcome, map.undo, map.select], ['map', 'done', true, { tab: 'map', rect: AT_16_0 }]);
   });
 
@@ -379,15 +382,11 @@ describe('the words of the results of sprites and map', () => {
         en: ['Can\'t replace: past the edge of the map', '16 × 16 cells from cell 0, 50 reach past row 63', ''],
         zh: ['无法替换：超出地图范围', '自单元格 0，50 起的 16 × 16 格超出第 63 行', ''],
       },
+      // Line 2 names the target cells, without counting those that have content.
       {
-        words: stopped({ kind: 'cellsHaveContent', rect: AT_4_6, cells: 66 }, { tab: 'map', options: [{ replace: true }] }),
-        en: ['Can\'t paste: the target cells have content', '66 of cells 4, 6 to 19, 21 are not empty', 'Replace These Cells'],
-        zh: ['无法粘贴：目标区域已有内容', '单元格 4，6 至 19，21 中有 66 格不为空', '替换此区域'],
-      },
-      {
-        words: stopped({ kind: 'cellsHaveContent', rect: AT_4_6, cells: 1 }, { tab: 'map', options: [{ replace: true }] }),
-        en: ['Can\'t paste: the target cells have content', '1 of cells 4, 6 to 19, 21 is not empty', 'Replace These Cells'],
-        zh: ['无法粘贴：目标区域已有内容', '单元格 4，6 至 19，21 中有 1 格不为空', '替换此区域'],
+        words: stopped({ kind: 'cellsHaveContent', rect: AT_4_6 }, { tab: 'map', options: [{ replace: true }] }),
+        en: ['Can\'t paste: the target cells have content', 'cells 4, 6 to 19, 21', 'Replace These Cells'],
+        zh: ['无法粘贴：目标区域已有内容', '单元格 4，6 至 19，21', '替换此区域'],
       },
       {
         words: stopped({ kind: 'noPlace', w: 2, h: 2, free: 16, largest: { w: 2, h: 1, at: 100 }, scatter: true }, { options: [{ scatter: true }] }),
@@ -515,8 +514,8 @@ describe('the words of the results of sprites and map', () => {
   it('links the cells and the largest free place', () => {
     const parts = (words: ArtWords) => wordArtResult(7, words, ALL_SPRITES, en);
     // The cells are one link, which selects them.
-    const cellsStop = parts(stopped({ kind: 'cellsHaveContent', rect: AT_4_6, cells: 66 }, { tab: 'map', options: [{ replace: true }] }));
-    assert.deepStrictEqual([cellsStop.changed.length, listPart(cellsStop.changed[0]).items], [1, [{ text: '4, 6 to 19, 21', target: { tab: 'map', region: AT_4_6 } }]]);
+    const cellsStop = parts(stopped({ kind: 'cellsHaveContent', rect: AT_4_6 }, { tab: 'map', options: [{ replace: true }] }));
+    assert.deepStrictEqual(cellsStop.changed, [{ kind: 'list', template: 'cells {0}', items: [{ text: '4, 6 to 19, 21', target: { tab: 'map', region: AT_4_6 } }] }]);
     // The sprite of the largest free place selects that place.
     const noPlace = parts(stopped({ kind: 'noPlace', w: 2, h: 2, free: 16, largest: { w: 2, h: 1, at: 100 }, scatter: true }, { options: [{ scatter: true }] }));
     assert.deepStrictEqual(targets(noPlace.changed[1]), [{ tab: 'sprites', sprite: 100, w: 2, h: 1 }]);
@@ -526,7 +525,7 @@ describe('the words of the results of sprites and map', () => {
   // button where it has an option, whatever the stop says.
   it('gives a stop with an option its one button', () => {
     const notes = (words: ArtWords) => wordArtResult(7, words, ALL_SPRITES, en).notes;
-    assert.deepStrictEqual(notes(stopped({ kind: 'cellsHaveContent', rect: AT_4_6, cells: 66 }, { tab: 'map', options: [{ replace: true }] })),
+    assert.deepStrictEqual(notes(stopped({ kind: 'cellsHaveContent', rect: AT_4_6 }, { tab: 'map', options: [{ replace: true }] })),
       [{ kind: 'fix', text: 'Replace These Cells', id: 7 }]);
     assert.deepStrictEqual(notes(stopped({ kind: 'noPlace', w: 2, h: 2, free: 16, scatter: true }, { options: [{ scatter: true }] })),
       [{ kind: 'fix', text: 'Place One by One', id: 7 }]);
@@ -552,17 +551,17 @@ describe('the words of the results of sprites and map', () => {
       ['已粘贴 spr(32, x, y, 2, 2)', '新增精灵 32–33、48–49', '编号与来源卡带一致 · 未检查：2 处调用的参数不是字面量']);
     says(done(region(AT_4_6, same(VALUES), ADDED, REUSED, 66), { action: 'replace', code: { ...CHECKED, partial: true } }),
       ['Replaced map(4, 6, x, y, 16, 16)', 'added sprites 3, 25, 32–35, 48–49 · reused sprites 1, 16–18, 26',
-        'same numbers as in the source cart · over 66 cells that had content · Not checked: code that PICO-8-LS could not read'],
-      ['已替换 map(4, 6, x, y, 16, 16)', '新增精灵 3、25、32–35、48–49 · 复用精灵 1、16–18、26', '编号与来源卡带一致 · 覆盖 66 格原有内容 · 未检查：语言服务器未能读取的代码']);
+        'same numbers as in the source cart · over cells that had content · Not checked: code that PICO-8-LS could not read'],
+      ['已替换 map(4, 6, x, y, 16, 16)', '新增精灵 3、25、32–35、48–49 · 复用精灵 1、16–18、26', '编号与来源卡带一致 · 覆盖原有内容 · 未检查：语言服务器未能读取的代码']);
     says(done(replacedSprites(32, 2, 2, { cleared: [], changed: [32, 33, 48, 49], flags: 0, cells: 8 }), { action: 'replace', code: { kind: 'unread' } }),
-      ['Replaced spr(32, x, y, 2, 2)', 'changed sprites 32–33, 48–49', 'affected: 8 map cells · numbers in code not checked'],
-      ['已替换 spr(32, x, y, 2, 2)', '更改精灵 32–33、48–49', '受影响：地图中 8 格 · 未检查代码中的编号']);
+      ['Replaced spr(32, x, y, 2, 2)', 'changed sprites 32–33, 48–49', 'affected: the map · numbers in code not checked'],
+      ['已替换 spr(32, x, y, 2, 2)', '更改精灵 32–33、48–49', '受影响：地图 · 未检查代码中的编号']);
     says(done({ kind: 'spritesCleared', memory: MEMORY, rect: { x: 2, y: 2, w: 2, h: 2 }, sprites: [34, 35, 50, 51], cells: 24 }, { action: 'clear', code: { kind: 'absent' } }),
-      ['Cleared 4 sprites', 'pixels and flags of sprites 34–35, 50–51', 'affected: 24 map cells · numbers in code not checked · Install PICO-8-LS'],
-      ['已清空 4 个精灵', '精灵 34–35、50–51 的像素和标志', '受影响：地图中 24 格 · 未检查代码中的编号 · 安装 PICO-8-LS']);
+      ['Cleared 4 sprites', 'pixels and flags of sprites 34–35, 50–51', 'affected: the map · numbers in code not checked · Install PICO-8-LS'],
+      ['已清空 4 个精灵', '精灵 34–35、50–51 的像素和标志', '受影响：地图 · 未检查代码中的编号 · 安装 PICO-8-LS']);
     // A clear of a region does not read the code (Call 19).
-    says(done({ kind: 'regionCleared', memory: MEMORY, rect: AT_16_0, cells: 66 }, { action: 'clear', code: { kind: 'absent' } }),
-      ['Cleared the map region', '16 × 16 cells, 66 of them had content', ''], ['已清空地图区域', '共 16 × 16 格，其中 66 格原有内容', '']);
+    says(done({ kind: 'regionCleared', memory: MEMORY, rect: AT_16_0 }, { action: 'clear', code: { kind: 'absent' } }),
+      ['Cleared the map region', '16 × 16 cells', ''], ['已清空地图区域', '共 16 × 16 格', '']);
   });
 
   it('links the sprites it names', () => {

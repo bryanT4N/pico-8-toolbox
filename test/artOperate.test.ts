@@ -109,7 +109,7 @@ describe('running an operation on sprites or map under the uses of the shared me
 
   it('asks one question at a time and goes on with the answers', () => {
     assert.deepEqual(run(paste(R), CONTENT_NO_PLACE),
-      stopped('paste', { kind: 'cellsHaveContent', rect: RECT, cells: 1 }, [{ replace: true }]));
+      stopped('paste', { kind: 'cellsHaveContent', rect: RECT }, [{ replace: true }]));
     assert.deepEqual(run(paste(R), CONTENT_NO_PLACE, ALL_SPRITES, { replace: true }),
       stopped('replace', { kind: 'noGroupPlace', need: 5, free: 5, scatter: true }, [{ replace: true, scatter: true }]));
     assert.deepEqual(run(paste(R), CONTENT_NO_PLACE, ALL_SPRITES, { replace: true, scatter: true }),

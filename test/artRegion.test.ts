@@ -119,7 +119,7 @@ describe('pasting, replacing and clearing a map region under the uses of the par
   it('stops before cells that have content, and replaces them once agreed', () => {
     // Cells 7, 6 and 4, 7, where the copy has 0, and cell 5, 6 name sprites of the target.
     const target = withCells(sheet({ 10: OTHER, 11: OTHER, 12: OTHER }), RECT, [[0, 12, 0, 10], [11, 0, 0, 0]]);
-    assert.deepEqual(paste(R, W(target)), stopped({ kind: 'cellsHaveContent', rect: RECT, cells: 3 }));
+    assert.deepEqual(paste(R, W(target)), stopped({ kind: 'cellsHaveContent', rect: RECT }));
     const done = assertRegion(paste(R, W(target), { replace: true }), R, target,
       { rect: RECT, mapping: SAME, added: [3, 32, 33, 48, 49], reused: [], overwritten: 3, scattered: false });
     assert.deepEqual(cellsAt(done.memory, RECT), [[3, 32, 33, 0], [0, 48, 49, 3]]);
@@ -127,7 +127,7 @@ describe('pasting, replacing and clearing a map region under the uses of the par
 
     // The arrangement is asked about only after the content.
     const full = withCells(crowded(), RECT, [[0, 0, 0, 10]]);
-    assert.deepEqual(paste(R, W(full)), stopped({ kind: 'cellsHaveContent', rect: RECT, cells: 1 }));
+    assert.deepEqual(paste(R, W(full)), stopped({ kind: 'cellsHaveContent', rect: RECT }));
     assert.deepEqual(paste(R, W(full), { replace: true }), stopped({ kind: 'noGroupPlace', need: 5, free: 0, scatter: false }));
   });
 
@@ -333,11 +333,11 @@ describe('pasting, replacing and clearing a map region under the uses of the par
     });
   });
 
-  it('clears a region and counts the cells that had content', () => {
+  it('clears a region that has content, and leaves one without content as it is', () => {
     // Cell 8, 6 lies outside the region and keeps its value.
     const target = withCells(blankMemory(), RECT, [[3, 0, 0, 5, 7], [0, 0, 9, 0]]);
     const { memory, ...fields } = doneOf(clear(W(target), RECT));
-    assert.deepEqual(fields, { kind: 'regionCleared', rect: RECT, cells: 3 });
+    assert.deepEqual(fields, { kind: 'regionCleared', rect: RECT });
     assert.deepEqual(memory, withCells(target.slice(), RECT, [[0, 0, 0, 0], [0, 0, 0, 0]]));
     assert.equal(mapTile(memory, 8, 6), 7);
     assert.equal(clear(W(target), { x: 20, y: 20, w: 3, h: 3 }), undefined);
@@ -346,7 +346,7 @@ describe('pasting, replacing and clearing a map region under the uses of the par
     const shared = withCells(blankMemory(), { x: 0, y: 31 }, [[0, 4], [5, 0]]);
     const across = { x: 0, y: 31, w: 2, h: 2 };
     const { memory: cleared, ...sharedFields } = doneOf(clear(W(shared, ALL_MAP), across));
-    assert.deepEqual(sharedFields, { kind: 'regionCleared', rect: across, cells: 2 });
+    assert.deepEqual(sharedFields, { kind: 'regionCleared', rect: across });
     assert.deepEqual(cleared, blankMemory());
   });
 

@@ -218,7 +218,7 @@ export function pasteRegion(clip: MapClip, world: World, into: { at?: { x: numbe
   const other = otherUse(world.uses, 'map', partsOfMapRows(rect.y, rect.y + rect.h - 1));
   if (other !== undefined) return stopped(other);
   const overwritten = cellsWithContent(world, rect);
-  if (overwritten > 0 && into.replace !== true) return stopped({ kind: 'cellsHaveContent', rect, cells: overwritten });
+  if (overwritten > 0 && into.replace !== true) return stopped({ kind: 'cellsHaveContent', rect });
   const placing = placingOf(clip, world);
   const group = groupOf(placing);
   const place = group.members.length === 0 ? [] : equalGroup(placing, group) ?? ownPlace(placing, group) ?? lowestPlace(placing, group);
@@ -227,16 +227,14 @@ export function pasteRegion(clip: MapClip, world: World, into: { at?: { x: numbe
   return 'stop' in byOne ? stopped(byOne.stop) : writeSpritesAndCells(placing, byOne.landed, { rect, overwritten, scattered: true });
 }
 
-// Writes 0 to every cell of the rectangle (design 4.1); with no cell of content it does nothing (Call 13). cells: those
-// that had content. A rectangle that holds a row that is not map, whose bytes are sprites or other data, stops before
-// its cells are counted, as a clear of sprites stops for its sprites (m5 Call 4); the host ignores such a target before
-// it comes here (m5 Call 8).
+// Writes 0 to every cell of the rectangle (design 4.1); with no cell of content it does nothing (Call 13). A rectangle
+// that holds a row that is not map, whose bytes are sprites or other data, stops before its cells are counted, as a
+// clear of sprites stops for its sprites (m5 Call 4); the host ignores such a target before it comes here (m5 Call 8).
 export function clearRegion(world: World, rect: Rect): Step | undefined {
   const other = otherUse(world.uses, 'map', partsOfMapRows(rect.y, rect.y + rect.h - 1));
   if (other !== undefined) return stopped(other);
-  const cells = cellsWithContent(world, rect);
-  if (cells === 0) return undefined;
+  if (cellsWithContent(world, rect) === 0) return undefined;
   const memory = world.memory.slice();
   for (const { dx, dy } of offsetsOf(rect)) setCell(memory, rect.x + dx, rect.y + dy, 0);
-  return done({ kind: 'regionCleared', memory, rect, cells });
+  return done({ kind: 'regionCleared', memory, rect });
 }

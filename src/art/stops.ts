@@ -4,7 +4,7 @@ import type { Rect } from './target';
 // Why an operation on sprites or map stopped and left the cart as it was. Design 2.8 checks its items in order.
 export type ArtStop =
   | { kind: 'pastMapEdge'; rect: Rect; edge: 'column' | 'row' }                              // design 2.8 item 1; row 63 (m5 Call 5)
-  | { kind: 'cellsHaveContent'; rect: Rect; cells: number }                                  // item 2
+  | { kind: 'cellsHaveContent'; rect: Rect }                                                 // item 2
   | { kind: 'noPlace'; w: number; h: number; free: number; largest?: { w: number; h: number; at: number }; scatter: boolean }   // item 3
   | { kind: 'noGroupPlace'; need: number; free: number; scatter: boolean }                   // item 3, a region's sprites; Call 11
   | { kind: 'noFreeSprite' }                                                                 // item 3, a copy of one sprite; Call 9
@@ -33,7 +33,7 @@ export type ArtDone =
   | { kind: 'spritesReplaced'; memory: Uint8Array; at: number; w: number; h: number; cleared: number[]; changed: number[];
       flags: number; cells: number }       // cleared: emptied; changed: the others that differ; cells and flags count both
   | { kind: 'spritesCleared'; memory: Uint8Array; rect: Rect; sprites: number[]; cells: number }
-  | { kind: 'regionCleared'; memory: Uint8Array; rect: Rect; cells: number }
+  | { kind: 'regionCleared'; memory: Uint8Array; rect: Rect }
   // rect: the block before the move. swapped: the two places are apart and the new place held a sprite that is not empty
   // (move Call 2). cells: the cells of the rows that are map that name a moved sprite; rewritten where followed (move
   // Call 6, m5 Call 7).

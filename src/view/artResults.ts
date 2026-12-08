@@ -86,14 +86,12 @@ function numbering(done: Placed, strings: ResultStrings): InfoPart[] {
   });
 }
 
-// The words for count map cells, as a result and a question before a clear give them.
-export const mapCellsCount = (count: number, strings: ResultStrings) => format(count === 1 ? strings.mapCell : strings.mapCells, count);
-
-// What a replace or a clear of sprites affects (Call 20): the map cells that show a sprite it changed, then the places
-// in code that use one, as a link that lists them.
+// What a replace or a clear of sprites affects (Call 20): the map, where its cells show a sprite that changed, then the
+// places in code that use one, as a link that lists them. A person needs to know that the map shows the change, not in
+// how many cells.
 function affected(id: number, cells: number, calls: number, strings: ResultStrings): InfoPart[] {
   if (cells === 0) return placesInCode(id, calls, strings, strings.affected);
-  return [text(format(strings.affected, mapCellsCount(cells, strings))), ...placesInCode(id, calls, strings)];
+  return [text(format(strings.affected, strings.theMap)), ...placesInCode(id, calls, strings)];
 }
 
 // Runs of numbers as a result names them: '0–31, 36–39'.
@@ -141,7 +139,7 @@ function doneWords(id: number, { action, done, calls, msetLeft = 0, code, image 
     }
     case 'region': {
       const { rect, overwritten } = done;
-      const over = overwritten === 0 ? [] : [text(format(overwritten === 1 ? strings.overCell : strings.overCells, overwritten))];
+      const over = overwritten === 0 ? [] : [text(strings.overContent)];
       const notes = [...numbering(done, strings), ...over, ...notChecked];
       return { tab: 'map', words: { summary: verb, call: mapCall(rect), changed: placedParts(done, uses, strings), notes }, select: { tab: 'map', rect }, undo: true };
     }
@@ -165,8 +163,8 @@ function doneWords(id: number, { action, done, calls, msetLeft = 0, code, image 
     }
     // A clear keeps the selection it was asked on, its empty cells included.
     case 'regionCleared': {
-      const { rect, cells } = done;
-      return { tab: 'map', words: { summary: strings.clearedMap, changed: [text(format(strings.clearedCells, rect.w, rect.h, cells))], notes: [] }, select: { tab: 'map', rect }, undo: true };
+      const { rect } = done;
+      return { tab: 'map', words: { summary: strings.clearedMap, changed: [text(format(strings.clearedCells, rect.w, rect.h))], notes: [] }, select: { tab: 'map', rect }, undo: true };
     }
     // Line 1 has no call. Line 2 is the sentence of what was updated with the sprites, or else that of what was left;
     // with both, the second comes first in line 3, before the link to the calls whose rectangle did not move as a whole
@@ -212,12 +210,11 @@ function stopWords(id: number, action: Action, stop: ArtStop | CopyRefusal, opti
     }
     // The cells are one link, which selects them.
     case 'cellsHaveContent': {
-      const { rect, cells } = stop;
+      const { rect } = stop;
       const range = format(strings.cellRange, rect.x, rect.y, rect.x + rect.w - 1, rect.y + rect.h - 1);
-      const template = format(cells === 1 ? strings.cellsNotEmptyOne : strings.cellsNotEmpty, cells, '{0}');
       return {
         summary: why(strings.cellsHaveContent),
-        changed: [{ kind: 'list', template, items: [{ text: range, target: { tab: 'map', region: rect } }] }],
+        changed: [{ kind: 'list', template: strings.targetCells, items: [{ text: range, target: { tab: 'map', region: rect } }] }],
         notes: button(strings.replaceCells),
       };
     }

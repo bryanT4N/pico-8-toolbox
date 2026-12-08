@@ -49,8 +49,7 @@ export function webviewStrings(): WebviewStrings {
     size: vscode.l10n.t('{0} × {1}'),
     pixelSize: vscode.l10n.t('{0} × {1} px'),
     flagsText: vscode.l10n.t('flags'),
-    mapCellsOne: vscode.l10n.t('{0} map cell'),
-    mapCellsMany: vscode.l10n.t('{0} map cells'),
+    onMap: vscode.l10n.t('on the map'),
     notOnMap: vscode.l10n.t('not on the map'),
     empty: vscode.l10n.t('empty'),
     spriteZero: vscode.l10n.t('map() leaves cells with sprite 0 empty'),
@@ -61,8 +60,8 @@ export function webviewStrings(): WebviewStrings {
     cellsSize: vscode.l10n.t('{0} × {1} cells'),
     cellSprite: vscode.l10n.t('sprite {0}'),
     cellSpriteZero: vscode.l10n.t('sprite 0, drawn as empty'),
-    sameSpriteOne: vscode.l10n.t('{0} cell uses it'),
-    sameSpriteMany: vscode.l10n.t('{0} cells use it'),
+    otherCellsUseIt: vscode.l10n.t('other cells use it as well'),
+    onlyThisCellUsesIt: vscode.l10n.t('only this cell uses it'),
     highlight: vscode.l10n.t('Highlight them'),
     clearHighlight: vscode.l10n.t('Clear highlight'),
     hoverCell: vscode.l10n.t('{0}, {1} · sprite {2}'),
@@ -231,7 +230,6 @@ export function resultStrings() {
     usedBySfx: vscode.l10n.t('used by SFX {0}'),
     pattern: vscode.l10n.t('pattern {0}'),
     patterns: vscode.l10n.t('patterns {0}'),
-    instrumentsIn: vscode.l10n.t('instruments in SFX {0}'),
     placeInCode: vscode.l10n.t('{0} place in code'),
     placesInCode: vscode.l10n.t('{0} places in code'),
     notCheckedOne: vscode.l10n.t('Not checked: {0} call with an argument that is not a number'),
@@ -274,6 +272,14 @@ export function resultStrings() {
     movedSfxMany: vscode.l10n.t('Moved {0} SFX'),
     movedSong: vscode.l10n.t('Moved the song to pattern {0}'),
     swappedSongs: vscode.l10n.t('Swapped the songs at patterns {0} and {1}'),
+    // The sentence of what a move of sfx updated with them, with the patterns and the sfx whose notes it rewrote at {0}
+    // and the link to the places in code at {1}, or either alone at {0}; and that of a move of songs, which updates the
+    // places in code alone. Their Chinese names the sfx or pattern numbers where a move of sprites names sprite numbers,
+    // so each message has a comment.
+    alsoUpdatedSoundAnd: vscode.l10n.t({ message: 'also updated: {0} and {1}', comment: 'sound' }),
+    alsoUpdatedSound: vscode.l10n.t({ message: 'also updated: {0}', comment: 'sound, memory' }),
+    alsoUpdatedSoundCode: vscode.l10n.t({ message: 'also updated: {0}', comment: 'sound, code' }),
+    alsoUpdatedMusicCode: vscode.l10n.t({ message: 'also updated: {0}', comment: 'music, code' }),
     clearedSfx: vscode.l10n.t('Cleared SFX {0}'),
     clearedSfxMany: vscode.l10n.t('Cleared {0} SFX'),
     deletedSong: vscode.l10n.t('Deleted the song at pattern {0}'),
@@ -378,23 +384,22 @@ export function resultStrings() {
     alreadyHere: vscode.l10n.t('Already here'),
     sameAsCopyOne: vscode.l10n.t('sprite {0} is the same as the copy; nothing changed'),
     sameAsCopy: vscode.l10n.t('sprites {0} are the same as the copy; nothing changed'),
-    // A replace and a clear. A replace of sprites names the sprites it emptied, then the others it changed. The cells that
-    // a replace or a clear of sprites affects have words of their own in Chinese, apart from those of a selection.
+    // A replace and a clear. A replace of sprites names the sprites it emptied, then the others it changed, and a replace
+    // or a clear of sprites names the map where its cells show one of them. The size of a cleared region has words of its
+    // own in Chinese, apart from those of a selection.
     replaced: vscode.l10n.t('Replaced'),
     clearedSpriteOne: vscode.l10n.t('cleared sprite {0}'),
     clearedSpritesMany: vscode.l10n.t('cleared sprites {0}'),
     changedSprite: vscode.l10n.t('changed sprite {0}'),
     changedSprites: vscode.l10n.t('changed sprites {0}'),
-    mapCell: vscode.l10n.t({ message: '{0} map cell', comment: 'result' }),
-    mapCells: vscode.l10n.t({ message: '{0} map cells', comment: 'result' }),
+    theMap: vscode.l10n.t('the map'),
     flagsChangedOne: vscode.l10n.t('the flags of {0} sprite changed'),
     flagsChanged: vscode.l10n.t('the flags of {0} sprites changed'),
-    overCell: vscode.l10n.t('over {0} cell that had content'),
-    overCells: vscode.l10n.t('over {0} cells that had content'),
+    overContent: vscode.l10n.t('over cells that had content'),
     clearedSprite: vscode.l10n.t('Cleared sprite {0}'),
     clearedSprites: vscode.l10n.t('Cleared {0} sprites'),
     clearedMap: vscode.l10n.t('Cleared the map region'),
-    clearedCells: vscode.l10n.t('{0} × {1} cells, {2} of them had content'),
+    clearedCells: vscode.l10n.t({ message: '{0} × {1} cells', comment: 'result' }),
     // A move of sprites inside a cart; the sentence of what was updated with it, with the rows of the map at {0} and the
     // link to the places in code at {1}, or at {0} where it names no row; the sentence of what was left while the map
     // does not follow, with the mset calls in place of the link (m5 Call 17); and the link to the calls whose rectangle
@@ -433,8 +438,7 @@ export function resultStrings() {
     spriteTaken: vscode.l10n.t('sprite {0} is taken'),
     spritesTaken: vscode.l10n.t('sprites {0} are taken'),
     cellsHaveContent: vscode.l10n.t('the target cells have content'),
-    cellsNotEmptyOne: vscode.l10n.t('{0} of cells {1} is not empty'),
-    cellsNotEmpty: vscode.l10n.t('{0} of cells {1} are not empty'),
+    targetCells: vscode.l10n.t('cells {0}'),
     cellRange: vscode.l10n.t('{0}, {1} to {2}, {3}'),
     replaceCells: vscode.l10n.t('Replace These Cells'),
     pastMapEdge: vscode.l10n.t('past the edge of the map'),

@@ -253,15 +253,29 @@ function replacedResult(id: number, clip: SoundClip, pasted: Pasted, affected: A
   };
 }
 
-// What a move of sfx rewrote besides the sfx: the patterns that play a moved one, on a channel on or off, and the sfx
-// whose notes play a moved one as an instrument (design 4.1).
-function rewritten(arranged: Arranged, strings: ResultStrings): InfoPart[] {
+// What a move of sfx rewrote besides the sfx, as words: the patterns that play a moved one, on a channel on or off, then
+// the sfx whose notes play a moved one as an instrument (design 4.1); undefined where it rewrote neither.
+function rewritten(arranged: Arranged, strings: ResultStrings): string | undefined {
   const moved = [...arranged.sfx.values()];
-  if (moved.length === 0) return [];
+  if (moved.length === 0) return undefined;
   const { sfx } = analyzeSound(arranged.memory);
   const patterns = ascending(moved.flatMap(s => [...sfx[s].patterns, ...sfx[s].mutedPatterns]));
   const instruments = ascending(moved.filter(s => s < 8).flatMap(s => sfx[s].usedAsInstrumentBy));
-  return [...patternList(patternsTemplate(patterns.length, strings), patterns, arranged.memory, strings), ...sfxList(strings.instrumentsIn, instruments)];
+  const sep = strings.listSeparator;
+  const named = [
+    ...(patterns.length > 0 ? [format(patternsTemplate(patterns.length, strings), ranges(patterns, sep))] : []),
+    ...(instruments.length > 0 ? [format(strings.sfx, ranges(instruments, sep))] : []),
+  ];
+  return named.length > 0 ? named.join(sep) : undefined;
+}
+
+// The sentence of what a move of sfx updated with them, as that of a move of sprites (alsoUpdated of artResults.ts):
+// what it rewrote in the cart's sound and the literals that changed in code, the link that lists them standing inside
+// the sentence. A code part holds one link, so what it rewrote in the sound is words.
+function sfxAlsoUpdated(id: number, sound: string | undefined, edits: number, strings: ResultStrings): InfoPart[] {
+  if (edits === 0) return sound === undefined ? [] : [text(format(strings.alsoUpdatedSound, sound))];
+  const template = sound === undefined ? strings.alsoUpdatedSoundCode : format(strings.alsoUpdatedSoundAnd, sound, '{0}');
+  return [{ kind: 'code', text: placesCount(edits, strings), id, template }];
 }
 
 // Selected sfx in a row that land apart from where they were, on slots that held sfx, swap with those (design 4.1); the
@@ -276,20 +290,22 @@ function movedSfxResult(id: number, selected: number[], arranged: Arranged, code
   return {
     summary,
     ...(run && !swap && selected.length === 1 ? { call: `sfx(${to})` } : {}),
-    changed: [...rewritten(arranged, strings), ...placesInCode(id, editCount(code), strings)],
+    changed: sfxAlsoUpdated(id, rewritten(arranged, strings), editCount(code), strings),
     notes: codeNotes(code, strings),
   };
 }
 
-// A song moves with its own patterns, so only the music literals change with it (design 4.3).
+// A song moves with its own patterns, so only the music literals change with it (design 4.3), and line 2 names them in
+// a sentence of the form of a move of sfx.
 function movedSongsResult(id: number, kind: 'movedSong' | 'swappedSongs', songs: number[], arranged: Arranged, code: CodeNote,
   strings: ResultStrings): Words {
   const first = after(arranged.patterns, songs[0]);
+  const edits = editCount(code);
   return {
     ...(kind === 'movedSong'
       ? { summary: format(strings.movedSong, first), call: `music(${first})` }
       : { summary: format(strings.swappedSongs, ...ascending(songs)) }),
-    changed: placesInCode(id, editCount(code), strings),
+    changed: edits === 0 ? [] : [{ kind: 'code', text: placesCount(edits, strings), id, template: strings.alsoUpdatedMusicCode }],
     notes: codeNotes(code, strings),
   };
 }

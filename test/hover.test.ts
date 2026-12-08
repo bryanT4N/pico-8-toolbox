@@ -80,7 +80,7 @@ describe('hover in the code', () => {
     const document = textDocument('/carts/basic.p8', BASIC);
     const memory = basicCart().memory;
     const sprite = (await hoverAt(document, 4, 4))!;
-    assert.deepEqual(shown(sprite).slice(0, -1), ['**Sprite 1**', image(spritePng(memory, 1, STANDARD_PALETTE)), 'x 8, y 0 · flags 0 · 1 map cell']);
+    assert.deepEqual(shown(sprite).slice(0, -1), ['**Sprite 1**', image(spritePng(memory, 1, STANDARD_PALETTE)), 'x 8, y 0 · flags 0 · on the map']);
     assert.deepEqual(linkArgs(shown(sprite).at(-1)!), ['file:///carts/basic.p8', { tab: 'sprites', sprite: 1 }]);
     assert.deepEqual(sprite.range, { startLine: 4, startCharacter: 4, endLine: 4, endCharacter: 5 });
     assert.deepEqual(sprite.contents.isTrusted, { enabledCommands: [SHOW] });
@@ -97,7 +97,7 @@ describe('hover in the code', () => {
     const basic = textDocument('/carts/basic.p8', BASIC.replace(BASIC_CODE, 'spr(2)\nsfx(0)'));
     const texts = async (document: ReturnType<typeof textDocument>, line: number, character: number) =>
       shown((await hoverAt(document, line, character))!).slice(0, -1);
-    assert.deepEqual((await texts(basic, 4, 4)).at(-1), 'x 16, y 0 · flags 0, 2, 7 · 2 map cells');
+    assert.deepEqual((await texts(basic, 4, 4)).at(-1), 'x 16, y 0 · flags 0, 2, 7 · on the map');
     assert.deepEqual(await texts(basic, 5, 4), ['**SFX 0**', 'Not in music · speed 1 · waveform instrument']);
     const loops = textDocument('/carts/loops.p8', cartText([
       ['__lua__', ['sfx(1)', 'sfx(2)']],
@@ -224,12 +224,12 @@ describe('hover in the code', () => {
       const paragraphs = shown((await hoverAt(lua, 0, 4, { recent }))!);
       return [paragraphs.at(-3), paragraphs.at(-2), linkArgs(paragraphs.at(-1)!)[0]];
     };
-    assert.deepEqual(await cartOf(), ['x 8, y 0 · flags 0 · 1 map cell', 'Cart: a.p8', 'file:///carts/a.p8']);
+    assert.deepEqual(await cartOf(), ['x 8, y 0 · flags 0 · on the map', 'Cart: a.p8', 'file:///carts/a.p8']);
     recent.touch('/carts/b.p8');
-    assert.deepEqual(await cartOf(), ['x 8, y 0 · flags 0, 1 · 1 map cell', 'Cart: b.p8', 'file:///carts/b.p8']);
+    assert.deepEqual(await cartOf(), ['x 8, y 0 · flags 0, 1 · on the map', 'Cart: b.p8', 'file:///carts/b.p8']);
     host.documents = [textDocument('/carts/c.p8', including('00078500'))];
     recent.touch('/carts/c.p8');
-    assert.deepEqual(await cartOf(), ['x 8, y 0 · flags 0, 1, 2 · 1 map cell', 'Cart: c.p8', 'file:///carts/c.p8']);
+    assert.deepEqual(await cartOf(), ['x 8, y 0 · flags 0, 1, 2 · on the map', 'Cart: c.p8', 'file:///carts/c.p8']);
     assert.equal(await hoverAt(textDocument('/carts/other.lua', 'spr(1)\n'), 0, 4, { recent }), undefined);
   });
   it('is given for .p8 and .lua files on disk whose extension has any case, as VS Code matches the file patterns', () => {

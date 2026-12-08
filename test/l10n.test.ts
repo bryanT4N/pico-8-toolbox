@@ -31,8 +31,9 @@ describe('runtime strings', () => {
     assert.deepEqual(Object.keys(bundleZh).sort(), [...keys].sort());
   });
   it('keys a message with a comment apart from the same message without one', () => {
-    assert.deepEqual(['{0} map cell', '{0} map cells', '{0} map cell/result', '{0} map cells/result'].map(key => bundleZh[key]),
-      ['用于地图中的 {0} 格', '用于地图中的 {0} 格', '地图中 {0} 格', '地图中 {0} 格']);
+    assert.deepEqual(['{0} × {1} cells', '{0} × {1} cells/result'].map(key => bundleZh[key]), ['{0} × {1} 格', '共 {0} × {1} 格']);
+    assert.deepEqual(['also updated: {0}', 'also updated: {0}/sound, memory', 'also updated: {0}/sound, code', 'also updated: {0}/music, code'].map(key => bundleZh[key]),
+      ['已同时更新{0}的精灵编号', '已同时更新{0} 中的音效编号', '已同时更新{0}的音效编号', '已同时更新{0}的模式编号']);
   });
   it('names the sound that a paste reused as reused, in the Chinese it had', () => {
     assert.deepEqual(['reused instrument: SFX {0}', 'reused instruments: SFX {0}', 'reused SFX {0}'].map(key => bundleZh[key]),
