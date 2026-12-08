@@ -217,6 +217,12 @@ describe('the three selections of the Sprites tab', () => {
     const both = state('sprites', { entry: false });
     assert.deepStrictEqual([clearShown(both, all), both.sprites.selection, both.image.selection], [true, undefined, tile]);
     assert.deepStrictEqual([clearShown(both, all), both.image.selection, both.sprites.latest], [true, undefined, 'sprites']);
+
+    // The image is the latest but its body has no room, so the bar shows the cell: Escape clears the cell and leaves the
+    // image the latest, which shows again, with nothing selected in it, once its body has room.
+    const roomless = state('image', { sprites: false, image: false });
+    assert.deepStrictEqual([clearShown(roomless, noImage), roomless.sprites.entry, roomless.sprites.latest, shownSelection(roomless, all)],
+      [true, undefined, 'image', 'image']);
   });
 });
 
@@ -412,6 +418,9 @@ describe('selections the cart no longer has', () => {
     const sprites = (expanded: SheetPanel[]) => after(ALL_SPRITES, selected, designCart(), expanded).sprites;
     assert.deepStrictEqual(sprites([]), { ...defaultViewState().sprites, selection: one(3, 0), latest: 'sprites' });
     assert.deepStrictEqual(sprites(['palette']), { ...defaultViewState().sprites, selection: one(3, 0), entry: 11, latest: 'entry' });
+    // With the image the latest, the cell goes and the image stays the latest, so that the bar keeps showing it.
+    const image = after(ALL_SPRITES, s => { selected(s); s.sprites.latest = 'image'; }, designCart(), ['image']).sprites;
+    assert.deepStrictEqual(image, { ...defaultViewState().sprites, selection: one(3, 0), latest: 'image' });
   });
 
   it('drops the selection of the image when its panel is not expanded', () => {
@@ -426,6 +435,9 @@ describe('selections the cart no longer has', () => {
     };
     assert.deepStrictEqual([kept(['palette']), kept([])], [[undefined, 'sprites'], [undefined, 'sprites']]);
     assert.deepStrictEqual([kept(['palette', 'image']), kept(['image'])], [[tile, 'image'], [tile, 'image']]);
+    // The image shown with nothing selected in it is no longer the latest either once its panel collapses.
+    const latest = (expanded: SheetPanel[]) => after(ALL_SPRITES, s => { s.sprites.latest = 'image'; }, designCart(), expanded).sprites.latest;
+    assert.deepStrictEqual([latest(['palette']), latest([]), latest(['image'])], ['sprites', 'sprites', 'image']);
   });
 });
 

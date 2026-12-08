@@ -242,10 +242,11 @@ export function operand(state: ViewState, there: ShownThere, operation: ShownOpe
 }
 
 // What Escape does on the Sprites tab while no result shows: it clears the selection that the info bar shows, and
-// something else shows. A cell cleared, and the image shown, with a selection or without, leave the sprites the latest,
-// so that the bar then shows the sprites' selection, else the cell, else nothing, in that fixed order, and one Escape
-// never does nothing while the bar shows the image. false: the bar shows none of the three, and nothing changed (m5
-// design 7.2, m5 palette Call 12, m5 image Call 10).
+// something else shows. The image shown, with a selection or without, leaves the sprites the latest, so that the bar
+// then shows the sprites' selection, else the cell, else nothing, in that fixed order, and one Escape never does nothing
+// while the bar shows the image. A cell cleared makes the sprites the latest where the cell was the latest; where the
+// image was, its body without room, the image stays the latest and shows again once its body has room. false: the bar
+// shows none of the three, and nothing changed (m5 design 7.2, m5 palette Call 12, m5 image Call 10).
 export function clearShown(state: ViewState, there: ShownThere): boolean {
   const { sprites } = state;
   switch (shownSelection(state, there)) {
@@ -254,7 +255,7 @@ export function clearShown(state: ViewState, there: ShownThere): boolean {
       return true;
     case 'entry':
       delete sprites.entry;
-      sprites.latest = 'sprites';
+      if (sprites.latest === 'entry') sprites.latest = 'sprites';
       return true;
     case 'image':
       delete state.image.selection;
@@ -406,13 +407,15 @@ export function openTarget(state: ViewState, target: InfoTarget | RevealTarget):
 // the sheet, go where they hold a row whose part is not sprites, and a selection of cells where it holds a row that is
 // not map (m5 Call 12); these read the uses alone. Only the sfx and the songs are checked against the analysis, so only
 // they wait, while their section cannot be read, for a show in which it can. The selected cell of the current palette
-// goes with its panel, once the cart shows the panel collapsed, and the sprites are then the latest selection (m5
-// palette Call 12); so does the selection in the image, and the image is then no longer the latest (m5 image Call 10).
+// goes with its panel, once the cart shows the panel collapsed; where the cell was the latest selection the sprites
+// are then, and where the image was, it stays the latest, so that the bar keeps showing it (m5 palette Call 12, m5
+// image Call 10). The selection in the image goes with its panel too, and the image is then no longer the latest (m5
+// image Call 10).
 export function dropStaleSelections(state: ViewState, { sound }: CartAnalysis, uses: PartUses, expanded: readonly SheetPanel[]): void {
   const { sprites, map, sfx, music, image } = state;
   if (sprites.entry !== undefined && !expanded.includes('palette')) {
     delete sprites.entry;
-    sprites.latest = 'sprites';
+    if (sprites.latest === 'entry') sprites.latest = 'sprites';
   }
   if (!expanded.includes('image')) {
     delete image.selection;

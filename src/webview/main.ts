@@ -841,7 +841,8 @@ function hasSelection(tab: Exclude<TabId, 'sprites'>): boolean {
 }
 
 // A result that selects nothing and a right-click on a dimmed row clear the selection of the tab: on Sprites the
-// sprites, which leaves the cell of the palette and the image's selection.
+// sprites, which leaves the cell of the palette and the image's selection (m5 Call 13, m5 palette Call 12, m5 image Call
+// 10).
 function clearSelection(tab: TabId): void {
   switch (tab) {
     case 'sprites':
