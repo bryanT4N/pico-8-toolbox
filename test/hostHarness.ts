@@ -4,7 +4,7 @@ import * as assert from 'assert';
 import type * as vscode from 'vscode';
 import type { SectionName } from '../src/cart/cart';
 import { readP8 } from '../src/cart/p8';
-import type { Call, CallName, CartCode, Incomplete } from '../src/code/ls';
+import type { Arg, Call, CallName, CartCode, Incomplete } from '../src/code/ls';
 import { CartClipboard } from '../src/view/cartClipboard';
 import { CartSource, CartViewDeps, refreshOnSettings, showCartView } from '../src/view/cartView';
 import { CodePalettes } from '../src/view/codePalettes';
@@ -45,6 +45,61 @@ export function callsIn(file: StubUri, text: string, names: readonly CallName[])
       return /^\d+$/.test(written.trim()) ? { range, value: Number(written) } : { range };
     });
     return { name, file: file.toString(), range: { start: positionIn(text, at), end: positionIn(text, at + m[0].length) }, certain: true, args };
+  });
+}
+
+// The pal calls of a text as PICO-8-LS gives them, for the three forms written plainly: pal({…},p), whose table holds
+// numbers, positional or [k]=, on one line or on several; pal(split"…",p); and pal(c0,c1,p). callsIn reads neither a
+// table nor a string. An argument's range is its text without the blanks around it, and that of a split runs from split
+// to the closing quote; a table item's range is that of its value alone, and a split item's its text inside the string.
+// A number written plainly has its value.
+export function palCallsIn(file: StubUri, text: string): Call[] {
+  const span = (start: number, end: number) => ({ start: positionIn(text, start), end: positionIn(text, end) });
+  const valued = <T extends object>(item: T, written: string): T & { value?: number } =>
+    (/^-?\d+(\.\d+)?$/.test(written) ? { ...item, value: Number(written) } : item);
+  // The pieces of the text from start to end between the commas outside braces and quotes, each without the blanks
+  // around it, and none that is blank.
+  const pieces = (start: number, end: number) => {
+    const found: { start: number; end: number }[] = [];
+    let depth = 0, quoted = false, from = start;
+    for (let i = start; i <= end; i++) {
+      if (i === end || (text[i] === ',' && depth === 0 && !quoted)) {
+        const piece = text.slice(from, i), kept = piece.trim();
+        if (kept !== '') found.push({ start: from + piece.indexOf(kept), end: from + piece.indexOf(kept) + kept.length });
+        from = i + 1;
+      } else if (text[i] === '"') quoted = !quoted;
+      else if (!quoted && text[i] === '{') depth++;
+      else if (!quoted && text[i] === '}') depth--;
+    }
+    return found;
+  };
+  return [...text.matchAll(/\bpal\(([^()]*)\)/g)].map(m => {
+    const open = m.index! + 'pal('.length;
+    const args = pieces(open, open + m[1].length).map(({ start, end }): Arg => {
+      const written = text.slice(start, end), range = span(start, end);
+      if (written.startsWith('{')) {
+        let positional = 0;
+        const table = pieces(start + 1, end - 1).map(item => {
+          const keyed = /^\[\s*(\d+)\s*\]\s*=\s*/.exec(text.slice(item.start, item.end));
+          const from = item.start + (keyed?.[0].length ?? 0);
+          const key = keyed ? { positional: false, key: Number(keyed[1]) } : { positional: true, key: ++positional };
+          return valued({ ...key, range: span(from, item.end) }, text.slice(from, item.end));
+        });
+        return { range, table };
+      }
+      const string = /^split\s*"([^"]*)"$/.exec(written);
+      if (string) {
+        let from = end - 1 - string[1].length;
+        const items = string[1].split(',').map(item => {
+          const at = from;
+          from += item.length + 1;
+          return valued({ range: span(at, at + item.length) }, item);
+        });
+        return { range, split: { separator: ',', items } };
+      }
+      return valued({ range }, written);
+    });
+    return { name: 'pal', file: file.toString(), range: span(m.index!, m.index! + m[0].length), certain: true, args };
   });
 }
 
@@ -148,7 +203,7 @@ export type View = ReturnType<typeof open>;
 
 // The messages that write, which name the version of the show they were sent from.
 const WRITING: ReadonlySet<ViewMessage['type']> = new Set<ViewMessage['type']>([
-  'paste', 'clearArt', 'moveSprites', 'moveSfx', 'moveSong', 'swapSong', 'clearSfx', 'deleteSong', 'fix',
+  'paste', 'clearArt', 'moveSprites', 'moveSfx', 'moveSong', 'swapSong', 'clearSfx', 'deleteSong', 'fix', 'writePalette',
 ]);
 
 // A message as a test sends it: one that writes may leave out its version, and then has that of the document, as from a

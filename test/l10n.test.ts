@@ -73,6 +73,11 @@ describe('runtime strings', () => {
       ['Revert', '恢复'],
       ['Show the palette that the code sets', '恢复为代码设置的调色板'],
       ['Show the standard palette', '恢复为标准调色板'],
+      ['Write to Code', '写入代码'],
+      ['Copy pal Call', '复制 pal 调用'],
+      ['Wrote the palette to {0}, line {1}', '已将调色板写入 {0} 第 {1} 行'],
+      ['Copied the call', '已复制调用'],
+      ['the code to replace in {0}, from line {1}, holds a section header line', '{0} 第 {1} 行起待替换的代码中包含段标题行'],
     ];
     assert.deepEqual(rows.map(([english]) => bundleZh[english]), rows.map(([, chinese]) => chinese));
   });

@@ -101,6 +101,8 @@ function versionOf(second: string | undefined): number | undefined {
   return match ? Number(BigInt.asIntN(32, BigInt(match[1]))) : undefined;
 }
 
+const END = '##end_p8';
+
 // From the third line on, PICO-8 0.2.7 starts a section at any line that begins with a section name, so
 // "__map__x" starts the map, while " __gff__", "__GFF__" and "__foo__" are rows of the section they are in.
 // It reads nothing from a line that begins with ##end_p8 on.
@@ -108,7 +110,7 @@ function sectionsOf(lineCount: number, lineText: (index: number) => string): Sec
   const sections: SectionSpan[] = [];
   for (let i = 2; i < lineCount; i++) {
     const text = lineText(i);
-    if (text.startsWith('##end_p8')) {
+    if (text.startsWith(END)) {
       sections.push({ name: 'end', header: i, rows: Array.from({ length: lineCount - i - 1 }, (_, k) => i + 1 + k) });
       break;
     }
@@ -117,6 +119,12 @@ function sectionsOf(lineCount: number, lineText: (index: number) => string): Sec
     else sections.at(-1)?.rows.push(i);
   }
   return sections;
+}
+
+// A line that starts a section where sectionsOf reads one: it begins with a section name of PICO-8 0.2.7, or with
+// ##end_p8, which ends what PICO-8 reads.
+export function startsSection(line: string): boolean {
+  return line.startsWith(END) || HEADERS.some(([prefix]) => line.startsWith(prefix));
 }
 
 // PICO-8 0.2.7 reads every line after a header as the next row and keeps the defaults of a blank one. It fills

@@ -12,11 +12,11 @@ import { makeClip, paste, replace } from '../src/sound/paste';
 import type { PasteInto, PasteResult, Pasted, SoundClip } from '../src/sound/paste';
 import type { Action, Refusal } from '../src/sound/refusal';
 import { codeSlots } from '../src/sound/slots';
-import { partText } from '../src/view/describe';
+import { format, partText } from '../src/view/describe';
 import type { InfoPart } from '../src/view/describe';
 import type { OperationResult, SoundTarget } from '../src/view/protocol';
-import { wordEditRefusal, wordResult } from '../src/view/results';
-import type { CodeNote, Outcome, ResultStrings } from '../src/view/results';
+import { wordEditRefusal, wordPaletteResult, wordResult } from '../src/view/results';
+import type { CodeNote, Outcome, PaletteOutcome, ResultStrings } from '../src/view/results';
 import { resultStrings } from '../src/view/strings';
 import { codeOf, memoryOf, musicRows, repoFile, sfxLine, sfxRows, span } from './helpers';
 
@@ -484,6 +484,26 @@ describe('the words of results', () => {
     assert.deepStrictEqual([r.tab, r.outcome, r.undo, r.call, 'select' in r], ['music', 'done', false, undefined, false]);
   });
 
+  // The result names no selection, so that the selected cell of the palette stays (m5 palette Call 17). Each Chinese line
+  // is built from its row of the String table, with the values of the English line in its places.
+  it('words a write of the palette and a copy of its call', () => {
+    const palette = (outcome: PaletteOutcome) => ({ en: wordPaletteResult(7, outcome, en), zh: wordPaletteResult(7, outcome, zh) });
+    const call = 'pal({[0]=0,129,2,131,4,5,6,7,8,9,10,138,12,13,14,15},1)';
+    const written = palette({ kind: 'written', file: 'file:///carts/garden.p8', line: 6, calls: [call] });
+    assert.deepStrictEqual([lines(written.en, en), lines(written.zh, zh)],
+      [['Wrote the palette to garden.p8, line 6', call, ''], [format('已将调色板写入 {0} 第 {1} 行', 'garden.p8', 6), call, '']]);
+    assert.deepStrictEqual([written.en.id, written.en.tab, written.en.outcome, written.en.undo, written.en.call, 'select' in written.en],
+      [7, 'sprites', 'done', true, undefined, false]);
+    const entries = palette({ kind: 'written', file: 'file:///carts/garden.p8', line: 4, calls: ['pal(1,130,1)', 'pal(11,138,1)'] });
+    assert.deepStrictEqual([lines(entries.en, en), lines(entries.zh, zh)], [
+      ['Wrote the palette to garden.p8, line 4', 'pal(1,130,1), pal(11,138,1)', ''],
+      [format('已将调色板写入 {0} 第 {1} 行', 'garden.p8', 4), 'pal(1,130,1)、pal(11,138,1)', ''],
+    ]);
+    const copied = palette({ kind: 'copied', call });
+    assert.deepStrictEqual([lines(copied.en, en), lines(copied.zh, zh)], [['Copied the call', call, ''], ['已复制调用', call, '']]);
+    assert.deepStrictEqual([copied.en.tab, copied.en.outcome, copied.en.undo, copied.en.call, 'select' in copied.en], ['sprites', 'done', false, undefined, false]);
+  });
+
   it('words every other refusal', () => {
     const empty = memoryOf([]);
     // The song at 0–1 stops only because pattern 2 is off, and the song at 20–22 ends with the stop flag.
@@ -636,6 +656,11 @@ describe('the words of results', () => {
       {
         refusal: { kind: 'fileUnavailable', file: 'file:///carts/lib.lua' }, action: 'move',
         en: alone('Can\'t change the cart: lib.lua could not be opened'), zh: alone('无法修改卡带：未能打开 lib.lua'),
+      },
+      {
+        refusal: { kind: 'sectionInRange', file: 'file:///carts/garden.p8', line: 6 }, action: 'move',
+        en: alone('Can\'t change the cart: the code to replace in garden.p8, from line 6, holds a section header line'),
+        zh: alone(`无法修改卡带：${format('{0} 第 {1} 行起待替换的代码中包含段标题行', 'garden.p8', 6)}`),
       },
       // An operation that writes failed, whatever was asked, or a copy did.
       {

@@ -169,7 +169,8 @@ export function webviewStrings(): WebviewStrings {
     noRoomForSheet: vscode.l10n.t('Sprite sheet: no room to show it'),
     // Apply All beside the standard and the hidden colours, with their tooltips; lines 2 and 3 of a selected cell, and
     // the refusal of a colour clicked with no cell selected; the panel's last line, which says where the current palette
-    // stands against the code, and Revert with its tooltip (m5 palette Calls 13 to 15).
+    // stands against the code, and its buttons, Revert with its tooltip and before it Write to Code or Copy pal Call
+    // (m5 palette Calls 13 to 15).
     applyAll: vscode.l10n.t('Apply All'),
     applyStandard: vscode.l10n.t('Set the current palette to colours 0–15'),
     applyHidden: vscode.l10n.t('Set the current palette to colours 128–143'),
@@ -187,6 +188,8 @@ export function webviewStrings(): WebviewStrings {
     revert: vscode.l10n.t('Revert'),
     revertToCode: vscode.l10n.t('Show the palette that the code sets'),
     revertToStandard: vscode.l10n.t('Show the standard palette'),
+    writeToCode: vscode.l10n.t('Write to Code'),
+    copyPalCall: vscode.l10n.t('Copy pal Call'),
   };
 }
 
@@ -273,6 +276,7 @@ export function resultStrings() {
     notApplied: vscode.l10n.t('VS Code did not apply the edit'),
     changedMeanwhile: vscode.l10n.t('{0} changed while the edit was being prepared'),
     fileUnavailable: vscode.l10n.t('{0} could not be opened'),
+    sectionInRange: vscode.l10n.t('the code to replace in {0}, from line {1}, holds a section header line'),
     unexpectedError: vscode.l10n.t('an unexpected error occurred'),
     // Why a paste or a replace found no room, and the button that makes room for a paste.
     noRoomInstrument: vscode.l10n.t('No room for an instrument: 0–7 are all taken'),
@@ -406,6 +410,9 @@ export function resultStrings() {
     usesRowsAsSprites: vscode.l10n.t('this cart uses rows {0} as sprites'),
     usesRowsForOther: vscode.l10n.t('this cart uses rows {0} for other data'),
     spriteZeroStays: vscode.l10n.t('sprite 0 stands for an empty map cell'),
+    // Write to Code and Copy pal Call of the Palette panel, with the call on line 2 (m5 palette Calls 17 and 19).
+    wrotePalette: vscode.l10n.t('Wrote the palette to {0}, line {1}'),
+    copiedCall: vscode.l10n.t('Copied the call'),
   };
 }
 

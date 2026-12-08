@@ -541,6 +541,10 @@ function buildUi(strings: WebviewStrings): Ui {
       },
       applyAll: hidden => operate({ type: 'tryAll', hidden }),
       revert: () => operate({ type: 'revertPalette' }),
+      // Write to Code names the version of the show, as every message that writes does, and the host ignores it once the
+      // cart has another (m5 palette Call 17).
+      write: () => operate({ type: 'writePalette', version: shown?.version ?? 0 }),
+      copyCall: () => operate({ type: 'copyPalCall' }),
       // The link opens the code and closes no result, as the links of a result do.
       showCode: () => vscode.postMessage({ type: 'showPaletteCode' }),
     },

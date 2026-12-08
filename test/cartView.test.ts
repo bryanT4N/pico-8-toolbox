@@ -6,13 +6,15 @@ import {
 import * as assert from 'assert';
 import * as fs from 'fs';
 import type * as vscode from 'vscode';
+import type { ArtClip } from '../src/art/clip';
 import { Cart } from '../src/cart/cart';
+import { blankMemory } from '../src/cart/memory';
 import { HIDDEN_COLOURS, STANDARD_PALETTE } from '../src/cart/palette';
 import type { PartUse } from '../src/cart/parts';
 import type { Call, CartCode, LsRange } from '../src/code/ls';
 import { exportCommand, showCodeCommand } from '../src/commands/cartCommands';
 import type { ExportFormat } from '../src/pico8/export';
-import { CartClipboard } from '../src/view/cartClipboard';
+import { CartClipboard, clipMarker } from '../src/view/cartClipboard';
 import { CartSource, CartViewDeps, LoadedCart, refreshOnSettings, showCartView } from '../src/view/cartView';
 import { CodePalettes } from '../src/view/codePalettes';
 import { MapFollowsStore } from '../src/view/mapFollows';
@@ -52,10 +54,12 @@ const disposeReaders = () => { readers.splice(0).forEach(made => made.dispose())
 
 // Opens a cart view on a panel that records what the host posts and how often it is revealed, and sends ready from the
 // webview unless told not to. The view is of basic.p8, or of basic.p8.png when the format says so. Its settings are kept
-// by new stores on state, or by the stores given, which views share as the views of one window do.
+// by new stores on state, or by the stores given, which views share as the views of one window do, and so is the
+// clipboard of the window.
 interface OpenOptions {
   panels?: CartPanels; shared?: PartUsesStore; mapFollows?: MapFollowsStore; palette?: PaletteStore; codePalettes?: CodePalettes;
   sheetPanels?: SheetPanelsStore; visible?: boolean; ready?: boolean; actions?: CartViewDeps['actions']; format?: CartSource['format'];
+  clipboard?: CartClipboard;
 }
 function open(load: CartSource['load'], state: vscode.Memento, options: OpenOptions = {}) {
   const receive = new EventEmitter<ViewMessage>();
@@ -89,7 +93,7 @@ function open(load: CartSource['load'], state: vscode.Memento, options: OpenOpti
     sheetPanels: options.sheetPanels ?? new SheetPanelsStore(state),
     recent: new RecentCarts(),
     actions: options.actions ?? noActions,
-    clipboard: new CartClipboard(),
+    clipboard: options.clipboard ?? new CartClipboard(),
     notice: new ReloadNotice(memento().state),
     player: new FakePlayer(),
     log: noLog,
@@ -209,15 +213,25 @@ describe('cart view host', () => {
     await flush();
     assert.deepEqual([posted, [...stored.keys()], host.clipboard, runs, host.shownDocuments, host.executed], [[], [], [], [], [], []]);
   });
+  // A text that is no copy of the window leaves nothing to paste, which every view is told (m5 palette Call 19).
   it('copies the text of a copy message to the clipboard, and ignores one that is not a string of at most 200 characters', async () => {
-    const { receive } = open(cartLoad, memento().state);
+    // Two views of the window, while its clipboard holds a copy of sprites.
+    const clipboard = new CartClipboard();
+    const views = [open(cartLoad, memento().state, { clipboard }), open(cartLoad, memento().state, { clipboard })];
     await flush();
+    const copy: ArtClip = { kind: 'sprites', uri: 'file:///carts/other.p8', file: 'other.p8', memory: blankMemory(), rect: { x: 1, y: 0, w: 1, h: 1 }, sprites: [1] };
+    const holds = await clipboard.set(copy, 7);
+    await flush();
+    const held = () => views.map(({ posted }) => posted.flatMap(m => (m.type === 'clipboard' ? [m.holds] : [])).at(-1));
+    const copied = held();
     const longest = 'x'.repeat(200);
-    for (const text of ['spr(3, x, y)', longest, longest + 'x', 42, undefined, ['spr(3, x, y)']]) {
-      receive.fire({ type: 'copy', text } as unknown as ViewMessage);
-    }
+    for (const text of [longest + 'x', 42, undefined, ['spr(3, x, y)']]) views[0].receive.fire({ type: 'copy', text } as unknown as ViewMessage);
     await flush();
-    assert.deepEqual(host.clipboard, ['spr(3, x, y)', longest]);
+    const ignored = held();
+    for (const text of ['spr(3, x, y)', longest]) views[0].receive.fire({ type: 'copy', text });
+    await flush();
+    assert.deepEqual(host.clipboard, [clipMarker(copy), 'spr(3, x, y)', longest]);
+    assert.deepStrictEqual([copied, ignored, held()], [[holds, holds], [holds, holds], [null, null]]);
   });
   it('lets the page run only its own script, by a nonce new for each page, and load only its style sheet and data images, from the dist and media folders', () => {
     const webviews = [open(cartLoad, memento().state), open(cartLoad, memento().state)].map(view => view.panel.webview);

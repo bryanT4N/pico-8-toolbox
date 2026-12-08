@@ -7,14 +7,17 @@ import { panelFrame, PanelFrame } from './sheetPanel';
 
 // toggle asks the host to expand or collapse the panel. select selects a cell of the current palette by its entry, and
 // pick asks to try a standard or a hidden colour in the selected cell; applyAll asks to try colours 0–15, or with hidden
-// 128–143, as the whole palette, and revert to give up the try; showCode opens the code at its first setting call
-// (m5 palette Calls 8, 12, 14 and 15).
+// 128–143, as the whole palette, and revert to give up the try; write asks to write the palette tried to the code, and
+// copyCall to copy the pal call of the current palette; showCode opens the code at its first setting call (m5 palette
+// Calls 8, 12, 14, 15, 17 and 19).
 export interface PaletteEvents {
   toggle(): void;
   select(entry: number): void;
   pick(colour: number): void;
   applyAll(hidden: boolean): void;
   revert(): void;
+  write(): void;
+  copyCall(): void;
   showCode(): void;
 }
 
@@ -27,21 +30,23 @@ export interface PalettePanelInput {
 }
 
 // The panel's last line (m5 palette Call 14): its sentence, a link to the first setting call where it names that call,
-// and while a palette is tried the tooltip of Revert.
-interface LastLine { sentence?: { words: string; link: boolean }; revert?: string }
+// and while a palette is tried its buttons: whether the first is Write to Code, which brings the palette tried to the
+// code, or else Copy pal Call, and the tooltip of Revert after it.
+interface LastLine { sentence?: { words: string; link: boolean }; buttons?: { write: boolean; revert: string } }
 
 // Not tried, the sentence says where the palette comes from. Tried, it says that the palette differs from what shows
 // without a try, where the code was read; where it cannot be read or needs PICO-8-LS, the sentence stays as it is, as
 // the tool cannot tell that the palette differs. Code that was not read gets no sentence (m5 palette Calls 9 and 14).
-function lastLine({ tried, code }: PaletteData, strings: WebviewStrings): LastLine {
-  const revert = tried ? { revert: code.kind === 'set' ? strings.revertToCode : strings.revertToStandard } : {};
-  const says = (words: string, link = false) => ({ sentence: { words, link }, ...revert });
+function lastLine({ tried, canWrite, code }: PaletteData, strings: WebviewStrings): LastLine {
+  const revert = code.kind === 'set' ? strings.revertToCode : strings.revertToStandard;
+  const buttons = tried ? { buttons: { write: canWrite, revert } } : {};
+  const says = (words: string, link = false) => ({ sentence: { words, link }, ...buttons });
   switch (code.kind) {
     case 'set': return tried ? says(strings.differsFromCode) : says(format(strings.setByCode, code.first.file, code.first.line), true);
     case 'none': return says(tried ? strings.differsFromCode : strings.codeSetsNone);
     case 'unreadable': return says(strings.codeUnreadable);
     case 'needsLs': return says(strings.paletteNeedsLs);
-    case 'notRead': return revert;
+    case 'notRead': return buttons;
   }
 }
 
@@ -72,9 +77,9 @@ function block(label: HTMLElement, cells: HTMLButtonElement[], ...after: HTMLEle
 
 // The Palette panel under the sprite sheet (m5 design 4.5): the sixteen colours of the current palette in its header
 // row, and in its body the current palette, then the standard and the hidden colours side by side, each with Apply All,
-// and a last line that says where the current palette stands against the code. The cells are made once, and those of
-// the current palette are painted again at each show, so that a show leaves the focus where it is. content is the
-// content of the view, which takes the keys where a show takes away the control that had them.
+// and a last line that says where the current palette stands against the code, with the buttons of a try. The cells are
+// made once, and those of the current palette are painted again at each show, so that a show leaves the focus where it
+// is. content is the content of the view, which takes the keys where a show takes away the control that had them.
 export class PalettePanel {
   readonly element: HTMLElement;
   readonly head: HTMLElement;
@@ -168,9 +173,10 @@ export class PalettePanel {
     return cell;
   }
 
-  // The last line is built again only when it changes, so that a show leaves the focus on its link or on Revert. A line
-  // built again has taken away the control that had the keys, and the content takes them, as after the button of a
-  // result (shell.ts).
+  // The last line is built again only when it changes, so that a show leaves the focus on its link or on a button. A
+  // line built again has taken away the control that had the keys, and the content takes them, as after the button of a
+  // result (shell.ts). The first button, which brings the try to the code or copies its call, has the colours of a
+  // primary button (m5 palette Call 14).
   private showLine(palette: PaletteData): void {
     const line = lastLine(palette, this.strings), key = JSON.stringify(line);
     if (key === this.shownLine) return;
@@ -185,11 +191,14 @@ export class PalettePanel {
       this.sentence = sentence;
       parts.push(sentence);
     }
-    if (line.revert !== undefined) {
+    if (line.buttons !== undefined) {
+      const { write } = line.buttons;
+      const first = element('button', 'lbtn primary', write ? this.strings.writeToCode : this.strings.copyPalCall);
+      first.addEventListener('click', () => (write ? this.events.write() : this.events.copyCall()));
       const revert = element('button', 'lbtn', this.strings.revert);
-      revert.title = line.revert;
+      revert.title = line.buttons.revert;
       revert.addEventListener('click', () => this.events.revert());
-      parts.push(revert);
+      parts.push(first, revert);
     }
     const focused = this.line.contains(document.activeElement);
     this.line.replaceChildren(...parts);

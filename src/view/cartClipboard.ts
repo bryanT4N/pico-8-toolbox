@@ -45,6 +45,14 @@ export class CartClipboard implements vscode.Disposable {
     return holds;
   }
 
+  // A text that is no copy of the window, as a call, leaves nothing to paste, and every view is told so at once (m5
+  // palette Call 19).
+  async writeText(text: string): Promise<void> {
+    await vscode.env.clipboard.writeText(text);
+    this.last = undefined;
+    this.changed.fire();
+  }
+
   async current(): Promise<CartClip | undefined> {
     const last = this.last;
     if (last === undefined) return undefined;

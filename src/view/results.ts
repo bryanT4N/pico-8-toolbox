@@ -309,8 +309,9 @@ export function refusalSummary(action: Action, reason: string, strings: ResultSt
 }
 
 // Why an operation of any tab was refused or failed, in line 1 alone: a section that it reads cannot be read, the writer
-// refused the new rows, PICO-8-LS has not read the text, the edit could not be made, or the operation threw. A copy, which
-// makes no edit, gets these words where a section it reads cannot be read or where it throws.
+// refused the new rows, PICO-8-LS has not read the text, the code to replace runs across a line that starts a section,
+// the edit could not be made, or the operation threw. A copy, which makes no edit, gets these words where a section it
+// reads cannot be read or where it throws.
 export function wordEditRefusal(id: number, tab: EditTab, action: Action, refusal: EditRefusal, strings: ResultStrings): OperationResult {
   const cant = (reason: string) => refusalSummary(action, reason, strings);
   const only = (summary: string): OperationResult => ({ id, tab, outcome: 'refused', summary, changed: [], notes: [], undo: false });
@@ -319,7 +320,9 @@ export function wordEditRefusal(id: number, tab: EditTab, action: Action, refusa
     case 'graphicsUnreadable': return only(cant(strings.graphicsUnreadable));
     case 'slides': return only(cant(strings.slidesBack));
     case 'staleCode': return only(cant(format(strings.codeNotRead, fileName(refusal.file))));
-    // Whatever was asked, the edit of the cart is what failed.
+    // Whatever was asked, the edit of the cart is what failed, as where its code would replace a line that starts a
+    // section (m5 palette Call 18).
+    case 'sectionInRange': return only(format(strings.cantChange, format(strings.sectionInRange, fileName(refusal.file), refusal.line)));
     case 'notApplied': return only(format(strings.cantChange, strings.notApplied));
     case 'changedMeanwhile': return only(format(strings.cantChange, format(strings.changedMeanwhile, fileName(refusal.file))));
     case 'fileUnavailable': return only(format(strings.cantChange, format(strings.fileUnavailable, fileName(refusal.file))));
@@ -386,6 +389,24 @@ function refusedResult(id: number, tab: EditTab, action: Action, refusal: Refusa
     case 'replaceOneSong': return only(cant(format(strings.copyHoldsSongs, refusal.songs)));
     case 'replaceLonger': return only(format(refusal.more === 1 ? strings.replaceLongerOne : strings.replaceLonger, refusal.more, refusal.after));
     default: return wordEditRefusal(id, tab, action, refusal, strings);
+  }
+}
+
+// What Write to Code wrote, or what Copy pal Call copied. file: the uri of the file of the first range rewritten, by
+// colour, and line its line, from 1; calls: what was written, in its plain form, the call of the table or the call of
+// each colour that changed (m5 palette Calls 17 and 19).
+export type PaletteOutcome =
+  | { kind: 'written'; file: string; line: number; calls: string[] }
+  | { kind: 'copied'; call: string };
+
+// The result of the Palette panel, on the Sprites tab: line 1 says what was done, and line 2 gives the call. It names no
+// selection, so that the selected cell stays (m5 palette Calls 12, 17 and 19). A write can be undone, a copy cannot.
+export function wordPaletteResult(id: number, outcome: PaletteOutcome, strings: ResultStrings): OperationResult {
+  const done = (summary: string, call: string, undo: boolean): OperationResult =>
+    ({ id, tab: 'sprites', outcome: 'done', summary, changed: [text(call)], notes: [], undo });
+  switch (outcome.kind) {
+    case 'written': return done(format(strings.wrotePalette, fileName(outcome.file), outcome.line), outcome.calls.join(strings.listSeparator), true);
+    case 'copied': return done(strings.copiedCall, outcome.call, false);
   }
 }
 

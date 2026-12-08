@@ -2,7 +2,7 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import { Cart, DataSection, firstUnreadable, GRAPHICS_SECTIONS, SOUND_SECTIONS, Unreadable } from '../src/cart/cart';
 import { LABEL_DIGITS } from '../src/cart/memory';
-import { readP8, rowShape, sectionLines } from '../src/cart/p8';
+import { readP8, rowShape, sectionLines, startsSection } from '../src/cart/p8';
 import { cartText, fixture, hex, readDump } from './helpers';
 
 const cartOf = (text: string) => { const r = readP8(text); assert.equal(r.kind, 'cart'); return (r as { cart: Cart }).cart; };
@@ -72,6 +72,10 @@ describe('.p8 reader', () => {
       ['__music__', 'music'], ['__label__', 'label'], ['__change_mask__', 'changeMask'], ['__meta:', 'meta']];
     for (const [header, name] of names)
       assert.deepEqual(cartOf(cartText([[header + 'x', ['']]])).layout!.sections.map(s => [s.name, s.header, s.rows]), [[name, 2, [3]]], header);
+  });
+  it('tells a line that starts a section', () => {
+    assert.deepStrictEqual(['__gfx__', '__map__x', '__meta:x', '##end_p8 x'].map(line => startsSection(line)), [true, true, true, true]);
+    assert.deepStrictEqual([' __gff__', '__GFF__', '__foo__', 'x__lua__'].map(line => startsSection(line)), [false, false, false, false]);
   });
   it('reads no data from the rows of a change mask section, as PICO-8 does', () => {
     for (const header of ['__change_mask__', '__change_mask__x']) {

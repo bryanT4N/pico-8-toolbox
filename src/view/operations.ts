@@ -2,7 +2,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { cartFormat, firstUnreadable, SOUND_SECTIONS } from '../cart/cart';
 import type { DataSection } from '../cart/cart';
-import { readP8 } from '../cart/p8';
+import { readP8, startsSection } from '../cart/p8';
 import type { Action, EditRefusal } from '../cart/refusal';
 import type { TextReplace } from '../cart/write';
 import type { CodeEdit } from '../code/codeEdit';
@@ -89,11 +89,12 @@ async function askCode(cart: vscode.Uri): Promise<CodeAnswer> {
   }
 }
 
-// What an operation that writes found to do. next: the new memory. edits: the literals it rewrites. renumbers: it moves
-// what literals name, so that calls that PICO-8-LS could not read would name something else. result: its words, under
-// the id of its result. uses: the plan's own list of places in code, with its title, as the calls that play what a
-// replace of sfx overwrote or those whose rectangle a move of sprites did not move as a whole, which Show Places lists
-// before the literals that changed (m4 move Call 8).
+// What an operation that writes found to do. next: the new memory. edits: the arguments of calls in code that it
+// rewrites, literal numbers, or the table or the split of a pal call (m5 palette Call 17). renumbers: the edit is made
+// by what PICO-8-LS read of the code, as a move's literals and a write of the palette are, so that the questions about
+// code come before it. result: its words, under the id of its result. uses: the plan's own list of places in code, with
+// its title, as the calls that play what a replace of sfx overwrote or those whose rectangle a move of sprites did not
+// move as a whole, which Show Places lists before the places that changed (m4 move Call 8).
 export interface Plan {
   next: Uint8Array; edits: CodeEdit[]; renumbers: boolean;
   result(id: number): OperationResult;
@@ -115,21 +116,47 @@ interface PlaceList { title: string; places: { uri: vscode.Uri; range: vscode.Ra
 // An item of Show Places: a place, or the separator that titles a list.
 interface PlaceItem extends vscode.QuickPickItem { place?: PlaceList['places'][number] }
 
-// Where a place of the plan stands after the edit: each literal that the edit rewrote before it on its line, with text
-// of another length, moves it along the line (m4 move Call 8). A literal never spans lines.
+// Where a place of the plan stands after the edit (m4 move Call 8, m5 palette Call 18). Each end of the place is mapped
+// through the edits of its file that end at or before it, whose texts hold no line break: the lines that their ranges
+// remove move it up, and where the last of them ends on its own line, it lands on the line where that edit's range
+// starts, as far after the edit's new text as it stood after the range. That start is mapped in the same way, so that
+// the edits before it on its line move it along as well.
 function afterEdits(file: string, range: LsRange, edits: readonly CodeEdit[]): vscode.Range {
-  const moved = ({ line, character }: LsRange['start']) => character + edits
-    .filter(edit => uriKey(edit.file) === uriKey(file) && edit.range.end.line === line && edit.range.end.character <= character)
-    .reduce((sum, edit) => sum + edit.text.length - (edit.range.end.character - edit.range.start.character), 0);
-  return new vscode.Range(range.start.line, moved(range.start), range.end.line, moved(range.end));
+  const own = edits.filter(edit => uriKey(edit.file) === uriKey(file));
+  const placed = (at: LsRange['start']): LsRange['start'] => {
+    const before = own.filter(({ range: { end } }) => end.line < at.line || (end.line === at.line && end.character <= at.character));
+    const last = before.filter(edit => edit.range.end.line === at.line).sort((a, b) => a.range.end.character - b.range.end.character).at(-1);
+    if (last === undefined) {
+      const removed = before.reduce((lines, { range: { start, end } }) => lines + end.line - start.line, 0);
+      return { line: at.line - removed, character: at.character };
+    }
+    const start = placed(last.range.start);
+    return { line: start.line, character: start.character + last.text.length + at.character - last.range.end.character };
+  };
+  const start = placed(range.start), end = placed(range.end);
+  return new vscode.Range(start.line, start.character, end.line, end.character);
+}
+
+// The refusal of the first edit of code whose range runs from a line of a .p8 across a later line that starts a section,
+// which the edit would replace, named by the line where the range starts; none where no edit does (m5 palette Call 18).
+// The lines are those of the documents that the edit goes to, as it finds them.
+function sectionInRange(edits: readonly CodeEdit[], documentOf: (file: string) => vscode.TextDocument): EditRefusal | undefined {
+  for (const { file, range: { start, end } } of edits) {
+    const document = documentOf(file);
+    if (cartFormat(document.uri.path) !== 'p8') continue;
+    for (let line = start.line + 1; line <= end.line; line++) {
+      if (startsSection(document.lineAt(line).text)) return { kind: 'sectionInRange', file, line: start.line + 1 };
+    }
+  }
+  return undefined;
 }
 
 interface CartItem extends vscode.QuickPickItem { uri?: vscode.Uri }
 
 // What the operations of every tab of one cart view share (m4 Call 21): each reads the cart's text when its message
-// arrives (Call 17), and one that writes makes one WorkspaceEdit with the literals in code that follow it, which its
-// result can undo (design 6). The operations run one at a time, so that each reads what the one before wrote, and Undo
-// undoes the last edit, whichever tab its operation came from.
+// arrives (Call 17), and one that writes makes one WorkspaceEdit of the rows that change and of the arguments of calls
+// in code that it rewrites, which its result can undo (design 6). The operations run one at a time, so that each reads
+// what the one before wrote, and Undo undoes the last edit, whichever tab its operation came from.
 export class Operations implements vscode.Disposable {
   private readonly key: string;
   private queue: Promise<unknown> = Promise.resolve();
@@ -213,11 +240,12 @@ export class Operations implements vscode.Disposable {
 
   // One operation that writes (Calls 17–21): the text as it is now, whose sections that the edit reads must be readable,
   // an answer of PICO-8-LS for that text, the plan with its own questions, the questions about code, and one edit of the
-  // rows that change and the literals. The code files of the edit are opened before the last check, so that the ranges
-  // are made for the text of each open document and nothing awaits between that check and the edit. A change of any of
-  // them while the operation waits starts it again, as the ranges would point at other text, up to MAX_RESTARTS times; a
-  // text that keeps changing past them is refused, so that the operation neither asks its questions for ever nor holds
-  // up the view's other operations.
+  // rows that change and of the arguments of calls that it rewrites. The code files of the edit are opened before the
+  // last check, so that the ranges are made for the text of each open document and nothing awaits between that check
+  // and the edit, where an edit of code that would replace a line that starts a section is refused (m5 palette Call 18).
+  // A change of any of them while the operation waits starts it again, as the ranges would point at other text, up to
+  // MAX_RESTARTS times; a text that keeps changing past them is refused, so that the operation neither asks its
+  // questions for ever nor holds up the view's other operations.
   async edit<R>(spec: EditSpec<R>): Promise<{ id: number; refusal: R | EditRefusal } | undefined> {
     const { tab, action } = spec;
     const document = this.source.document;
@@ -277,7 +305,10 @@ export class Operations implements vscode.Disposable {
         if (gaveUp !== undefined) return gaveUp;
         continue;
       }
-      const uriOf = (file: string) => opened.get(uriKey(file))?.uri ?? document.uri;
+      const documentOf = (file: string) => opened.get(uriKey(file)) ?? document;
+      const across = sectionInRange(planned.edits, documentOf);
+      if (across !== undefined) return refused('change', across);
+      const uriOf = (file: string) => documentOf(file).uri;
       // The cart is expected at the version read at the start, so that a change while the operation waited shows here.
       const expected = new Map([[cart, version], ...[...opened.values()].map((open): [string, number] => [open.uri.toString(), open.version])]);
       const id = nextId();
@@ -310,7 +341,7 @@ export class Operations implements vscode.Disposable {
         changed = applied.inverse.slice(write.length).map(({ uri, range }) => ({ uri, range }));
         this.deps.notice.afterWrite();
       }
-      // Show Places lists the places in code that the plan names, each where it stands after the edit, then the literals
+      // Show Places lists the places in code that the plan names, each where it stands after the edit, then the places
       // that the edit changed (m4 move Call 8).
       const { uses } = planned;
       const own = uses === undefined ? []
@@ -322,8 +353,9 @@ export class Operations implements vscode.Disposable {
     }
   }
 
-  // The questions of Call 20 before an edit that moves slots that literals reach: first whether to go on where
-  // PICO-8-LS read the code in part, then whether to change files that other carts include (design 5, 7.10).
+  // The questions of Call 20 before an edit made by what PICO-8-LS read of the code, as one that moves slots that literals
+  // reach: first whether to go on where PICO-8-LS read the code in part, then whether to change files that other carts
+  // include (design 5, 7.10).
   private async confirmCode(code: CartCode, edits: readonly CodeEdit[]): Promise<boolean> {
     const separator = resultStrings().listSeparator;
     const unread = code.incomplete.filter((entry): entry is Exclude<Incomplete, { kind: 'not-read' }> => entry.kind !== 'not-read');

@@ -306,7 +306,9 @@ export type StringKey =
   | 'differsFromCode'
   | 'revert'
   | 'revertToCode'
-  | 'revertToStandard';
+  | 'revertToStandard'
+  | 'writeToCode'
+  | 'copyPalCall';
 
 export type WebviewStrings = Record<StringKey, string>;
 
@@ -381,7 +383,8 @@ export type HostMessage =
 // revertPalette name a change of the cart's palette, not the palette, which the host applies to the palette it has:
 // entry is the entry of the current palette, colour one of the 32, and hidden picks colours 128–143 over 0–15
 // (m5 palette Call 8). showPaletteCode opens the code where it sets the colour, or without one its first setting call
-// (m5 palette Calls 13 and 14).
+// (m5 palette Calls 13 and 14). writePalette writes the palette tried to the code, and names the version of the show as
+// every message that writes does; copyPalCall copies the pal call of the current palette (m5 palette Calls 17 and 19).
 export type ViewMessage =
   | { type: 'ready' }
   | { type: 'setParts'; parts: number[]; use: PartUse }
@@ -391,6 +394,8 @@ export type ViewMessage =
   | { type: 'tryAll'; hidden: boolean }
   | { type: 'revertPalette' }
   | { type: 'showPaletteCode'; colour?: number }
+  | { type: 'writePalette'; version: number }
+  | { type: 'copyPalCall' }
   | { type: 'copy'; text: string }
   | { type: 'run' }
   | { type: 'goToLine'; line: number }
