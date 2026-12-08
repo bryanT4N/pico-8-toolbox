@@ -194,8 +194,11 @@ describe('the image of a cart view', () => {
     for (const late of [file('/art/other.png', pngHeader(8, 8)), file('/art/photo.png', JPEG)]) {
       const view = await shownView(world().deps);
       let answer: (uris: StubUri[]) => void = () => assert.fail('the dialog did not open');
-      host.openDialog = () => new Promise(resolve => { answer = resolve; });
+      let opened = false;
+      host.openDialog = () => new Promise(resolve => { opened = true; answer = resolve; });
       const earlier = view.act({ type: 'chooseImage' });
+      // The host gives a message to each of the tools of the view in turn, so the dialog opens some turns later.
+      await waitFor(() => opened || undefined);
       const later = await choose(view, tiles);
       answer([late]);
       await earlier;
