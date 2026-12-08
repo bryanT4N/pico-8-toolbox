@@ -1167,7 +1167,9 @@ canvas {
 
 /* A block of colours is a label row of 20 px, 3 px, and a grid of 8 × 2 cells. The label row takes no width of its own,
    so that it is as wide as its grid and no wider, and holds the label at its left and Apply All, where it has one, at
-   its right (m5 palette Call 11). */
+   its right (m5 palette Call 11). Where a font leaves the row too narrow for both, Apply All keeps its size and the
+   label gives way (m5 palette Ruling 15), ending in an ellipsis with its words as its tooltip, which palettePanel.ts
+   gives it. */
 .pblock {
   display: flex;
   flex-direction: column;
@@ -1186,6 +1188,12 @@ canvas {
   font-size: 12px;
   line-height: 20px;
   white-space: nowrap;
+}
+
+.plabel .pname {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .plabel .lbtn {

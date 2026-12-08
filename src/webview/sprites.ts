@@ -141,7 +141,7 @@ export class SpriteTab {
       fit: () => events.zoom('fit'),
     });
     this.scroller = new PixelScroller(this.sheet, scroll => events.scroll(scroll));
-    this.palette = new PalettePanel(strings, events.palette);
+    this.palette = new PalettePanel(strings, content, events.palette);
 
     const columns = element('div', 'colnums', ...Array.from({ length: 16 }, (_, x) => element('span', '', x.toString(16).toUpperCase())));
     const rows = element('div', 'rownums', ...Array.from({ length: 16 }, (_, y) => element('span', y >= BOUNDARY_ROW ? 'sh' : '', String(y * 16))));
@@ -251,7 +251,8 @@ export class SpriteTab {
   // not hold it at zoom 1, the row takes its place (m5 palette Call 11). A sheet that stops showing first ends a drag or
   // a move that it holds, as a show of other uses does, so that no block lands on a sheet that is not shown and the page
   // keeps no cursor of a move: a hidden canvas has no size by which a release could tell where it drops the block, and
-  // no pointer over it. A change of zoom keeps the selection in view. The panel measures its last line at its width.
+  // no pointer over it. A change of zoom keeps the selection in view. The panel measures its last line and its labels at
+  // its width.
   private layout(): void {
     const input = this.input;
     if (!input || this.element.hidden) return;

@@ -66,14 +66,15 @@ function grid(cells: HTMLButtonElement[]): HTMLElement {
 }
 
 // A grid under its label row, which holds the label and what follows it at its right (m5 palette Call 11).
-function block(label: string, cells: HTMLButtonElement[], ...after: HTMLElement[]): HTMLElement {
-  return element('div', 'pblock', element('div', 'plabel', element('span', 'pname', label), ...after), grid(cells));
+function block(label: HTMLElement, cells: HTMLButtonElement[], ...after: HTMLElement[]): HTMLElement {
+  return element('div', 'pblock', element('div', 'plabel', label, ...after), grid(cells));
 }
 
 // The Palette panel under the sprite sheet (m5 design 4.5): the sixteen colours of the current palette in its header
 // row, and in its body the current palette, then the standard and the hidden colours side by side, each with Apply All,
 // and a last line that says where the current palette stands against the code. The cells are made once, and those of
-// the current palette are painted again at each show, so that a show leaves the focus where it is.
+// the current palette are painted again at each show, so that a show leaves the focus where it is. content is the
+// content of the view, which takes the keys where a show takes away the control that had them.
 export class PalettePanel {
   readonly element: HTMLElement;
   readonly head: HTMLElement;
@@ -83,13 +84,14 @@ export class PalettePanel {
   private readonly current: HTMLButtonElement[];
   private readonly line = element('div', 'pline');
   private readonly tag = element('div', 'htag');
-  // The sentence of the last line, which fit measures, and the line as last built.
+  // The labels of the three blocks and the sentence of the last line, which fit measures, and the line as last built.
+  private readonly labels: HTMLElement[] = [];
   private sentence: HTMLElement | undefined;
   private shownLine = '';
   // The cell under the pointer, whose tag a show words again.
   private hovered: HTMLButtonElement | undefined;
 
-  constructor(private readonly strings: WebviewStrings, private readonly events: PaletteEvents) {
+  constructor(private readonly strings: WebviewStrings, private readonly content: HTMLElement, private readonly events: PaletteEvents) {
     this.swatches = Array.from({ length: 16 }, () => element('span', 'sw'));
     const swatches = element('span', 'swatches', ...this.swatches);
     swatches.setAttribute('aria-hidden', 'true');
@@ -106,11 +108,19 @@ export class PalettePanel {
       button.addEventListener('click', () => events.applyAll(hidden));
       return button;
     };
+    // A label keeps its words in data-text, as the sentence of the last line does.
+    const label = (words: string) => {
+      const name = element('span', 'pname', words);
+      name.dataset.text = words;
+      this.labels.push(name);
+      return name;
+    };
     this.tag.hidden = true;
     this.tag.setAttribute('aria-hidden', 'true');
     this.body.append(
-      block(strings.currentPalette, this.current),
-      element('div', 'prow', block(strings.standardColours, own(STANDARD_PALETTE), applyAll(false)), block(strings.hiddenColours, own(HIDDEN_COLOURS), applyAll(true))),
+      block(label(strings.currentPalette), this.current),
+      element('div', 'prow',
+        block(label(strings.standardColours), own(STANDARD_PALETTE), applyAll(false)), block(label(strings.hiddenColours), own(HIDDEN_COLOURS), applyAll(true))),
       this.line,
       this.tag,
     );
@@ -128,14 +138,15 @@ export class PalettePanel {
     else this.hideTag();
   }
 
-  // The sentence of the last line ends in an ellipsis where it is wider than its box, and has its words as its tooltip
-  // only then, as a line of the info bar (m5 palette Call 14). The tab measures it each time it lays itself out, which it
-  // does after each show and at each new width.
+  // The sentence of the last line, and a label that a font leaves no room beside Apply All, end in an ellipsis where they
+  // are wider than their boxes, and have their words as their tooltips only then, as a line of the info bar (m5 palette
+  // Call 14, m5 palette Ruling 15). The tab measures them each time it lays itself out, which it does at each render,
+  // among them those of a show and of a new font, and at each new width.
   fit(): void {
-    const sentence = this.sentence;
-    if (!sentence) return;
-    if (overflows(sentence)) sentence.title = sentence.dataset.text ?? '';
-    else sentence.removeAttribute('title');
+    for (const part of this.sentence ? [...this.labels, this.sentence] : this.labels) {
+      if (overflows(part)) part.title = part.dataset.text ?? '';
+      else part.removeAttribute('title');
+    }
   }
 
   // A cell is a button, labelled for a screen reader by line 1 of its info, with a tag while the pointer is over it
@@ -157,7 +168,9 @@ export class PalettePanel {
     return cell;
   }
 
-  // The last line is built again only when it changes, so that a show leaves the focus on its link or on Revert.
+  // The last line is built again only when it changes, so that a show leaves the focus on its link or on Revert. A line
+  // built again has taken away the control that had the keys, and the content takes them, as after the button of a
+  // result (shell.ts).
   private showLine(palette: PaletteData): void {
     const line = lastLine(palette, this.strings), key = JSON.stringify(line);
     if (key === this.shownLine) return;
@@ -178,7 +191,9 @@ export class PalettePanel {
       revert.addEventListener('click', () => this.events.revert());
       parts.push(revert);
     }
+    const focused = this.line.contains(document.activeElement);
     this.line.replaceChildren(...parts);
+    if (focused) this.content.focus({ preventScroll: true });
   }
 
   // The tag lies outside the cell's grid, above a cell of the upper row and under one of the lower row, so that it

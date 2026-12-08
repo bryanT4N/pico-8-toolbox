@@ -808,8 +808,8 @@ function showInstead(notice: NoticeView): void {
 // the host ignores a second move sent before the view shows the first.
 // The keys that the view acts on go no further: VS Code's webview page forwards every keydown that reaches the window to
 // the workbench, whatever the page did with it, where Alt+← would also go back to the last editor. Keys that the view
-// does not act on go on as they came, but Alt with an arrow, which the view takes on Sprites and on a sound tab while
-// anything is selected there, moving it or doing nothing (takesAltArrow).
+// does not act on go on as they came, but Alt with an arrow, which the view takes on Sprites whenever sprites are
+// selected and on SFX and Music whenever something is selected there, moving it or doing nothing (takesAltArrow).
 document.addEventListener('keydown', event => {
   if (event.defaultPrevented || !ui || !shown) return;
   const take = () => {

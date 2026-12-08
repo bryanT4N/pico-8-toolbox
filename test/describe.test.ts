@@ -317,9 +317,12 @@ describe('the info bar', () => {
     assert.deepStrictEqual([ALL_SPRITES, SPLIT].map(uses => linesOf(describeColour(13, garden, coloursInput(uses)))),
       [['Colour 13 (#83769c)', 'used on the sprite sheet', 'set in garden.p8, line 6'], ['Colour 13 (#83769c)', 'not used on the sprite sheet', 'set in garden.p8, line 6']]);
     is(describeColour(0, garden, coloursInput()), { kind: 'item', title: 'Colour 0 (#000000)', properties: [], relations: [place('set in garden.p8, line 6', 0)] });
-    // Entry 11 tried at 11, where the code sets 139.
-    is(describeColour(11, { ...paletteOf(gardenCode, tried(11, 11)), tried: true }, coloursInput()),
+    // Entry 11 tried at 11, where the code sets 139; entry 4, which the try leaves as the code sets it, has the line of an
+    // entry that shows what the code sets.
+    const elevenTried = { ...paletteOf(gardenCode, tried(11, 11)), tried: true };
+    is(describeColour(11, elevenTried, coloursInput()),
       { kind: 'item', title: 'Colour 11 (#00e436)', properties: [text('used on the sprite sheet')], relations: [place('the code sets colour 139 in garden.p8, line 6', 11)] });
+    assert.deepStrictEqual(linesOf(describeColour(4, elevenTried, coloursInput())), ['Colour 4 (#ab5236)', 'not used on the sprite sheet', 'set in garden.p8, line 6']);
 
     // The code sets colours 1 and 11 by a call each, on lines 4 and 7.
     const fourth = { file: 'garden.p8', line: 4 }, seventh = { file: 'garden.p8', line: 7 };
