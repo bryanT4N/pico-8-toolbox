@@ -1092,7 +1092,7 @@ canvas {
 /* A panel under the sheet lies on the editor's background. Its header row is in the manner of VS Code's pane headers,
    22 px with a line above it, the chevron and the title in small bold capitals. The line is a shadow inside the row, so
    that the toggle fills the row's free width and its whole height, and a click anywhere on the row but on its controls
-   toggles the panel. */
+   toggles the panel (m5 palette Call 11). */
 .spanel {
   flex: none;
   background: var(--bg);
@@ -1167,7 +1167,7 @@ canvas {
 
 /* A block of colours is a label row of 20 px, 3 px, and a grid of 8 × 2 cells. The label row takes no width of its own,
    so that it is as wide as its grid and no wider, and holds the label at its left and Apply All, where it has one, at
-   its right. */
+   its right (m5 palette Call 11). */
 .pblock {
   display: flex;
   flex-direction: column;

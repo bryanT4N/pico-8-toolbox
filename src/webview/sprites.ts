@@ -84,7 +84,7 @@ export class SpriteTab {
   private readonly events: SpriteTabEvents;
   private readonly toolbar: ArtTools;
   private readonly scroller: PixelScroller;
-  // The sheet's area holds the scroller, the hover outline and its tag, which end at its edges.
+  // The sheet's area holds the scroller, the hover outline and its tag, which end at its edges (m5 palette Call 11).
   private readonly area = element('div', 'sheetarea');
   private readonly noRoom = element('div', 'noroom');
   private readonly palette: PalettePanel;
@@ -239,8 +239,8 @@ export class SpriteTab {
     this.endMove(false);
   }
 
-  // Ends a drag of either kind for a show of other uses, whose runs of rows may differ (m5 Call 12): a move drops nothing,
-  // and a drag that selects keeps what it has selected so far.
+  // Ends a drag of either kind for a show of other uses, whose runs of rows may differ (m5 Call 12), and where the sheet
+  // stops showing (m5 palette Call 11): a move drops nothing, and a drag that selects keeps what it has selected so far.
   cancelDrag(): void {
     this.dragging = false;
     this.endMove(false);

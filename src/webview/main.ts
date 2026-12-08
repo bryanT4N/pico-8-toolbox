@@ -544,8 +544,8 @@ function buildUi(strings: WebviewStrings): Ui {
       // The link opens the code and closes no result, as the links of a result do.
       showCode: () => vscode.postMessage({ type: 'showPaletteCode' }),
     },
-    // The tab says this while it lays itself out, inside a render or at a new size, and the tools follow it without a
-    // render of their own.
+    // The tab says this when its sheet starts or stops showing, as it lays itself out inside a render or at a new size,
+    // and the tools follow it without a render of their own.
     room: shows => {
       sheetShows = shows;
       shell.tools.classList.toggle('idle', !shows);
@@ -684,8 +684,8 @@ function render(): void {
   const notice = typeof view === 'function' ? undefined : view;
   shell.showNotice(notice);
   // A tab whose section cannot be read, the Label tab of a cart without a label, and the Sprites tab where the sheet has
-  // no room have nothing for the tools to act on; the tools keep their row, so that the content keeps its size. The
-  // Sprites tab says again whether its sheet shows when it lays itself out below.
+  // no room (m5 palette Call 11) have nothing for the tools to act on; the tools keep their row, so that the content keeps
+  // its size. The Sprites tab tells through room when its sheet starts or stops showing.
   shell.tools.classList.toggle('idle', notice !== undefined || (state.tab === 'label' && shown.data.label.kind === 'none')
     || (state.tab === 'sprites' && !sheetShows));
   shell.showInfo(notice === undefined ? infoOf(shown) : undefined, infoEvents);

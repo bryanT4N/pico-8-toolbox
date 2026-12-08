@@ -33,7 +33,7 @@ describe('zoom levels', () => {
 });
 
 // The panes are the content of windows of 1280 × 800, 880 × 1300, 380 × 1460 and 360 × 400, which the header and the
-// info bar leave 154 px lower; the panels are the header row of Palette, 22 px, and with its body under it 196 px. The
+// info bar leave 154 px lower, and panes at the edge of the room that zoom 1 needs; the panels are the header row of Palette, 22 px, and with its body under it 196 px. The
 // padding is that of the sheet's box.
 describe('the sheet in the room the panels leave', () => {
   const padding = { width: 64, height: 44 };
