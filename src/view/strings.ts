@@ -197,6 +197,15 @@ export function webviewStrings(): WebviewStrings {
     importFromImage: vscode.l10n.t('Import from Image'),
     chooseImage: vscode.l10n.t('Choose Image…'),
     imageFormats: vscode.l10n.t('PNG, GIF and BMP images.'),
+    // The tools of the image: the label of the stepper of the scale, its value, which is also the label of each of its
+    // buttons, the word after the value while it is the scale found and the value's tooltip, and the two switches, each
+    // as its label and its tooltip (m5 image Calls 4 and 7).
+    scale: vscode.l10n.t('Scale'),
+    scaleValue: vscode.l10n.t('1/{0}'),
+    scaleAuto: vscode.l10n.t('auto'),
+    scaleTip: vscode.l10n.t('Every {0} × {0} pixels of the image make 1 pixel'),
+    snapToGrid: vscode.l10n.t('Snap to the 8-Pixel Grid'),
+    showInPalette: vscode.l10n.t('Show in the Cart\'s Palette'),
   };
 }
 

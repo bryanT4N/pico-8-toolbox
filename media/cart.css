@@ -1286,13 +1286,77 @@ canvas {
   white-space: nowrap;
 }
 
+/* The row of tools of the image: the group Scale, the two switches and, at the right end, the zoom. It has a class of its
+   own, apart from the shell's tools, which Shell.fit makes smaller step by step, and it fits 360 px as it is, in either
+   language, with the widest value, 1/16 with auto after it. The value keeps the room of 1/16, and auto its own room where
+   it does not show, so that the buttons of the stepper stay under the pointer through its steps. Fit shows its icon
+   alone, as the shell's tools show it under their mark f-fit (m5 image Calls 4 and 7). */
 .itools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
   height: 30px;
+  padding: 0 6px 0 8px;
+  white-space: nowrap;
 }
 
+.itools .vsep {
+  margin: 0 4px;
+}
+
+.itools > :last-child {
+  margin-left: auto;
+}
+
+.itools .ibtn:disabled, .itools .ibtn:disabled:hover {
+  background: none;
+  color: var(--fg3);
+  cursor: default;
+}
+
+.itools .fitbtn {
+  width: 26px;
+  padding: 0;
+}
+
+.itools .fitbtn .ftext {
+  display: none;
+}
+
+.itools .fitbtn svg {
+  display: block;
+}
+
+.ival {
+  width: 4ch;
+  font: 12px var(--mono);
+  text-align: center;
+}
+
+.iauto {
+  color: var(--fg2);
+  font-size: 11px;
+}
+
+.iauto.off {
+  visibility: hidden;
+}
+
+/* The viewport of the picture, a stop of the Tab key. A press does nothing there but pan, so it keeps the arrow, with
+   the hands of a pan by the marks space and panning that pan.ts gives it, as the map's viewport has them, and a drag
+   selects no text (m5 image Call 8). */
 .image .scroller {
   top: 30px;
   background: var(--well);
+  user-select: none;
+}
+
+.image .scroller.space {
+  cursor: grab;
+}
+
+.image .scroller.panning {
+  cursor: grabbing;
 }
 
 /* The picture sits at the top, in the middle across, as the sheet does, and its box keeps the height of the picture for
@@ -1300,6 +1364,12 @@ canvas {
 .ibox {
   align-self: flex-start;
   margin: 0 auto;
+}
+
+/* The picture in its own colours lies over a chequered ground of squares of 8 px, which only the picture covers, from
+   its top left (m5 image Call 8). */
+.ibox.own {
+  background: conic-gradient(#808080 25%, #a0a0a0 0 50%, #808080 0 75%, #a0a0a0 0) 0 0 / 16px 16px content-box;
 }
 
 /* A drag on the map selects cells, pans or moves the view by the minimap, and selects no text: Chromium would carry a

@@ -58,6 +58,12 @@ describe('runtime strings', () => {
       ['Import from Image', '从图片导入'],
       ['Choose Image…', '选择图片…'],
       ['PNG, GIF and BMP images.', '支持 PNG、GIF 和 BMP 格式的图片。'],
+      ['Scale', '缩放'],
+      ['1/{0}', '1/{0}'],
+      ['auto', '自动'],
+      ['Every {0} × {0} pixels of the image make 1 pixel', '图片中每 {0} × {0} 个像素合并为 1 个像素'],
+      ['Snap to the 8-Pixel Grid', '吸附到 8 像素网格'],
+      ['Show in the Cart\'s Palette', '按卡带的调色板显示'],
     ];
     assert.deepStrictEqual(rows.map(([english]) => bundleZh[english]), rows.map(([, chinese]) => chinese));
   });

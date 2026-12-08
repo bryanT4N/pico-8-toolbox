@@ -72,8 +72,15 @@ export function detectScale(image: Pixels): number {
   return 1;
 }
 
+// The most that an image can be scaled by, which leaves its source picture a pixel each way: 16, or the image's shorter
+// side where that is less (m5 image Call 4).
+export function mostScale(image: { width: number; height: number }): number {
+  return Math.min(16, image.width, image.height);
+}
+
 // floor(width / k) × floor(height / k) pixels, pixel x, y the image's pixel at x × k + floor(k / 2), y × k + floor(k / 2),
-// the middle of its block (m5 design 5.3, m5 image Call 4). At the scale 1 that is the image itself.
+// the middle of its block (m5 design 5.3, m5 image Call 4). At the scale 1 that is the image itself. A scale above
+// mostScale would leave a side of 0, and nothing asks for one.
 export function sourcePicture(image: Pixels, scale: number): Pixels {
   if (scale === 1) return image;
   const width = Math.floor(image.width / scale), height = Math.floor(image.height / scale);

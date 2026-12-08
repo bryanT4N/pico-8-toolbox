@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import type { SheetPanel } from '../src/view/protocol';
-import { fitZoom, imageBody, MAP_LEVELS, mapFitLevel, MAX_ZOOM, nearestLevel, sheetLayout, stackLayout, zoomPercent } from '../src/view/zoom';
+import { fitZoom, imageBody, MAP_LEVELS, mapFitLevel, MAX_ZOOM, mostZoom, nearestLevel, sheetLayout, stackLayout, zoomPercent } from '../src/view/zoom';
 
 describe('zoom levels', () => {
   it('fits the largest whole number of device pixels per PICO-8 pixel, and 1 when even 1 does not fit', () => {
@@ -15,6 +15,19 @@ describe('zoom levels', () => {
     assert.equal(MAX_ZOOM, 16);
     assert.equal(fitZoom({ width: 2560, height: 1440 }, { width: 128, height: 128 }, 2), 16);
     assert.equal(fitZoom({ width: 2560, height: 1440 }, { width: 160, height: 205 }, 2), 14);
+  });
+
+  // The picture of an image shows on one canvas, whose longer side keeps to 2048 device pixels past 128 pixels (m5 image
+  // Call 8).
+  it('gives a large picture fewer zooms', () => {
+    const sizes: [number, number][] = [[64, 48], [128, 128], [129, 10], [256, 192], [1024, 768], [2048, 16], [4096, 4096]];
+    assert.deepEqual(sizes.map(([width, height]) => mostZoom({ width, height })), [16, 16, 15, 8, 2, 1, 1]);
+  });
+
+  it('fits a picture at no more than its most', () => {
+    const area = { width: 368, height: 460 }, picture = { width: 64, height: 48 };
+    assert.equal(fitZoom(area, picture, 1), 5);
+    assert.equal(fitZoom(area, picture, 1, 3), 3);
   });
 
   it('fits the 64 rows of the map at the largest level whose width and height fit, and at 0.5 when none does', () => {

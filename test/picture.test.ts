@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import type { Pixels } from '../src/art/fit';
-import { blockOf, detectScale, imageHeader, sourcePicture } from '../src/art/picture';
+import { blockOf, detectScale, imageHeader, mostScale, sourcePicture } from '../src/art/picture';
 import { bmpHeader, gifHeader, pixels, pngHeader } from './imageHelpers';
 
 const ascii = (text: string) => new TextEncoder().encode(text);
@@ -75,5 +75,15 @@ describe('the picture of an image file', () => {
     assert.deepEqual(asPlain(sourcePicture(image, 4)), { width: 2, height: 2, data: at([[2, 2], [6, 2], [2, 6], [6, 6]]) });
     assert.deepEqual(asPlain(sourcePicture(image, 1)), asPlain(image));
     assert.deepEqual(asPlain(blockOf(image, 1, 2, 3, 2)), { width: 3, height: 2, data: at([[1, 2], [2, 2], [3, 2], [1, 3], [2, 3], [3, 3]]) });
+  });
+
+  // The stepper of the scale ends where the source picture would lose its last pixel one way (m5 image Call 4).
+  it('gives the most that an image can be scaled by', () => {
+    const sizes: [number, number][] = [[256, 192], [16, 16], [12, 5], [1, 40], [40, 1]];
+    assert.deepEqual(sizes.map(([width, height]) => mostScale({ width, height })), [16, 16, 5, 1, 1]);
+    for (const [width, height] of sizes) {
+      const most = mostScale({ width, height }), source = sourcePicture(plain(width, height), most);
+      assert.ok(source.width >= 1 && source.height >= 1, `${width} × ${height} at 1/${most} gives a source of ${source.width} × ${source.height}`);
+    }
   });
 });

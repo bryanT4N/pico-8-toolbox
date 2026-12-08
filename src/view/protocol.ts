@@ -314,7 +314,13 @@ export type StringKey =
   | 'copyPalCall'
   | 'importFromImage'
   | 'chooseImage'
-  | 'imageFormats';
+  | 'imageFormats'
+  | 'scale'
+  | 'scaleValue'
+  | 'scaleAuto'
+  | 'scaleTip'
+  | 'snapToGrid'
+  | 'showInPalette';
 
 export type WebviewStrings = Record<StringKey, string>;
 

@@ -29,7 +29,7 @@ export interface ArtTools {
 
 let flagGroups = 0;
 
-function iconButton(name: IconName, label: string, click: () => void): HTMLButtonElement {
+export function iconButton(name: IconName, label: string, click: () => void): HTMLButtonElement {
   const button = element('button', 'ibtn', icon(name));
   button.title = label;
   button.setAttribute('aria-label', label);

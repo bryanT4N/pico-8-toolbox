@@ -4,7 +4,7 @@ import type {
 } from '../view/protocol';
 import type { Info, InfoTarget } from '../view/describe';
 import type { Playable } from '../sound/playable';
-import { detectScale, sourcePicture } from '../art/picture';
+import { detectScale, mostScale, sourcePicture } from '../art/picture';
 import { mapTile } from '../cart/memory';
 import { commonUse, mapRowRunsOf, PART_COUNT, spriteRunsOf } from '../cart/parts';
 import { songIndexOf } from '../analysis/music';
@@ -567,9 +567,26 @@ function buildUi(strings: WebviewStrings): Ui {
       showCode: () => vscode.postMessage({ type: 'showPaletteCode' }),
     },
     // Choose Image… asks the host to open its dialog and closes no result, which the host's answer does (m5 image Call 3).
+    // The tools change the settings of the image and render, as those of the sheet do. A step of the scale shows another
+    // source picture, whose pixels the selection and the grid's origin no longer name, so it clears the one and puts the
+    // other back at 0, 0; the zoom stays (m5 image Call 4).
     image: {
       toggle: () => vscode.postMessage({ type: 'setPanel', panel: 'image', expanded: !bodies.includes('image') }),
       choose: () => vscode.postMessage({ type: 'chooseImage' }),
+      scale: scale => change(() => {
+        state.image.scale = scale;
+        delete state.image.selection;
+        state.image.origin = { x: 0, y: 0 };
+        if (picture) picture = scaled(picture);
+      }),
+      snap: on => change(() => { state.image.snap = on; }),
+      fitted: on => change(() => { state.image.fitted = on; }),
+      zoom: zoom => change(() => { state.image.zoom = zoom; }),
+      // A scroll changes nothing to draw.
+      scroll: scroll => {
+        state.image.scroll = scroll;
+        save();
+      },
     },
     // The tab says this when its sheet starts or stops showing, as it lays itself out inside a render or at a new size,
     // and the tools follow it without a render of their own.
@@ -841,6 +858,14 @@ function takeImage(id: number): void {
   state.image = { ...defaultViewState().image, id, snap, fitted };
 }
 
+// The picture at the scale shown: the one set by hand where the image can be scaled by it, else the one found. A saved
+// scale is any of 1 to 16, and sourcePicture would give a side of 0 for one larger than a side of the image, so it is
+// never asked for one (m5 image Call 4).
+function scaled(picture: Omit<Picture, 'scale' | 'source'>): Picture {
+  const set = state.image.scale, scale = set !== undefined && set <= mostScale(picture.file) ? set : picture.found;
+  return { ...picture, scale, source: sourcePicture(picture.file, scale) };
+}
+
 // Escape closes a result, or else clears the selection that the info bar shows (m5 palette Call 12). On a sound tab the
 // keys of the menu's items act from wherever the focus is in the view while no menu is open (design 7.4, Call 31), as
 // their items would: a key whose item is grey does nothing, but that of Paste and Replace, which acts whenever there is
@@ -1018,17 +1043,20 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       undoable = message.id;
       render();
       break;
-    // The platform decodes the image off the page's thread. A decoded image becomes the picture, at the scale found for
-    // it, so that the header row names a file only once its picture shows, and takes the settings saved for its id. Of
-    // two images, the later counts: one that it replaced before its decoding ended shows nothing, and is not refused.
-    // One that does not decode leaves no picture, and the host forgets it and refuses it (m5 image Calls 1 to 4).
+    // The platform decodes the image off the page's thread. A decoded image becomes the picture, so that the header row
+    // names a file only once its picture shows; it takes the settings saved for its id, and shows at the scale set by hand
+    // in them, else at the scale found for it. Of two images, the later counts: one that it replaced before its decoding
+    // ended shows nothing, and is not refused. One that does not decode leaves no picture, and the host forgets it and
+    // refuses it (m5 image Calls 1 to 4).
     case 'image': {
       const { id, name } = message, image = ++images;
       decodeImage(fromBase64(message.data)).then(file => {
         if (image !== images) return;
         const found = detectScale(file);
-        picture = { id, name, file, found, scale: found, source: sourcePicture(file, found) };
-        change(() => takeImage(id));
+        change(() => {
+          takeImage(id);
+          picture = scaled({ id, name, file, found });
+        });
       }, () => {
         if (image !== images) return;
         picture = undefined;

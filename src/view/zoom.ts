@@ -17,8 +17,15 @@ type Size = { width: number; height: number };
 // The sheet as the Sprites tab shows it: whether it shows, at which zoom, and the height of its area in CSS px.
 export interface SheetLayout { shows: boolean; zoom: number; height: number }
 
-export function fitZoom(area: Size, content: Size, dpr: number): number {
-  return Math.max(1, Math.min(MAX_ZOOM, Math.floor(Math.min(area.width * dpr / content.width, area.height * dpr / content.height))));
+// most is MAX_ZOOM unless a picture allows less (mostZoom).
+export function fitZoom(area: Size, content: Size, dpr: number, most = MAX_ZOOM): number {
+  return Math.max(1, Math.min(most, Math.floor(Math.min(area.width * dpr / content.width, area.height * dpr / content.height))));
+}
+
+// The picture of an image shows on one canvas, so past 128 pixels a side its zoom goes only as far as its longer side
+// has 2048 device pixels or fewer, and to 1 at least (m5 image Call 8).
+export function mostZoom(picture: Size): number {
+  return Math.max(1, Math.min(MAX_ZOOM, Math.floor(2048 / Math.max(picture.width, picture.height))));
 }
 
 // The sheet in the room that the panels under it leave (m5 palette Call 11). pane is the Sprites pane, panels what their

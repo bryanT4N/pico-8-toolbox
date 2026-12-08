@@ -1,23 +1,35 @@
 import type { Pixels } from '../art/fit';
 import type { WebviewStrings } from '../view/protocol';
-import type { ViewState } from '../view/viewState';
+import type { Cell, ViewState, ZoomSetting } from '../view/viewState';
 import { fitPixels } from '../art/fit';
+import { mostScale } from '../art/picture';
 import { paletteIndex } from '../cart/palette';
+import { format } from '../view/describe';
 import { ringMargin } from '../view/ring';
-import { element, overflows, px } from './dom';
-import { PixelImage } from './draw';
+import { mostZoom, zoomPercent } from '../view/zoom';
+import { element, MAC, overflows, px } from './dom';
+import { GRID, PixelImage, scrollToOffset } from './draw';
+import { Pan, wheelSteps } from './pan';
 import { PixelScroller } from './pixelScroller';
 import { panelFrame, PanelFrame } from './sheetPanel';
+import { iconButton, zoomTools, ZoomTools } from './tools';
 
 // The image last chosen in the view, decoded (m5 image Calls 3 and 4): the id of its choice, the file's name, the file
 // as decoded, the scale found for it, the scale shown and the source picture at that scale.
 export interface Picture { id: number; name: string; file: Pixels; found: number; scale: number; source: Pixels }
 
 // toggle asks the host to expand or collapse the panel, and choose to open the dialog of Choose Image… (m5 image Calls 3
-// and 6).
+// and 6). The tools change the settings of the image: scale sets the scale by hand, undefined for the one found, snap
+// and fitted press or release the two switches, zoom sets the zoom, and scroll saves the scroll, in source pixels (m5
+// image Calls 4, 7 and 8).
 export interface ImageEvents {
   toggle(): void;
   choose(): void;
+  scale(k: number | undefined): void;
+  snap(on: boolean): void;
+  fitted(on: boolean): void;
+  zoom(zoom: ZoomSetting): void;
+  scroll(scroll: { x: number; y: number }): void;
 }
 
 // picture is the image, once decoded, and state its settings; palette is the cart's current palette; shows and height
@@ -37,10 +49,16 @@ export interface ImagePanelInput {
 // ratio from 2/3 up; under that ratio the padding is the margin (m5 image Call 8).
 const PADDING = 6;
 
+// The source point, in source pixels, that the next change of zoom keeps at a point of the viewport, in CSS px from its
+// top left.
+interface Anchor { x: number; y: number; at: { x: number; y: number } }
+
+let scaleGroups = 0;
+
 // The panel Import from Image under the Palette panel (m5 design 5.1, 7.1): a header row with the title, the file's name
 // once its picture shows and Choose Image… while the body shows, and a body that holds a line while no image is chosen,
-// and with one a row for the tools over the viewport, a PixelScroller of the source picture at Fit (m5 image Calls 7
-// and 8).
+// and with one the row of tools over the viewport, a PixelScroller of the source picture, which pans and zooms as the
+// map does (m5 image Calls 7 and 8).
 export class ImagePanel {
   readonly element: HTMLElement;
   readonly head: HTMLElement;
@@ -50,15 +68,32 @@ export class ImagePanel {
   private readonly choose: HTMLButtonElement;
   private readonly empty: HTMLElement;
   private readonly tools = element('div', 'itools');
+  // The stepper of the scale: its buttons to the next smaller value, 1/(k + 1), and to the next larger, 1/(k − 1), its
+  // value and the word after it.
+  private readonly smaller: HTMLButtonElement;
+  private readonly larger: HTMLButtonElement;
+  private readonly value = element('span', 'ival');
+  private readonly auto: HTMLElement;
+  private readonly snapButton: HTMLButtonElement;
+  private readonly paletteButton: HTMLButtonElement;
+  private readonly zoom: ZoomTools;
   private readonly scroller: PixelScroller;
   private readonly box = element('div', 'ibox');
   private readonly canvas = element('canvas');
+  private readonly pan: Pan;
+  private readonly wheelStep = wheelSteps();
+  private input: ImagePanelInput | undefined;
+  private anchor: Anchor | undefined;
+  // The id of the image whose picture the viewport last laid out, none before the first.
+  private laidOut: number | undefined;
   // The source picture fitted to a palette, kept for the picture and the palette it was made from, so that the fit is made
-  // again only when either changes (m5 image Call 5), and the fitted picture that the canvas holds.
+  // again only when either changes (m5 image Call 5), and in its own colours, kept for the picture; and what the canvas
+  // shows.
   private fitted: { source: Pixels; palette: string; image: HTMLCanvasElement } | undefined;
-  private drawn: HTMLCanvasElement | undefined;
+  private own: { source: Pixels; image: HTMLCanvasElement } | undefined;
+  private drawn: { image: HTMLCanvasElement; zoom: number; origin: Cell } | undefined;
 
-  constructor(strings: WebviewStrings, events: ImageEvents) {
+  constructor(private readonly strings: WebviewStrings, private readonly events: ImageEvents) {
     this.frame = panelFrame(strings.importFromImage, () => events.toggle(), this.name);
     this.element = this.frame.element;
     this.element.classList.add('image');
@@ -68,16 +103,62 @@ export class ImagePanel {
     this.choose.addEventListener('click', () => events.choose());
     this.frame.controls.append(this.choose);
     this.empty = element('div', 'pempty', strings.imageFormats);
-    // The picture shows at Fit, and its scroll is not saved.
-    this.scroller = new PixelScroller(this.canvas, () => undefined);
+
+    // A step sets the scale by hand, or clears it where the step comes back to the scale found (m5 image Call 4).
+    const step = (by: number) => () => {
+      const picture = this.input?.picture;
+      if (picture) events.scale(picture.scale + by === picture.found ? undefined : picture.scale + by);
+    };
+    this.smaller = iconButton('zoomOut', '', step(1));
+    this.larger = iconButton('zoomIn', '', step(-1));
+    this.auto = element('span', 'iauto', strings.scaleAuto);
+    const label = element('span', 'glabel', strings.scale);
+    label.id = `image-scale-${++scaleGroups}`;
+    const scale = element('div', 'group', label, this.smaller, this.value, this.auto, this.larger);
+    scale.setAttribute('role', 'group');
+    scale.setAttribute('aria-labelledby', label.id);
+    this.snapButton = iconButton('snap', strings.snapToGrid, () => {
+      if (this.input) events.snap(!this.input.state.snap);
+    });
+    this.paletteButton = iconButton('swatch', strings.showInPalette, () => {
+      if (this.input) events.fitted(!this.input.state.fitted);
+    });
+    this.zoom = zoomTools(strings, {
+      zoomOut: () => this.zoomTo(this.scroller.zoomedOut()),
+      zoomIn: () => this.zoomTo(this.scroller.zoomedIn()),
+      fit: () => events.zoom('fit'),
+    });
+    this.tools.append(scale, element('div', 'vsep'), this.snapButton, this.paletteButton, this.zoom.element);
+
+    this.scroller = new PixelScroller(this.canvas, scroll => events.scroll(scroll));
     this.box.append(this.canvas);
     this.scroller.element.append(this.box);
     this.body.append(this.empty, this.tools, this.scroller.element);
+
+    const viewport = this.scroller.element;
+    // The viewport is a stop of the Tab key, where Space would page it down (m5 image Call 9).
+    viewport.tabIndex = 0;
+    this.pan = new Pan({
+      viewport,
+      shown: () => viewport.closest('[hidden]') === null,
+      takesSpace: target => target === viewport,
+      // The viewport's classes are all that the pan changes here.
+      changed: () => undefined,
+    });
+    // A press of the main button does nothing but pan with Space held; on macOS with Ctrl held it is the secondary click,
+    // which starts nothing, as on the map.
+    viewport.addEventListener('pointerdown', event => {
+      if (!(MAC && event.ctrlKey && event.button === 0)) this.pan.press(event);
+    });
+    viewport.addEventListener('pointermove', event => this.pan.move(event));
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) viewport.addEventListener(type, () => this.pan.release());
+    viewport.addEventListener('wheel', event => this.wheel(event), { passive: false });
   }
 
   // The name keeps its words in data-text, and is measured after each show, which the tab makes each time it lays itself
   // out, as at a new width or a new font.
   show(input: ImagePanelInput): void {
+    this.input = input;
     const { picture, shows, height } = input;
     this.frame.show(shows);
     this.choose.hidden = !shows;
@@ -92,9 +173,10 @@ export class ImagePanel {
     this.fit();
   }
 
-  // The scroller's listeners outlive the panel's elements.
+  // The listeners of the scroller and of the pan outlive the panel's elements.
   dispose(): void {
     this.scroller.dispose();
+    this.pan.dispose();
   }
 
   // The file's name ends in an ellipsis where the header row is too narrow for it, and has its words as its tooltip only
@@ -104,29 +186,95 @@ export class ImagePanel {
     else this.name.removeAttribute('title');
   }
 
-  // The source picture at Fit, the largest whole zoom at which it fits the viewport inside its padding (m5 image Call 8).
-  private layout({ source }: Picture, { state, palette, dpr }: ImagePanelInput): void {
+  // The source picture at the zoom set or at Fit, the largest whole zoom at which it fits the viewport inside its
+  // padding, either held to mostZoom of the picture, and the level reads the zoom that shows (m5 image Call 8). A change
+  // of zoom keeps the source point that its anchor names under its point of the viewport, and else the middle.
+  // A picture larger than the viewport scrolls at Fit as well, so a view built again and a new image open where the
+  // settings of their id have the picture scrolled, at any zoom: a new image at its top left, since its settings are set
+  // back (m5 image Call 3). That scroll is read before the layout, whose change of scale saves the scroll it keeps.
+  private layout(picture: Picture, { state, palette, dpr }: ImagePanelInput): void {
+    const { source } = picture, anchor = this.anchor, opens = picture.id === this.laidOut ? undefined : state.scroll;
+    this.anchor = undefined;
+    this.laidOut = picture.id;
+    this.showTools(picture, state);
     this.box.style.padding = px(Math.max(PADDING, ringMargin(dpr) / dpr));
-    this.scroller.layout({ zoom: 'fit', room: this.scroller.room(this.box), size: source, dpr, scroll: state.scroll }, scale => {
-      this.draw(source, palette);
+    this.box.classList.toggle('own', !state.fitted);
+    const room = this.scroller.room(this.box);
+    this.scroller.layout({ zoom: state.zoom, room, size: source, dpr, scroll: state.scroll, most: mostZoom(source) }, scale => {
+      this.zoom.show(zoomPercent(this.scroller.zoom, dpr), state.zoom === 'fit');
+      this.draw(source, palette, state);
       this.canvas.style.width = px(source.width * scale);
       this.canvas.style.height = px(source.height * scale);
-    });
+    }, anchor && (() => this.keep(anchor, dpr)));
+    if (opens) scrollToOffset(this.scroller.element, opens.x * this.scroller.scale!, opens.y * this.scroller.scale!, dpr);
   }
 
-  // zoom device pixels a source pixel, each the colour that its entry shows. A layout that changes neither the fitted
-  // picture nor the zoom, as one for a selection, leaves the canvas as it is.
-  private draw(source: Pixels, palette: readonly number[]): void {
-    const image = this.fittedImage(source, palette), canvas = this.canvas, k = this.scroller.zoom, width = source.width * k, height = source.height * k;
-    if (this.drawn === image && canvas.width === width && canvas.height === height) return;
+  // The stepper shows 1/k, with auto after it while k is the scale found and its tooltip for a scale other than 1. Its
+  // buttons step k by one, from 1 to mostScale of the image, each labelled with the value that a press gives (m5 image
+  // Call 4). auto keeps its room where it does not show, so that the button after it stays under the pointer.
+  private showTools({ file, found, scale: k }: Picture, { snap, fitted }: ViewState['image']): void {
+    const strings = this.strings, value = (n: number) => format(strings.scaleValue, n);
+    this.value.textContent = value(k);
+    if (k === 1) this.value.removeAttribute('title');
+    else this.value.title = format(strings.scaleTip, k);
+    this.auto.classList.toggle('off', k !== found);
+    stepTo(this.smaller, k < mostScale(file) ? value(k + 1) : undefined, strings.scale);
+    stepTo(this.larger, k > 1 ? value(k - 1) : undefined, strings.scale);
+    this.snapButton.setAttribute('aria-pressed', String(snap));
+    this.paletteButton.setAttribute('aria-pressed', String(fitted));
+  }
+
+  // A plain wheel and the trackpad scroll the viewport natively, and Ctrl+wheel steps the zoom around the pointer, as on
+  // the map (m5 image Call 8).
+  private wheel(event: WheelEvent): void {
+    if (!event.ctrlKey) return;
+    event.preventDefault();
+    // A pan holds the scroll at the scale it started at, so a Ctrl+wheel during one does nothing.
+    if (this.scroller.scale === undefined || this.pan.panning) return;
+    const step = this.wheelStep(event);
+    if (step === 0) return;
+    const box = this.scroller.element.getBoundingClientRect();
+    this.zoomTo(step > 0 ? this.scroller.zoomedIn() : this.scroller.zoomedOut(), { x: event.clientX - box.left, y: event.clientY - box.top });
+  }
+
+  // A zoom other than the one shown is set, so that zoom in at the most that the picture allows rewrites no zoom saved
+  // above it (m5 image Call 8). Given a point of the viewport, the pointer of a Ctrl+wheel, the source point there keeps
+  // its place.
+  private zoomTo(zoom: number, at?: { x: number; y: number }): void {
+    const scale = this.scroller.scale, viewport = this.scroller.element, canvas = this.canvas;
+    if (scale === undefined || zoom === this.scroller.zoom) return;
+    this.anchor = at && { x: (viewport.scrollLeft + at.x - canvas.offsetLeft) / scale, y: (viewport.scrollTop + at.y - canvas.offsetTop) / scale, at };
+    this.events.zoom(zoom);
+  }
+
+  // The source point of the anchor goes back under its point of the viewport, at the scale that the layout has just set.
+  private keep({ x, y, at }: Anchor, dpr: number): void {
+    const scale = this.scroller.scale!, canvas = this.canvas;
+    scrollToOffset(this.scroller.element, canvas.offsetLeft + x * scale - at.x, canvas.offsetTop + y * scale - at.y, dpr);
+  }
+
+  // zoom device pixels a source pixel: the picture fitted to the palette, opaque everywhere, as an import gives it, or in
+  // its own colours with their alpha over the chequered ground of the box; and a line on every eighth source pixel from
+  // the grid's origin, none on the picture's edge, drawn as the sheet's grid where a source pixel has 2 device pixels or
+  // more (m5 image Call 8). A layout that changes none of these, as one for a selection, leaves the canvas as it is.
+  private draw(source: Pixels, palette: readonly number[], { fitted, origin }: ViewState['image']): void {
+    const image = fitted ? this.fittedImage(source, palette) : this.ownImage(source), drawn = this.drawn;
+    const canvas = this.canvas, zoom = this.scroller.zoom, width = source.width * zoom, height = source.height * zoom;
+    if (drawn?.image === image && drawn.zoom === zoom && drawn.origin.x === origin.x && drawn.origin.y === origin.y) return;
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width;
       canvas.height = height;
     }
     const context = canvas.getContext('2d')!;
     context.imageSmoothingEnabled = false;
+    context.clearRect(0, 0, width, height);
     context.drawImage(image, 0, 0, width, height);
-    this.drawn = image;
+    if (zoom >= 2) {
+      context.fillStyle = GRID;
+      for (let x = origin.x || 8; x < source.width; x += 8) context.fillRect(x * zoom, 0, 1, height);
+      for (let y = origin.y || 8; y < source.height; y += 8) context.fillRect(0, y * zoom, width, 1);
+    }
+    this.drawn = { image, zoom, origin: { ...origin } };
   }
 
   // The picture as an import gives it: each pixel fitted to the palette shows what its entry shows, a transparent one
@@ -140,4 +288,25 @@ export class ImagePanel {
     }
     return this.fitted.image;
   }
+
+  // The picture in its own colours, with their alpha (m5 image Call 8).
+  private ownImage(source: Pixels): HTMLCanvasElement {
+    if (this.own?.source !== source) {
+      const image = element('canvas');
+      image.width = source.width;
+      image.height = source.height;
+      image.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(source.data), source.width, source.height), 0, 0);
+      this.own = { source, image };
+    }
+    return this.own.image;
+  }
+}
+
+// A button of the stepper is labelled with the value that a press gives; where it has none it is disabled, has no
+// tooltip and is named by its group.
+function stepTo(button: HTMLButtonElement, value: string | undefined, group: string): void {
+  button.disabled = value === undefined;
+  button.setAttribute('aria-label', value ?? group);
+  if (value === undefined) button.removeAttribute('title');
+  else button.title = value;
 }
