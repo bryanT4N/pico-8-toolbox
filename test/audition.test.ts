@@ -9,7 +9,9 @@ import { Pico8Actions } from '../src/pico8/actions';
 import type { PlayerFailure } from '../src/pico8/player';
 import { CartClipboard } from '../src/view/cartClipboard';
 import { CartSource, CartViewDeps, LoadedCart, showCartView } from '../src/view/cartView';
+import { ImageFolderStore } from '../src/view/imageFolder';
 import { MapFollowsStore } from '../src/view/mapFollows';
+import { MatchingStore } from '../src/view/matching';
 import { PaletteStore } from '../src/view/paletteStore';
 import { CartPanels } from '../src/view/panels';
 import { PartUsesStore } from '../src/view/partUses';
@@ -74,6 +76,8 @@ function world() {
     palette: new PaletteStore(memento().state),
     codePalettes,
     sheetPanels: new SheetPanelsStore(memento().state),
+    matching: new MatchingStore(memento().state),
+    imageFolder: new ImageFolderStore(memento().state),
     recent: new RecentCarts(),
     actions: new Pico8Actions({ isFile: file => file === PICO8 }),
     clipboard: new CartClipboard(),

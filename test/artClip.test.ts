@@ -80,12 +80,18 @@ describe('copying sprites and map regions', () => {
     };
     const made = (memory: Uint8Array, colours: number, replaced: number) =>
       ({ clip: { kind: 'sprites', uri: '', file: 'tiles.png', memory, rect: { x: 0, y: 0, w: 2, h: 1 }, sprites: [0] }, colours, replaced });
-    // The left square is #00e436, colour 11 of the standard palette, and the right one is transparent.
+    // The left square is #00e436, colour 11 of the standard palette, and the right one is transparent. The hidden colours
+    // lack it: by red, green and blue it is nearest to #00b543, their entry 11, and by CIEDE2000 to #a8e72e, their entry
+    // 10 (import fixes brief 1).
     const green = image(2, 1, x => (x < 8 ? rgb('#00e436') : [0, 0, 0, 0]));
-    assert.deepEqual(imageSprites(green, STANDARD), made(spriteZeroAt(11), 1, 0));
-    assert.deepEqual(imageSprites(green, HIDDEN), made(spriteZeroAt(10), 1, 1));
-    assert.equal(imageSprites(image(2, 1, () => [255, 0, 77, 127]), STANDARD), undefined);
-    assert.equal(imageSprites(image(1, 1, () => rgb('#000000')), STANDARD), undefined);
+    assert.deepEqual(imageSprites(green, STANDARD, 'pico8'), made(spriteZeroAt(11), 1, 0));
+    assert.deepEqual(imageSprites(green, HIDDEN, 'pico8'), made(spriteZeroAt(11), 1, 1));
+    assert.deepEqual(imageSprites(green, HIDDEN, 'ciede2000'), made(spriteZeroAt(10), 1, 1));
+    assert.equal(imageSprites(image(2, 1, () => [255, 0, 77, 127]), STANDARD, 'pico8'), undefined);
+    assert.equal(imageSprites(image(1, 1, () => rgb('#000000')), STANDARD, 'pico8'), undefined);
+    // #00001e is colour 0 by red, green and blue, and colour 1, #1d2b53, by CIEDE2000.
+    const navy = image(2, 1, x => (x < 8 ? rgb('#00001e') : [0, 0, 0, 0]));
+    assert.deepEqual([imageSprites(navy, STANDARD, 'pico8'), imageSprites(navy, STANDARD, 'ciede2000')], [undefined, made(spriteZeroAt(1), 1, 1)]);
   });
 
   // Sprites 0–2 and 16–18 of a sheet, drawn in the colours of the standard palette as a block of 3 × 2 squares, come back
@@ -95,7 +101,7 @@ describe('copying sprites and map regions', () => {
     const memory = sheet({ 0: 1, 1: 2, 2: 3, 16: 4, 17: 5, 18: 6 });
     const at = (x: number, y: number) => rgb(colourHex(spritePixel(memory, 16 * (y >> 3) + (x >> 3), x & 7, y & 7)));
     const clip: ImageClip = { kind: 'image', uri: '', file: 'tiles.png', x: 0, y: 0, w: 3, h: 2, pixels: new Uint8Array(pixels(24, 16, at).data), sprites: 6 };
-    assert.deepEqual(imageSprites(clip, STANDARD),
+    assert.deepEqual(imageSprites(clip, STANDARD, 'pico8'),
       { clip: { kind: 'sprites', uri: '', file: 'tiles.png', memory, rect: { x: 0, y: 0, w: 3, h: 2 }, sprites: [0, 1, 2, 16, 17, 18] }, colours: 15, replaced: 0 });
   });
 });

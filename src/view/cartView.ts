@@ -1,5 +1,6 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { isMatching } from '../art/fit';
 import { Cart, firstUnreadable, SOUND_SECTIONS } from '../cart/cart';
 import { HIDDEN_COLOURS, isPaletteValue, samePalette, STANDARD_PALETTE } from '../cart/palette';
 import { isPartUse, withUse } from '../cart/parts';
@@ -12,7 +13,9 @@ import type { CartClipboard } from './cartClipboard';
 import { CartTools } from './cartTools';
 import type { CodePalettes } from './codePalettes';
 import { cartViewHtml } from './html';
+import type { ImageFolderStore } from './imageFolder';
 import type { MapFollowsStore } from './mapFollows';
+import type { MatchingStore } from './matching';
 import { paletteReading, writable } from './operations';
 import type { PaletteStore } from './paletteStore';
 import { CartPanels } from './panels';
@@ -53,6 +56,10 @@ export interface CartViewDeps {
   codePalettes: CodePalettes;
   // The panels under the sheet that each cart has expanded (m5 palette Call 10).
   sheetPanels: SheetPanelsStore;
+  // How the colours of an image are matched, and the folder of the image chosen last, for every cart (import fixes brief
+  // 1).
+  matching: MatchingStore;
+  imageFolder: ImageFolderStore;
   recent: RecentCarts;
   actions: Pick<Pico8Actions, 'run' | 'locate'>;
   clipboard: CartClipboard;
@@ -65,10 +72,11 @@ export interface CartViewDeps {
 // Every view of a cart shows a change of one of the cart's settings, whichever view or button made it (m4 move Call
 // 17), and a change of the reading of its code. A tried palette that a new reading makes equal to what shows without it
 // is dropped, under every kind of reading, and the cart shows again once the store has dropped it or has failed to
-// (m5 palette Call 7).
+// (m5 palette Call 7). A change of how the colours of an image are matched shows every view again, of every cart
+// (import fixes brief 1).
 export function refreshOnSettings(
-  { panels, shared, mapFollows, palette, codePalettes, sheetPanels }:
-    Pick<CartViewDeps, 'panels' | 'shared' | 'mapFollows' | 'palette' | 'codePalettes' | 'sheetPanels'>,
+  { panels, shared, mapFollows, palette, codePalettes, sheetPanels, matching }:
+    Pick<CartViewDeps, 'panels' | 'shared' | 'mapFollows' | 'palette' | 'codePalettes' | 'sheetPanels' | 'matching'>,
 ): vscode.Disposable {
   const refresh = (uri: vscode.Uri) => panels.refresh(uri.toString());
   const readingChanged = (uri: vscode.Uri) => {
@@ -78,7 +86,7 @@ export function refreshOnSettings(
   };
   const subscriptions = [
     shared.onDidChange(refresh), mapFollows.onDidChange(refresh), palette.onDidChange(refresh), codePalettes.onDidChange(readingChanged),
-    sheetPanels.onDidChange(refresh),
+    sheetPanels.onDidChange(refresh), matching.onDidChange(() => panels.refreshAll()),
   ];
   return new vscode.Disposable(() => subscriptions.forEach(s => s.dispose()));
 }
@@ -154,6 +162,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
       notice: unreadableNotice,
       palette: paletteData(deps.palette.get(source.uri), reading(), writable(source)),
       expanded: deps.sheetPanels.get(source.uri),
+      matching: deps.matching.get(),
     });
     const memory = firstUnreadable(loaded.cart, SOUND_SECTIONS) === undefined ? loaded.cart.memory : undefined;
     return { message: { type: 'show', data, strings, version }, memory };
@@ -269,6 +278,11 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
           void deps.sheetPanels.set(source.uri, sheetPanelList(message.expanded ? [...others, panel] : others)).then(undefined, () => send());
           break;
         }
+        // The method holds for every cart, and every view shows again once it is stored (refreshOnSettings); a store that
+        // fails sends the stored method again, as for a panel (import fixes brief 1).
+        case 'setMatching':
+          if (isMatching(message.matching)) void deps.matching.set(message.matching).then(undefined, () => send());
+          break;
         case 'tryColour':
           if (isIndex(message.entry, 16) && isPaletteValue(message.colour)) {
             const { entry, colour } = message;

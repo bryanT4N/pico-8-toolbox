@@ -6,61 +6,119 @@ export interface Pixels { width: number; height: number; data: Uint8Array | Uint
 // A pixel whose alpha is under it is colour 0 (m5 design 5.5).
 export const OPAQUE_FROM = 128;
 
-// The linear value of each of the 256 values of a channel, so that fitting a colour takes no power (m5 image Call 5).
+// How the distance of a colour to the shown colour of an entry is measured (import fixes brief 1): pico8 by the sum of
+// the squared differences of red, green and blue, as PICO-8 0.2.7's own import fits an image, which is the default; and
+// ciede2000 by the CIEDE2000 difference of the two in CIELAB.
+export type Matching = 'pico8' | 'ciede2000';
+
+export const DEFAULT_MATCHING: Matching = 'pico8';
+
+export const isMatching = (value: unknown): value is Matching => value === 'pico8' || value === 'ciede2000';
+
+// The linear value of each of the 256 values of a channel of sRGB, so that fitting a colour takes no power (m5 image
+// Call 5).
 const LINEAR = Float64Array.from({ length: 256 }, (_, channel) => {
   const v = channel / 255;
   return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
 });
 
-// Björn Ottosson's OKLab of a colour of 24 bits, written into lab from at, since the distance in red, green and blue,
-// which PICO-8's import uses, fits a light green to a grey (m5 design 5.5, m5 image probe).
-function oklab(colour: number, lab: Float64Array, at: number): void {
+// The function of CIELAB, with its straight part below (6/29)³.
+const labPart = (t: number) => (t > (6 / 29) ** 3 ? Math.cbrt(t) : t / (3 * (6 / 29) ** 2) + 4 / 29);
+
+// The CIELAB of a colour of 24 bits in sRGB, by its XYZ under the white point D65, written into lab from at (import fixes
+// brief 1).
+function cielab(colour: number, lab: Float64Array, at: number): void {
   const r = LINEAR[colour >> 16], g = LINEAR[(colour >> 8) & 255], b = LINEAR[colour & 255];
-  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
-  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
-  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
-  lab[at] = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s;
-  lab[at + 1] = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s;
-  lab[at + 2] = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
+  const x = labPart((0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047);
+  const y = labPart(0.2126729 * r + 0.7151522 * g + 0.0721750 * b);
+  const z = labPart((0.0193339 * r + 0.1191920 * g + 0.9503041 * b) / 1.08883);
+  lab[at] = 116 * y - 16;
+  lab[at + 1] = 500 * (x - y);
+  lab[at + 2] = 200 * (y - z);
 }
 
-// The OKLab of the shown colour of each entry, three numbers an entry, and three more for the colour being fitted, so
-// that no array is made for a colour (m5 image Call 5).
-function labOf(palette: readonly number[]): Float64Array {
-  const lab = new Float64Array(palette.length * 3 + 3);
-  palette.forEach((value, entry) => oklab(colourRgb(value), lab, entry * 3));
-  return lab;
+const RADIANS = Math.PI / 180;
+const POW25_7 = 25 ** 7;
+
+// The hue angle of a and b in degrees, from 0 up to 360, and 0 where both are 0.
+const hue = (a: number, b: number) => (a === 0 && b === 0 ? 0 : (Math.atan2(b, a) / RADIANS + 360) % 360);
+
+// The CIEDE2000 difference of two colours in CIELAB, with kL = kC = kH = 1, by the formulas of Sharma, Wu and Dalal
+// (2005) (import fixes brief 1).
+export function ciede2000(l1: number, a1: number, b1: number, l2: number, a2: number, b2: number): number {
+  const chroma7 = ((Math.sqrt(a1 * a1 + b1 * b1) + Math.sqrt(a2 * a2 + b2 * b2)) / 2) ** 7;
+  const g = 1 + 0.5 * (1 - Math.sqrt(chroma7 / (chroma7 + POW25_7)));
+  const c1 = Math.sqrt(g * g * a1 * a1 + b1 * b1), c2 = Math.sqrt(g * g * a2 * a2 + b2 * b2);
+  const h1 = hue(g * a1, b1), h2 = hue(g * a2, b2), product = c1 * c2;
+  const turn = h2 - h1 > 180 ? -360 : h2 - h1 < -180 ? 360 : 0;
+  const dH = product === 0 ? 0 : 2 * Math.sqrt(product) * Math.sin((h2 - h1 + turn) * RADIANS / 2);
+  const meanL = (l1 + l2) / 2, meanC = (c1 + c2) / 2;
+  const meanH = product === 0 ? h1 + h2 : Math.abs(h1 - h2) <= 180 ? (h1 + h2) / 2 : (h1 + h2 + (h1 + h2 < 360 ? 360 : -360)) / 2;
+  const t = 1 - 0.17 * Math.cos((meanH - 30) * RADIANS) + 0.24 * Math.cos(2 * meanH * RADIANS) + 0.32 * Math.cos((3 * meanH + 6) * RADIANS)
+    - 0.2 * Math.cos((4 * meanH - 63) * RADIANS);
+  const meanC7 = meanC ** 7, fromMiddle = (meanL - 50) ** 2;
+  const rotation = -Math.sin(60 * Math.exp(-(((meanH - 275) / 25) ** 2)) * RADIANS) * 2 * Math.sqrt(meanC7 / (meanC7 + POW25_7));
+  const l = (l2 - l1) / (1 + 0.015 * fromMiddle / Math.sqrt(20 + fromMiddle));
+  const c = (c2 - c1) / (1 + 0.045 * meanC), h = dH / (1 + 0.015 * meanC * t);
+  return Math.sqrt(l * l + c * c + h * h + rotation * c * h);
 }
 
-// The entries are tried from 0 up with a strict "less than", so that the lowest of those equally near wins, and a colour
-// that entries show takes the lowest of them, at the distance 0 (m5 image Call 5).
-function nearest(lab: Float64Array, colour: number): number {
-  const at = lab.length - 3;
-  oklab(colour, lab, at);
-  const l = lab[at], a = lab[at + 1], b = lab[at + 2];
-  let best = 0, least = Infinity;
-  for (let entry = 0; entry * 3 < at; entry++) {
-    const distance = (l - lab[entry * 3]) ** 2 + (a - lab[entry * 3 + 1]) ** 2 + (b - lab[entry * 3 + 2]) ** 2;
-    if (distance < least) {
-      least = distance;
-      best = entry;
+// The entry, 0–15, of the palette whose shown colour is nearest to a colour of 24 bits by the method (import fixes brief
+// 1). The entries are tried from 0 up with a strict "less than", so that the lowest of those equally near wins, and a
+// colour that entries show takes the lowest of them, at the distance 0.
+function nearestBy(palette: readonly number[], matching: Matching): (colour: number) => number {
+  const shown = palette.map(colourRgb);
+  return matching === 'pico8' ? nearestByRgb(shown) : nearestByCiede2000(shown);
+}
+
+function nearestByRgb(shown: readonly number[]): (colour: number) => number {
+  return colour => {
+    const red = colour >> 16, green = (colour >> 8) & 255, blue = colour & 255;
+    let best = 0, least = Infinity;
+    for (let entry = 0; entry < shown.length; entry++) {
+      const other = shown[entry];
+      const distance = (red - (other >> 16)) ** 2 + (green - ((other >> 8) & 255)) ** 2 + (blue - (other & 255)) ** 2;
+      if (distance < least) {
+        least = distance;
+        best = entry;
+      }
     }
-  }
-  return best;
+    return best;
+  };
+}
+
+// The CIELAB of the shown colour of each entry is kept, three numbers an entry, and three more for the colour being
+// fitted, so that no array is made for a colour (m5 image Call 5).
+function nearestByCiede2000(shown: readonly number[]): (colour: number) => number {
+  const at = shown.length * 3, lab = new Float64Array(at + 3);
+  shown.forEach((colour, entry) => cielab(colour, lab, entry * 3));
+  return colour => {
+    cielab(colour, lab, at);
+    const l = lab[at], a = lab[at + 1], b = lab[at + 2];
+    let best = 0, least = Infinity;
+    for (let entry = 0; entry < shown.length; entry++) {
+      const distance = ciede2000(l, a, b, lab[entry * 3], lab[entry * 3 + 1], lab[entry * 3 + 2]);
+      if (distance < least) {
+        least = distance;
+        best = entry;
+      }
+    }
+    return best;
+  };
 }
 
 // The colours of 24 bits: a table with a place for each has a fixed size, and nothing in it grows with the colours of a
 // picture (m5 image Call 5).
 const EVERY_COLOUR = 1 << 24;
 
-// The entry, 0–15, of the palette whose shown colour is nearest to a colour in OKLab, the lowest of those equally near
-// (m5 image Call 5). Red, green and blue are 0 to 255. The entry + 1 of each colour is kept in a table of every colour,
-// 0 until it is worked out.
-export function fitter(palette: readonly number[]): (red: number, green: number, blue: number) => number {
-  const lab = labOf(palette), kept = new Uint8Array(EVERY_COLOUR);
+// The entry, 0–15, of the palette whose shown colour is nearest to a colour by the method, the lowest of those equally
+// near (import fixes brief 1). Red, green and blue are 0 to 255. The entry + 1 of each colour is kept in a table of every
+// colour, 0 until it is worked out (m5 image Call 5).
+export function fitter(palette: readonly number[], matching: Matching): (red: number, green: number, blue: number) => number {
+  const nearest = nearestBy(palette, matching), kept = new Uint8Array(EVERY_COLOUR);
   return (red, green, blue) => {
     const colour = (red << 16) | (green << 8) | blue;
-    if (kept[colour] === 0) kept[colour] = nearest(lab, colour) + 1;
+    if (kept[colour] === 0) kept[colour] = nearest(colour) + 1;
     return kept[colour] - 1;
   };
 }
@@ -95,13 +153,13 @@ function placesFor(pixels: number): Places {
   };
 }
 
-// Each pixel is fitted by itself, with no dithering, and a colour is counted by its red, green and blue whatever its
-// alpha, once, when its entry is worked out (m5 design 5.5, m5 image Call 5). A colour that entries show takes the lowest
-// of them, so a colour that no entry shows is one whose entry shows another.
-export function fitPixels(pixels: Pixels, palette: readonly number[]): Fitted {
+// Each pixel is fitted by itself, with no dithering, by the method, and a colour is counted by its red, green and blue
+// whatever its alpha, once, when its entry is worked out (m5 design 5.5, m5 image Call 5). A colour that entries show
+// takes the lowest of them, so a colour that no entry shows is one whose entry shows another.
+export function fitPixels(pixels: Pixels, palette: readonly number[], matching: Matching): Fitted {
   const { width, height, data } = pixels;
   const values = new Uint8Array(width * height);
-  const lab = labOf(palette), shown = palette.map(colourRgb);
+  const nearest = nearestBy(palette, matching), shown = palette.map(colourRgb);
   const { kept, slot } = values.length <= BLOCK_PIXELS ? placesFor(values.length) : everyColour();
   let colours = 0, replaced = 0, transparent = false;
   for (let pixel = 0; pixel < values.length; pixel++) {
@@ -113,7 +171,7 @@ export function fitPixels(pixels: Pixels, palette: readonly number[]): Fitted {
     const colour = (data[at] << 16) | (data[at + 1] << 8) | data[at + 2];
     const place = slot(colour);
     if (kept[place] === 0) {
-      const entry = nearest(lab, colour);
+      const entry = nearest(colour);
       kept[place] = entry + 1;
       colours++;
       if (shown[entry] !== colour) replaced++;

@@ -90,20 +90,24 @@ export class PopupMenu {
 
 // An item of the menu of a tab: its words, the keys that do the same, which it shows at its right as VS Code's menus do,
 // and whether it can be picked now. An item that cannot is grey and keeps its place, so that the menu keeps its height
-// and its position (design 7.3). An item with checked is a switch, which shows a check at its left while it is on.
-export interface MenuAction { label: string; keys?: string; enabled: boolean; checked?: boolean; run(): void }
+// and its position (design 7.3). An item with checked is a switch, which shows a check at its left while it is on, or
+// with choice one of a group of choices, of which the checked one is in force (import fixes brief 1).
+export interface MenuAction { label: string; keys?: string; enabled: boolean; checked?: boolean; choice?: boolean; run(): void }
 
 const MARGIN = 4;
 
 // The menu of the operations of a tab, which the More button of the info bar and a right-click on a tile, the sprite
-// sheet or the map open, drawn in the page in the look of the menus above. From the button it opens upward, its right
-// edge at the button's; from a point it opens down and to the right, and upward or to the left where the window has no
-// room that way; either way it stays MARGIN px inside the window. Opening gives the focus to its first item that can be
-// picked, and the arrows move it among those. It closes on Escape, on a pick, when the focus leaves it and on a press
-// anywhere else, and gives the focus back to what it was given; a press on the button that opened it is left to the
-// button, which closes it.
+// sheet or the map open, drawn in the page in the look of the menus above; the button Colour Matching of the image opens
+// it with the methods of matching (import fixes brief 1). From the button it opens upward, its right edge at the
+// button's; from a point it opens down and to the right, and upward or to the left where the window has no room that
+// way; either way it stays MARGIN px inside the window. Opening gives the focus to the choice in force, as the menus
+// above give it to their checked item, or else to its first item that can be picked: a switch that is on does not take
+// it, so that the menu of a tab opens on its first item (import fixes, review of Task 1). The arrows move it among the items that
+// can be picked. It closes on Escape, on a pick, when the focus leaves it and on a press anywhere else, and gives the
+// focus back to what it was given; a press on the button that opened it is left to the button, which closes it.
 export class ActionMenu {
   readonly element = element('div', 'menu actions');
+  private readonly label: string;
   private items: HTMLButtonElement[] = [];
   private anchor: HTMLElement | undefined;
   private back: HTMLElement | undefined;
@@ -113,8 +117,8 @@ export class ActionMenu {
   };
 
   constructor(label: string) {
+    this.label = label;
     this.element.setAttribute('role', 'menu');
-    this.element.setAttribute('aria-label', label);
     this.element.tabIndex = -1;
     this.element.hidden = true;
     this.element.addEventListener('keydown', event => this.key(event));
@@ -129,14 +133,16 @@ export class ActionMenu {
   }
 
   // at is the button that opens the menu, or the point of a right-click in CSS px of the window; back takes the focus
-  // when the menu closes.
-  show(groups: readonly (readonly MenuAction[])[], at: HTMLElement | { x: number; y: number }, back: HTMLElement): void {
+  // when the menu closes; label names the menu, which is that of the tabs' menus unless given.
+  show(groups: readonly (readonly MenuAction[])[], at: HTMLElement | { x: number; y: number }, back: HTMLElement, label = this.label): void {
+    this.element.setAttribute('aria-label', label);
     this.anchor?.setAttribute('aria-expanded', 'false');
     this.anchor = at instanceof HTMLElement ? at : undefined;
     this.back = back;
     this.anchor?.setAttribute('aria-expanded', 'true');
     const nodes: HTMLElement[] = [];
     this.items = [];
+    let inForce: HTMLButtonElement | undefined;
     // A menu with a switch keeps a column for its check at the left of every item, as VS Code's menus do.
     const checks = groups.some(group => group.some(action => action.checked !== undefined));
     this.element.classList.toggle('checks', checks);
@@ -151,11 +157,12 @@ export class ActionMenu {
         label.dataset.text = action.label;
         const item = element('button', 'mitem', label, element('span', 'mkey', action.keys ?? ''));
         if (checks) item.prepend(element('span', 'ck', ...(action.checked ? [icon('check', 14)] : [])));
-        item.setAttribute('role', action.checked === undefined ? 'menuitem' : 'menuitemcheckbox');
+        item.setAttribute('role', action.checked === undefined ? 'menuitem' : action.choice ? 'menuitemradio' : 'menuitemcheckbox');
         if (action.checked !== undefined) item.setAttribute('aria-checked', String(action.checked));
         item.tabIndex = -1;
         if (action.enabled) this.items.push(item);
         else item.setAttribute('aria-disabled', 'true');
+        if (action.enabled && action.choice && action.checked) inForce = item;
         item.addEventListener('click', () => {
           if (!action.enabled) return;
           this.close();
@@ -173,7 +180,7 @@ export class ActionMenu {
       else label.removeAttribute('title');
     });
     document.addEventListener('pointerdown', this.press, true);
-    (this.items[0] ?? this.element).focus({ preventScroll: true });
+    (inForce ?? this.items[0] ?? this.element).focus({ preventScroll: true });
   }
 
   close(): void {

@@ -1,3 +1,4 @@
+import type { Matching } from '../art/fit';
 import { Cart, DataSection, firstUnreadable, GRAPHICS_SECTIONS, SOUND_SECTIONS, Unreadable } from '../cart/cart';
 import { analyzeCart } from '../analysis/usage';
 import { samePalette } from '../cart/palette';
@@ -31,13 +32,13 @@ function noticesOf(cart: Cart, notice: (unreadable: Unreadable) => string): View
 
 // This module never imports vscode, so notice, from the host, words the notice of a section in the language of VS Code.
 // uses are those of the parts of the cart's shared memory, which the view draws and the analysis counts under. palette
-// is what the view draws of the cart's palette (paletteData), and expanded the panels under the sheet that the cart has
-// expanded.
+// is what the view draws of the cart's palette (paletteData), expanded the panels under the sheet that the cart has
+// expanded, and matching how the colours of an image are matched (import fixes brief 1).
 export function buildViewData(input: {
   fileName: string; cart: Cart; uses: PartUses; mapFollows: boolean; png?: Uint8Array;
-  notice: (unreadable: Unreadable) => string; palette: PaletteData; expanded: readonly SheetPanel[];
+  notice: (unreadable: Unreadable) => string; palette: PaletteData; expanded: readonly SheetPanel[]; matching: Matching;
 }): ViewData {
-  const { fileName, cart, uses, mapFollows, png, notice, palette, expanded } = input;
+  const { fileName, cart, uses, mapFollows, png, notice, palette, expanded, matching } = input;
   return {
     fileName,
     format: cart.format,
@@ -49,6 +50,7 @@ export function buildViewData(input: {
     analysis: analyzeCart(cart, uses),
     palette,
     expanded: [...expanded],
+    matching,
   };
 }
 
@@ -58,7 +60,7 @@ function codeShown(code: CodePalette | undefined): CodePaletteShown {
   if (code === undefined) return { kind: 'notRead' };
   if (code.kind !== 'set') return { kind: code.kind };
   const places = code.places.map(place => (place === undefined ? null : placeShown(place)));
-  return { kind: 'set', values: [...code.values], first: placeShown(code.first), places };
+  return { kind: 'set', values: [...code.values], places };
 }
 
 // What a view draws of a cart's palette (m5 palette Call 1): tried is the palette stored for the cart, code the latest

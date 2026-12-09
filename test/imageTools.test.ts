@@ -1,7 +1,6 @@
 // The stub goes first, so that the glue below finds it in place of the vscode module.
 import { disk, host, installLs, StubUri, stubUri } from './vscodeStub';
 import * as assert from 'assert';
-import * as path from 'path';
 import type * as vscode from 'vscode';
 import { blankMemory, spriteFlags, spritePixel } from '../src/cart/memory';
 import { readP8 } from '../src/cart/p8';
@@ -19,6 +18,9 @@ const TILES = pngHeader(16, 8, 200);
 // The first bytes of a JPEG, which is none of the three formats whatever its name.
 const JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00]);
 const MB16 = 16 * 1024 * 1024;
+// Where the global state keeps the folder of the image chosen last and the method of matching (import fixes brief 1).
+const FOLDER_KEY = 'pico-8-toolbox.imageFolder';
+const MATCHING_KEY = 'pico-8-toolbox.matching';
 
 const images = (posted: HostMessage[]) => posted.flatMap(m => (m.type === 'image' ? [m] : []));
 const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64');
@@ -73,7 +75,7 @@ describe('the image of a cart view', () => {
     this.timeout(4000);
     const view = await shownView(world().deps);
     const got = await choose(view, file('/art/tiles.png', TILES));
-    const dialogs = host.dialogs.map(({ kind, options }) => [kind, { ...options, defaultUri: path.posix.normalize(options.defaultUri.path) }]);
+    const dialogs = host.dialogs.map(({ kind, options }) => [kind, { ...options, defaultUri: options.defaultUri.path }]);
     assert.deepStrictEqual(dialogs, [['open', { canSelectMany: false, defaultUri: '/carts', filters: { Images: ['png', 'gif', 'bmp'] } }]]);
     const id = got.images[0]?.id;
     assert.deepStrictEqual(got, { images: [{ type: 'image', id, name: 'tiles.png', data: base64(TILES) }], results: [] });
@@ -185,42 +187,143 @@ describe('the image of a cart view', () => {
     assert.deepStrictEqual([other.name, [...second.posted], await readyAgain(second)], ['other.png', [], ['show']]);
 
     // The first choice of this view has an id other than the first of the view of A, which a count of each view's choices
-    // would give it.
+    // would give it. Its dialog opens in the folder of the image chosen last in the other views.
     const png = await shownView(deps, stubUri('/carts/a.p8.png'), { format: 'p8png' });
     const fromPng = await choose(png, tiles);
-    const startsIn = path.posix.normalize(host.dialogs.at(-1)!.options.defaultUri.path);
-    assert.deepStrictEqual([fromPng.images.map(m => m.name), fromPng.results, startsIn, fromPng.images[0]?.id !== ids[0]], [['tiles.png'], [], '/carts', true]);
+    const startsIn = host.dialogs.at(-1)!.options.defaultUri.path;
+    assert.deepStrictEqual([fromPng.images.map(m => m.name), fromPng.results, startsIn, fromPng.images[0]?.id !== ids[0]], [['tiles.png'], [], '/art', true]);
   });
 
-  it('counts only the later of two choices under way', async function () {
+  // VS Code shows one file dialog with the same options at a time in a window, and answers a dialog asked for while it
+  // shows at once with no file (import fixes brief 1).
+  it('counts a choice once its dialog has given a file', async function () {
     this.timeout(4000);
     const tiles = file('/art/tiles.png', TILES);
-    // The earlier choice's dialog stays open until the later choice has given the view its image, and then gives a file,
-    // which the earlier does not read.
-    for (const late of [file('/art/other.png', pngHeader(8, 8)), file('/art/photo.png', JPEG)]) {
-      const view = await shownView(world().deps);
-      let answer: (uris: StubUri[]) => void = () => assert.fail('the dialog did not open');
-      let opened = false;
-      host.openDialog = () => new Promise(resolve => { opened = true; answer = resolve; });
-      const earlier = view.act({ type: 'chooseImage' });
-      // The host gives a message to each of the tools of the view in turn, so the dialog opens some turns later.
-      await waitFor(() => opened || undefined);
-      const later = await choose(view, tiles);
-      answer([late]);
-      await earlier;
-      const read = host.fileReads.map(String).includes(late.toString());
-      assert.deepStrictEqual([images(view.posted), results(view.posted), read, await readyAgain(view)], [later.images, [], false, ['show', ...later.images]], late.path);
-    }
-    // The later begins while the earlier reads its file, and its dialog is cancelled: the view keeps no image.
     const view = await shownView(world().deps);
-    const before = host.dialogs.length;
+    let answer: (uris: StubUri[]) => void = () => assert.fail('the dialog did not open');
+    let opened = false;
+    host.openDialog = () => new Promise(resolve => { opened = true; answer = resolve; });
+    const first = view.act({ type: 'chooseImage' });
+    // The host gives a message to each of the tools of the view in turn, so the dialog opens some turns later.
+    await waitFor(() => opened || undefined);
+    const second = await choose(view, undefined);
+    answer([tiles]);
+    await first;
+    const [image] = images(view.posted);
+    assert.deepStrictEqual([second, images(view.posted).map(m => m.name), results(view.posted), await readyAgain(view)],
+      [{ images: [], results: [] }, ['tiles.png'], [], ['show', image]]);
+    // A dialog that is cancelled while the file of the last is read drops nothing either.
+    const other = await shownView(world().deps), before = host.dialogs.length;
     host.reading = () => {
       host.reading = () => undefined;
       dialogGives(undefined);
-      return view.act({ type: 'chooseImage' });
+      return other.act({ type: 'chooseImage' });
     };
-    const got = await choose(view, tiles);
-    assert.deepStrictEqual([got, host.dialogs.length - before, await readyAgain(view)], [{ images: [], results: [] }, 2, ['show']]);
+    const got = await choose(other, tiles);
+    assert.deepStrictEqual([got.images.map(m => m.name), got.results, host.dialogs.length - before], [['tiles.png'], [], 2]);
+  });
+
+  it('counts only the choice whose dialog gave its file last, of those whose files are read', async function () {
+    this.timeout(4000);
+    const tiles = file('/art/tiles.png', TILES);
+    // The earlier dialog gives a file, and while that file is read the later dialog gives tiles.png, which the view gets;
+    // the earlier file then neither shows nor is refused.
+    for (const early of [file('/art/other.png', pngHeader(8, 8)), file('/art/photo.png', JPEG)]) {
+      const view = await shownView(world().deps);
+      let later: ReturnType<typeof choose> | undefined;
+      host.reading = uri => {
+        if (uri.toString() !== early.toString()) return undefined;
+        host.reading = () => undefined;
+        later = choose(view, tiles);
+        return later;
+      };
+      dialogGives(early);
+      await view.act({ type: 'chooseImage' });
+      const got = await later!;
+      assert.deepStrictEqual([got.images.map(m => m.name), images(view.posted), results(view.posted), await readyAgain(view)],
+        [['tiles.png'], got.images, [], ['show', ...got.images]], early.path);
+    }
+  });
+
+  // The folder of the file that a dialog gave last is kept for every cart, whether or not the file is then read, and the
+  // next dialog opens there while it is a folder, else in the cart's folder (import fixes brief 1).
+  it('opens the dialog in the folder of the image chosen last, while it is a folder', async function () {
+    this.timeout(4000);
+    const { deps, stored } = world();
+    const a = await shownView(deps);
+    const startsIn = () => String(host.dialogs.at(-1)!.options.defaultUri);
+    // Nothing kept, and a file over the limit, which is not read.
+    await choose(a, undefined);
+    const first = startsIn();
+    await choose(a, file('/art/heavy.png', pngHeader(8, 8, MB16 + 1)));
+    // The view of another cart, in another folder.
+    const b = await shownView(deps, stubUri('/games/b.p8'));
+    await choose(b, file('/art/tiles.png', TILES));
+    const kept = [startsIn(), stored.get(FOLDER_KEY)];
+    await choose(b, file('/pictures/tiles.png', TILES));
+    await choose(a, undefined);
+    const moved = startsIn();
+    // The folder is gone, as its last file is deleted.
+    disk.delete('file:///pictures/tiles.png');
+    await choose(a, undefined);
+    const gone = startsIn();
+    assert.deepStrictEqual([first, kept, moved, gone], ['file:///carts', ['file:///art', 'file:///art'], 'file:///pictures', 'file:///carts']);
+  });
+
+  it('opens the dialog in the cart\'s folder where what is kept is no folder', async function () {
+    this.timeout(4000);
+    // A file, a value that is no uri, and one that is no string.
+    const opens: string[] = [];
+    for (const kept of ['file:///art/tiles.png', '::', 7]) {
+      const { deps, state } = world();
+      file('/art/tiles.png', TILES);
+      await state.update(FOLDER_KEY, kept);
+      await choose(await shownView(deps), undefined);
+      opens.push(String(host.dialogs.at(-1)!.options.defaultUri));
+    }
+    assert.deepStrictEqual(opens, ['file:///carts', 'file:///carts', 'file:///carts']);
+  });
+
+  it('shows the image chosen where the folder cannot be kept', async function () {
+    this.timeout(4000);
+    const view = await shownView(world({ failGlobal: true }).deps);
+    const got = await choose(view, file('/art/tiles.png', TILES));
+    await choose(view, undefined);
+    assert.deepStrictEqual([got.images.map(m => m.name), got.results, String(host.dialogs.at(-1)!.options.defaultUri)], [['tiles.png'], [], 'file:///carts']);
+  });
+
+  it('sends the method of matching with each show, PICO-8\'s unless the other is kept', async function () {
+    this.timeout(4000);
+    const methods: unknown[] = [];
+    for (const kept of [undefined, 'pico8', 'ciede2000', 'oklab', 1]) {
+      const { deps, state } = world();
+      await state.update(MATCHING_KEY, kept);
+      const view = open(deps, A, TEXT);
+      await answered(view);
+      methods.push(view.posted.flatMap(m => (m.type === 'show' ? [m.data.matching] : [])));
+    }
+    assert.deepStrictEqual(methods, [['pico8'], ['pico8'], ['ciede2000'], ['pico8'], ['pico8']]);
+  });
+
+  it('keeps the method that a view sets, and shows every view of every cart again', async function () {
+    this.timeout(4000);
+    const { deps, stored } = world();
+    const views = [await shownView(deps, A), await shownView(deps, A), await shownView(deps, B)];
+    const shown = () => views.map(view => view.posted.flatMap(m => (m.type === 'show' ? [m.data.matching] : [])));
+    for (const matching of ['oklab', undefined, 'CIEDE2000']) views[0].receive.fire({ type: 'setMatching', matching } as unknown as ViewMessage);
+    await flush();
+    const ignored = [[...stored.keys()], shown()];
+    views[2].receive.fire({ type: 'setMatching', matching: 'ciede2000' });
+    await waitFor(() => shown().every(methods => methods.length > 0) || undefined);
+    assert.deepStrictEqual([ignored, stored.get(MATCHING_KEY), shown()], [[[], [[], [], []]], 'ciede2000', [['ciede2000'], ['ciede2000'], ['ciede2000']]]);
+  });
+
+  it('shows the kept method again where the store fails', async function () {
+    this.timeout(4000);
+    const view = await shownView(world({ failGlobal: true }).deps);
+    view.receive.fire({ type: 'setMatching', matching: 'ciede2000' });
+    await waitFor(() => view.posted.some(m => m.type === 'show') || undefined);
+    assert.deepStrictEqual(view.posted.flatMap(m => (m.type === 'show' ? [m.data.matching] : [])), ['pico8']);
   });
 });
 
@@ -246,10 +349,10 @@ const memoryIn = (view: View) => {
 const pixelsOf = (memory: Uint8Array, sprite: number) => Array.from({ length: 64 }, (_, i) => spritePixel(memory, sprite, i % 8, Math.floor(i / 8)));
 // A block of one square of one colour.
 const square = (hex: string) => block(1, 1, () => rgb(hex));
-// The pixels of the square of FLOWERS at the column and row given under the standard palette, which gives its five
-// colours entries 3, 11, 8, 10 and 7.
+// The pixels of the square of FLOWERS at the column and row given under the standard palette, which by PICO-8's matching
+// gives its five colours entries 3, 5, 4, 10 and 7.
 const flowerSquare = (column: number, row: number) =>
-  Array.from({ length: 64 }, (_, i) => [3, 11, 8, 10, 7][(8 * column + i % 8 + 2 * (8 * row + Math.floor(i / 8))) % 5]);
+  Array.from({ length: 64 }, (_, i) => [3, 5, 4, 10, 7][(8 * column + i % 8 + 2 * (8 * row + Math.floor(i / 8))) % 5]);
 
 describe('a copy from the image of a cart view, and its paste', () => {
   hostHooks();
@@ -385,7 +488,8 @@ describe('a copy from the image of a cart view, and its paste', () => {
       assert.ok(range.start.line === range.end.line && range.start.character === 0 && rows.has(range.start.line), `${JSON.stringify(range)} is no row`);
     }
     const memory = memoryIn(b);
-    assert.deepStrictEqual([pixelsOf(memory, 1), spriteFlags(memory, 1)], [Array(64).fill(10), 0]);
+    // The hidden colours lack #00e436, which PICO-8's matching gives #00b543, their entry 11.
+    assert.deepStrictEqual([pixelsOf(memory, 1), spriteFlags(memory, 1)], [Array(64).fill(11), 0]);
     assert.deepStrictEqual([said(pasted), pasted.select], [
       ['sprites', 'done', true, 'Pasted spr(1, x, y)', 'added sprite 1', 'its only colour is replaced by the nearest in the palette'],
       { tab: 'sprites', rect: { x: 1, y: 0, w: 1, h: 1 } }]);
@@ -446,6 +550,36 @@ describe('a copy from the image of a cart view, and its paste', () => {
     await b.act({ type: 'paste', tab: 'sprites', replace: false });
     assert.deepStrictEqual([lines(lastResult(a.posted)!)[0], said(lastResult(b.posted)!), host.workspaceEdits.length, b.document.getText()],
       ['Copied 1 sprite from the image', refusal('Can\'t paste: the selected sprites are empty'), 0, BLANK]);
+  });
+
+  // The squares of a copy are counted, and a paste or a drop is fitted, by the method of matching kept when each runs
+  // (import fixes brief 1). Under the standard palette #00001e is colour 0 by red, green and blue and colour 1 by
+  // CIEDE2000, and #6cc24a colour 5 by red, green and blue and colour 11 by CIEDE2000.
+  it('counts a copy and fits a paste or a drop by the method kept when each runs', async function () {
+    this.timeout(6000);
+    const { deps } = world();
+    const b = await shownView(deps, B, {}, BLANK);
+    const { view: a, id } = await withImage(deps, A);
+    const copied = [];
+    for (const matching of ['pico8', 'ciede2000'] as const) {
+      await deps.matching.set(matching);
+      await a.act({ type: 'copyImage', id, x: 0, y: 0, ...square('#00001e') });
+      copied.push(said(lastResult(a.posted)!));
+    }
+    // A copy made under PICO-8's matching is pasted under CIEDE2000, and again under PICO-8's.
+    await deps.matching.set('pico8');
+    await a.act({ type: 'copyImage', id, x: 0, y: 0, ...square('#6cc24a') });
+    const pasted = [];
+    for (const matching of ['ciede2000', 'pico8'] as const) {
+      await deps.matching.set(matching);
+      await b.act({ type: 'paste', tab: 'sprites', replace: false });
+      pasted.push(lines(lastResult(b.posted)!)[0]);
+    }
+    await deps.matching.set('ciede2000');
+    await a.act({ type: 'pasteImage', id, x: 0, y: 0, ...square('#6cc24a'), to: 64 });
+    assert.deepStrictEqual([copied, pasted, pixelsOf(memoryIn(b), 1), pixelsOf(memoryIn(b), 2), pixelsOf(memoryIn(a), 64)], [
+      [EMPTY_COPY, ['sprites', 'done', false, 'Copied 1 sprite from the image', 'tiles.png: 1 sprite from pixel 0, 0', '']],
+      ['Pasted spr(1, x, y)', 'Pasted spr(2, x, y)'], Array(64).fill(11), Array(64).fill(5), Array(64).fill(11)]);
   });
 
   it('pastes on any tab, and not into a .p8.png', async function () {

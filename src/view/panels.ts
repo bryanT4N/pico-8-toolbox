@@ -38,6 +38,11 @@ export class CartPanels implements vscode.Disposable {
     this.refreshed.fire(key);
   }
 
+  // Every cart that has a view, as for a setting of the whole extension.
+  refreshAll(): void {
+    [...this.byKey.keys()].forEach(key => this.refreshed.fire(key));
+  }
+
   // Both reveal methods ignore a target that is not a RevealTarget in range, since a command can pass any value.
   reveal(key: string, target: RevealTarget): boolean {
     const panel = this.panels(key).at(-1);

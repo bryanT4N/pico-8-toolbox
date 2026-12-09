@@ -72,6 +72,10 @@ describe('runtime strings', () => {
       ['all colours are in the current palette', '所有颜色均在当前调色板中'],
       ['all pixels are transparent', '所选像素均为透明'],
       ['transparent pixels become colour 0', '透明像素记为颜色 0'],
+      // The strings of Colour Matching (import fixes brief 1).
+      ['Colour Matching: {0}', '换色方法：{0}'],
+      ['PICO-8 (as PICO-8\'s own import)', 'PICO-8（与 PICO-8 自带的导入相同）'],
+      ['CIEDE2000 (by perceived colour difference)', 'CIEDE2000（按人眼感知的色差）'],
     ];
     assert.deepStrictEqual(rows.map(([english]) => bundleZh[english]), rows.map(([, chinese]) => chinese));
   });
@@ -99,7 +103,7 @@ describe('runtime strings', () => {
       ['the code sets colour {0} in {1}, line {2}', '代码在 {1} 第 {2} 行将其设为颜色 {0}'],
       ['no pal call sets this colour', '没有设置此颜色的 pal 调用'],
       ['Select a colour of the current palette first', '请先在当前调色板中选择要更改的颜色'],
-      ['Set by the code: {0}, line {1}', '由代码设置：{0} 第 {1} 行'],
+      ['Set by the code', '由代码设置'],
       ['No pal call in the code sets the display palette.', '代码中没有设置显示调色板的 pal 调用。'],
       ['The display palette that the code sets cannot be read.', '无法读取代码设置的显示调色板。'],
       ['Reading the palette from the code needs PICO-8-LS 0.8.3 or later.', '从代码读取调色板需要 PICO-8-LS 0.8.3 或更高版本。'],
@@ -114,6 +118,12 @@ describe('runtime strings', () => {
       ['the code to replace in {0}, from line {1}, holds a section header line', '{0} 第 {1} 行起待替换的代码中包含段标题行'],
     ];
     assert.deepEqual(rows.map(([english]) => bundleZh[english]), rows.map(([, chinese]) => chinese));
+  });
+  // Line 3 of the info bar names the file and the line where the code sets a selected colour, so the last line of the
+  // Palette panel names neither (import fixes brief 2).
+  it('words the last line of the palette set by the code without a file or a line', () => {
+    assert.equal(webviewStrings().setByCode, 'Set by the code');
+    assert.equal(bundleZh['Set by the code: {0}, line {1}'], undefined);
   });
   it('gives formal Chinese for the words the user named', () => {
     assert.equal(bundleZh['Song at pattern {0}'], '起始于模式 {0} 的歌曲');

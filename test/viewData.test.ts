@@ -16,8 +16,8 @@ import { codeWith, GARDEN, lit, pal, tbl } from './paletteHelpers';
 
 // The host words a notice in the language of VS Code; here it names what it is about.
 const notice = (u: Unreadable) => `${u.section} ${u.reason}`;
-// The palette of a cart with nothing tried whose code was not read, and no panel expanded.
-const plain = { palette: paletteData(undefined, undefined, false), expanded: [] };
+// The palette of a cart with nothing tried whose code was not read, no panel expanded, and PICO-8's own matching.
+const plain = { palette: paletteData(undefined, undefined, false), expanded: [], matching: 'pico8' } as const;
 
 describe('view data', () => {
   it('sends the memory as base64', () => {
@@ -64,10 +64,10 @@ describe('view data', () => {
     });
     assert.deepEqual(buildViewData({ fileName: 'basic.p8', cart: basicCart(), uses: ALL_SPRITES, mapFollows: true, notice, ...plain }).notices, {});
   });
-  it('sends the palette and the expanded panels that it is given', () => {
+  it('sends the palette, the expanded panels and the method of matching that it is given', () => {
     const palette = paletteData([...HIDDEN_COLOURS], { kind: 'none' }, true);
-    const data = buildViewData({ fileName: 'basic.p8', cart: basicCart(), uses: ALL_SPRITES, mapFollows: true, notice, palette, expanded: ['palette'] });
-    assert.deepStrictEqual([data.palette, data.expanded], [palette, ['palette']]);
+    const data = buildViewData({ fileName: 'basic.p8', cart: basicCart(), uses: ALL_SPRITES, mapFollows: true, notice, palette, expanded: ['palette'], matching: 'ciede2000' });
+    assert.deepStrictEqual([data.palette, data.expanded, data.matching], [palette, ['palette'], 'ciede2000']);
   });
   it('gives a view the current palette and what the code says of it', () => {
     const standard = [...STANDARD_PALETTE];
@@ -81,11 +81,11 @@ describe('view data', () => {
     const entryValues = changed(standard, { 1: 129, 11: 139 });
     const line6 = { file: 'a.p8', line: 6 };
     assert.deepStrictEqual(paletteData(undefined, byTable, true), {
-      current: [...GARDEN], tried: false, canWrite: false, code: { kind: 'set', values: [...GARDEN], first: line6, places: span(0, 15).map(() => line6) },
+      current: [...GARDEN], tried: false, canWrite: false, code: { kind: 'set', values: [...GARDEN], places: span(0, 15).map(() => line6) },
     });
     const entries = paletteData(undefined, byEntries, true).code;
-    assert.deepStrictEqual(entries.kind === 'set' ? [entries.values, entries.first, entries.places] : entries.kind,
-      [entryValues, line6, span(0, 15).map(colour => (colour === 1 ? line6 : colour === 11 ? { file: 'a.p8', line: 8 } : null))]);
+    assert.deepStrictEqual(entries.kind === 'set' ? [entries.values, entries.places] : entries.kind,
+      [entryValues, span(0, 15).map(colour => (colour === 1 ? line6 : colour === 11 ? { file: 'a.p8', line: 8 } : null))]);
 
     // Each palette with entry 11 at 138, which its call sets; and the palette of the entry calls with entry 2 at 130 as
     // well, which no call sets.

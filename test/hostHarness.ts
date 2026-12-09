@@ -9,7 +9,9 @@ import { CartClipboard } from '../src/view/cartClipboard';
 import { CartSource, CartViewDeps, refreshOnSettings, showCartView } from '../src/view/cartView';
 import { CodePalettes } from '../src/view/codePalettes';
 import { partText } from '../src/view/describe';
+import { ImageFolderStore } from '../src/view/imageFolder';
 import { MapFollowsStore } from '../src/view/mapFollows';
+import { MatchingStore } from '../src/view/matching';
 import { PaletteStore } from '../src/view/paletteStore';
 import { CartPanels } from '../src/view/panels';
 import { PartUsesStore } from '../src/view/partUses';
@@ -183,11 +185,12 @@ export function hostHooks(): void {
 
 // The views of one window, which share the panels, the clipboard, the reload notice, the settings of the carts, among
 // them the palette tried and the panels expanded, and the readings of their code. As in the extension, a change of a
-// cart's setting or of the reading of its code shows every view of the cart again. stored is what the global state
-// holds, where the notice keeps its answer, and settings what the workspace state holds, where the stores keep the
-// settings of the carts under their keys.
-export function world() {
-  const { stored, state } = memento();
+// cart's setting or of the reading of its code shows every view of the cart again, and a change of the method of
+// matching every view. stored is what the global state holds, where the notice keeps its answer and the stores of the
+// whole extension their values, and settings what the workspace state holds, where the stores keep the settings of the
+// carts under their keys. failGlobal makes every store in the global state fail.
+export function world(options: { failGlobal?: boolean } = {}) {
+  const { stored, state } = memento({}, { failUpdate: options.failGlobal });
   const workspace = memento();
   const codePalettes = reader();
   const deps: CartViewDeps = {
@@ -198,6 +201,8 @@ export function world() {
     palette: new PaletteStore(workspace.state),
     codePalettes,
     sheetPanels: new SheetPanelsStore(workspace.state),
+    matching: new MatchingStore(state),
+    imageFolder: new ImageFolderStore(state),
     recent: new RecentCarts(),
     actions: { run: async () => undefined, locate: async () => undefined },
     clipboard: new CartClipboard(),

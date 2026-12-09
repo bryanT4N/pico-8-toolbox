@@ -58,7 +58,7 @@ const coloursInput = (uses: PartUses = ALL_SPRITES, words: WebviewStrings = stri
   strings: words,
 });
 const sixth = { file: 'garden.p8', line: 6 };
-const gardenCode: CodePaletteShown = { kind: 'set', values: [...GARDEN], first: sixth, places: GARDEN.map(() => sixth) };
+const gardenCode: CodePaletteShown = { kind: 'set', values: [...GARDEN], places: GARDEN.map(() => sixth) };
 const paletteOf = (code: CodePaletteShown, current: readonly number[] = GARDEN): PaletteData => ({ current: [...current], tried: false, canWrite: false, code });
 const tried = (entry: number, colour: number) => GARDEN.map((value, at) => (at === entry ? colour : value));
 // The three lines of an item as the info bar words them.
@@ -346,7 +346,7 @@ describe('the info bar', () => {
     // The code sets colours 1 and 11 by a call each, on lines 4 and 7.
     const fourth = { file: 'garden.p8', line: 4 }, seventh = { file: 'garden.p8', line: 7 };
     const values = STANDARD_PALETTE.map(value => (value === 1 ? 129 : value === 11 ? 139 : value));
-    const entries: CodePaletteShown = { kind: 'set', values, first: fourth, places: values.map((_, at) => (at === 1 ? fourth : at === 11 ? seventh : null)) };
+    const entries: CodePaletteShown = { kind: 'set', values, places: values.map((_, at) => (at === 1 ? fourth : at === 11 ? seventh : null)) };
     const relations = (entry: number, palette: PaletteData) => {
       const info = describeColour(entry, palette, coloursInput());
       return info.kind === 'item' ? info.relations : info;

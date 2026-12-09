@@ -63,11 +63,12 @@ async function readImage(uri: vscode.Uri): Promise<{ bytes: Uint8Array; width: n
 }
 
 // The image of one cart view (m5 image Call 3), and what is copied and pasted from it. It keeps the image last chosen
-// there for as long as the view lives and stores nothing of it, so that a webview built again gets it back and a view
-// opened later has none.
+// there for as long as the view lives, so that a webview built again gets it back and a view opened later has none, and
+// stores nothing of it but the folder of its file (import fixes brief 1).
 export class ImageTools {
   private image: KeptImage | undefined;
-  // How many choices the view has begun, the latest of which alone counts (m5 image Call 3).
+  // How many dialogs of the view have given a file, the latest of which alone counts (m5 image Call 3, import fixes brief
+  // 1).
   private choices = 0;
 
   constructor(private readonly source: CartSource, private readonly deps: CartViewDeps, private readonly operations: Operations,
@@ -115,16 +116,20 @@ export class ImageTools {
     if (this.image !== undefined) this.post(imageMessage(this.image));
   }
 
-  // A choice that is refused or cancelled leaves the image as it was. Once a later choice has begun, this one does
-  // nothing more, whenever its dialog or its reading ends (m5 image Call 3).
+  // A choice that is refused or cancelled leaves the image as it was. A choice counts once its dialog has given a file:
+  // VS Code answers a dialog asked for while another shows at once with no file, and that answer must not drop the file
+  // that the other then gives. Once a later dialog has given a file, this one does nothing more, whenever its reading
+  // ends (m5 image Call 3, import fixes brief 1). The folder of the file is stored before it is read, and a store that
+  // fails changes nothing that the person sees.
   private async choose(): Promise<void> {
-    const choice = ++this.choices;
     const uri = (await vscode.window.showOpenDialog({
       canSelectMany: false,
-      defaultUri: vscode.Uri.joinPath(this.source.uri, '..'),
+      defaultUri: await this.dialogFolder(),
       filters: { [vscode.l10n.t('Images')]: ['png', 'gif', 'bmp'] },
     }))?.[0];
-    if (uri === undefined || choice !== this.choices) return;
+    if (uri === undefined) return;
+    const choice = ++this.choices;
+    void this.deps.imageFolder.set(vscode.Uri.joinPath(uri, '..').toString()).then(undefined, () => undefined);
     const read = await readImage(uri);
     if (choice !== this.choices) return;
     if (typeof read === 'string') {
@@ -136,6 +141,19 @@ export class ImageTools {
     const id = randomInt(1, 2 ** 48);
     this.image = { id, name: path.posix.basename(uri.path), data: base64(read.bytes), width: read.width, height: read.height };
     this.post(imageMessage(this.image));
+  }
+
+  // The folder of the image chosen last, from any cart, where it is still a folder, and else the cart's folder (import
+  // fixes brief 1). A stored value that is no uri counts as a folder that is gone.
+  private async dialogFolder(): Promise<vscode.Uri> {
+    const cart = vscode.Uri.joinPath(this.source.uri, '..'), stored = this.deps.imageFolder.get();
+    if (stored === undefined) return cart;
+    try {
+      const folder = vscode.Uri.parse(stored);
+      return ((await vscode.workspace.fs.stat(folder)).type & vscode.FileType.Directory) !== 0 ? folder : cart;
+    } catch {
+      return cart;
+    }
   }
 
   private refuse(why: ImageRefusal): void {
@@ -158,11 +176,11 @@ export class ImageTools {
     return data.length === bytes ? { file: image.name, x, y, w, h, pixels: new Uint8Array(data) } : undefined;
   }
 
-  // The copy of a block, with how many of its squares are not empty under the current palette of this cart. Its uri is
-  // the empty string, which is no cart's (m5 image Call 12).
+  // The copy of a block, with how many of its squares are not empty under the current palette of this cart and the method
+  // of matching kept. Its uri is the empty string, which is no cart's (m5 image Call 12, import fixes brief 1).
   private clipOf(block: Block): ImageClip {
     const palette = sourcePalette(this.source, this.deps);
-    const fitted = fitPixels({ width: 8 * block.w, height: 8 * block.h, data: block.pixels }, palette);
+    const fitted = fitPixels({ width: 8 * block.w, height: 8 * block.h, data: block.pixels }, palette, this.deps.matching.get());
     return { kind: 'image', uri: '', ...block, sprites: filledSquares(fitted).length };
   }
 

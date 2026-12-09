@@ -181,7 +181,7 @@ export function webviewStrings(): WebviewStrings {
     codeSetsColour: vscode.l10n.t('the code sets colour {0} in {1}, line {2}'),
     noPalCall: vscode.l10n.t('no pal call sets this colour'),
     selectColourFirst: vscode.l10n.t('Select a colour of the current palette first'),
-    setByCode: vscode.l10n.t('Set by the code: {0}, line {1}'),
+    setByCode: vscode.l10n.t('Set by the code'),
     codeSetsNone: vscode.l10n.t('No pal call in the code sets the display palette.'),
     codeUnreadable: vscode.l10n.t('The display palette that the code sets cannot be read.'),
     paletteNeedsLs: vscode.l10n.t('Reading the palette from the code needs PICO-8-LS 0.8.3 or later.'),
@@ -205,6 +205,11 @@ export function webviewStrings(): WebviewStrings {
     scaleTip: vscode.l10n.t('Every {0} × {0} pixels of the image make 1 pixel'),
     snapToGrid: vscode.l10n.t('Snap to the 8-Pixel Grid'),
     showInPalette: vscode.l10n.t('Show in the Cart\'s Palette'),
+    // The button of Colour Matching, as its tooltip and its name, with at {0} the name of the method, which is the same in
+    // every language, and the two items of its menu (import fixes brief 1).
+    colourMatching: vscode.l10n.t('Colour Matching: {0}'),
+    matchPico8: vscode.l10n.t('PICO-8 (as PICO-8\'s own import)'),
+    matchCiede2000: vscode.l10n.t('CIEDE2000 (by perceived colour difference)'),
     // The info lines of the image: with nothing selected the file's name and size and the size after scaling; with a
     // selection where it starts and its size in sprites, what the palette replaces of its colours, and that transparent
     // pixels become colour 0 (m5 image Call 11).

@@ -1234,12 +1234,19 @@ canvas {
 }
 
 /* A cell has a hairline inside its edge, so that #fff1e8 shows as a cell on a white panel and #000000 on a black one.
-   A cell is pressed to select it or to take its colour, so it keeps the arrow, as a tile does (m5 palette Call 16, m5
+   A cell of the current palette is pressed to select it, so it keeps the arrow, as a tile does (m5 palette Call 16, m5
    design 2.2). The focus takes the place of the hairline, in the colour of every focus. */
 .pcell {
   outline: 1px solid color-mix(in srgb, var(--fg2) 30%, transparent);
   outline-offset: -1px;
   cursor: default;
+}
+
+/* A click on a cell of Standard Colours or Hidden Colours, the two blocks of .prow, puts its colour into the selected
+   cell of the current palette, so it shows the arrow with a plus, also while no cell is selected, when the click asks
+   for one first (import fixes brief 2). */
+.prow .pcell {
+  cursor: copy;
 }
 
 .pcell:focus-visible {
@@ -1286,11 +1293,13 @@ canvas {
   white-space: nowrap;
 }
 
-/* The row of tools of the image: the group Scale, the two switches and, at the right end, the zoom. It has a class of its
-   own, apart from the shell's tools, which Shell.fit makes smaller step by step, and it fits 360 px as it is, in either
-   language, with the widest value, 1/16 with auto after it. The value keeps the room of 1/16, and auto its own room where
-   it does not show, so that the buttons of the stepper stay under the pointer through its steps. Fit shows its icon
-   alone, as the shell's tools show it under their mark f-fit (m5 image Calls 4 and 7). */
+/* The row of tools of the image: the group Scale, the two switches, Colour Matching and, at the right end, the zoom. It
+   has a class of its own, apart from the shell's tools, which Shell.fit makes smaller step by step. The value keeps the
+   room of 1/16, and auto its own room where it does not show, so that the buttons of the stepper stay under the pointer
+   through its steps. Fit shows its icon alone, as the shell's tools show it under their mark f-fit (m5 image Calls 4 and
+   7). Its parts keep their widths, so that a row too narrow for them overflows, and imagePanel.ts then takes the steps
+   below, in their order, as Shell.fit does: the label of the scale goes, then the separator, and last the level of the
+   zoom (import fixes brief 1). */
 .itools {
   display: flex;
   align-items: center;
@@ -1298,6 +1307,14 @@ canvas {
   height: 30px;
   padding: 0 6px 0 8px;
   white-space: nowrap;
+}
+
+.itools > * {
+  flex: none;
+}
+
+.itools.i-label .glabel, .itools.i-sep .vsep, .itools.i-level .zlvl {
+  display: none;
 }
 
 .itools .vsep {
@@ -1342,6 +1359,21 @@ canvas {
   visibility: hidden;
 }
 
+/* Colour Matching lays the names of both methods in one cell, the one not in force unseen but keeping its room, so that
+   the button has the width of the wider name in the view's font whichever it shows, and nothing after it moves when the
+   method changes (import fixes Ruling 2). */
+.mnames {
+  display: inline-grid;
+}
+
+.mnames > * {
+  grid-area: 1 / 1;
+}
+
+.mnames > .off {
+  visibility: hidden;
+}
+
 /* The viewport of the picture, a stop of the Tab key, where a drag selects squares, or carries the selection onto the
    sheet, and no text. The cursor says what a press would do (m5 design 2.2, m5 image Calls 9 and 14): the crosshair over
    a square that can be selected, the arrow by the mark locked wherever a press does nothing, and the open hand by the
@@ -1373,10 +1405,13 @@ canvas {
 }
 
 /* The picture sits at the top, in the middle across, as the sheet does, and its box keeps the height of the picture for
-   the same reason; imagePanel.ts gives the box the padding that holds the margin of the ring (m5 image Call 8). */
+   the same reason; imagePanel.ts gives the box the padding that holds the margin of the ring (m5 image Call 8). The
+   picture lies over a chequered ground of squares of 8 px, which only the picture covers, from its top left, and which
+   shows where it is transparent, in its own colours and in the cart's palette alike (import fixes brief 1). */
 .ibox {
   align-self: flex-start;
   margin: 0 auto;
+  background: conic-gradient(#808080 25%, #a0a0a0 0 50%, #808080 0 75%, #a0a0a0 0) 0 0 / 16px 16px content-box;
 }
 
 /* The canvas of the ring takes its static place at the picture's top left, and imagePanel.ts gives it negative margins
@@ -1385,12 +1420,6 @@ canvas {
 .ibox > .ring {
   position: absolute;
   pointer-events: none;
-}
-
-/* The picture in its own colours lies over a chequered ground of squares of 8 px, which only the picture covers, from
-   its top left (m5 image Call 8). */
-.ibox.own {
-  background: conic-gradient(#808080 25%, #a0a0a0 0 50%, #808080 0 75%, #a0a0a0 0) 0 0 / 16px 16px content-box;
 }
 
 /* A drag on the map selects cells, pans or moves the view by the minimap, and selects no text: Chromium would carry a
