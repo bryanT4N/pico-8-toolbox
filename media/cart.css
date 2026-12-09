@@ -1359,6 +1359,21 @@ canvas {
   visibility: hidden;
 }
 
+/* Colour Matching lays the names of both methods in one cell, the one not in force unseen but keeping its room, so that
+   the button has the width of the wider name in the view's font whichever it shows, and nothing after it moves when the
+   method changes (import fixes brief 2). */
+.mnames {
+  display: inline-grid;
+}
+
+.mnames > * {
+  grid-area: 1 / 1;
+}
+
+.mnames > .off {
+  visibility: hidden;
+}
+
 /* The viewport of the picture, a stop of the Tab key, where a drag selects squares, or carries the selection onto the
    sheet, and no text. The cursor says what a press would do (m5 design 2.2, m5 image Calls 9 and 14): the crosshair over
    a square that can be selected, the arrow by the mark locked wherever a press does nothing, and the open hand by the

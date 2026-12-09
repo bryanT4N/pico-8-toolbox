@@ -60,7 +60,7 @@ function codeShown(code: CodePalette | undefined): CodePaletteShown {
   if (code === undefined) return { kind: 'notRead' };
   if (code.kind !== 'set') return { kind: code.kind };
   const places = code.places.map(place => (place === undefined ? null : placeShown(place)));
-  return { kind: 'set', values: [...code.values], first: placeShown(code.first), places };
+  return { kind: 'set', values: [...code.values], places };
 }
 
 // What a view draws of a cart's palette (m5 palette Call 1): tried is the palette stored for the cart, code the latest

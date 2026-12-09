@@ -546,9 +546,9 @@ function openImageMenu(at: { x: number; y: number }): void {
   ui.menu.show([[menuItem(strings.copy, copy !== undefined, () => copy?.(), 'copy')]], at, back);
 }
 
-// The menu of Colour Matching opens from its button with the two methods, the one shown checked, and a pick posts the
-// method, which the host stores and every view then shows (import fixes brief 1). A click on the button closes the menu
-// that it opened, as one on More does; the menu gives the focus back to the button.
+// The menu of Colour Matching opens from its button with the two methods, the one shown checked and with the focus,
+// and a pick posts the method, which the host stores and every view then shows (import fixes briefs 1 and 2). A click
+// on the button closes the menu that it opened, as one on More does; the menu gives the focus back to the button.
 function openMatchingMenu(button: HTMLButtonElement): void {
   if (!ui || !shown) return;
   if (ui.menu.open) {

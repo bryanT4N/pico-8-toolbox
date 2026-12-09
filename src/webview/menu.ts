@@ -100,10 +100,11 @@ const MARGIN = 4;
 // sheet or the map open, drawn in the page in the look of the menus above; the button Colour Matching of the image opens
 // it with the methods of matching (import fixes brief 1). From the button it opens upward, its right edge at the
 // button's; from a point it opens down and to the right, and upward or to the left where the window has no room that
-// way; either way it stays MARGIN px inside the window. Opening gives the focus to its first item that can be picked,
-// and the arrows move it among those. It closes on Escape, on a pick, when the focus leaves it and on a press anywhere
-// else, and gives the focus back to what it was given; a press on the button that opened it is left to the button, which
-// closes it.
+// way; either way it stays MARGIN px inside the window. Opening gives the focus to the choice in force, as the menus
+// above give it to their checked item, or else to its first item that can be picked: a switch that is on does not take
+// it, so that the menu of a tab opens on its first item (import fixes brief 2). The arrows move it among the items that
+// can be picked. It closes on Escape, on a pick, when the focus leaves it and on a press anywhere else, and gives the
+// focus back to what it was given; a press on the button that opened it is left to the button, which closes it.
 export class ActionMenu {
   readonly element = element('div', 'menu actions');
   private readonly label: string;
@@ -141,6 +142,7 @@ export class ActionMenu {
     this.anchor?.setAttribute('aria-expanded', 'true');
     const nodes: HTMLElement[] = [];
     this.items = [];
+    let inForce: HTMLButtonElement | undefined;
     // A menu with a switch keeps a column for its check at the left of every item, as VS Code's menus do.
     const checks = groups.some(group => group.some(action => action.checked !== undefined));
     this.element.classList.toggle('checks', checks);
@@ -160,6 +162,7 @@ export class ActionMenu {
         item.tabIndex = -1;
         if (action.enabled) this.items.push(item);
         else item.setAttribute('aria-disabled', 'true');
+        if (action.enabled && action.choice && action.checked) inForce = item;
         item.addEventListener('click', () => {
           if (!action.enabled) return;
           this.close();
@@ -177,7 +180,7 @@ export class ActionMenu {
       else label.removeAttribute('title');
     });
     document.addEventListener('pointerdown', this.press, true);
-    (this.items[0] ?? this.element).focus({ preventScroll: true });
+    (inForce ?? this.items[0] ?? this.element).focus({ preventScroll: true });
   }
 
   close(): void {

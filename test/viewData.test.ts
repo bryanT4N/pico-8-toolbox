@@ -81,11 +81,11 @@ describe('view data', () => {
     const entryValues = changed(standard, { 1: 129, 11: 139 });
     const line6 = { file: 'a.p8', line: 6 };
     assert.deepStrictEqual(paletteData(undefined, byTable, true), {
-      current: [...GARDEN], tried: false, canWrite: false, code: { kind: 'set', values: [...GARDEN], first: line6, places: span(0, 15).map(() => line6) },
+      current: [...GARDEN], tried: false, canWrite: false, code: { kind: 'set', values: [...GARDEN], places: span(0, 15).map(() => line6) },
     });
     const entries = paletteData(undefined, byEntries, true).code;
-    assert.deepStrictEqual(entries.kind === 'set' ? [entries.values, entries.first, entries.places] : entries.kind,
-      [entryValues, line6, span(0, 15).map(colour => (colour === 1 ? line6 : colour === 11 ? { file: 'a.p8', line: 8 } : null))]);
+    assert.deepStrictEqual(entries.kind === 'set' ? [entries.values, entries.places] : entries.kind,
+      [entryValues, span(0, 15).map(colour => (colour === 1 ? line6 : colour === 11 ? { file: 'a.p8', line: 8 } : null))]);
 
     // Each palette with entry 11 at 138, which its call sets; and the palette of the entry calls with entry 2 at 130 as
     // well, which no call sets.

@@ -138,7 +138,8 @@ describe('the fit of a picture to a palette', () => {
     assert.deepEqual(STANDARD.map(value => hidden(...shown(value))), STANDARD.map(value => byFormulas(HIDDEN, 'ciede2000')(shown(value))));
   });
 
-  // A near-black that OKLab fitted to the dark blue of entry 1 (import fixes brief 1).
+  // A near-black of pixel art, as an outline of #0b1016, takes colour 0 under both methods, so that a black outline
+  // stays black (import fixes brief 1).
   it('fits #0b1016 to entry 0 of the standard palette by either method', () => {
     assert.deepEqual(METHODS.map(matching => fits(STANDARD, ['#0b1016'], matching)), [[0], [0]]);
   });

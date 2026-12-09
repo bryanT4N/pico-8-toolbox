@@ -136,9 +136,10 @@ export interface ViewData {
 export interface CodePlaceShown { file: string; line: number }
 
 // What the code says of the palette, as a view shows it: the reading of the code (m5 palette Call 5), with a colour that
-// no call sets at the place null, or notRead for a .p8.png and for a .p8 before its first reading.
+// no call sets at the place null, or notRead for a .p8.png and for a .p8 before its first reading. The host finds the
+// first setting call, which the last line of the Palette panel opens, in its own reading (import fixes brief 2).
 export type CodePaletteShown =
-  | { kind: 'set'; values: number[]; first: CodePlaceShown; places: (CodePlaceShown | null)[] }
+  | { kind: 'set'; values: number[]; places: (CodePlaceShown | null)[] }
   | { kind: 'none' | 'unreadable' | 'needsLs' | 'notRead' };
 
 // The palette of a cart as a view draws it, which the view never keeps (m5 palette Call 1). current: the palette tried,

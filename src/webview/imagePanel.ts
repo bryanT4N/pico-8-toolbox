@@ -111,6 +111,12 @@ export class ImagePanel {
   private readonly snapButton: HTMLButtonElement;
   private readonly paletteButton: HTMLButtonElement;
   private readonly matchingButton = element('button', 'tbtn');
+  // The names of the methods in the button of Colour Matching, which lays them in one cell, the one not in force unseen
+  // but keeping its room: the button has the width of the wider name in the view's font whichever it shows, so that
+  // nothing after it moves when the method changes and the steps of the row depend on its width alone (import fixes
+  // brief 2).
+  private readonly methodNames = new Map((Object.keys(MATCHING_NAMES) as Matching[])
+    .map(method => [method, element('span', '', MATCHING_NAMES[method])] as const));
   private readonly zoom: ZoomTools;
   private readonly scroller: PixelScroller;
   private readonly box = element('div', 'ibox');
@@ -169,6 +175,7 @@ export class ImagePanel {
     this.paletteButton = iconButton('swatch', strings.showInPalette, () => {
       if (this.input) events.fitted(!this.input.state.fitted);
     });
+    this.matchingButton.append(element('span', 'mnames', ...this.methodNames.values()));
     this.matchingButton.setAttribute('aria-haspopup', 'menu');
     this.matchingButton.setAttribute('aria-expanded', 'false');
     this.matchingButton.addEventListener('click', () => events.matching(this.matchingButton));
@@ -298,8 +305,8 @@ export class ImagePanel {
   // The stepper shows 1/k, with auto after it while k is the scale found and its tooltip for a scale other than 1. Its
   // buttons step k by one, from 1 to mostScale of the image, each labelled with the value that a press gives (m5 image
   // Call 4). auto keeps its room where it does not show, so that the button after it stays under the pointer. The button
-  // of Colour Matching shows the name of the method, and its tooltip and its name say what it chooses (import fixes brief
-  // 1).
+  // of Colour Matching shows the name of the method in force, and its tooltip and its name say what it chooses (import
+  // fixes brief 1).
   private showTools({ file, found, scale: k }: Picture, { snap, fitted }: ViewState['image'], matching: Matching): void {
     const strings = this.strings, value = (n: number) => format(strings.scaleValue, n);
     this.value.textContent = value(k);
@@ -310,9 +317,8 @@ export class ImagePanel {
     stepTo(this.larger, k > 1 ? value(k - 1) : undefined, strings.scale);
     this.snapButton.setAttribute('aria-pressed', String(snap));
     this.paletteButton.setAttribute('aria-pressed', String(fitted));
-    const name = MATCHING_NAMES[matching];
-    this.matchingButton.textContent = name;
-    this.matchingButton.title = format(strings.colourMatching, name);
+    for (const [method, name] of this.methodNames) name.classList.toggle('off', method !== matching);
+    this.matchingButton.title = format(strings.colourMatching, MATCHING_NAMES[matching]);
     this.matchingButton.setAttribute('aria-label', this.matchingButton.title);
   }
 
