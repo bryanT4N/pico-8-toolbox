@@ -17,7 +17,9 @@ import type { ExportFormat } from '../src/pico8/export';
 import { CartClipboard, clipMarker } from '../src/view/cartClipboard';
 import { CartSource, CartViewDeps, LoadedCart, refreshOnSettings, showCartView } from '../src/view/cartView';
 import type { CodePalettes } from '../src/view/codePalettes';
+import { ImageFolderStore } from '../src/view/imageFolder';
 import { MapFollowsStore } from '../src/view/mapFollows';
+import { MatchingStore } from '../src/view/matching';
 import { PaletteStore } from '../src/view/paletteStore';
 import { CartPanels } from '../src/view/panels';
 import { PartUsesStore } from '../src/view/partUses';
@@ -48,7 +50,7 @@ const noLog: CartViewDeps['log'] = { error: (...args: unknown[]) => assert.fail(
 // clipboard of the window.
 interface OpenOptions {
   panels?: CartPanels; shared?: PartUsesStore; mapFollows?: MapFollowsStore; palette?: PaletteStore; codePalettes?: CodePalettes;
-  sheetPanels?: SheetPanelsStore; visible?: boolean; ready?: boolean; actions?: CartViewDeps['actions']; format?: CartSource['format'];
+  sheetPanels?: SheetPanelsStore; matching?: MatchingStore; visible?: boolean; ready?: boolean; actions?: CartViewDeps['actions']; format?: CartSource['format'];
   clipboard?: CartClipboard;
 }
 function open(load: CartSource['load'], state: vscode.Memento, options: OpenOptions = {}) {
@@ -81,6 +83,8 @@ function open(load: CartSource['load'], state: vscode.Memento, options: OpenOpti
     palette: options.palette ?? new PaletteStore(state),
     codePalettes: options.codePalettes ?? harness.reader(),
     sheetPanels: options.sheetPanels ?? new SheetPanelsStore(state),
+    matching: options.matching ?? new MatchingStore(state),
+    imageFolder: new ImageFolderStore(state),
     recent: new RecentCarts(),
     actions: options.actions ?? noActions,
     clipboard: options.clipboard ?? new CartClipboard(),
@@ -141,7 +145,7 @@ describe('cart view host', () => {
     const { stored, state } = memento();
     const settings = {
       panels: new CartPanels(), shared: new PartUsesStore(state), mapFollows: new MapFollowsStore(state), palette: new PaletteStore(state), codePalettes: harness.reader(),
-      sheetPanels: new SheetPanelsStore(state),
+      sheetPanels: new SheetPanelsStore(state), matching: new MatchingStore(state),
     };
     refreshOnSettings(settings);
     const both = [open(cartLoad, state, settings), open(cartLoad, state, settings)];
@@ -255,7 +259,7 @@ describe('cart view host', () => {
     const { stored, state } = memento({ [PALETTE_KEY]: tried }, { failUpdate: true });
     const settings = {
       panels: new CartPanels(), shared: new PartUsesStore(state), mapFollows: new MapFollowsStore(state), palette: new PaletteStore(state), codePalettes: harness.reader(),
-      sheetPanels: new SheetPanelsStore(state),
+      sheetPanels: new SheetPanelsStore(state), matching: new MatchingStore(state),
     };
     refreshOnSettings(settings);
     const { posted } = open(cartLoad, state, settings);
@@ -292,7 +296,7 @@ describe('cart view host', () => {
     const { state } = memento();
     const settings = {
       panels: new CartPanels(), shared: new PartUsesStore(state), mapFollows: new MapFollowsStore(state), palette: new PaletteStore(state), codePalettes: harness.reader(),
-      sheetPanels: new SheetPanelsStore(state),
+      sheetPanels: new SheetPanelsStore(state), matching: new MatchingStore(state),
     };
     refreshOnSettings(settings);
     const both = [open(cartLoad, state, settings), open(cartLoad, state, settings)];

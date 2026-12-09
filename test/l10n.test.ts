@@ -72,6 +72,10 @@ describe('runtime strings', () => {
       ['all colours are in the current palette', '所有颜色均在当前调色板中'],
       ['all pixels are transparent', '所选像素均为透明'],
       ['transparent pixels become colour 0', '透明像素记为颜色 0'],
+      // The strings of Colour Matching (import fixes brief 1).
+      ['Colour Matching: {0}', '换色方法：{0}'],
+      ['PICO-8 (as PICO-8\'s own import)', 'PICO-8（与 PICO-8 自带的导入相同）'],
+      ['CIEDE2000 (by perceived colour difference)', 'CIEDE2000（按人眼感知的色差）'],
     ];
     assert.deepStrictEqual(rows.map(([english]) => bundleZh[english]), rows.map(([, chinese]) => chinese));
   });

@@ -8,7 +8,9 @@ import { Player } from './pico8/player';
 import { CartClipboard } from './view/cartClipboard';
 import { CartViewDeps, refreshOnSettings } from './view/cartView';
 import { CodePalettes } from './view/codePalettes';
+import { ImageFolderStore } from './view/imageFolder';
 import { MapFollowsStore } from './view/mapFollows';
+import { MatchingStore } from './view/matching';
 import { PaletteStore } from './view/paletteStore';
 import { CartPanels } from './view/panels';
 import { PartUsesStore } from './view/partUses';
@@ -28,6 +30,10 @@ export function activate(context: vscode.ExtensionContext): void {
   const palette = new PaletteStore(context.workspaceState);
   const codePalettes = new CodePalettes();
   const sheetPanels = new SheetPanelsStore(context.workspaceState);
+  // How the colours of an image are matched, and the folder of the image chosen last, hold for every workspace (import
+  // fixes brief 1).
+  const matching = new MatchingStore(context.globalState);
+  const imageFolder = new ImageFolderStore(context.globalState);
   const recent = new RecentCarts();
   const actions = new Pico8Actions();
   const clipboard = new CartClipboard();
@@ -43,7 +49,8 @@ export function activate(context: vscode.ExtensionContext): void {
     onVisible: reason => log.warn(`PICO-8 could not be started on a hidden desktop, so it is started directly: ${reason}`),
   });
   const deps: CartViewDeps = {
-    extensionUri: context.extensionUri, panels, shared, mapFollows, palette, codePalettes, sheetPanels, recent, actions, clipboard, notice, player, log,
+    extensionUri: context.extensionUri, panels, shared, mapFollows, palette, codePalettes, sheetPanels, matching, imageFolder, recent, actions, clipboard,
+    notice, player, log,
   };
   context.subscriptions.push(
     log,
@@ -53,6 +60,8 @@ export function activate(context: vscode.ExtensionContext): void {
     palette,
     codePalettes,
     sheetPanels,
+    matching,
+    imageFolder,
     clipboard,
     refreshOnSettings(deps),
     vscode.window.registerCustomEditorProvider(CART_VIEW, new CartTextEditorProvider(deps)),

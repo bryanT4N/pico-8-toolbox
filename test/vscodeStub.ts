@@ -1,4 +1,5 @@
 import Module = require('module');
+import * as path from 'path';
 import type { Memento } from 'vscode';
 
 export class Disposable {
@@ -367,7 +368,7 @@ async function applyEdit(edit: WorkspaceEdit): Promise<boolean> {
   return true;
 }
 
-const FILE = 1;
+const FILE = 1, DIRECTORY = 2;
 const registration = () => new Disposable(() => undefined);
 
 const vscode = {
@@ -385,8 +386,10 @@ const vscode = {
   ConfigurationTarget: { Global: 1, Workspace: 2, WorkspaceFolder: 3 },
   ProgressLocation,
   QuickPickItemKind,
+  FileType: { File: FILE, Directory: DIRECTORY },
   Uri: {
-    joinPath: (base: StubUri, ...parts: string[]) => stubUri([base.path, ...parts].join('/')),
+    // As in VS Code, the path is normalized, so that '..' takes a folder off.
+    joinPath: (base: StubUri, ...parts: string[]) => stubUri(path.posix.join(base.path, ...parts)),
     // As on Windows, a path with backslashes becomes a uri path with slashes.
     file: (fsPath: string) => stubUri(fsPath.replace(/\\/g, '/'), fsPath),
     // The scheme comes before the first colon, and the path after it and any //. As in VS Code, a scheme with a character
@@ -462,11 +465,13 @@ const vscode = {
           .filter(key => key.startsWith(prefix) && !key.slice(prefix.length).includes('/'))
           .map(key => [key.slice(prefix.length), FILE]);
       },
-      // The size of the bytes that the disk holds for the uri; a uri it holds none for cannot be read, as by readFile.
+      // The size of the bytes that the disk holds for the uri; a uri it holds none for is a folder where the disk holds
+      // files under it, and else cannot be read, as by readFile.
       stat: async (uri: StubUri) => {
-        const bytes = disk.get(uri.toString());
-        if (!bytes) throw new Error('no file ' + uri.toString());
-        return { type: FILE, ctime: 0, mtime: 0, size: bytes.length };
+        const key = uri.toString(), bytes = disk.get(key);
+        if (bytes) return { type: FILE, ctime: 0, mtime: 0, size: bytes.length };
+        if ([...disk.keys()].some(file => file.startsWith(key + '/'))) return { type: DIRECTORY, ctime: 0, mtime: 0, size: 0 };
+        throw new Error('no file ' + key);
       },
     },
   },

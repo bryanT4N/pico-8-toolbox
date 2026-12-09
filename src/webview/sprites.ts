@@ -1,3 +1,4 @@
+import type { Matching } from '../art/fit';
 import type { PartUses } from '../cart/parts';
 import type { ImageSelection } from '../view/imageSelect';
 import type { PaletteData, Rect, SheetPanel, WebviewStrings } from '../view/protocol';
@@ -23,9 +24,9 @@ import { artTools, ArtTools } from './tools';
 // from the view data's analysis; palette is the cart's palette, whose current one the sheet and the picture show;
 // expanded are the panels under the sheet that the host shows expanded, in the order in which they were expanded; state
 // holds the selected cell of the current palette beside the selection of sprites, and the panel shows it; picture is
-// the image last chosen in the view, once decoded, and image its settings (m5 image Call 3); version is that of the show
-// the sheet was drawn from, which a move and a drop from the image name; writable is false for a .p8.png, whose sprites
-// do not move and which takes no drop.
+// the image last chosen in the view, once decoded, image its settings (m5 image Call 3) and matching how its colours are
+// matched to the palette (import fixes brief 1); version is that of the show the sheet was drawn from, which a move and
+// a drop from the image name; writable is false for a .p8.png, whose sprites do not move and which takes no drop.
 export interface SpriteTabInput {
   memory: Uint8Array;
   uses: PartUses;
@@ -35,6 +36,7 @@ export interface SpriteTabInput {
   state: ViewState['sprites'];
   picture: Picture | undefined;
   image: ViewState['image'];
+  matching: Matching;
   flag: number | null;
   dpr: number;
   version: number;
@@ -327,7 +329,7 @@ export class SpriteTab {
     this.palette.show({ palette: input.palette, expanded: shown.includes('palette'), entry: state.entry });
     this.palette.fit();
     this.imagePanel.show({
-      picture, state: input.image, palette: input.palette.current, shows: shown.includes('image'),
+      picture, state: input.image, palette: input.palette.current, matching: input.matching, shows: shown.includes('image'),
       height: imageBody(pane.height, shown, picture !== undefined, sheet), dpr, draggable: input.writable && sheet.shows,
     });
     if (this.shows && !sheet.shows) {

@@ -30,8 +30,8 @@ export function block(w: number, h: number, at: (x: number, y: number) => readon
   return { w, h, pixels: Buffer.from(pixels(8 * w, 8 * h, at).data).toString('base64') };
 }
 
-// The five colours of the tile of flowers of tiles-x4.png, at 16, 0. Under the standard palette the first three take
-// entries 3, 11 and 8, which show other colours, and the last two are entries 10 and 7 themselves.
+// The five colours of the tile of flowers of tiles-x4.png, at 16, 0. Under the standard palette, by PICO-8's matching,
+// the first three take entries 3, 5 and 4, which show other colours, and the last two are entries 10 and 7 themselves.
 const FLOWER_COLOURS = ['#3a9d4a', '#6cc24a', '#d8343a', '#ffec27', '#fff1e8'].map(rgb);
 // A block of 2 × 2 squares, each of which holds all five. No two squares are alike, and none is the same turned over its
 // diagonal, so that a square pasted at another sprite or turned shows.

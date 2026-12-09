@@ -1,10 +1,12 @@
 import * as assert from 'assert';
-import { filledSquares, fitPixels, fitter } from '../src/art/fit';
-import type { Pixels } from '../src/art/fit';
+import { ciede2000, filledSquares, fitPixels, fitter } from '../src/art/fit';
+import type { Matching, Pixels } from '../src/art/fit';
 import { PALETTE } from '../src/cart/memory';
 import { paletteIndex } from '../src/cart/palette';
 import { span } from './helpers';
 import { GARDEN, HIDDEN, pixels, rgb, STANDARD } from './imageHelpers';
+
+const METHODS: readonly Matching[] = ['pico8', 'ciede2000'];
 
 // The red, green and blue of the colour that a palette value shows.
 function shown(value: number): [number, number, number] {
@@ -15,137 +17,201 @@ function shown(value: number): [number, number, number] {
 const withEntries = (palette: readonly number[], entries: Record<number, number>) =>
   palette.map((value, entry) => entries[entry] ?? value);
 
-const fits = (palette: readonly number[], hexes: string[]) => {
-  const fit = fitter(palette);
+const fits = (palette: readonly number[], hexes: string[], matching: Matching) => {
+  const fit = fitter(palette, matching);
   return hexes.map(hex => fit(...rgb(hex)));
 };
 
 // A block of one row, a pixel for each colour given.
 const row = (colours: readonly (readonly number[])[]) => pixels(colours.length, 1, x => colours[x]);
 
-// The entry of a colour under a palette by the formulas of the fit (m5 image Call 5), written out here apart from the
-// module.
-function byFormulas(palette: readonly number[]): (colour: readonly number[]) => number {
+// The 34 pairs of colours in CIELAB of the table of Sharma, Wu and Dalal (2005), each with its CIEDE2000 difference to
+// four decimals.
+const SHARMA: readonly [number, number, number, number, number, number, number][] = [
+  [50.0000, 2.6772, -79.7751, 50.0000, 0.0000, -82.7485, 2.0425],
+  [50.0000, 3.1571, -77.2803, 50.0000, 0.0000, -82.7485, 2.8615],
+  [50.0000, 2.8361, -74.0200, 50.0000, 0.0000, -82.7485, 3.4412],
+  [50.0000, -1.3802, -84.2814, 50.0000, 0.0000, -82.7485, 1.0000],
+  [50.0000, -1.1848, -84.8006, 50.0000, 0.0000, -82.7485, 1.0000],
+  [50.0000, -0.9009, -85.5211, 50.0000, 0.0000, -82.7485, 1.0000],
+  [50.0000, 0.0000, 0.0000, 50.0000, -1.0000, 2.0000, 2.3669],
+  [50.0000, -1.0000, 2.0000, 50.0000, 0.0000, 0.0000, 2.3669],
+  [50.0000, 2.4900, -0.0010, 50.0000, -2.4900, 0.0009, 7.1792],
+  [50.0000, 2.4900, -0.0010, 50.0000, -2.4900, 0.0010, 7.1792],
+  [50.0000, 2.4900, -0.0010, 50.0000, -2.4900, 0.0011, 7.2195],
+  [50.0000, 2.4900, -0.0010, 50.0000, -2.4900, 0.0012, 7.2195],
+  [50.0000, -0.0010, 2.4900, 50.0000, 0.0009, -2.4900, 4.8045],
+  [50.0000, -0.0010, 2.4900, 50.0000, 0.0010, -2.4900, 4.8045],
+  [50.0000, -0.0010, 2.4900, 50.0000, 0.0011, -2.4900, 4.7461],
+  [50.0000, 2.5000, 0.0000, 50.0000, 0.0000, -2.5000, 4.3065],
+  [50.0000, 2.5000, 0.0000, 73.0000, 25.0000, -18.0000, 27.1492],
+  [50.0000, 2.5000, 0.0000, 61.0000, -5.0000, 29.0000, 22.8977],
+  [50.0000, 2.5000, 0.0000, 56.0000, -27.0000, -3.0000, 31.9030],
+  [50.0000, 2.5000, 0.0000, 58.0000, 24.0000, 15.0000, 19.4535],
+  [50.0000, 2.5000, 0.0000, 50.0000, 3.1736, 0.5854, 1.0000],
+  [50.0000, 2.5000, 0.0000, 50.0000, 3.2972, 0.0000, 1.0000],
+  [50.0000, 2.5000, 0.0000, 50.0000, 1.8634, 0.5757, 1.0000],
+  [50.0000, 2.5000, 0.0000, 50.0000, 3.2592, 0.3350, 1.0000],
+  [60.2574, -34.0099, 36.2677, 60.4626, -34.1751, 39.4387, 1.2644],
+  [63.0109, -31.0961, -5.8663, 62.8187, -29.7946, -4.0864, 1.2630],
+  [61.2901, 3.7196, -5.3901, 61.4292, 2.2480, -4.9620, 1.8731],
+  [35.0831, -44.1164, 3.7933, 35.0232, -40.0716, 1.5901, 1.8645],
+  [22.7233, 20.0904, -46.6940, 23.0331, 14.9730, -42.5619, 2.0373],
+  [36.4612, 47.8580, 18.3852, 36.2715, 50.5065, 21.2231, 1.4146],
+  [90.8027, -2.0831, 1.4410, 91.1528, -1.6435, 0.0447, 1.4441],
+  [90.9257, -0.5406, -0.9208, 88.6381, -0.8985, -0.7239, 1.5381],
+  [6.7747, -0.2908, -2.4247, 5.8714, -0.0985, -2.2286, 0.6377],
+  [2.0776, 0.0795, -1.1350, 0.9033, -0.0636, -0.5514, 0.9082],
+];
+
+// The CIELAB of a colour in sRGB under the white point D65, written out here apart from the module.
+function cielab([red, green, blue]: readonly number[]): [number, number, number] {
   const linear = (c: number) => {
     const v = c / 255;
     return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
   };
-  const oklab = ([red, green, blue]: readonly number[]) => {
-    const r = linear(red), g = linear(green), b = linear(blue);
-    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
-    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
-    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
-    return [
-      0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
-      1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
-      0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
-    ];
-  };
-  const entries = palette.map(value => oklab(shown(value)));
+  const f = (t: number) => (t > (6 / 29) ** 3 ? Math.cbrt(t) : t / (3 * (6 / 29) ** 2) + 4 / 29);
+  const r = linear(red), g = linear(green), b = linear(blue);
+  const x = f((0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047);
+  const y = f(0.2126729 * r + 0.7151522 * g + 0.0721750 * b);
+  const z = f((0.0193339 * r + 0.1191920 * g + 0.9503041 * b) / 1.08883);
+  return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+}
+
+// The entry of a colour under a palette by the rule of each method (import fixes brief 1), written out here apart from
+// the module but for ciede2000, which the pairs of Sharma, Wu and Dalal check: the least sum of the squared differences
+// of red, green and blue, or the least CIEDE2000 difference in CIELAB; the lowest of the entries equally near.
+function byFormulas(palette: readonly number[], matching: Matching): (colour: readonly number[]) => number {
+  const entries = palette.map(shown);
+  const distance = matching === 'pico8'
+    ? (colour: readonly number[], entry: readonly number[]) => colour.reduce((sum, channel, i) => sum + (channel - entry[i]) ** 2, 0)
+    : (colour: readonly number[], entry: readonly number[]) => ciede2000(...cielab(colour), ...cielab(entry));
   return colour => {
-    const [l, a, b] = oklab(colour);
-    let best = 0, least = Infinity;
-    entries.forEach(([l2, a2, b2], entry) => {
-      const distance = (l - l2) ** 2 + (a - a2) ** 2 + (b - b2) ** 2;
-      if (distance < least) {
-        least = distance;
-        best = entry;
-      }
-    });
-    return best;
+    const distances = entries.map(entry => distance(colour, entry));
+    return distances.indexOf(Math.min(...distances));
   };
 }
 
 // What fitPixels counts of a block.
-function counts(block: Pixels, palette: readonly number[]) {
-  const { colours, replaced, transparent, opaque } = fitPixels(block, palette);
+function counts(block: Pixels, palette: readonly number[], matching: Matching) {
+  const { colours, replaced, transparent, opaque } = fitPixels(block, palette, matching);
   return { colours, replaced, transparent, opaque };
 }
 
 describe('the fit of a picture to a palette', () => {
-  it('gives each of the 32 colours its own entry under a palette that holds it', () => {
-    const standard = fitter(STANDARD), hidden = fitter(HIDDEN);
-    assert.deepEqual(STANDARD.map(value => standard(...shown(value))), span(0, 15));
-    assert.deepEqual(HIDDEN.map(value => hidden(...shown(value))), span(0, 15));
+  it('measures the CIEDE2000 difference of the 34 pairs of Sharma, Wu and Dalal to four decimals', () => {
+    const measured = SHARMA.map(([l1, a1, b1, l2, a2, b2]) => ciede2000(l1, a1, b1, l2, a2, b2).toFixed(4));
+    assert.deepStrictEqual(measured, SHARMA.map(pair => pair[6].toFixed(4)));
   });
 
-  it('fits a colour that the palette lacks to the nearest in OKLab', () => {
-    // The entries that fit-check.out.txt gives, worked out from the formulas of the fit (m5 image probe).
+  it('compares with the CIELAB that references give of red, green, blue and white', () => {
+    const fourDecimals = (hex: string) => cielab(rgb(hex)).map(value => Number(value.toFixed(4)));
+    assert.deepEqual(['#ff0000', '#00ff00', '#0000ff', '#ffffff'].map(fourDecimals),
+      [[53.2408, 80.0925, 67.2032], [87.7347, -86.1827, 83.1793], [32.2970, 79.1875, -107.8602], [100, 0, 0]]);
+  });
+
+  it('gives each of the 32 colours its own entry under a palette that holds it, by either method', () => {
+    for (const matching of METHODS) {
+      const standard = fitter(STANDARD, matching), hidden = fitter(HIDDEN, matching);
+      assert.deepEqual(STANDARD.map(value => standard(...shown(value))), span(0, 15), matching);
+      assert.deepEqual(HIDDEN.map(value => hidden(...shown(value))), span(0, 15), matching);
+    }
+  });
+
+  it('fits by the least sum of the squared differences of red, green and blue, as PICO-8\'s own import does', () => {
     const story = ['#3a9d4a', '#6cc24a', '#7a4a2a', '#a86a3c', '#8a8f99', '#b8bcc4', '#d8343a', '#e88a2c', '#2f5fa8', '#9a5cc0'];
-    assert.deepEqual(fits(GARDEN, story), [11, 11, 5, 4, 13, 6, 8, 9, 3, 13]);
-    assert.deepEqual(fits(STANDARD, ['#3a9d4a', '#2f5fa8']), [3, 13]);
-    assert.deepEqual(fits(withEntries(GARDEN, { 8: 136 }), ['#d8343a']), [8]);
-    const standard = fitter(STANDARD), hidden = fitter(HIDDEN);
-    assert.deepEqual(HIDDEN.map(value => standard(...shown(value))), [1, 1, 1, 5, 2, 1, 13, 10, 4, 9, 11, 11, 13, 2, 14, 9]);
-    assert.deepEqual(STANDARD.map(value => hidden(...shown(value))), [0, 1, 13, 11, 8, 13, 15, 7, 14, 15, 7, 10, 6, 6, 14, 15]);
+    assert.deepEqual(fits(GARDEN, story, 'pico8'), story.map(hex => byFormulas(GARDEN, 'pico8')(rgb(hex))));
+    // A light green and a red that the garden's palette lacks go to its grey and its brown.
+    assert.deepEqual(fits(GARDEN, ['#6cc24a', '#d8343a'], 'pico8'), [5, 4]);
+    const standard = fitter(STANDARD, 'pico8'), hidden = fitter(HIDDEN, 'pico8');
+    assert.deepEqual(HIDDEN.map(value => standard(...shown(value))), HIDDEN.map(value => byFormulas(STANDARD, 'pico8')(shown(value))));
+    assert.deepEqual(STANDARD.map(value => hidden(...shown(value))), STANDARD.map(value => byFormulas(HIDDEN, 'pico8')(shown(value))));
   });
 
-  it('is not the nearest by red, green and blue', () => {
-    // The entry whose sum of the squared differences of red, green and blue is least, as PICO-8's import fits
-    // (m5 design 5.5).
-    const nearestByRgb = (hex: string) => {
-      const [red, green, blue] = rgb(hex);
-      const sums = GARDEN.map(value => {
-        const [r, g, b] = shown(value);
-        return (red - r) ** 2 + (green - g) ** 2 + (blue - b) ** 2;
-      });
-      return sums.indexOf(Math.min(...sums));
-    };
-    assert.deepEqual(['#6cc24a', '#d8343a'].map(nearestByRgb), [5, 4]);
-    assert.deepEqual(fits(GARDEN, ['#6cc24a', '#d8343a']), [11, 8]);
+  it('fits by the least CIEDE2000 difference where that is chosen', () => {
+    const story = ['#3a9d4a', '#6cc24a', '#7a4a2a', '#a86a3c', '#8a8f99', '#b8bcc4', '#d8343a', '#e88a2c', '#2f5fa8', '#9a5cc0'];
+    assert.deepEqual(fits(GARDEN, story, 'ciede2000'), story.map(hex => byFormulas(GARDEN, 'ciede2000')(rgb(hex))));
+    // The light green and the red go to the garden's green and red.
+    assert.deepEqual(fits(GARDEN, ['#6cc24a', '#d8343a'], 'ciede2000'), [11, 8]);
+    const standard = fitter(STANDARD, 'ciede2000'), hidden = fitter(HIDDEN, 'ciede2000');
+    assert.deepEqual(HIDDEN.map(value => standard(...shown(value))), HIDDEN.map(value => byFormulas(STANDARD, 'ciede2000')(shown(value))));
+    assert.deepEqual(STANDARD.map(value => hidden(...shown(value))), STANDARD.map(value => byFormulas(HIDDEN, 'ciede2000')(shown(value))));
   });
 
-  it('takes the lowest entry of those that show one colour', () => {
-    assert.deepEqual(fits(withEntries(STANDARD, { 5: 3 }), ['#008751']), [3]);
-    const sevens = fitter(Array(16).fill(7));
-    const colours = [...STANDARD, ...HIDDEN].map(shown);
-    assert.deepEqual([...colours, rgb('#3a9d4a')].map(colour => sevens(...colour)), Array(33).fill(0));
+  // A near-black that OKLab fitted to the dark blue of entry 1 (import fixes brief 1).
+  it('fits #0b1016 to entry 0 of the standard palette by either method', () => {
+    assert.deepEqual(METHODS.map(matching => fits(STANDARD, ['#0b1016'], matching)), [[0], [0]]);
   });
 
-  it('makes a pixel of an alpha under 128 colour 0', () => {
-    const fitted = fitPixels(row([127, 128, 0, 255].map(alpha => [...rgb('#ff004d'), alpha])), STANDARD);
-    assert.deepEqual(
-      { ...fitted, values: [...fitted.values] },
-      { width: 4, height: 1, values: [0, 8, 0, 8], colours: 1, replaced: 0, transparent: true, opaque: true },
-    );
+  it('takes the lowest of the entries equally near by red, green and blue', () => {
+    // #024ac5 is 14686 from #1d2b53, colour 1, and from #29adff, colour 12, and farther from the others.
+    const [tie, one, twelve] = ['#024ac5', '#1d2b53', '#29adff'].map(rgb);
+    const sum = (colour: readonly number[]) => tie.reduce((total, channel, i) => total + (channel - colour[i]) ** 2, 0);
+    assert.deepEqual([sum(one), sum(twelve)], [14686, 14686]);
+    assert.deepEqual(fits(STANDARD, ['#024ac5'], 'pico8'), [1]);
+    assert.deepEqual(fits(withEntries(STANDARD, { 1: 12, 12: 1 }), ['#024ac5'], 'pico8'), [1]);
   });
 
-  it('counts the colours of the opaque pixels and those that the palette lacks', () => {
-    const five = row(['#000000', '#fff1e8', '#3a9d4a', '#6cc24a', '#d8343a'].map(rgb));
-    assert.deepEqual(counts(five, GARDEN), { colours: 5, replaced: 3, transparent: false, opaque: true });
-    const none = row([[...rgb('#3a9d4a'), 0], [...rgb('#ff004d'), 127]]);
-    assert.deepEqual(counts(none, GARDEN), { colours: 0, replaced: 0, transparent: true, opaque: false });
-    const green = pixels(8, 8, () => rgb('#3a9d4a'));
-    assert.deepEqual(counts(green, GARDEN), { colours: 1, replaced: 1, transparent: false, opaque: true });
-    // A pixel at the alpha 200 is one of the colours of its red, green and blue.
-    assert.deepEqual(counts(row([[...rgb('#3a9d4a'), 200], rgb('#3a9d4a')]), GARDEN), { colours: 1, replaced: 1, transparent: false, opaque: true });
-    assert.deepEqual(counts(row([[...rgb('#ff004d'), 200]]), STANDARD), { colours: 1, replaced: 0, transparent: false, opaque: true });
-    assert.deepEqual(counts(row(GARDEN.map(shown)), GARDEN), { colours: 16, replaced: 0, transparent: false, opaque: true });
+  it('takes the lowest entry of those that show one colour, by either method', () => {
+    for (const matching of METHODS) {
+      assert.deepEqual(fits(withEntries(STANDARD, { 5: 3 }), ['#008751'], matching), [3], matching);
+      const sevens = fitter(Array(16).fill(7), matching);
+      const colours = [...STANDARD, ...HIDDEN].map(shown);
+      assert.deepEqual([...colours, rgb('#3a9d4a')].map(colour => sevens(...colour)), Array(33).fill(0), matching);
+    }
   });
 
+  it('makes a pixel of an alpha under 128 colour 0, by either method', () => {
+    for (const matching of METHODS) {
+      const fitted = fitPixels(row([127, 128, 0, 255].map(alpha => [...rgb('#ff004d'), alpha])), STANDARD, matching);
+      assert.deepEqual(
+        { ...fitted, values: [...fitted.values] },
+        { width: 4, height: 1, values: [0, 8, 0, 8], colours: 1, replaced: 0, transparent: true, opaque: true },
+        matching,
+      );
+    }
+  });
+
+  it('counts the colours of the opaque pixels and those that the palette lacks, by either method', () => {
+    for (const matching of METHODS) {
+      const five = row(['#000000', '#fff1e8', '#3a9d4a', '#6cc24a', '#d8343a'].map(rgb));
+      assert.deepEqual(counts(five, GARDEN, matching), { colours: 5, replaced: 3, transparent: false, opaque: true }, matching);
+      const none = row([[...rgb('#3a9d4a'), 0], [...rgb('#ff004d'), 127]]);
+      assert.deepEqual(counts(none, GARDEN, matching), { colours: 0, replaced: 0, transparent: true, opaque: false }, matching);
+      const green = pixels(8, 8, () => rgb('#3a9d4a'));
+      assert.deepEqual(counts(green, GARDEN, matching), { colours: 1, replaced: 1, transparent: false, opaque: true }, matching);
+      // A pixel at the alpha 200 is one of the colours of its red, green and blue.
+      const half = row([[...rgb('#3a9d4a'), 200], rgb('#3a9d4a')]);
+      assert.deepEqual(counts(half, GARDEN, matching), { colours: 1, replaced: 1, transparent: false, opaque: true }, matching);
+      assert.deepEqual(counts(row([[...rgb('#ff004d'), 200]]), STANDARD, matching), { colours: 1, replaced: 0, transparent: false, opaque: true }, matching);
+      assert.deepEqual(counts(row(GARDEN.map(shown)), GARDEN, matching), { colours: 16, replaced: 0, transparent: false, opaque: true }, matching);
+    }
+  });
+
+  // Each method fits a picture larger than any block of a selection, of which each colour is once, and a block of 16 × 16
+  // pixels cut from it: by red, green and blue the 262144 colours whose channels are multiples of 4, and by CIEDE2000,
+  // which takes longer, the 32768 whose channels are multiples of 8.
   it('fits a picture of many colours as it fits each colour alone', () => {
-    // The 262144 colours whose red, green and blue are multiples of 4, each once: a picture larger than any block of a
-    // selection, and a block of 16 × 16 pixels cut from it.
-    const colourAt = (x: number, y: number) => {
-      const i = y * 512 + x;
-      return [(i >> 12) * 4, ((i >> 6) & 63) * 4, (i & 63) * 4];
-    };
-    const picture = fitPixels(pixels(512, 512, colourAt), GARDEN);
-    const entry = byFormulas(GARDEN);
-    const wrong = picture.values.findIndex((value, i) => value !== entry(colourAt(i % 512, Math.floor(i / 512))));
-    assert.equal(wrong, -1, `the pixel ${wrong} has another entry`);
-    const inGarden = GARDEN.map(shown).filter(colour => colour.every(channel => channel % 4 === 0)).length;
-    assert.deepEqual([picture.colours, picture.replaced], [262144, 262144 - inGarden]);
-    const block = fitPixels(pixels(16, 16, (x, y) => colourAt(200 + x, 300 + y)), GARDEN);
-    const there = Array.from({ length: 256 }, (_, i) => picture.values[(300 + Math.floor(i / 16)) * 512 + 200 + i % 16]);
-    assert.deepEqual([...block.values], there);
+    for (const [matching, step] of [['pico8', 4], ['ciede2000', 8]] as const) {
+      const levels = 256 / step, width = levels * levels, height = levels;
+      const colourAt = (x: number, y: number) => [y * step, Math.floor(x / levels) * step, (x % levels) * step];
+      const picture = fitPixels(pixels(width, height, colourAt), GARDEN, matching);
+      const entry = byFormulas(GARDEN, matching);
+      const wrong = picture.values.findIndex((value, i) => value !== entry(colourAt(i % width, Math.floor(i / width))));
+      assert.equal(wrong, -1, `${matching}: the pixel ${wrong} has another entry`);
+      const inGarden = GARDEN.map(shown).filter(colour => colour.every(channel => channel % step === 0)).length;
+      assert.deepEqual([picture.colours, picture.replaced], [width * height, width * height - inGarden], matching);
+      const block = fitPixels(pixels(16, 16, (x, y) => colourAt(200 + x, 10 + y)), GARDEN, matching);
+      const there = Array.from({ length: 256 }, (_, i) => picture.values[(10 + Math.floor(i / 16)) * width + 200 + i % 16]);
+      assert.deepEqual([...block.values], there, matching);
+    }
   });
 
   it('tells the squares that are not empty', () => {
     // One pixel at the inner corner of the top right square and one at that of the bottom left, the rest transparent.
     const red = rgb('#ff004d');
     const two = pixels(16, 16, (x, y) => ((x === 8 && y === 7) || (x === 7 && y === 8) ? red : [0, 0, 0, 0]));
-    assert.deepEqual(filledSquares(fitPixels(two, STANDARD)), [1, 2]);
-    assert.deepEqual(filledSquares(fitPixels(pixels(16, 16, () => [0, 0, 0]), STANDARD)), []);
+    assert.deepEqual(filledSquares(fitPixels(two, STANDARD, 'pico8')), [1, 2]);
+    assert.deepEqual(filledSquares(fitPixels(pixels(16, 16, () => [0, 0, 0]), STANDARD, 'pico8')), []);
   });
 });

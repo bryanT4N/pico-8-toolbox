@@ -2,7 +2,7 @@ import type {
   ArtTarget, Clip, EditTab, HostMessage, Notice, OperationResult, Playback, Rect, RevealTarget, SharedSettingShown, SheetPanel, SoundTarget, TabId,
   ViewData, ViewMessage, WebviewStrings,
 } from '../view/protocol';
-import type { Fitted, Pixels } from '../art/fit';
+import type { Fitted, Matching, Pixels } from '../art/fit';
 import type { Info, InfoTarget } from '../view/describe';
 import type { ImageSelection } from '../view/imageSelect';
 import type { Playable } from '../sound/playable';
@@ -100,8 +100,9 @@ let bodies: readonly SheetPanel[] = [];
 // message overtook (m5 image Calls 1 and 3).
 let picture: Picture | undefined;
 let images = 0;
-// The selection in the image fitted to the current palette, kept for the source picture, the selection and the palette
-// it was worked out from, so that it is worked out again only when one of them changes (m5 image Calls 5 and 11).
+// The selection in the image fitted to the current palette, kept for the source picture, the selection, the palette and
+// the method of matching it was worked out from, so that it is worked out again only when one of them changes (m5 image
+// Calls 5 and 11, import fixes brief 1).
 let selectionFit: { source: Pixels; key: string; fitted: Fitted } | undefined;
 
 // What is there for the info bar to show beside the sprites: a cell while the body of Palette shows, and the image
@@ -545,6 +546,21 @@ function openImageMenu(at: { x: number; y: number }): void {
   ui.menu.show([[menuItem(strings.copy, copy !== undefined, () => copy?.(), 'copy')]], at, back);
 }
 
+// The menu of Colour Matching opens from its button with the two methods, the one shown checked, and a pick posts the
+// method, which the host stores and every view then shows (import fixes brief 1). A click on the button closes the menu
+// that it opened, as one on More does; the menu gives the focus back to the button.
+function openMatchingMenu(button: HTMLButtonElement): void {
+  if (!ui || !shown) return;
+  if (ui.menu.open) {
+    ui.menu.close();
+    return;
+  }
+  const { strings, data } = shown;
+  const item = (matching: Matching, label: string): MenuAction =>
+    ({ label, enabled: true, checked: matching === data.matching, choice: true, run: () => vscode.postMessage({ type: 'setMatching', matching }) });
+  ui.menu.show([[item('pico8', strings.matchPico8), item('ciede2000', strings.matchCiede2000)]], button, button, button.title);
+}
+
 // A menu of the view that is open takes the keys: the menu of a tab, the options of the shared memory, or that of +N.
 const menuOpen = () => document.querySelector('.menu:not([hidden])') !== null;
 
@@ -632,6 +648,7 @@ function buildUi(strings: WebviewStrings): Ui {
       }),
       snap: on => change(() => { state.image.snap = on; }),
       fitted: on => change(() => { state.image.fitted = on; }),
+      matching: openMatchingMenu,
       zoom: zoom => change(() => { state.image.zoom = zoom; }),
       // A scroll changes nothing to draw.
       scroll: scroll => {
@@ -728,7 +745,7 @@ function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: 
         ui.sprites.element.hidden = false;
         ui.sprites.render({
           memory, uses: data.uses, mapCells: graphics.mapCells, palette: data.palette, expanded: data.expanded, state: state.sprites, picture, image: state.image,
-          flag: state.flag, dpr: devicePixelRatio, version, writable,
+          matching: data.matching, flag: state.flag, dpr: devicePixelRatio, version, writable,
         });
         if (scroll.selection) ui.sprites.scrollToSelected();
       };
@@ -763,15 +780,19 @@ function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: 
   }
 }
 
-// The selection in the image fitted to the current palette: its block of the source picture, which holds it.
-function fittedSelection(source: Pixels, { x, y, w, h }: ImageSelection, palette: readonly number[]): Fitted {
-  const key = `${x},${y},${w},${h}:${palette.join()}`;
-  if (selectionFit?.source !== source || selectionFit.key !== key) selectionFit = { source, key, fitted: fitPixels(blockOf(source, x, y, 8 * w, 8 * h), palette) };
+// The selection in the image fitted to the current palette by the method: its block of the source picture, which holds
+// it.
+function fittedSelection(source: Pixels, { x, y, w, h }: ImageSelection, palette: readonly number[], matching: Matching): Fitted {
+  const key = `${x},${y},${w},${h}:${matching}:${palette.join()}`;
+  if (selectionFit?.source !== source || selectionFit.key !== key) {
+    selectionFit = { source, key, fitted: fitPixels(blockOf(source, x, y, 8 * w, 8 * h), palette, matching) };
+  }
   return selectionFit.fitted;
 }
 
 // The Sprites tab describes what the info bar shows: the sprites, a cell of the palette, or the image, with its selection
-// fitted to the current palette (m5 palette Call 12, m5 image Calls 10 and 11).
+// fitted to the current palette by the method of matching (m5 palette Call 12, m5 image Calls 10 and 11, import fixes
+// brief 1).
 function infoOf({ data, memory, strings }: Shown): Info | undefined {
   const input = { memory, analysis: data.analysis, uses: data.uses, strings };
   if (result && result.tab === state.tab) return { kind: 'result', result };
@@ -781,7 +802,7 @@ function infoOf({ data, memory, strings }: Shown): Info | undefined {
       if (entry !== undefined && shows === 'entry') return describeColour(entry, data.palette, input);
       if (picture && shows === 'image') {
         const { name, file, scale, source } = picture, selection = state.image.selection;
-        const fitted = selection && fittedSelection(source, selection, data.palette.current);
+        const fitted = selection && fittedSelection(source, selection, data.palette.current, data.matching);
         return describeImage({ name, file, scale, source, selection, fitted }, strings);
       }
       return describeSprites(state.sprites.selection, input);

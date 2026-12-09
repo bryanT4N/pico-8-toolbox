@@ -1,3 +1,4 @@
+import type { Matching } from '../art/fit';
 import type { ArtTarget, Rect } from '../art/target';
 import { MAP_ROWS, PART_COUNT } from '../cart/parts';
 import type { PartUse } from '../cart/parts';
@@ -115,7 +116,8 @@ export type Notice = { text: string; line: number };
 // memory and the indexes of a label are base64. uses are those of the eight parts of the cart's shared memory,
 // part 0 first, which the view draws the cart under (m5 design 3.1). Like mapFollows, the cart's switch Update the Map
 // When Sprites Move, the view shows them as the host sends them and never keeps them (m4 move Call 6, m5 Call 10), and
-// so it shows the cart's palette and the panels under the sheet that the cart has expanded (m5 palette Calls 1 and 10).
+// so it shows the cart's palette and the panels under the sheet that the cart has expanded (m5 palette Calls 1 and 10),
+// and how the colours of an image are matched, which holds for every cart (import fixes brief 1).
 export interface ViewData {
   fileName: string;
   format: 'p8' | 'p8png';
@@ -127,6 +129,7 @@ export interface ViewData {
   analysis: CartAnalysis;
   palette: PaletteData;
   expanded: SheetPanel[];
+  matching: Matching;
 }
 
 // A place where the code sets a colour, as a view shows it: the file's name, and the line counted from 1.
@@ -320,6 +323,9 @@ export type StringKey =
   | 'scaleTip'
   | 'snapToGrid'
   | 'showInPalette'
+  | 'colourMatching'
+  | 'matchPico8'
+  | 'matchCiede2000'
   | 'imageSize'
   | 'imageScaled'
   | 'imageSprite'
@@ -412,6 +418,7 @@ export type HostMessage =
 // (m5 palette Call 8). showPaletteCode opens the code where it sets the colour, or without one its first setting call
 // (m5 palette Calls 13 and 14). writePalette writes the palette tried to the code, and names the version of the show as
 // every message that writes does; copyPalCall copies the pal call of the current palette (m5 palette Calls 17 and 19).
+// setMatching sets how the colours of an image are matched, for every cart (import fixes brief 1).
 export type ViewMessage =
   | { type: 'ready' }
   | { type: 'setParts'; parts: number[]; use: PartUse }
@@ -423,6 +430,7 @@ export type ViewMessage =
   | { type: 'showPaletteCode'; colour?: number }
   | { type: 'writePalette'; version: number }
   | { type: 'copyPalCall' }
+  | { type: 'setMatching'; matching: Matching }
   | { type: 'copy'; text: string }
   | { type: 'run' }
   | { type: 'goToLine'; line: number }
