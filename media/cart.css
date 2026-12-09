@@ -1361,7 +1361,7 @@ canvas {
 
 /* Colour Matching lays the names of both methods in one cell, the one not in force unseen but keeping its room, so that
    the button has the width of the wider name in the view's font whichever it shows, and nothing after it moves when the
-   method changes (import fixes brief 2). */
+   method changes (import fixes Ruling 2). */
 .mnames {
   display: inline-grid;
 }

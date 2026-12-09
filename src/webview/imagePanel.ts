@@ -114,7 +114,7 @@ export class ImagePanel {
   // The names of the methods in the button of Colour Matching, which lays them in one cell, the one not in force unseen
   // but keeping its room: the button has the width of the wider name in the view's font whichever it shows, so that
   // nothing after it moves when the method changes and the steps of the row depend on its width alone (import fixes
-  // brief 2).
+  // Ruling 2).
   private readonly methodNames = new Map((Object.keys(MATCHING_NAMES) as Matching[])
     .map(method => [method, element('span', '', MATCHING_NAMES[method])] as const));
   private readonly zoom: ZoomTools;

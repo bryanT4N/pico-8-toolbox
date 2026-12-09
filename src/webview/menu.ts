@@ -102,7 +102,7 @@ const MARGIN = 4;
 // button's; from a point it opens down and to the right, and upward or to the left where the window has no room that
 // way; either way it stays MARGIN px inside the window. Opening gives the focus to the choice in force, as the menus
 // above give it to their checked item, or else to its first item that can be picked: a switch that is on does not take
-// it, so that the menu of a tab opens on its first item (import fixes brief 2). The arrows move it among the items that
+// it, so that the menu of a tab opens on its first item (import fixes, review of Task 1). The arrows move it among the items that
 // can be picked. It closes on Escape, on a pick, when the focus leaves it and on a press anywhere else, and gives the
 // focus back to what it was given; a press on the button that opened it is left to the button, which closes it.
 export class ActionMenu {
