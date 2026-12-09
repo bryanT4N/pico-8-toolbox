@@ -349,7 +349,7 @@
   "the code sets colour {0} in {1}, line {2}": "代码在 {1} 第 {2} 行将其设为颜色 {0}",
   "no pal call sets this colour": "没有设置此颜色的 pal 调用",
   "Select a colour of the current palette first": "请先在当前调色板中选择要更改的颜色",
-  "Set by the code: {0}, line {1}": "由代码设置：{0} 第 {1} 行",
+  "Set by the code": "由代码设置",
   "No pal call in the code sets the display palette.": "代码中没有设置显示调色板的 pal 调用。",
   "The display palette that the code sets cannot be read.": "无法读取代码设置的显示调色板。",
   "Reading the palette from the code needs PICO-8-LS 0.8.3 or later.": "从代码读取调色板需要 PICO-8-LS 0.8.3 或更高版本。",

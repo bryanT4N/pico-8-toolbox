@@ -30,20 +30,22 @@ export interface PalettePanelInput {
   entry: number | undefined;
 }
 
-// The panel's last line (m5 palette Call 14): its sentence, a link to the first setting call where it names that call,
-// and while a palette is tried its buttons: whether the first is Write to Code, which brings the palette tried to the
-// code, or else Copy pal Call, and the tooltip of Revert after it.
+// The panel's last line (m5 palette Call 14): its sentence, a link to the first setting call where it says that the
+// code sets the palette, and while a palette is tried its buttons: whether the first is Write to Code, which brings the
+// palette tried to the code, or else Copy pal Call, and the tooltip of Revert after it.
 interface LastLine { sentence?: { words: string; link: boolean }; buttons?: { write: boolean; revert: string } }
 
 // Not tried, the sentence says where the palette comes from. Tried, it says that the palette differs from what shows
 // without a try, where the code was read; where it cannot be read or needs PICO-8-LS, the sentence stays as it is, as
 // the tool cannot tell that the palette differs. Code that was not read gets no sentence (m5 palette Calls 9 and 14).
+// The sentence names no file and no line: line 3 of the info bar names those of the call that sets a selected colour,
+// and a place here as well would read as contradicting it (import fixes brief 2).
 function lastLine({ tried, canWrite, code }: PaletteData, strings: WebviewStrings): LastLine {
   const revert = code.kind === 'set' ? strings.revertToCode : strings.revertToStandard;
   const buttons = tried ? { buttons: { write: canWrite, revert } } : {};
   const says = (words: string, link = false) => ({ sentence: { words, link }, ...buttons });
   switch (code.kind) {
-    case 'set': return tried ? says(strings.differsFromCode) : says(format(strings.setByCode, code.first.file, code.first.line), true);
+    case 'set': return tried ? says(strings.differsFromCode) : says(strings.setByCode, true);
     case 'none': return says(tried ? strings.differsFromCode : strings.codeSetsNone);
     case 'unreadable': return says(strings.codeUnreadable);
     case 'needsLs': return says(strings.paletteNeedsLs);

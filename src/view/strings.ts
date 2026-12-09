@@ -181,7 +181,7 @@ export function webviewStrings(): WebviewStrings {
     codeSetsColour: vscode.l10n.t('the code sets colour {0} in {1}, line {2}'),
     noPalCall: vscode.l10n.t('no pal call sets this colour'),
     selectColourFirst: vscode.l10n.t('Select a colour of the current palette first'),
-    setByCode: vscode.l10n.t('Set by the code: {0}, line {1}'),
+    setByCode: vscode.l10n.t('Set by the code'),
     codeSetsNone: vscode.l10n.t('No pal call in the code sets the display palette.'),
     codeUnreadable: vscode.l10n.t('The display palette that the code sets cannot be read.'),
     paletteNeedsLs: vscode.l10n.t('Reading the palette from the code needs PICO-8-LS 0.8.3 or later.'),

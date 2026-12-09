@@ -1234,12 +1234,19 @@ canvas {
 }
 
 /* A cell has a hairline inside its edge, so that #fff1e8 shows as a cell on a white panel and #000000 on a black one.
-   A cell is pressed to select it or to take its colour, so it keeps the arrow, as a tile does (m5 palette Call 16, m5
+   A cell of the current palette is pressed to select it, so it keeps the arrow, as a tile does (m5 palette Call 16, m5
    design 2.2). The focus takes the place of the hairline, in the colour of every focus. */
 .pcell {
   outline: 1px solid color-mix(in srgb, var(--fg2) 30%, transparent);
   outline-offset: -1px;
   cursor: default;
+}
+
+/* A click on a cell of Standard Colours or Hidden Colours, the two blocks of .prow, puts its colour into the selected
+   cell of the current palette, so it shows the arrow with a plus, also while no cell is selected, when the click asks
+   for one first (import fixes brief 2). */
+.prow .pcell {
+  cursor: copy;
 }
 
 .pcell:focus-visible {

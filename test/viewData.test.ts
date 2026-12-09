@@ -16,8 +16,8 @@ import { codeWith, GARDEN, lit, pal, tbl } from './paletteHelpers';
 
 // The host words a notice in the language of VS Code; here it names what it is about.
 const notice = (u: Unreadable) => `${u.section} ${u.reason}`;
-// The palette of a cart with nothing tried whose code was not read, and no panel expanded.
-const plain = { palette: paletteData(undefined, undefined, false), expanded: [] };
+// The palette of a cart with nothing tried whose code was not read, no panel expanded, and PICO-8's own matching.
+const plain = { palette: paletteData(undefined, undefined, false), expanded: [], matching: 'pico8' } as const;
 
 describe('view data', () => {
   it('sends the memory as base64', () => {
@@ -64,10 +64,10 @@ describe('view data', () => {
     });
     assert.deepEqual(buildViewData({ fileName: 'basic.p8', cart: basicCart(), uses: ALL_SPRITES, mapFollows: true, notice, ...plain }).notices, {});
   });
-  it('sends the palette and the expanded panels that it is given', () => {
+  it('sends the palette, the expanded panels and the method of matching that it is given', () => {
     const palette = paletteData([...HIDDEN_COLOURS], { kind: 'none' }, true);
-    const data = buildViewData({ fileName: 'basic.p8', cart: basicCart(), uses: ALL_SPRITES, mapFollows: true, notice, palette, expanded: ['palette'] });
-    assert.deepStrictEqual([data.palette, data.expanded], [palette, ['palette']]);
+    const data = buildViewData({ fileName: 'basic.p8', cart: basicCart(), uses: ALL_SPRITES, mapFollows: true, notice, palette, expanded: ['palette'], matching: 'ciede2000' });
+    assert.deepStrictEqual([data.palette, data.expanded, data.matching], [palette, ['palette'], 'ciede2000']);
   });
   it('gives a view the current palette and what the code says of it', () => {
     const standard = [...STANDARD_PALETTE];
