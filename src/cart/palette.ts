@@ -28,8 +28,12 @@ export function colourRgb(value: number): number {
   return PALETTE[paletteIndex(value)];
 }
 
+export function rgbHex(rgb: number): string {
+  return '#' + rgb.toString(16).padStart(6, '0');
+}
+
 export function colourHex(value: number): string {
-  return '#' + colourRgb(value).toString(16).padStart(6, '0');
+  return rgbHex(colourRgb(value));
 }
 
 // The chequered ground that shows where a colour is transparent: squares of 8 pixels of a picture, CSS px in the view,

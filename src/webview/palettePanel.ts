@@ -114,6 +114,17 @@ export function cellTag(n: number, colour: number): string {
   return n === colour ? `${n} ${hex}` : `${n}: ${colour} ${hex}`;
 }
 
+// Place a hover tag for target above it where under is false and below it where true, clipped inside body at the sides,
+// so it covers no cell; the text comes from target's dataset (m5 palette Call 16).
+export function placeTag(tag: HTMLElement, body: HTMLElement, target: HTMLElement, under: boolean): void {
+  const bodyRect = body.getBoundingClientRect(), box = target.getBoundingClientRect();
+  tag.textContent = target.dataset.tag ?? '';
+  tag.hidden = false;
+  tag.classList.toggle('under', under);
+  tag.style.top = px((under ? box.bottom : box.top) - bodyRect.top);
+  tag.style.left = px(clamp(box.left - bodyRect.left, 0, bodyRect.width - tag.getBoundingClientRect().width));
+}
+
 // A cell of number n that shows colour, labelled for a screen reader by line 1 of its info (m5 palette Call 16); the
 // cells of the popup of Custom are painted so as well (m6 design 3.4).
 export function paintCell(cell: HTMLButtonElement, n: number, colour: number, strings: WebviewStrings): HTMLButtonElement {
@@ -367,17 +378,9 @@ export class PalettePanel {
     if (focused) this.content.focus({ preventScroll: true });
   }
 
-  // The tag lies outside the cell's grid, above a cell of the upper row and under one of the lower row, so that it
-  // covers no cell, and inside the panel at the sides, as the sheet's tag lies inside the content (m5 palette Call 16).
   private showTag(cell: HTMLButtonElement): void {
     this.hovered = cell;
-    this.tag.textContent = cell.dataset.tag ?? '';
-    this.tag.hidden = false;
-    const lower = Array.prototype.indexOf.call(cell.parentElement?.children ?? [], cell) >= 8;
-    const body = this.body.getBoundingClientRect(), box = cell.getBoundingClientRect();
-    this.tag.classList.toggle('under', lower);
-    this.tag.style.top = px((lower ? box.bottom : box.top) - body.top);
-    this.tag.style.left = px(clamp(box.left - body.left, 0, body.width - this.tag.getBoundingClientRect().width));
+    placeTag(this.tag, this.body, cell, Array.prototype.indexOf.call(cell.parentElement?.children ?? [], cell) >= 8);
   }
 
   private hideTag(): void {

@@ -1,7 +1,7 @@
 import type { Rect } from '../view/protocol';
 import type { RingBands } from '../view/ring';
 import { PALETTE } from '../cart/memory';
-import { CHEQUER, CHEQUER_SQUARE } from '../cart/palette';
+import { CHEQUER, CHEQUER_SQUARE, rgbHex } from '../cart/palette';
 
 // The grid lines and the dimming of what the flag filter leaves out, over pixel art.
 export const GRID = 'rgba(255,255,255,0.1)';
@@ -72,7 +72,7 @@ export function chequerPattern(context: CanvasRenderingContext2D, dpr: number): 
     const paint = chequerTile.getContext('2d')!;
     for (let y = 0; y < 2; y++) {
       for (let x = 0; x < 2; x++) {
-        paint.fillStyle = '#' + CHEQUER[(x + y) % 2].toString(16).padStart(6, '0');
+        paint.fillStyle = rgbHex(CHEQUER[(x + y) % 2]);
         paint.fillRect(x * square, y * square, square, square);
       }
     }

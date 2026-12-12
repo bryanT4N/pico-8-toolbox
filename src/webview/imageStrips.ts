@@ -1,10 +1,10 @@
 import type { Mapping } from '../art/fit';
 import type { WebviewStrings } from '../view/protocol';
 import { stripEntries } from '../art/fit';
-import { colourHex } from '../cart/palette';
-import { clamp, element, px } from './dom';
+import { colourHex, rgbHex } from '../cart/palette';
+import { element } from './dom';
 import { Layer, MARGIN } from './menu';
-import { cellTag, firstStop, grid, paintCell, roving } from './palettePanel';
+import { cellTag, firstStop, grid, paintCell, placeTag, roving } from './palettePanel';
 
 // What the strips show: the strip colours of the source picture, in their order, and the cart's current palette, its
 // current transparent colours and the mapping, which give each strip colour its entry (m6 Calls 11 to 13).
@@ -16,8 +16,6 @@ export interface StripsInput {
 }
 
 let stripLabels = 0;
-
-const hexOf = (colour: number) => '#' + colour.toString(16).padStart(6, '0');
 
 // The two strips of an image's colours under the row of tools of Import from Image, each labelled at its left: a
 // segment of one width for each strip colour, the colours of the picture over the colours of the entries that they map
@@ -71,7 +69,7 @@ export class ImageStrips {
     }
     colours.forEach((colour, at) => {
       const upper = this.upper.children[at] as HTMLElement, lower = this.lower.children[at] as HTMLElement, entry = entries[at], value = palette[entry];
-      paintSegment(upper, hexOf(colour), hexOf(colour));
+      paintSegment(upper, rgbHex(colour), rgbHex(colour));
       paintSegment(lower, colourHex(value), cellTag(entry, value));
       lower.classList.toggle('clear', transparent[entry]);
     });
@@ -143,17 +141,9 @@ export class ImageStrips {
     cells[shown.entries[at]].focus({ preventScroll: true });
   }
 
-  // The tag lies above a segment of the upper strip and under one of the lower strip, so that it covers neither strip,
-  // and inside the body at the sides, as the tag of a cell of the Palette panel lies (m5 palette Call 16).
   private showTag(segment: HTMLElement): void {
-    const tag = this.tag, under = segment.parentElement === this.lower;
     this.hovered = segment;
-    tag.textContent = segment.dataset.tag ?? '';
-    tag.hidden = false;
-    const body = this.body.getBoundingClientRect(), box = segment.getBoundingClientRect();
-    tag.classList.toggle('under', under);
-    tag.style.top = px((under ? box.bottom : box.top) - body.top);
-    tag.style.left = px(clamp(box.left - body.left, 0, body.width - tag.getBoundingClientRect().width));
+    placeTag(this.tag, this.body, segment, segment.parentElement === this.lower);
   }
 
   private hideTag(): void {
