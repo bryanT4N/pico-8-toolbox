@@ -1,8 +1,8 @@
 import type { PaletteData, WebviewStrings } from '../view/protocol';
-import { colourHex, HIDDEN_COLOURS, STANDARD_PALETTE } from '../cart/palette';
+import { colourHex, HIDDEN_COLOURS, samePalette, STANDARD_PALETTE } from '../cart/palette';
 import { format } from '../view/describe';
 import { ARROW_STEPS } from '../view/viewState';
-import { clamp, element, overflows, px } from './dom';
+import { clamp, element, icon, overflows, px } from './dom';
 import { panelFrame, PanelFrame } from './sheetPanel';
 import { iconButton } from './tools';
 
@@ -12,7 +12,9 @@ import { iconButton } from './tools';
 // copyCall to copy the pal call of the current palette; showCode opens the code at its first setting call (m5 palette
 // Calls 8, 12, 14, 15, 17 and 19). menu opens the menu of a cell of the current palette at a point, after a right-click
 // has selected the cell, and copyPalt copies the palt calls of the current transparent colours (m6 Calls 6 and 8).
-// showTransparency asks to press or release Show Transparency (m6 Call 9).
+// showTransparency asks to press or release Show Transparency (m6 Call 9). tryPreset asks to try the colours of a saved
+// preset as the whole palette, savePreset to save the current palette in a slot, empty or saved, and clearPreset to
+// empty a slot, the slot counted from 0 (m6 Call 15).
 export interface PaletteEvents {
   toggle(): void;
   select(entry: number): void;
@@ -25,18 +27,26 @@ export interface PaletteEvents {
   menu(entry: number, at: { x: number; y: number }, cell: HTMLButtonElement): void;
   copyPalt(): void;
   showTransparency(on: boolean): void;
+  tryPreset(slot: number): void;
+  savePreset(slot: number): void;
+  clearPreset(slot: number): void;
 }
 
 // palette is the cart's palette, of which the panel shows the current one; expanded says that its body shows, where the
 // host shows the panel expanded and the pane has room for the body (m5 palette Call 10, m5 image Call 6); entry is the
 // selected cell of the current palette, if any (m5 palette Call 12); showTransparency is the state of the switch (m6
-// Call 9).
+// Call 9); presets are the four palette presets, each 16 palette values or null (m6 Call 15).
 export interface PalettePanelInput {
   palette: PaletteData;
   expanded: boolean;
   entry: number | undefined;
   showTransparency: boolean;
+  presets: readonly (readonly number[] | null)[];
 }
+
+// A slot of the presets as last built: what it holds, as JSON, and its block, or its button where it is empty, with the
+// title and the tick of the block.
+interface PresetSlot { key: string; node: HTMLElement; name?: HTMLElement; tick?: HTMLElement }
 
 // The panel's last line (m5 palette Call 14, m6 Call 5): its sentence, a link to the first setting call where it says
 // that the code sets the palette or the transparent colours, and while either is tried its buttons: where colours are
@@ -103,15 +113,21 @@ export function paintCell(cell: HTMLButtonElement, n: number, colour: number, st
   return cell;
 }
 
-// A grid under its label row, which holds the label and what follows it at its right (m5 palette Call 11).
-function block(label: HTMLElement, cells: HTMLButtonElement[], ...after: HTMLElement[]): HTMLElement {
-  return element('div', 'pblock', element('div', 'plabel', label, ...after), grid(cells));
+// A grid under its label row, which holds the title with its tick and what follows them at its right (m5 palette Call
+// 11, m6 design 4).
+function block(title: HTMLElement[], cells: HTMLButtonElement[], ...after: HTMLElement[]): HTMLElement {
+  return element('div', 'pblock', element('div', 'plabel', ...title, ...after), grid(cells));
 }
+
+// The tick after the title of a group, which shows where the group holds the current palette (m6 Call 15).
+const tick = () => element('span', 'pcheck', icon('tick'));
 
 // The Palette panel under the sprite sheet (m5 design 4.5): the sixteen colours of the current palette in its header
 // row, with Show Transparency at its right end (m6 Call 9), and in its body the current palette, then the standard and
 // the hidden colours side by side, each with Apply All, and a last line that says where the current palette stands
-// against the code, with the buttons of a try. The cells are made once, and those of the current palette are painted
+// against the code, with the buttons of a try. Right of the groups lie the four presets, two rows of two, the first
+// beside the current palette and the second beside the standard and the hidden colours, which the body clips at its
+// right edge where it is narrow (m6 design 4). The cells are made once, and those of the current palette are painted
 // again at each show, so that a show leaves the focus where it is. content is the content of the view, which takes the
 // keys where a show takes away the control that had them.
 export class PalettePanel {
@@ -124,8 +140,13 @@ export class PalettePanel {
   private readonly current: HTMLButtonElement[];
   private readonly line = element('div', 'pline');
   private readonly tag = element('div', 'htag');
-  // The labels of the three blocks and the sentence of the last line, which fit measures, and the line as last built.
+  // The labels of the three blocks and the sentence of the last line, which fit measures with the titles of the saved
+  // presets, and the line as last built.
   private readonly labels: HTMLElement[] = [];
+  private readonly standardTick = tick();
+  private readonly hiddenTick = tick();
+  private readonly presetRows = [element('div', 'ppresets r1'), element('div', 'ppresets r2')];
+  private readonly presetSlots: PresetSlot[] = [];
   private sentence: HTMLElement | undefined;
   private shownLine = '';
   // The cell under the pointer, whose tag a show words again.
@@ -152,25 +173,25 @@ export class PalettePanel {
       button.addEventListener('click', () => events.applyAll(hidden));
       return button;
     };
-    // A label keeps its words in data-text, as the sentence of the last line does.
     const label = (words: string) => {
-      const name = element('span', 'pname', words);
-      name.dataset.text = words;
+      const name = this.title(words);
       this.labels.push(name);
       return name;
     };
     this.tag.hidden = true;
     this.tag.setAttribute('aria-hidden', 'true');
-    this.body.append(
-      block(label(strings.currentPalette), this.current),
+    // The groups lie in the order of the Tab key: the current palette, the standard and the hidden colours, then the
+    // presets row by row.
+    const groups = element('div', 'pgroups',
+      block([label(strings.currentPalette)], this.current),
       element('div', 'prow',
-        block(label(strings.standardColours), own(STANDARD_PALETTE), applyAll(false)), block(label(strings.hiddenColours), own(HIDDEN_COLOURS), applyAll(true))),
-      this.line,
-      this.tag,
-    );
+        block([label(strings.standardColours), this.standardTick], own(STANDARD_PALETTE), applyAll(false)),
+        block([label(strings.hiddenColours), this.hiddenTick], own(HIDDEN_COLOURS), applyAll(true))),
+      ...this.presetRows);
+    this.body.append(groups, this.line, this.tag);
   }
 
-  show({ palette, expanded, entry, showTransparency }: PalettePanelInput): void {
+  show({ palette, expanded, entry, showTransparency, presets }: PalettePanelInput): void {
     this.frame.show(expanded);
     this.showSwitch.setAttribute('aria-pressed', String(showTransparency));
     palette.current.forEach((colour, n) => {
@@ -178,6 +199,11 @@ export class PalettePanel {
       this.paint(this.current[n], n, colour).setAttribute('aria-pressed', String(n === entry));
       this.current[n].classList.toggle('clear', palette.transparent[n]);
     });
+    this.showPresets(presets);
+    const holds = (colours: readonly number[] | null) => colours !== null && samePalette(colours, palette.current);
+    this.standardTick.classList.toggle('on', holds(STANDARD_PALETTE));
+    this.hiddenTick.classList.toggle('on', holds(HIDDEN_COLOURS));
+    this.presetSlots.forEach(({ tick: own }, slot) => own?.classList.toggle('on', holds(presets[slot])));
     this.showLine(palette);
     // The tag names what the cell under the pointer shows now, and goes with the body.
     if (expanded && this.hovered) this.showTag(this.hovered);
@@ -189,10 +215,53 @@ export class PalettePanel {
   // Call 14, m5 palette Ruling 15). The tab measures them each time it lays itself out, which it does at each render,
   // among them those of a show and of a new font, and at each new width.
   fit(): void {
-    for (const part of this.sentence ? [...this.labels, this.sentence] : this.labels) {
+    const presets = this.presetSlots.flatMap(slot => (slot.name ? [slot.name] : []));
+    for (const part of [...this.labels, ...presets, ...(this.sentence ? [this.sentence] : [])]) {
       if (overflows(part)) part.title = part.dataset.text ?? '';
       else part.removeAttribute('title');
     }
+  }
+
+  // The title of a block keeps its words in data-text, as the sentence of the last line does.
+  private title(words: string): HTMLElement {
+    const name = element('span', 'pname', words);
+    name.dataset.text = words;
+    return name;
+  }
+
+  // A slot is built again only when what it holds changes, so that a show leaves the focus where it is, and one built
+  // again that had the focus gives the keys to the content, as the last line does.
+  private showPresets(presets: PalettePanelInput['presets']): void {
+    presets.forEach((colours, slot) => {
+      const key = JSON.stringify(colours), held = this.presetSlots[slot];
+      if (held?.key === key) return;
+      const made = this.presetSlot(slot, colours, key);
+      const focused = held?.node.contains(document.activeElement) === true;
+      if (held) held.node.replaceWith(made.node);
+      else this.presetRows[slot < 2 ? 0 : 1].append(made.node);
+      this.presetSlots[slot] = made;
+      if (focused) this.content.focus({ preventScroll: true });
+    });
+  }
+
+  // A saved slot is a block as the standard colours are, titled Preset n, whose colours are tried in the selected cell,
+  // with the icon buttons Replace with Current Palette and Clear, then Apply All, which tries the whole preset; an empty
+  // slot is one button of a block's size, Save Current Palette (m6 design 4, m6 Call 15).
+  private presetSlot(slot: number, colours: readonly number[] | null, key: string): PresetSlot {
+    if (colours === null) {
+      const node = element('button', 'pslot', this.strings.savePreset);
+      node.addEventListener('click', () => this.events.savePreset(slot));
+      return { key, node };
+    }
+    const name = this.title(format(this.strings.preset, slot + 1)), own = tick();
+    const replace = iconButton('save', this.strings.replacePreset, () => this.events.savePreset(slot));
+    const clear = iconButton('trash', this.strings.clear, () => this.events.clearPreset(slot));
+    const apply = element('button', 'lbtn', this.strings.applyAll);
+    apply.addEventListener('click', () => this.events.tryPreset(slot));
+    const cells = colours.map(colour => this.paint(this.cell(() => this.events.pick(colour)), colour, colour));
+    const node = block([name, own], cells, replace, clear, apply);
+    node.classList.add('ppreset');
+    return { key, node, name, tick: own };
   }
 
   // A cell is a button, labelled for a screen reader by line 1 of its info, with a tag while the pointer is over it

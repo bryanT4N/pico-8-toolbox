@@ -5,8 +5,9 @@ import type { SoundClip } from '../sound/paste';
 import { ArtTools } from './artTools';
 import type { CartSource, CartViewDeps } from './cartView';
 import { ImageTools } from './imageTools';
-import { Operations, writable } from './operations';
+import { Operations, sourcePalette, writable } from './operations';
 import { PaletteTools } from './paletteTools';
+import { PRESET_SLOTS } from './presets';
 import { artTarget, fields, isIndex, isVersion, soundTarget } from './protocol';
 import type { ArtTarget, EditTab, HostMessage, SoundTarget, ViewMessage } from './protocol';
 import { CART_VIEW } from './providers';
@@ -41,8 +42,10 @@ export class CartTools implements vscode.Disposable {
   // was asked on (m4 Call 22), and the button of a result that of the result. Undo, Show Places and the link that
   // installs PICO-8-LS act on the results of every tab, and Copy to Another Cart… takes a target of either family; the
   // rest go to the tools of the Palette panel or to those of their family. Undo names no version, as the versions that
-  // its own edit left are checked (Call 21). A copy to another cart that fails says so as a copy does, on the tab it was
-  // asked on.
+  // its own edit left are checked (Call 21), and it is taken in a view that cannot be written as well, as only a view that
+  // can be written makes an edit, and any view changes a preset (m6 Call 16). A copy to another cart that fails says so
+  // as a copy does, on the tab it was asked on. A change of a preset names no tab, as its failure is a store that fails,
+  // which is written to the log as that of any setting is.
   async handle(message: ViewMessage): Promise<boolean> {
     const value = fields(message);
     const version = isVersion(value.version) ? value.version : undefined;
@@ -70,7 +73,14 @@ export class CartTools implements vscode.Disposable {
         return true;
       }
       case 'undo':
-        if (writes && id !== undefined) await this.operations.undo(id);
+        if (id !== undefined) await this.operations.undo(id);
+        return true;
+      case 'savePreset':
+      case 'clearPreset':
+        if (isIndex(message.slot, PRESET_SLOTS)) {
+          const { slot } = message, save = message.type === 'savePreset';
+          await this.operations.queued(() => this.operations.setPreset(slot, save ? [...sourcePalette(this.source, this.deps)] : null));
+        }
         return true;
       case 'showPlaces':
         if (id !== undefined) await this.operations.showPlaces(id).then(undefined, error => this.operations.report(error));

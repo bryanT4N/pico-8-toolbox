@@ -443,6 +443,16 @@ export function wordPaletteResult(id: number, outcome: PaletteOutcome, strings: 
   }
 }
 
+// A change of a palette preset: the current palette saved to an empty slot or replacing a saved one, or a slot cleared.
+export interface PresetOutcome { kind: 'saved' | 'replaced' | 'cleared'; slot: number }
+
+// The result of a change of a preset, on the Sprites tab, whose line 1 names the preset by its number from 1. It names no
+// selection, as the results of the Palette panel do not, and undo: whether the change stored anything (m6 Call 16).
+export function wordPresetResult(id: number, outcome: PresetOutcome, strings: ResultStrings, undo: boolean): OperationResult {
+  const template = outcome.kind === 'saved' ? strings.savedPreset : outcome.kind === 'replaced' ? strings.replacedPreset : strings.clearedPreset;
+  return { id, tab: 'sprites', outcome: 'done', summary: format(template, outcome.slot + 1), changed: [], notes: [], undo };
+}
+
 // The song that starts at first after the operation, as the view selects it.
 function songTarget(memory: Uint8Array, first: number): SoundTarget {
   return { tab: 'music', selection: { kind: 'song', song: songIndexOf(detectSongs(memory), first) } };

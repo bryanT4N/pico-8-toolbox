@@ -24,6 +24,8 @@ import { paletteReading, transparencyReading, writable } from './operations';
 import type { PaletteStore } from './paletteStore';
 import { CartPanels } from './panels';
 import type { PartUsesStore } from './partUses';
+import { PRESET_SLOTS } from './presets';
+import type { PresetStore } from './presets';
 import { HostMessage, isIndex, partList, sheetPanelList, ViewMessage, WebviewStrings } from './protocol';
 import { RecentCarts } from './recent';
 import type { ReloadNotice } from './reloadNotice';
@@ -65,11 +67,12 @@ export interface CartViewDeps {
   // The panels under the sheet that each cart has expanded (m5 palette Call 10).
   sheetPanels: SheetPanelsStore;
   // How the colours of an image are mapped, and the folder of the image chosen last, for every cart (import fixes brief
-  // 1), and whether the transparent colours show as a chequered ground (m6 Call 9); and the entries that each cart
-  // records for colours (m6 Call 13).
+  // 1), whether the transparent colours show as a chequered ground (m6 Call 9) and the palette presets (m6 Call 15); and
+  // the entries that each cart records for colours (m6 Call 13).
   matching: MatchingStore;
   mapping: MappingStore;
   showTransparency: ShowTransparencyStore;
+  presets: PresetStore;
   imageFolder: ImageFolderStore;
   recent: RecentCarts;
   actions: Pick<Pico8Actions, 'run' | 'locate'>;
@@ -84,10 +87,12 @@ export interface CartViewDeps {
 // 17), and a change of the reading of its code. A tried palette, and tried transparent colours, that a new reading makes
 // equal to what shows without them are dropped, each on its own, under every kind of reading, and the cart shows again
 // once each store has dropped its try or has failed to (m5 palette Call 7, m6 Call 4). A change of how the colours of an
-// image are mapped, or of Show Transparency, shows every view again, of every cart (import fixes brief 1, m6 Call 9).
+// image are mapped, of Show Transparency or of the palette presets shows every view again, of every cart (import fixes
+// brief 1, m6 Calls 9 and 15).
 export function refreshOnSettings(
-  { panels, shared, mapFollows, palette, transparency, codePalettes, sheetPanels, matching, mapping, showTransparency }: Pick<CartViewDeps,
-    'panels' | 'shared' | 'mapFollows' | 'palette' | 'transparency' | 'codePalettes' | 'sheetPanels' | 'matching' | 'mapping' | 'showTransparency'>,
+  { panels, shared, mapFollows, palette, transparency, codePalettes, sheetPanels, matching, mapping, showTransparency, presets }: Pick<CartViewDeps,
+    'panels' | 'shared' | 'mapFollows' | 'palette' | 'transparency' | 'codePalettes' | 'sheetPanels' | 'matching' | 'mapping' | 'showTransparency'
+    | 'presets'>,
 ): vscode.Disposable {
   const refresh = (uri: vscode.Uri) => panels.refresh(uri.toString());
   const readingChanged = (uri: vscode.Uri) => {
@@ -103,7 +108,7 @@ export function refreshOnSettings(
   const subscriptions = [
     shared.onDidChange(refresh), mapFollows.onDidChange(refresh), palette.onDidChange(refresh), transparency.onDidChange(refresh),
     codePalettes.onDidChange(readingChanged), sheetPanels.onDidChange(refresh), matching.onDidChange(() => panels.refreshAll()),
-    mapping.onDidChange(refresh), showTransparency.onDidChange(() => panels.refreshAll()),
+    mapping.onDidChange(refresh), showTransparency.onDidChange(() => panels.refreshAll()), presets.onDidChange(() => panels.refreshAll()),
   ];
   return new vscode.Disposable(() => subscriptions.forEach(s => s.dispose()));
 }
@@ -183,6 +188,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
       matching: deps.matching.get(),
       mapping: deps.mapping.get(source.uri) ?? [],
       showTransparency: deps.showTransparency.get(),
+      presets: deps.presets.get(),
     });
     const memory = firstUnreadable(loaded.cart, SOUND_SECTIONS) === undefined ? loaded.cart.memory : undefined;
     return { message: { type: 'show', data, strings, version }, memory };
@@ -358,6 +364,12 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
         case 'tryAll':
           if (typeof message.hidden === 'boolean') tryPalette(() => [...(message.hidden ? HIDDEN_COLOURS : STANDARD_PALETTE)]);
           break;
+        // A saved preset is tried as a group is, and an empty slot tries nothing (m6 Call 15).
+        case 'tryPreset': {
+          const colours = isIndex(message.slot, PRESET_SLOTS) ? deps.presets.get()[message.slot] : null;
+          if (colours) tryPalette(() => [...colours]);
+          break;
+        }
         case 'tryTransparent':
           if (isIndex(message.entry, 16) && typeof message.transparent === 'boolean') tryTransparent(message.entry, message.transparent);
           break;

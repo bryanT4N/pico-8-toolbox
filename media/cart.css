@@ -1150,9 +1150,11 @@ canvas {
 
 /* The body of Palette: 6 px above and under and 7 px at each side, and three blocks 6 px apart at 100 %, the current
    palette, the standard and the hidden colours side by side 10 px apart, and the last line; 174 px high in all at every
-   ratio, and 358 px wide with the padding at 100 %, whatever they hold (m5 palette Call 11, m6 Call 17). Where the view
-   is narrower than what it holds, as at 360 px at ratios a little above 1, it clips them at its right edge (m6 design
-   4). The tag of a cell lies in it, where palettePanel.ts puts it. */
+   ratio, and 358 px wide with the padding at 100 % without the presets right of them, whatever they hold (m5 palette
+   Call 11, m6 Call 17). It clips what it holds at its right edge, the presets where the view is narrow and the groups
+   as well where it is narrower than they are, as at 360 px at ratios a little above 1; a clip, unlike a hidden
+   overflow, makes no box that scrolls, so that a control past the edge that takes the focus scrolls nothing across (m6
+   design 4). The tag of a cell lies in it, where palettePanel.ts puts it. */
 .palette .pbody {
   position: relative;
   display: flex;
@@ -1163,13 +1165,57 @@ canvas {
   overflow-x: clip;
 }
 
-/* The standard and the hidden colours. A grid is 2·cell + gap high, 41 px at 100 %; the row lies
-   6 - 2·(2·cell + gap - 41) px under the current palette, giving back what its grid and the one above gain over 41 px,
-   so that the body stays 174 px high (m6 Call 17). */
-.prow {
+/* The groups of colours in two rows: the current palette, then the standard and the hidden colours, and 24 px right of
+   them the four presets, two beside each (m6 design 4). A grid is 2·cell + gap high, 41 px at 100 %; the second row lies
+   6 - 2·(2·cell + gap - 41) px under the first, giving back what its grids and those above gain over 41 px, so that the
+   body stays 174 px high (m6 Call 17). Each group keeps its own width, so that the current palette's label row is as
+   wide as its grid. */
+.pgroups {
+  display: grid;
+  grid-template-columns: max-content max-content;
+  gap: calc(6px - 2 * (2 * var(--pcell) + var(--pgap) - 41px)) 24px;
+  justify-items: start;
+}
+
+.pgroups > .pblock {
+  grid-area: 1 / 1;
+}
+
+.pgroups > .prow {
+  grid-area: 2 / 1;
+}
+
+.ppresets.r1 {
+  grid-area: 1 / 2;
+}
+
+.ppresets.r2 {
+  grid-area: 2 / 2;
+}
+
+.prow, .ppresets {
   display: flex;
   gap: 10px;
-  margin-top: calc(-2 * (2 * var(--pcell) + var(--pgap) - 41px));
+}
+
+/* An empty preset is one button of a block's size: 8 cells and 7 gaps across, and the label row, its gap and the grid
+   down (m6 design 4). */
+.pslot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(8 * var(--pcell) + 7 * var(--pgap));
+  height: calc(23px + 2 * var(--pcell) + var(--pgap));
+  border: 1px dashed var(--line2);
+  border-radius: 4px;
+  color: var(--fg2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.pslot:hover {
+  background: var(--hover);
+  color: var(--fg);
 }
 
 /* A block of colours is a label row of 20 px, 3 px, and a grid of 8 × 2 cells. The label row takes no width of its own,
@@ -1186,8 +1232,7 @@ canvas {
 .plabel {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  gap: 4px;
   width: 0;
   min-width: 100%;
   height: 20px;
@@ -1206,6 +1251,37 @@ canvas {
 .plabel .lbtn {
   flex: none;
   padding: 0 6px;
+}
+
+/* The free room of a label row lies before its first button, so that the buttons keep its right end whether the tick
+   shows or not. */
+.plabel > button:first-of-type {
+  margin-left: auto;
+}
+
+/* The tick after the title of a group that holds the current palette: 8 px wide and 3 px after the title and before
+   the button after it; where it does not show, it takes no room (m6 design 4). */
+.pcheck {
+  display: none;
+  flex: none;
+  margin: 0 -1px;
+  color: var(--fg);
+}
+
+.pcheck.on {
+  display: inline-flex;
+}
+
+/* The icon buttons of a saved preset, Replace with Current Palette and Clear, low enough for the label row and side by
+   side (m6 design 4). */
+.plabel .ibtn {
+  flex: none;
+  width: 18px;
+  height: 20px;
+}
+
+.plabel .ibtn + .ibtn {
+  margin-left: -4px;
 }
 
 /* Every grid of colour cells lies on whole device pixels with gaps of one width, the sizes that main.ts sets on the root
@@ -1252,10 +1328,10 @@ canvas {
   cursor: default;
 }
 
-/* A click on a cell of Standard Colours or Hidden Colours, the two blocks of .prow, puts its colour into the selected
-   cell of the current palette, so it shows the arrow with a plus, also while no cell is selected, when the click asks
-   for one first (import fixes brief 2). */
-.prow .pcell {
+/* A click on a cell of Standard Colours or Hidden Colours, the two blocks of .prow, or of a preset puts its colour into
+   the selected cell of the current palette, so it shows the arrow with a plus, also while no cell is selected, when the
+   click asks for one first (import fixes brief 2, m6 design 4). */
+.prow .pcell, .ppreset .pcell {
   cursor: copy;
 }
 

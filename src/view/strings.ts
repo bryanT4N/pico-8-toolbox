@@ -204,6 +204,12 @@ export function webviewStrings(): WebviewStrings {
     transparencyUnreadable: vscode.l10n.t('The transparent colours that the code sets cannot be read.'),
     // The switch of the Palette panel's header row, as its tooltip and its name (m6 Call 9).
     showTransparency: vscode.l10n.t('Show Transparency'),
+    // The palette presets: the title of a saved one, with its number from 1; the one button of an empty one; and the
+    // tooltip and name of the icon button of a saved one that puts the current palette in its place, beside Clear (m6
+    // design 4).
+    preset: vscode.l10n.t('Preset {0}'),
+    savePreset: vscode.l10n.t('Save Current Palette'),
+    replacePreset: vscode.l10n.t('Replace with Current Palette'),
     // The panel Import from Image: its title, the button of its header row and the line of its body while no image is
     // chosen (m5 image Call 7).
     importFromImage: vscode.l10n.t('Import from Image'),
@@ -478,6 +484,10 @@ export function resultStrings() {
     // palette Calls 17 and 19).
     wrotePalette: vscode.l10n.t('Wrote the palette to {0}, line {1}'),
     copiedCall: vscode.l10n.t('Copied the call'),
+    // Line 1 of a change of a palette preset, which names it by its number from 1 (m6 Call 16).
+    savedPreset: vscode.l10n.t('Saved the current palette to Preset {0}'),
+    replacedPreset: vscode.l10n.t('Replaced Preset {0} with the current palette'),
+    clearedPreset: vscode.l10n.t('Cleared Preset {0}'),
   };
 }
 

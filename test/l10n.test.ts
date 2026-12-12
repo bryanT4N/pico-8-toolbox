@@ -123,8 +123,14 @@ describe('runtime strings', () => {
       ['Copy palt Call', '复制 palt 调用'],
       ['The transparent colours that the code sets cannot be read.', '无法读取代码设置的透明色。'],
       ['Show Transparency', '显示透明色'],
+      ['Preset {0}', '预设 {0}'],
+      ['Save Current Palette', '保存当前调色板'],
+      ['Replace with Current Palette', '用当前调色板替换'],
       ['Wrote the palette to {0}, line {1}', '已将调色板写入 {0} 第 {1} 行'],
       ['Copied the call', '已复制调用'],
+      ['Saved the current palette to Preset {0}', '已将当前调色板保存到预设 {0}'],
+      ['Replaced Preset {0} with the current palette', '已用当前调色板替换预设 {0}'],
+      ['Cleared Preset {0}', '已清空预设 {0}'],
       ['the code to replace in {0}, from line {1}, holds a section header line', '{0} 第 {1} 行起待替换的代码中包含段标题行'],
     ];
     assert.deepEqual(rows.map(([english]) => bundleZh[english]), rows.map(([, chinese]) => chinese));

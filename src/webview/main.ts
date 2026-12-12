@@ -660,6 +660,11 @@ function buildUi(strings: WebviewStrings): Ui {
       // The switch holds for every cart and closes no result, as the mode of Colour Mapping does; the host shows every view
       // again once it is stored (m6 Call 9).
       showTransparency: on => vscode.postMessage({ type: 'setShowTransparency', on }),
+      // A preset is tried as a group is, and a change of one closes the result shown, whose place its own result takes
+      // (m6 Calls 15 and 16).
+      tryPreset: slot => operate({ type: 'tryPreset', slot }),
+      savePreset: slot => operate({ type: 'savePreset', slot }),
+      clearPreset: slot => operate({ type: 'clearPreset', slot }),
     },
     // Choose Image… asks the host to open its dialog and closes no result, which the host's answer does (m5 image Call 3).
     // The tools change the settings of the image and render, as those of the sheet do. A step of the scale shows another
@@ -780,7 +785,7 @@ function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: 
         ui.sprites.element.hidden = false;
         ui.sprites.render({
           memory, uses: data.uses, mapCells: graphics.mapCells, palette: data.palette, expanded: data.expanded, state: state.sprites, picture, image: state.image,
-          mapping, flag: state.flag, dpr: devicePixelRatio, version, writable, showTransparency: data.showTransparency,
+          mapping, flag: state.flag, dpr: devicePixelRatio, version, writable, showTransparency: data.showTransparency, presets: data.presets,
         });
         if (scroll.selection) ui.sprites.scrollToSelected();
       };

@@ -118,8 +118,9 @@ export type Notice = { text: string; line: number };
 // When Sprites Move, the view shows them as the host sends them and never keeps them (m4 move Call 6, m5 Call 10), and
 // so it shows the cart's palette and the panels under the sheet that the cart has expanded (m5 palette Calls 1 and 10),
 // and how the colours of an image are mapped, which holds for every cart (import fixes brief 1), with the entries that
-// the cart records for colours, each a colour of 24 bits and its entry, for Custom (m6 Call 13), and
-// whether the transparent colours show as a chequered ground, for every cart as well (m6 Call 9).
+// the cart records for colours, each a colour of 24 bits and its entry, for Custom (m6 Call 13), whether the transparent
+// colours show as a chequered ground, for every cart as well (m6 Call 9), and the four palette presets of the machine,
+// each the 16 values of a palette or null for an empty slot (m6 Call 15).
 export interface ViewData {
   fileName: string;
   format: 'p8' | 'p8png';
@@ -134,6 +135,7 @@ export interface ViewData {
   matching: Matching;
   mapping: [number, number][];
   showTransparency: boolean;
+  presets: (number[] | null)[];
 }
 
 // A place where the code sets a colour, as a view shows it: the file's name, and the line counted from 1.
@@ -344,6 +346,9 @@ export type StringKey =
   | 'copyPaltCall'
   | 'transparencyUnreadable'
   | 'showTransparency'
+  | 'preset'
+  | 'savePreset'
+  | 'replacePreset'
   | 'importFromImage'
   | 'chooseImage'
   | 'imageFormats'
@@ -455,7 +460,9 @@ export type HostMessage =
 // colours of an image are mapped, and setShowTransparency whether the transparent colours show as a chequered ground,
 // each for every cart (import fixes brief 1, m6 Call 9); start, with Custom, holds each colour of the strip of the image
 // shown with the entry that it showed before, which the cart records for each colour that it has no entry for, and
-// setMapping records the entry of a colour of 24 bits for the cart (m6 Call 13).
+// setMapping records the entry of a colour of 24 bits for the cart (m6 Call 13). savePreset stores the current palette
+// in a slot of the presets, empty or saved, and clearPreset empties it, each an operation that Undo can undo; tryPreset
+// tries the colours of a saved slot as tryAll tries a group; slot counts from 0 (m6 Calls 15 and 16).
 export type ViewMessage =
   | { type: 'ready' }
   | { type: 'setParts'; parts: number[]; use: PartUse }
@@ -472,6 +479,7 @@ export type ViewMessage =
   | { type: 'setMatching'; matching: Matching; start?: [number, number][] }
   | { type: 'setMapping'; rgb: number; entry: number }
   | { type: 'setShowTransparency'; on: boolean }
+  | { type: 'savePreset' | 'clearPreset' | 'tryPreset'; slot: number }
   | { type: 'copy'; text: string }
   | { type: 'run' }
   | { type: 'goToLine'; line: number }

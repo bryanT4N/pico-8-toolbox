@@ -29,7 +29,8 @@ import { artTools, ArtTools } from './tools';
 // which a move and a drop from the image name; writable is false for a .p8.png, whose sprites do not move and which
 // takes no drop.
 // showTransparency: the switch of the Palette panel, under which the sheet and the picture in the cart's palette leave
-// the transparent colours to the chequered ground (m6 Call 9).
+// the transparent colours to the chequered ground (m6 Call 9). presets: the four palette presets, which the panel shows
+// (m6 Call 15).
 export interface SpriteTabInput {
   memory: Uint8Array;
   uses: PartUses;
@@ -45,6 +46,7 @@ export interface SpriteTabInput {
   version: number;
   writable: boolean;
   showTransparency: boolean;
+  presets: readonly (readonly number[] | null)[];
 }
 
 // scroll is in pixels of the sheet. menu opens the menu of the tab at a point of the window, after a right-click has
@@ -338,7 +340,9 @@ export class SpriteTab {
     };
     const { shown, panels } = stackLayout(pane.height, input.expanded, picture !== undefined);
     const sheet = sheetLayout(pane, panels, padding, state.zoom, dpr);
-    this.palette.show({ palette: input.palette, expanded: shown.includes('palette'), entry: state.entry, showTransparency: input.showTransparency });
+    this.palette.show({
+      palette: input.palette, expanded: shown.includes('palette'), entry: state.entry, showTransparency: input.showTransparency, presets: input.presets,
+    });
     this.palette.fit();
     this.imagePanel.show({
       picture, state: input.image, palette: input.palette.current, transparent: input.palette.transparent, mapping: input.mapping,

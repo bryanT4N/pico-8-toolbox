@@ -16,6 +16,7 @@ import { MatchingStore } from '../src/view/matching';
 import { PaletteStore } from '../src/view/paletteStore';
 import { CartPanels } from '../src/view/panels';
 import { PartUsesStore } from '../src/view/partUses';
+import { PresetStore } from '../src/view/presets';
 import type { HostMessage, Playback, SoundTarget, ViewMessage } from '../src/view/protocol';
 import { loadP8 } from '../src/view/providers';
 import { RecentCarts } from '../src/view/recent';
@@ -83,6 +84,7 @@ function world() {
     matching: new MatchingStore(memento().state),
     mapping: new MappingStore(memento().state),
     showTransparency: new ShowTransparencyStore(memento().state),
+    presets: new PresetStore(memento().state),
     imageFolder: new ImageFolderStore(memento().state),
     recent: new RecentCarts(),
     actions: new Pico8Actions({ isFile: file => file === PICO8 }),

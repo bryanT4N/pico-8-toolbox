@@ -24,6 +24,7 @@ import { MatchingStore } from '../src/view/matching';
 import { PaletteStore } from '../src/view/paletteStore';
 import { CartPanels } from '../src/view/panels';
 import { PartUsesStore } from '../src/view/partUses';
+import { PresetStore } from '../src/view/presets';
 import { HostMessage, RevealTarget, ViewMessage } from '../src/view/protocol';
 import { loadCart, loadP8 } from '../src/view/providers';
 import { RecentCarts } from '../src/view/recent';
@@ -92,6 +93,7 @@ function open(load: CartSource['load'], state: vscode.Memento, options: OpenOpti
     matching: options.matching ?? new MatchingStore(state),
     mapping: options.mapping ?? new MappingStore(state),
     showTransparency: options.showTransparency ?? new ShowTransparencyStore(state),
+    presets: new PresetStore(state),
     imageFolder: new ImageFolderStore(state),
     recent: new RecentCarts(),
     actions: options.actions ?? noActions,
@@ -154,7 +156,7 @@ describe('cart view host', () => {
     const settings = {
       panels: new CartPanels(), shared: new PartUsesStore(state), mapFollows: new MapFollowsStore(state), palette: new PaletteStore(state),
       transparency: new TransparencyStore(state), codePalettes: harness.reader(), sheetPanels: new SheetPanelsStore(state), matching: new MatchingStore(state), mapping: new MappingStore(state),
-      showTransparency: new ShowTransparencyStore(state),
+      showTransparency: new ShowTransparencyStore(state), presets: new PresetStore(state),
     };
     refreshOnSettings(settings);
     const both = [open(cartLoad, state, settings), open(cartLoad, state, settings)];
@@ -269,7 +271,7 @@ describe('cart view host', () => {
     const settings = {
       panels: new CartPanels(), shared: new PartUsesStore(state), mapFollows: new MapFollowsStore(state), palette: new PaletteStore(state),
       transparency: new TransparencyStore(state), codePalettes: harness.reader(), sheetPanels: new SheetPanelsStore(state), matching: new MatchingStore(state), mapping: new MappingStore(state),
-      showTransparency: new ShowTransparencyStore(state),
+      showTransparency: new ShowTransparencyStore(state), presets: new PresetStore(state),
     };
     refreshOnSettings(settings);
     const { posted } = open(cartLoad, state, settings);
@@ -287,7 +289,7 @@ describe('cart view host', () => {
     const settings = {
       panels: new CartPanels(), shared: new PartUsesStore(state), mapFollows: new MapFollowsStore(state), palette: new PaletteStore(state),
       transparency: new TransparencyStore(state), codePalettes: harness.reader(), sheetPanels: new SheetPanelsStore(state), matching: new MatchingStore(state), mapping: new MappingStore(state),
-      showTransparency: new ShowTransparencyStore(state),
+      showTransparency: new ShowTransparencyStore(state), presets: new PresetStore(state),
     };
     refreshOnSettings(settings);
     const { posted } = open(cartLoad, state, settings);
@@ -325,7 +327,7 @@ describe('cart view host', () => {
     const settings = {
       panels: new CartPanels(), shared: new PartUsesStore(state), mapFollows: new MapFollowsStore(state), palette: new PaletteStore(state),
       transparency: new TransparencyStore(state), codePalettes: harness.reader(), sheetPanels: new SheetPanelsStore(state), matching: new MatchingStore(state), mapping: new MappingStore(state),
-      showTransparency: new ShowTransparencyStore(state),
+      showTransparency: new ShowTransparencyStore(state), presets: new PresetStore(state),
     };
     refreshOnSettings(settings);
     const both = [open(cartLoad, state, settings), open(cartLoad, state, settings)];

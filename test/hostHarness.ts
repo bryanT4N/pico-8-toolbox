@@ -16,6 +16,7 @@ import { MatchingStore } from '../src/view/matching';
 import { PaletteStore } from '../src/view/paletteStore';
 import { CartPanels } from '../src/view/panels';
 import { PartUsesStore } from '../src/view/partUses';
+import { PresetStore } from '../src/view/presets';
 import type { HostMessage, OperationResult, ViewMessage } from '../src/view/protocol';
 import { loadP8 } from '../src/view/providers';
 import { RecentCarts } from '../src/view/recent';
@@ -189,11 +190,13 @@ export function hostHooks(): void {
 // The views of one window, which share the panels, the clipboard, the reload notice, the settings of the carts, among
 // them the palette tried and the panels expanded, and the readings of their code. As in the extension, a change of a
 // cart's setting or of the reading of its code shows every view of the cart again, and a change of the mode of Colour
-// Mapping every view. stored is what the global state holds, where the notice keeps its answer and the stores of the
-// whole extension their values, and settings what the workspace state holds, where the stores keep the settings of the
-// carts under their keys. failGlobal makes every store in the global state fail.
+// Mapping, of Show Transparency and of the presets every view. stored is what the global state holds, where the notice
+// keeps its answer and the stores of the whole extension their values, and settings what the workspace state holds,
+// where the stores keep the settings of the carts under their keys. failGlobal makes every store in the global state
+// fail, and so does failing.failUpdate from when a test sets it.
 export function world(options: { failGlobal?: boolean } = {}) {
-  const { stored, state } = memento({}, { failUpdate: options.failGlobal });
+  const failing = { failUpdate: options.failGlobal };
+  const { stored, state } = memento({}, failing);
   const workspace = memento();
   const codePalettes = reader();
   const deps: CartViewDeps = {
@@ -208,6 +211,7 @@ export function world(options: { failGlobal?: boolean } = {}) {
     matching: new MatchingStore(state),
     mapping: new MappingStore(workspace.state),
     showTransparency: new ShowTransparencyStore(state),
+    presets: new PresetStore(state),
     imageFolder: new ImageFolderStore(state),
     recent: new RecentCarts(),
     actions: { run: async () => undefined, locate: async () => undefined },
@@ -217,7 +221,7 @@ export function world(options: { failGlobal?: boolean } = {}) {
     log: { error: (...args: unknown[]) => { logged.push(args); } },
   };
   refreshOnSettings(deps);
-  return { deps, stored, state, settings: workspace.stored };
+  return { deps, stored, state, settings: workspace.stored, failing };
 }
 
 export type View = ReturnType<typeof open>;

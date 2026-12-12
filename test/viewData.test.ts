@@ -26,7 +26,10 @@ function coloursData(tried: readonly number[] | undefined, code: CodePalette | u
 }
 // The palette of a cart with nothing tried whose code was not read, no panel expanded, PICO-8's rule with no entry
 // recorded, and Show Transparency off.
-const plain = { palette: paletteData(undefined, undefined, false, undefined, undefined), expanded: [], matching: 'pico8', mapping: [], showTransparency: false } as const;
+const plain = {
+  palette: paletteData(undefined, undefined, false, undefined, undefined), expanded: [], matching: 'pico8', mapping: [], showTransparency: false,
+  presets: [null, null, null, null],
+} as const;
 
 describe('view data', () => {
   it('sends the memory as base64', () => {
@@ -73,15 +76,16 @@ describe('view data', () => {
     });
     assert.deepEqual(buildViewData({ fileName: 'basic.p8', cart: basicCart(), uses: ALL_SPRITES, mapFollows: true, notice, ...plain }).notices, {});
   });
-  it('sends the palette, the expanded panels, the mode of Colour Mapping, the entries recorded and Show Transparency that it is given', () => {
+  it('sends the palette, the expanded panels, the mode of Colour Mapping, the entries recorded, Show Transparency and the presets that it is given', () => {
     const palette = paletteData([...HIDDEN_COLOURS], { kind: 'none' }, true, undefined, { kind: 'none' });
     const mapping: [number, number][] = [[0x6cc24a, 11], [0x000000, 1]];
+    const presets = [null, [...HIDDEN_COLOURS], null, [...STANDARD_PALETTE]];
     const data = buildViewData({
       fileName: 'basic.p8', cart: basicCart(), uses: ALL_SPRITES, mapFollows: true, notice, palette, expanded: ['palette'], matching: 'custom', mapping,
-      showTransparency: true,
+      showTransparency: true, presets,
     });
-    assert.deepStrictEqual([data.palette, data.expanded, data.matching, data.mapping, data.showTransparency],
-      [palette, ['palette'], 'custom', [[0x6cc24a, 11], [0x000000, 1]], true]);
+    assert.deepStrictEqual([data.palette, data.expanded, data.matching, data.mapping, data.showTransparency, data.presets],
+      [palette, ['palette'], 'custom', [[0x6cc24a, 11], [0x000000, 1]], true, [null, [...HIDDEN_COLOURS], null, [...STANDARD_PALETTE]]]);
   });
   it('gives a view the current palette and what the code says of it', () => {
     const standard = [...STANDARD_PALETTE];

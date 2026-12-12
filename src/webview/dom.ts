@@ -46,6 +46,11 @@ const ICONS = {
   },
   // The switch Show Transparency of the Palette panel: a square of the chequered ground (m6 Call 9).
   chequer: { size: 14, box: 14, stroke: 1.2, shapes: [rect(1.5, 1.5, 11, 11), solid(rect(2, 2, 5, 5)), solid(rect(7, 7, 5, 5))] },
+  // The tick after the title of a group of the Palette panel that holds the current palette, narrower than check, and
+  // the buttons of a saved preset, Replace with Current Palette, a disk, and Clear, a bin (m6 design 4).
+  tick: { size: 8, box: 8, stroke: 1.5, shapes: [path('M.75 4.5l2.25 2.25 4.25-4.75')] },
+  save: { size: 14, box: 14, stroke: 1.2, shapes: [path('M2 1.5h8l2.5 2.5v8.5h-10.5z'), path('M4.5 1.5v3.5h5v-3.5'), rect(4.5, 8, 5, 4.5)] },
+  trash: { size: 14, box: 14, stroke: 1.2, shapes: [path('M1.5 3.5h11M5.5 3.5V2h3v1.5'), path('M3 3.5l.8 9h6.4l.8-9'), path('M5.8 6v4.5M8.2 6v4.5')] },
   zoomOut: { size: 14, box: 14, stroke: 1.4, shapes: [path('M3 7h8')] },
   zoomIn: { size: 14, box: 14, stroke: 1.4, shapes: [path('M3 7h8M7 3v8')] },
   fit: { size: 14, box: 14, stroke: 1.3, shapes: [path('M1.5 4.5v-3h3M9.5 1.5h3v3M12.5 9.5v3h-3M4.5 12.5h-3v-3'), rect(4.5, 4.5, 5, 5)] },
