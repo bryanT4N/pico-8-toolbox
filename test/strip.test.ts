@@ -90,6 +90,39 @@ describe('the strip of a picture', () => {
     assert.ok(chained(strip));
   });
 
+  // 256 × 256 pixels, each of another colour, red across, green down and blue mixed from both: 65,536 colours, more than
+  // 32,768, so the colours whose red, green and blue agree in their top 5 bits take part as one group, at the mean of its
+  // pixels (m6 design 3.3, Ruling 3).
+  it('reduces a picture of more than 32,768 colours by groups of colours, each strip colour the rounded mean of the pixels of the groups nearest to it', () => {
+    const colourAt = (x: number, y: number) => (x << 16) | (y << 8) | ((x * 3 + y * 5) & 255);
+    const picture = pixels(256, 256, (x, y) => [...channels(colourAt(x, y)), 255]);
+    const strip = stripOf(picture);
+    assert.ok(strip.length <= 32 && new Set(strip).size === strip.length);
+    const reversed = { ...picture, data: Uint8Array.from({ length: picture.data.length }, (_, i) => picture.data[picture.data.length - 4 * Math.floor(i / 4) - 4 + i % 4]) };
+    assert.deepStrictEqual([stripOf(picture), stripOf(reversed)], [strip, strip]);
+    // Each group's pixels and the sums of their red, green and blue, written out here apart from the module.
+    const groups = new Map<number, { count: number; sums: number[] }>();
+    for (let y = 0; y < 256; y++) {
+      for (let x = 0; x < 256; x++) {
+        const rgb = channels(colourAt(x, y)), key = ((rgb[0] >> 3) << 10) | ((rgb[1] >> 3) << 5) | (rgb[2] >> 3);
+        const group = groups.get(key) ?? { count: 0, sums: [0, 0, 0] };
+        group.count++;
+        rgb.forEach((value, c) => (group.sums[c] += value));
+        groups.set(key, group);
+      }
+    }
+    const ofStrip = strip.map(() => ({ count: 0, sums: [0, 0, 0] }));
+    for (const { count, sums } of groups.values()) {
+      const distances = strip.map(colour => channels(colour).reduce((sum, value, c) => sum + (sums[c] / count - value) ** 2, 0));
+      const near = ofStrip[distances.indexOf(Math.min(...distances))];
+      near.count += count;
+      sums.forEach((sum, c) => (near.sums[c] += sum));
+    }
+    const means = ofStrip.map(({ count, sums }) => sums.reduce((colour, sum) => colour * 256 + Math.round(sum / count), 0));
+    assert.deepStrictEqual(means.map(hex), strip.map(hex));
+    assert.ok(chained(strip));
+  });
+
   it('gives a colour the nearest strip colour by red, green and blue, the earlier on a tie', () => {
     const strip = [0x000000, 0x0000ff];
     assert.deepStrictEqual([0x00007f, 0x000080, 0x0000ff, 0x000000].map(colour => hex(stripColourOf(strip, colour))), ['#000000', '#0000ff', '#0000ff', '#000000']);
