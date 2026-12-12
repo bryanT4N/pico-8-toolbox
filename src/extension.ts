@@ -10,6 +10,7 @@ import { CartViewDeps, refreshOnSettings } from './view/cartView';
 import { CodePalettes } from './view/codePalettes';
 import { ImageFolderStore } from './view/imageFolder';
 import { MapFollowsStore } from './view/mapFollows';
+import { MappingStore } from './view/mappingStore';
 import { MatchingStore } from './view/matching';
 import { PaletteStore } from './view/paletteStore';
 import { CartPanels } from './view/panels';
@@ -33,7 +34,8 @@ export function activate(context: vscode.ExtensionContext): void {
   const transparency = new TransparencyStore(context.workspaceState);
   const codePalettes = new CodePalettes();
   const sheetPanels = new SheetPanelsStore(context.workspaceState);
-  // How the colours of an image are matched, the folder of the image chosen last, and Show Transparency hold for every
+  const mapping = new MappingStore(context.workspaceState);
+  // How the colours of an image are mapped, the folder of the image chosen last, and Show Transparency hold for every
   // workspace (import fixes brief 1, m6 Call 9).
   const matching = new MatchingStore(context.globalState);
   const showTransparency = new ShowTransparencyStore(context.globalState);
@@ -53,8 +55,8 @@ export function activate(context: vscode.ExtensionContext): void {
     onVisible: reason => log.warn(`PICO-8 could not be started on a hidden desktop, so it is started directly: ${reason}`),
   });
   const deps: CartViewDeps = {
-    extensionUri: context.extensionUri, panels, shared, mapFollows, palette, transparency, codePalettes, sheetPanels, matching, showTransparency,
-    imageFolder, recent, actions, clipboard, notice, player, log,
+    extensionUri: context.extensionUri, panels, shared, mapFollows, palette, transparency, codePalettes, sheetPanels, matching, mapping,
+    showTransparency, imageFolder, recent, actions, clipboard, notice, player, log,
   };
   context.subscriptions.push(
     log,
@@ -66,6 +68,7 @@ export function activate(context: vscode.ExtensionContext): void {
     codePalettes,
     sheetPanels,
     matching,
+    mapping,
     showTransparency,
     imageFolder,
     clipboard,

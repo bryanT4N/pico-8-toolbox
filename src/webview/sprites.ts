@@ -1,4 +1,4 @@
-import type { Matching } from '../art/fit';
+import type { Mapping } from '../art/fit';
 import type { PartUses } from '../cart/parts';
 import type { ImageSelection } from '../view/imageSelect';
 import type { PaletteData, Rect, SheetPanel, WebviewStrings } from '../view/protocol';
@@ -24,9 +24,10 @@ import { artTools, ArtTools } from './tools';
 // from the view data's analysis; palette is the cart's palette, whose current one the sheet and the picture show;
 // expanded are the panels under the sheet that the host shows expanded, in the order in which they were expanded; state
 // holds the selected cell of the current palette beside the selection of sprites, and the panel shows it; picture is
-// the image last chosen in the view, once decoded, image its settings (m5 image Call 3) and matching how its colours are
-// matched to the palette (import fixes brief 1); version is that of the show the sheet was drawn from, which a move and
-// a drop from the image name; writable is false for a .p8.png, whose sprites do not move and which takes no drop.
+// the image last chosen in the view, once decoded, image its settings (m5 image Call 3) and mapping how its colours take
+// entries of the palette (import fixes brief 1, m6 Call 13); version is that of the show the sheet was drawn from,
+// which a move and a drop from the image name; writable is false for a .p8.png, whose sprites do not move and which
+// takes no drop.
 // showTransparency: the switch of the Palette panel, under which the sheet and the picture in the cart's palette leave
 // the transparent colours to the chequered ground (m6 Call 9).
 export interface SpriteTabInput {
@@ -38,7 +39,7 @@ export interface SpriteTabInput {
   state: ViewState['sprites'];
   picture: Picture | undefined;
   image: ViewState['image'];
-  matching: Matching;
+  mapping: Mapping;
   flag: number | null;
   dpr: number;
   version: number;
@@ -340,7 +341,7 @@ export class SpriteTab {
     this.palette.show({ palette: input.palette, expanded: shown.includes('palette'), entry: state.entry, showTransparency: input.showTransparency });
     this.palette.fit();
     this.imagePanel.show({
-      picture, state: input.image, palette: input.palette.current, transparent: input.palette.transparent, matching: input.matching,
+      picture, state: input.image, palette: input.palette.current, transparent: input.palette.transparent, mapping: input.mapping,
       showTransparency: input.showTransparency, shows: shown.includes('image'),
       height: imageBody(pane.height, shown, picture !== undefined, sheet), dpr, draggable: input.writable && sheet.shows,
     });

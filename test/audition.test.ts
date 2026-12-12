@@ -11,6 +11,7 @@ import { CartClipboard } from '../src/view/cartClipboard';
 import { CartSource, CartViewDeps, LoadedCart, showCartView } from '../src/view/cartView';
 import { ImageFolderStore } from '../src/view/imageFolder';
 import { MapFollowsStore } from '../src/view/mapFollows';
+import { MappingStore } from '../src/view/mappingStore';
 import { MatchingStore } from '../src/view/matching';
 import { PaletteStore } from '../src/view/paletteStore';
 import { CartPanels } from '../src/view/panels';
@@ -80,6 +81,7 @@ function world() {
     codePalettes,
     sheetPanels: new SheetPanelsStore(memento().state),
     matching: new MatchingStore(memento().state),
+    mapping: new MappingStore(memento().state),
     showTransparency: new ShowTransparencyStore(memento().state),
     imageFolder: new ImageFolderStore(memento().state),
     recent: new RecentCarts(),

@@ -24,9 +24,9 @@ function coloursData(tried: readonly number[] | undefined, code: CodePalette | u
   const { current, tried: isTried, canWrite, code: shown } = paletteData(tried, code, writable, undefined, undefined);
   return { current, tried: isTried, canWrite, code: shown };
 }
-// The palette of a cart with nothing tried whose code was not read, no panel expanded, PICO-8's own matching, and Show
-// Transparency off.
-const plain = { palette: paletteData(undefined, undefined, false, undefined, undefined), expanded: [], matching: 'pico8', showTransparency: false } as const;
+// The palette of a cart with nothing tried whose code was not read, no panel expanded, PICO-8's rule with no entry
+// recorded, and Show Transparency off.
+const plain = { palette: paletteData(undefined, undefined, false, undefined, undefined), expanded: [], matching: 'pico8', mapping: [], showTransparency: false } as const;
 
 describe('view data', () => {
   it('sends the memory as base64', () => {
@@ -73,12 +73,15 @@ describe('view data', () => {
     });
     assert.deepEqual(buildViewData({ fileName: 'basic.p8', cart: basicCart(), uses: ALL_SPRITES, mapFollows: true, notice, ...plain }).notices, {});
   });
-  it('sends the palette, the expanded panels, the method of matching and Show Transparency that it is given', () => {
+  it('sends the palette, the expanded panels, the mode of Colour Mapping, the entries recorded and Show Transparency that it is given', () => {
     const palette = paletteData([...HIDDEN_COLOURS], { kind: 'none' }, true, undefined, { kind: 'none' });
+    const mapping: [number, number][] = [[0x6cc24a, 11], [0x000000, 1]];
     const data = buildViewData({
-      fileName: 'basic.p8', cart: basicCart(), uses: ALL_SPRITES, mapFollows: true, notice, palette, expanded: ['palette'], matching: 'ciede2000', showTransparency: true,
+      fileName: 'basic.p8', cart: basicCart(), uses: ALL_SPRITES, mapFollows: true, notice, palette, expanded: ['palette'], matching: 'custom', mapping,
+      showTransparency: true,
     });
-    assert.deepStrictEqual([data.palette, data.expanded, data.matching, data.showTransparency], [palette, ['palette'], 'ciede2000', true]);
+    assert.deepStrictEqual([data.palette, data.expanded, data.matching, data.mapping, data.showTransparency],
+      [palette, ['palette'], 'custom', [[0x6cc24a, 11], [0x000000, 1]], true]);
   });
   it('gives a view the current palette and what the code says of it', () => {
     const standard = [...STANDARD_PALETTE];

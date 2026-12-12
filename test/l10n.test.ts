@@ -53,8 +53,6 @@ describe('runtime strings', () => {
       ['Copied {0} sprites from the image', '已从图片复制 {0} 个精灵'],
       ['{0}: 1 sprite from pixel {1}, {2}', '{0}：自像素 {1}，{2} 起的 1 个精灵'],
       ['{0}: {1} × {2} sprites from pixel {3}, {4}', '{0}：自像素 {3}，{4} 起的 {1} × {2} 个精灵'],
-      ['{0} of {1} colours replaced by the nearest in the palette', '{1} 种颜色中有 {0} 种以最接近的颜色代替'],
-      ['its only colour is replaced by the nearest in the palette', '其中唯一的颜色以最接近的颜色代替'],
       ['1 sprite', '1 个精灵'],
       ['Import from Image', '从图片导入'],
       ['Choose Image…', '选择图片…'],
@@ -65,16 +63,16 @@ describe('runtime strings', () => {
       ['Every {0} × {0} pixels of the image make 1 pixel', '图片中每 {0} × {0} 个像素合并为 1 个像素'],
       ['Snap to the 8-Pixel Grid', '吸附到 8 像素网格'],
       ['Show in the Cart\'s Palette', '按卡带的调色板显示'],
-      // The rows of task 6 whose English is new; its other four have the English and the Chinese of four rows of task 3
-      // above.
+      // The rows of task 6 whose English is new.
       ['{0}: {1} × {2} pixels', '{0}：{1} × {2} 像素'],
       ['resampled 1/{0}: {1} × {2} pixels', '按 1/{0} 重新采样后为 {1} × {2} 像素'],
-      ['all colours are in the current palette', '所有颜色均在当前调色板中'],
       ['all pixels are transparent', '所选像素均为透明'],
-      // The strings of Colour Matching (import fixes brief 1).
-      ['Colour Matching: {0}', '换色方法：{0}'],
+      // The strings of Colour Mapping (import fixes brief 1, m6 Call 13).
+      ['Colour Mapping: {0}', '颜色映射：{0}'],
       ['PICO-8 (as PICO-8\'s own import)', 'PICO-8（与 PICO-8 自带的导入相同）'],
       ['CIEDE2000 (by perceived colour difference)', 'CIEDE2000（按人眼感知的色差）'],
+      ['Custom', '自定义'],
+      ['Custom (set one by one)', '自定义（逐个指定）'],
       // The colour that the transparent pixels of a selection take (m6 Call 14).
       ['transparent pixels become colour {0}', '透明像素记为颜色 {0}'],
     ];

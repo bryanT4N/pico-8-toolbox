@@ -218,21 +218,21 @@ export function webviewStrings(): WebviewStrings {
     scaleTip: vscode.l10n.t('Every {0} × {0} pixels of the image make 1 pixel'),
     snapToGrid: vscode.l10n.t('Snap to the 8-Pixel Grid'),
     showInPalette: vscode.l10n.t('Show in the Cart\'s Palette'),
-    // The button of Colour Matching, as its tooltip and its name, with at {0} the name of the method, which is the same in
-    // every language, and the two items of its menu (import fixes brief 1).
-    colourMatching: vscode.l10n.t('Colour Matching: {0}'),
+    // The button of Colour Mapping, as its tooltip and its name, with at {0} the name of the mode on the button, PICO-8
+    // and CIEDE2000 the same in every language, and Custom; and the three items of its menu (import fixes brief 1, m6
+    // design 3.1).
+    colourMapping: vscode.l10n.t('Colour Mapping: {0}'),
     matchPico8: vscode.l10n.t('PICO-8 (as PICO-8\'s own import)'),
     matchCiede2000: vscode.l10n.t('CIEDE2000 (by perceived colour difference)'),
+    matchCustom: vscode.l10n.t('Custom'),
+    matchCustomItem: vscode.l10n.t('Custom (set one by one)'),
     // The info lines of the image: with nothing selected the file's name and size and the size after scaling; with a
-    // selection where it starts and its size in sprites, what the palette replaces of its colours, and that all its pixels
-    // are transparent, or the colour that its transparent pixels become (m5 image Call 11, m6 Call 14).
+    // selection where it starts and its size in sprites, and that all its pixels are transparent, or the colour that its
+    // transparent pixels become (m5 image Call 11, m6 Call 14).
     imageSize: vscode.l10n.t('{0}: {1} × {2} pixels'),
     imageScaled: vscode.l10n.t('resampled 1/{0}: {1} × {2} pixels'),
     imageSprite: vscode.l10n.t('{0}: 1 sprite from pixel {1}, {2}'),
     imageSprites: vscode.l10n.t('{0}: {1} × {2} sprites from pixel {3}, {4}'),
-    coloursAllIn: vscode.l10n.t('all colours are in the current palette'),
-    coloursReplaced: vscode.l10n.t('{0} of {1} colours replaced by the nearest in the palette'),
-    onlyColourReplaced: vscode.l10n.t('its only colour is replaced by the nearest in the palette'),
     allTransparent: vscode.l10n.t('all pixels are transparent'),
     transparentTo: vscode.l10n.t('transparent pixels become colour {0}'),
   };
@@ -371,14 +371,11 @@ export function resultStrings() {
     imageTooLarge: vscode.l10n.t('The image is larger than 4096 × 4096 pixels'),
     imageTooManyBytes: vscode.l10n.t('The image file is larger than 16 MB'),
     // A copy from an image: line 1, formatted with the count, which the Chinese writes at {0} for one sprite as well, and
-    // line 2, the words of line 1 of the info bar for the selection, the file's name at {0} (m5 image Call 12). The
-    // sentence of the colours that the palette lacks, which starts line 3 of a paste from an image (m5 image Call 13).
+    // line 2, the words of line 1 of the info bar for the selection, the file's name at {0} (m5 image Call 12).
     copiedImageSprite: vscode.l10n.t('Copied 1 sprite from the image'),
     copiedImageSprites: vscode.l10n.t('Copied {0} sprites from the image'),
     imageSprite: vscode.l10n.t('{0}: 1 sprite from pixel {1}, {2}'),
     imageSprites: vscode.l10n.t('{0}: {1} × {2} sprites from pixel {3}, {4}'),
-    coloursReplaced: vscode.l10n.t('{0} of {1} colours replaced by the nearest in the palette'),
-    onlyColourReplaced: vscode.l10n.t('its only colour is replaced by the nearest in the palette'),
     // The operations of the Sprites and Map tabs: a copy.
     copiedSprite: vscode.l10n.t('Copied sprite {0}'),
     copiedSprites: vscode.l10n.t('Copied {0} sprites'),

@@ -1391,9 +1391,9 @@ canvas {
   visibility: hidden;
 }
 
-/* Colour Matching lays the names of both methods in one cell, the one not in force unseen but keeping its room, so that
-   the button has the width of the wider name in the view's font whichever it shows, and nothing after it moves when the
-   method changes (import fixes Ruling 2). */
+/* Colour Mapping lays the names of its three modes in one cell, those not in force unseen but keeping their room, so
+   that the button has the width of the widest name in the view's font whichever it shows, and nothing after it moves
+   when the mode changes (import fixes Ruling 2). */
 .mnames {
   display: inline-grid;
 }

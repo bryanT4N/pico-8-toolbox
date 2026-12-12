@@ -117,8 +117,9 @@ export type Notice = { text: string; line: number };
 // part 0 first, which the view draws the cart under (m5 design 3.1). Like mapFollows, the cart's switch Update the Map
 // When Sprites Move, the view shows them as the host sends them and never keeps them (m4 move Call 6, m5 Call 10), and
 // so it shows the cart's palette and the panels under the sheet that the cart has expanded (m5 palette Calls 1 and 10),
-// and how the colours of an image are matched, which holds for every cart (import fixes brief 1), and whether the
-// transparent colours show as a chequered ground, for every cart as well (m6 Call 9).
+// and how the colours of an image are mapped, which holds for every cart (import fixes brief 1), with the entries that
+// the cart records for colours, each a colour of 24 bits and its entry, for Custom (m6 Call 13), and
+// whether the transparent colours show as a chequered ground, for every cart as well (m6 Call 9).
 export interface ViewData {
   fileName: string;
   format: 'p8' | 'p8png';
@@ -131,6 +132,7 @@ export interface ViewData {
   palette: PaletteData;
   expanded: SheetPanel[];
   matching: Matching;
+  mapping: [number, number][];
   showTransparency: boolean;
 }
 
@@ -351,16 +353,15 @@ export type StringKey =
   | 'scaleTip'
   | 'snapToGrid'
   | 'showInPalette'
-  | 'colourMatching'
+  | 'colourMapping'
   | 'matchPico8'
   | 'matchCiede2000'
+  | 'matchCustom'
+  | 'matchCustomItem'
   | 'imageSize'
   | 'imageScaled'
   | 'imageSprite'
   | 'imageSprites'
-  | 'coloursAllIn'
-  | 'coloursReplaced'
-  | 'onlyColourReplaced'
   | 'allTransparent'
   | 'transparentTo';
 
@@ -449,8 +450,10 @@ export type HostMessage =
 // Calls 13 and 14, m6 Calls 5 and 7). writePalette writes the palette tried to the code, and names the version of the
 // show as every message that writes does; copyPalCall copies the pal call of the current palette, and copyPaltCall the
 // palt calls of the current transparent colours (m5 palette Calls 17 and 19, m6 Call 6). setMatching sets how the
-// colours of an image are matched, and setShowTransparency whether the transparent colours show as a chequered ground,
-// each for every cart (import fixes brief 1, m6 Call 9).
+// colours of an image are mapped, and setShowTransparency whether the transparent colours show as a chequered ground,
+// each for every cart (import fixes brief 1, m6 Call 9); start, with Custom, holds each colour of the strip of the image
+// shown with the entry that it showed before, which the cart records for each colour that it has no entry for, and
+// setMapping records the entry of a colour of 24 bits for the cart (m6 Call 13).
 export type ViewMessage =
   | { type: 'ready' }
   | { type: 'setParts'; parts: number[]; use: PartUse }
@@ -464,7 +467,8 @@ export type ViewMessage =
   | { type: 'copyPalCall' }
   | { type: 'tryTransparent'; entry: number; transparent: boolean }
   | { type: 'copyPaltCall' }
-  | { type: 'setMatching'; matching: Matching }
+  | { type: 'setMatching'; matching: Matching; start?: [number, number][] }
+  | { type: 'setMapping'; rgb: number; entry: number }
   | { type: 'setShowTransparency'; on: boolean }
   | { type: 'copy'; text: string }
   | { type: 'run' }
@@ -475,10 +479,11 @@ export type ViewMessage =
   | { type: 'chooseImage' }
   | { type: 'imageFailed'; id: number }
   // A copy of a selection of the image, and its drop on the sheet, which pastes it at the sprite to: each names the image
-  // by its id, the source pixel of the block's top left, its size in squares, 1–16 each way, and its 8w × 8h pixels of
-  // red, green, blue and alpha in base64, as the source picture has them (m5 image Calls 12 and 14).
-  | { type: 'copyImage'; id: number; x: number; y: number; w: number; h: number; pixels: string }
-  | { type: 'pasteImage'; id: number; x: number; y: number; w: number; h: number; pixels: string; to: number; version: number }
+  // by its id, the source pixel of the block's top left, its size in squares, 1–16 each way, its 8w × 8h pixels of red,
+  // green, blue and alpha in base64, as the source picture has them, and the strip of the whole picture (m5 image Calls
+  // 12 and 14, m6 Call 11).
+  | { type: 'copyImage'; id: number; x: number; y: number; w: number; h: number; pixels: string; strip: number[] }
+  | { type: 'pasteImage'; id: number; x: number; y: number; w: number; h: number; pixels: string; strip: number[]; to: number; version: number }
   | { type: 'copySound'; target: SoundTarget }
   | { type: 'paste'; tab: EditTab; at?: SoundTarget | ArtTarget; replace: boolean; version: number }
   | { type: 'copyToCart'; target: SoundTarget | ArtTarget }

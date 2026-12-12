@@ -11,6 +11,7 @@ import { CodePalettes } from '../src/view/codePalettes';
 import { partText } from '../src/view/describe';
 import { ImageFolderStore } from '../src/view/imageFolder';
 import { MapFollowsStore } from '../src/view/mapFollows';
+import { MappingStore } from '../src/view/mappingStore';
 import { MatchingStore } from '../src/view/matching';
 import { PaletteStore } from '../src/view/paletteStore';
 import { CartPanels } from '../src/view/panels';
@@ -187,8 +188,8 @@ export function hostHooks(): void {
 
 // The views of one window, which share the panels, the clipboard, the reload notice, the settings of the carts, among
 // them the palette tried and the panels expanded, and the readings of their code. As in the extension, a change of a
-// cart's setting or of the reading of its code shows every view of the cart again, and a change of the method of
-// matching every view. stored is what the global state holds, where the notice keeps its answer and the stores of the
+// cart's setting or of the reading of its code shows every view of the cart again, and a change of the mode of Colour
+// Mapping every view. stored is what the global state holds, where the notice keeps its answer and the stores of the
 // whole extension their values, and settings what the workspace state holds, where the stores keep the settings of the
 // carts under their keys. failGlobal makes every store in the global state fail.
 export function world(options: { failGlobal?: boolean } = {}) {
@@ -205,6 +206,7 @@ export function world(options: { failGlobal?: boolean } = {}) {
     codePalettes,
     sheetPanels: new SheetPanelsStore(workspace.state),
     matching: new MatchingStore(state),
+    mapping: new MappingStore(workspace.state),
     showTransparency: new ShowTransparencyStore(state),
     imageFolder: new ImageFolderStore(state),
     recent: new RecentCarts(),

@@ -1,5 +1,6 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
+import type { Mapping } from '../art/fit';
 import { cartFormat, firstUnreadable, SOUND_SECTIONS } from '../cart/cart';
 import type { DataSection } from '../cart/cart';
 import { readP8, startsSection } from '../cart/p8';
@@ -49,6 +50,11 @@ export const transparencyReading = (source: CartSource, codePalettes: CodePalett
 // The cart's current transparent colours: those tried, else those that its code sets, else the default (m6 Call 4).
 export const sourceTransparency = (source: CartSource, deps: CartViewDeps): boolean[] =>
   currentTransparency(deps.transparency.get(source.uri), transparencyReading(source, deps.codePalettes));
+
+// How the colours of an image take entries in the cart: by the mode kept for every cart, with the entries that the cart
+// records for colours (m6 Calls 12 and 13).
+export const sourceMapping = (source: CartSource, deps: CartViewDeps): Mapping =>
+  ({ matching: deps.matching.get(), custom: new Map(deps.mapping.get(source.uri)) });
 
 const lsRange = ({ start, end }: LsRange) => new vscode.Range(start.line, start.character, end.line, end.character);
 // PICO-8-LS writes a uri as vscode.Uri.toString() does; reading it back the same way makes it compare with a document's.
