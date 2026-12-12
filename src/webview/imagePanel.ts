@@ -556,12 +556,13 @@ export class ImagePanel {
     selectionRing(context, { x: selection.x * zoom, y: selection.y * zoom, w: selection.w * square, h: selection.h * square }, ringBands(square, dpr), RING_MIDDLE);
   }
 
-  // The picture as an import gives it: each pixel fitted to the palette through the picture's strip by the mapping shows
-  // what its entry shows, opaque, and a pixel of an alpha under 128, which an import makes the lowest transparent
-  // colour, shows nothing, so that the chequered ground shows there as it does under the picture in its own colours
-  // (m5 design 5.5, m5 image Call 8, import fixes brief 1, m6 Calls 10 to 12). With Show Transparency pressed, every
-  // pixel whose entry is transparent shows nothing, an opaque one fitted to a transparent colour among them, as spr()
-  // leaves it (m6 Call 9).
+  // The picture as an import gives it: each pixel fitted to the palette through the picture's strip by the mapping
+  // shows what its entry shows, opaque (m5 design 5.5, m5 image Call 8, import fixes brief 1, m6 Calls 11 and 12). A
+  // pixel of an alpha under 128 takes the lowest transparent colour, else colour 0 (m6 Call 10). With Show Transparency
+  // released the source's alpha decides: such a pixel shows nothing, so that the chequered ground shows there as it
+  // does under the picture in its own colours. With it pressed the entry alone decides, as spr() draws: a pixel whose
+  // entry is transparent shows nothing, an opaque one fitted to a transparent colour among them, and where no colour is
+  // transparent a transparent pixel shows colour 0 (m6 Call 9).
   private fittedImage(source: Pixels, { palette, transparent, mapping, showTransparency }: ImagePanelInput): HTMLCanvasElement {
     const strip = pictureStrip(source), entries = strip.map(colour => entryOf(colour, palette, mapping));
     const key = `${entries.join()}:${palette.join()}:${transparent.join()}:${showTransparency}`;

@@ -1273,7 +1273,8 @@ canvas {
 
 /* A colour of the current palette that is transparent has a triangle of the chequered ground of the image panel in its
    bottom right corner (m6 design 2.4). The triangle paints after the cell's outline, so it lies 1 px inside the edge,
-   where it leaves the hairline and the focus whole. */
+   where it leaves the hairline and the focus whole. Its greys must equal CHEQUER of src/cart/palette.ts; its squares are
+   3 px, to fit the triangle. */
 .pcell.clear::after {
   content: "";
   position: absolute;
@@ -1439,7 +1440,9 @@ canvas {
 /* The picture sits at the top, in the middle across, as the sheet does, and its box keeps the height of the picture for
    the same reason; imagePanel.ts gives the box the padding that holds the margin of the ring (m5 image Call 8). The
    picture lies over a chequered ground of squares of 8 px, which only the picture covers, from its top left, and which
-   shows where it is transparent, in its own colours and in the cart's palette alike (import fixes brief 1). */
+   shows where it is transparent, in its own colours and in the cart's palette alike (import fixes brief 1). Its greys
+   and its square must equal CHEQUER and CHEQUER_SQUARE of src/cart/palette.ts, from which the canvases of the view and
+   the hover draw the same ground (m6 Call 9). */
 .ibox {
   align-self: flex-start;
   margin: 0 auto;

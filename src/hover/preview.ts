@@ -3,7 +3,7 @@ import { noteAt, pitchColour, SFX_GRAPH_COLOURS, sfxHeader } from '../analysis/s
 import { analyzeCart } from '../analysis/usage';
 import { Cart, DataSection, firstUnreadable, GRAPHICS_SECTIONS, SOUND_SECTIONS } from '../cart/cart';
 import { spritePixel } from '../cart/memory';
-import { colourRgb } from '../cart/palette';
+import { CHEQUER, CHEQUER_SQUARE, colourRgb } from '../cart/palette';
 import { partOfSprite } from '../cart/parts';
 import type { PartUses } from '../cart/parts';
 import { CallAt } from '../code/calls';
@@ -25,13 +25,9 @@ function setPixel(png: PNG, x: number, y: number, rgb: number): void {
   png.data[o + 3] = 255;
 }
 
-// The chequered ground of the image panel, as media/cart.css draws it there: its two greys, the first at the top left,
-// in squares of 8 pixels of the picture (m6 Call 9).
-const CHEQUER = [0xa0a0a0, 0x808080];
-const CHEQUER_SQUARE = 8;
-
 // A pixel of value v shows what entry v of the palette shows (m5 palette Call 20). clear: the cart's transparent colours
-// while Show Transparency is pressed, whose pixels show the chequered ground instead (m6 Call 9).
+// while Show Transparency is pressed, whose pixels show the chequered ground instead, in squares of 8 pixels of the
+// picture (m6 Call 9).
 export function spritePng(memory: Uint8Array, sprite: number, palette: readonly number[], clear?: readonly boolean[]): Buffer {
   const size = 8 * SPRITE_SCALE;
   const png = new PNG({ width: size, height: size });
