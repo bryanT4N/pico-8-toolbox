@@ -114,7 +114,6 @@ export class ImagePanel {
   private readonly choose: HTMLButtonElement;
   private readonly empty: HTMLElement;
   private readonly rows = element('div', 'irows');
-  private readonly tools = element('div', 'itools');
   // The stepper of the scale: its buttons to the next smaller value, 1/(k + 1), and to the next larger, 1/(k − 1), and
   // its value.
   private readonly smaller: HTMLButtonElement;
@@ -180,7 +179,7 @@ export class ImagePanel {
     this.larger = iconButton('zoomIn', '', step(-1));
     const label = element('span', 'glabel', strings.scale);
     label.id = `image-scale-${++scaleGroups}`;
-    const scale = element('div', 'group', this.smaller, this.value, this.larger);
+    const scale = element('div', 'istep', this.smaller, this.value, this.larger);
     scale.setAttribute('role', 'group');
     scale.setAttribute('aria-labelledby', label.id);
     this.snapButton = iconButton('snap', strings.snapToGrid, () => {
@@ -198,7 +197,6 @@ export class ImagePanel {
       zoomIn: () => this.zoomTo(this.scroller.zoomedIn()),
       fit: () => events.zoom('fit'),
     });
-    this.tools.append(scale, this.snapButton, this.zoom.element);
     this.strips = new ImageStrips(strings, this.body, {
       map: (rgb, entry) => events.map(rgb, entry),
       opened: at => {
@@ -206,7 +204,7 @@ export class ImagePanel {
         this.showOutline();
       },
     });
-    this.rows.append(label, this.tools, element('span', 'glabel', strings.mappingLabel), element('div', 'itools', this.matchingButton, this.paletteButton), ...this.strips.rows);
+    this.rows.append(label, scale, this.snapButton, this.zoom.element, element('span', 'glabel', strings.mappingLabel), this.matchingButton, this.paletteButton, ...this.strips.rows);
 
     this.scroller = new PixelScroller(this.canvas, scroll => events.scroll(scroll));
     // The outline and the ring come first, so that the static place of each is the picture's top left, from which their
@@ -274,13 +272,13 @@ export class ImagePanel {
   }
 
   // The file's name ends in an ellipsis where the header row is too narrow for it, and has its words as its tooltip only
-  // then, as a line of the info bar (m5 image Call 7). The row of tools fits a view of 360 px; in a narrower one, where
-  // it overflows, the level of the zoom goes, whose buttons and Fit stay (m6 brief 9).
+  // then, as a line of the info bar (m5 image Call 7). The first row fits a view of 360 px; in a narrower one, where it
+  // overflows, the level of the zoom goes, whose buttons and Fit stay (m6 brief 9).
   private fit(): void {
     if (overflows(this.name)) this.name.title = this.name.dataset.text ?? '';
     else this.name.removeAttribute('title');
-    this.tools.classList.remove('i-level');
-    this.tools.classList.toggle('i-level', overflows(this.tools));
+    this.rows.classList.remove('i-level');
+    this.rows.classList.toggle('i-level', overflows(this.rows));
   }
 
   // The source picture at the zoom set or at Fit, the largest whole zoom at which it fits the viewport inside its

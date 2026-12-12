@@ -1405,101 +1405,100 @@ canvas {
   white-space: nowrap;
 }
 
-/* The four rows over the picture: Resample, Colour Mapping and the two strips of its colours, the labels in one column
-   and what they name in the other, each label in the middle of its row. The last three, which are one group, lie 3 px
-   apart, and 9 px under the first (m6 brief 9). */
+/* The four rows over the picture: Resample, Colour Mapping and the two strips of its colours, each label in the middle
+   of its row. The first two are 24 px high, under 4 px that part them from Choose Image…; the last three are one group,
+   8 px under the first, with the strips 6 px under their tools and 3 px apart (m6 brief 9). The first two rows share
+   their columns, so that their parts stand one under the other: the labels, the stepper over the button of Colour
+   Mapping, both as wide as the wider, Snap to the 8-Pixel Grid over Show in the Cart's Palette, and the zoom at the
+   right end. The strips take all the columns after the labels, which start where the Palette panel's groups do. */
 .irows {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-columns: repeat(3, max-content) minmax(0, 1fr);
   align-items: center;
-  gap: 3px 12px;
-  padding: 0 6px 8px 8px;
-}
-
-.irows > .glabel {
-  margin-right: 0;
+  gap: 3px 8px;
+  margin-right: 6px;
+  padding: 4px 0 6px 7px;
   line-height: 16px;
   white-space: nowrap;
 }
 
-.irows > :nth-child(-n + 2) {
-  margin-bottom: 6px;
+.irows > .glabel {
+  grid-column: 1;
 }
 
-/* The tools of the first two rows: the stepper and Snap to the 8-Pixel Grid, with the zoom at the right end; and the
-   button of Colour Mapping with Show in the Cart's Palette. The rows have a class of their own, apart from the shell's
-   tools, which Shell.fit makes smaller step by step. They start 6 px before their column, so that the icon of the first
-   button of the stepper, and not its box, stands over the strips. The value keeps the room of 1/16, so that the buttons
-   of the stepper stay under the pointer through its steps. Fit shows its icon alone, as the shell's tools show it under
-   their mark f-fit (m5 image Calls 4 and 7). The parts keep their widths, so that a first row too narrow for them
-   overflows, and imagePanel.ts then takes the level of the zoom away (m6 brief 9). */
-.itools {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  height: 26px;
-  margin-left: -6px;
-  white-space: nowrap;
+.irows > :nth-child(-n + 4) {
+  margin-bottom: 5px;
 }
 
-.itools > * {
-  flex: none;
+.irows > :nth-child(n + 5):nth-child(-n + 7) {
+  margin-bottom: 3px;
 }
 
-.itools.i-level .zlvl {
-  display: none;
+.irows .ibtn, .irows .fitbtn {
+  width: 24px;
+  height: 24px;
 }
 
-.itools > .group + .ibtn {
-  margin-left: 8px;
-}
-
-.itools > .ibtn + .group {
+/* The zoom keeps its width, so that a first row too narrow for it overflows at the right, and imagePanel.ts then takes
+   its level away (m6 brief 9). Fit shows its icon alone, as the shell's tools show it under their mark f-fit (m5 image
+   Calls 4 and 7). */
+.irows > .group {
   margin-left: auto;
 }
 
-.itools > .mdrop + .ibtn {
-  margin-left: 6px;
+.irows.i-level .zlvl {
+  display: none;
 }
 
-.itools .ibtn:disabled, .itools .ibtn:disabled:hover {
+.irows .ibtn:disabled, .irows .ibtn:disabled:hover {
   background: none;
   color: var(--fg3);
   cursor: default;
 }
 
-.itools .fitbtn {
-  width: 26px;
+.irows .fitbtn {
   padding: 0;
 }
 
-.itools .fitbtn .ftext {
+.irows .fitbtn .ftext {
   display: none;
 }
 
-.itools .fitbtn svg {
+.irows .fitbtn svg {
   display: block;
 }
 
+/* The stepper of the scale and the button of Colour Mapping are boxes of one look. The stepper has a button at each end
+   and its value in the middle, which keeps the room of 1/16, so that the buttons stay under the pointer through its
+   steps (m5 image Call 4). */
+.istep, .mdrop {
+  display: flex;
+  align-items: center;
+  height: 24px;
+  border: 1px solid var(--line2);
+  border-radius: 4px;
+}
+
+.istep .ibtn {
+  height: 22px;
+  border: 0;
+  border-radius: 3px;
+}
+
 .ival {
-  width: 4ch;
+  flex: 1 0 4ch;
   font: 12px var(--mono);
   text-align: center;
 }
 
-/* The button of Colour Mapping has a border and a chevron, as a button that opens a list (m6 brief 9). It lays the names
-   of its two methods in one cell, the one not in force unseen but keeping its room, so that the button has the width of
-   the wider name in the view's font whichever it shows, and nothing after it moves when the method changes (import fixes
+/* The button of Colour Mapping has a chevron, as a button that opens a list (m6 brief 9). It lays the names of its two
+   methods in one cell, the one not in force unseen but keeping its room, so that the button has the width of the wider
+   name in the view's font whichever it shows, and nothing after it moves when the method changes (import fixes
    Ruling 2). */
 .mdrop {
-  display: inline-flex;
-  align-items: center;
+  justify-content: space-between;
   gap: 4px;
-  height: 22px;
-  margin-left: 6px;
-  padding: 0 4px 0 8px;
-  border: 1px solid var(--line2);
-  border-radius: 4px;
+  padding: 0 4px 0 7px;
   font-size: 12px;
 }
 
@@ -1526,6 +1525,7 @@ canvas {
    selected cell, by the rule of .pcell, while its popup is open (m6 design 3.4). */
 .istrip {
   display: flex;
+  grid-column: 2 / -1;
   height: 16px;
 }
 
