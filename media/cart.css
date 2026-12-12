@@ -1150,8 +1150,9 @@ canvas {
 
 /* The body of Palette: 6 px above and under and 7 px at each side, and three blocks 6 px apart at 100 %, the current
    palette, the standard and the hidden colours side by side 10 px apart, and the last line; 174 px high in all at every
-   ratio, and 358 px wide with the padding at 100 %, whatever they hold (m5 palette Call 11, m6 Call 17). The tag of a
-   cell lies in it, where palettePanel.ts puts it. */
+   ratio, and 358 px wide with the padding at 100 %, whatever they hold (m5 palette Call 11, m6 Call 17). Where the view
+   is narrower than what it holds, as at 360 px at ratios a little above 1, it clips them at its right edge (m6 design
+   4). The tag of a cell lies in it, where palettePanel.ts puts it. */
 .palette .pbody {
   position: relative;
   display: flex;
@@ -1159,11 +1160,12 @@ canvas {
   align-items: flex-start;
   gap: 6px;
   padding: 6px 7px;
+  overflow-x: clip;
 }
 
-/* The standard and the hidden colours. A grid is 41 px high at 100 % and a fraction of a pixel more or less at other
-   ratios; the row lies 6 - 2·(2·cell + gap - 41) px under the current palette, giving back what its grid and the one
-   above gain, so that the body stays 174 px high (m6 Call 17). */
+/* The standard and the hidden colours. A grid is 2·cell + gap high, 41 px at 100 %; the row lies
+   6 - 2·(2·cell + gap - 41) px under the current palette, giving back what its grid and the one above gain over 41 px,
+   so that the body stays 174 px high (m6 Call 17). */
 .prow {
   display: flex;
   gap: 10px;
