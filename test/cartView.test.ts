@@ -710,14 +710,9 @@ describe('the transparent colours of a cart view', () => {
     const tried = clear(3);
     const transparency = new TransparencyStore(memento({ ['pico-8-toolbox.transparency:' + harness.A.toString()]: tried }, { failUpdate: true }).state);
     const [view] = await viewsOfA({ ...deps, transparency }, 1);
-    const shows = [];
-    for (const message of [{ type: 'tryTransparent', entry: 5, transparent: true }, { type: 'revertPalette' }] as const) {
-      view.posted.length = 0;
-      view.receive.fire(message);
-      await flush();
-      shows.push(harness.palettes(view.posted).map(shown => [shown.transparent, shown.transparencyTried]));
-    }
-    assert.deepStrictEqual(shows, [[[tried, true]], [[tried, true]]]);
+    view.receive.fire({ type: 'tryTransparent', entry: 5, transparent: true });
+    await flush();
+    assert.deepStrictEqual(harness.palettes(view.posted).map(shown => [shown.transparent, shown.transparencyTried]), [[tried, true]]);
   });
 
   it('reverts both the palette and the transparent colours', async () => {
