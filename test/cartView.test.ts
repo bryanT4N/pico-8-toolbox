@@ -23,21 +23,26 @@ import { MatchingStore } from '../src/view/matching';
 import { PaletteStore } from '../src/view/paletteStore';
 import { CartPanels } from '../src/view/panels';
 import { PartUsesStore } from '../src/view/partUses';
+import { PicksStore } from '../src/view/picksStore';
+import { PresetStore } from '../src/view/presets';
 import { HostMessage, RevealTarget, ViewMessage } from '../src/view/protocol';
 import { loadCart, loadP8 } from '../src/view/providers';
 import { RecentCarts } from '../src/view/recent';
 import { ReloadNotice } from '../src/view/reloadNotice';
 import { SheetPanelsStore } from '../src/view/sheetPanels';
+import { ShowTransparencyStore } from '../src/view/showTransparency';
+import { TransparencyStore } from '../src/view/transparencyStore';
 import { SPLIT } from './artHelpers';
 import { basicCart, cartText, codeOf, delay, FakePlayer, fixture, lsApi } from './helpers';
 import * as harness from './hostHarness';
-import { GARDEN, inFile, lit, pal, tbl } from './paletteHelpers';
+import { GARDEN, inFile, lit, pal, palt, tbl, unsure } from './paletteHelpers';
 
 const uri = stubUri('/carts/basic.p8') as unknown as vscode.Uri;
 const imageUri = stubUri('/carts/basic.p8.png') as unknown as vscode.Uri;
 const KEY = 'pico-8-toolbox.sharedRegion:' + uri.toString();
 const FOLLOWS_KEY = 'pico-8-toolbox.mapFollows:' + uri.toString();
 const PALETTE_KEY = 'pico-8-toolbox.palette:' + uri.toString();
+const TRANSPARENCY_KEY = 'pico-8-toolbox.transparency:' + uri.toString();
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const cartLoad = async () => ({ kind: 'cart' as const, cart: basicCart() });
 const noActions: CartViewDeps['actions'] = { run: async () => undefined, locate: async () => undefined };
@@ -49,8 +54,9 @@ const noLog: CartViewDeps['log'] = { error: (...args: unknown[]) => assert.fail(
 // by new stores on state, or by the stores given, which views share as the views of one window do, and so is the
 // clipboard of the window.
 interface OpenOptions {
-  panels?: CartPanels; shared?: PartUsesStore; mapFollows?: MapFollowsStore; palette?: PaletteStore; codePalettes?: CodePalettes;
-  sheetPanels?: SheetPanelsStore; matching?: MatchingStore; visible?: boolean; ready?: boolean; actions?: CartViewDeps['actions']; format?: CartSource['format'];
+  panels?: CartPanels; shared?: PartUsesStore; mapFollows?: MapFollowsStore; palette?: PaletteStore; transparency?: TransparencyStore;
+  codePalettes?: CodePalettes;
+  sheetPanels?: SheetPanelsStore; matching?: MatchingStore; picks?: PicksStore; showTransparency?: ShowTransparencyStore; visible?: boolean; ready?: boolean; actions?: CartViewDeps['actions']; format?: CartSource['format'];
   clipboard?: CartClipboard;
 }
 function open(load: CartSource['load'], state: vscode.Memento, options: OpenOptions = {}) {
@@ -81,9 +87,13 @@ function open(load: CartSource['load'], state: vscode.Memento, options: OpenOpti
     shared: options.shared ?? new PartUsesStore(state),
     mapFollows: options.mapFollows ?? new MapFollowsStore(state),
     palette: options.palette ?? new PaletteStore(state),
+    transparency: options.transparency ?? new TransparencyStore(state),
     codePalettes: options.codePalettes ?? harness.reader(),
     sheetPanels: options.sheetPanels ?? new SheetPanelsStore(state),
     matching: options.matching ?? new MatchingStore(state),
+    picks: options.picks ?? new PicksStore(state),
+    showTransparency: options.showTransparency ?? new ShowTransparencyStore(state),
+    presets: new PresetStore(state),
     imageFolder: new ImageFolderStore(state),
     recent: new RecentCarts(),
     actions: options.actions ?? noActions,
@@ -144,8 +154,9 @@ describe('cart view host', () => {
   it('stores the use that a view sets for the parts it names, and shows it in every view of the cart', async () => {
     const { stored, state } = memento();
     const settings = {
-      panels: new CartPanels(), shared: new PartUsesStore(state), mapFollows: new MapFollowsStore(state), palette: new PaletteStore(state), codePalettes: harness.reader(),
-      sheetPanels: new SheetPanelsStore(state), matching: new MatchingStore(state),
+      panels: new CartPanels(), shared: new PartUsesStore(state), mapFollows: new MapFollowsStore(state), palette: new PaletteStore(state),
+      transparency: new TransparencyStore(state), codePalettes: harness.reader(), sheetPanels: new SheetPanelsStore(state), matching: new MatchingStore(state), picks: new PicksStore(state),
+      showTransparency: new ShowTransparencyStore(state), presets: new PresetStore(state),
     };
     refreshOnSettings(settings);
     const both = [open(cartLoad, state, settings), open(cartLoad, state, settings)];
@@ -258,17 +269,36 @@ describe('cart view host', () => {
     const tried = GARDEN.map((value, colour) => (colour === 11 ? 138 : value));
     const { stored, state } = memento({ [PALETTE_KEY]: tried }, { failUpdate: true });
     const settings = {
-      panels: new CartPanels(), shared: new PartUsesStore(state), mapFollows: new MapFollowsStore(state), palette: new PaletteStore(state), codePalettes: harness.reader(),
-      sheetPanels: new SheetPanelsStore(state), matching: new MatchingStore(state),
+      panels: new CartPanels(), shared: new PartUsesStore(state), mapFollows: new MapFollowsStore(state), palette: new PaletteStore(state),
+      transparency: new TransparencyStore(state), codePalettes: harness.reader(), sheetPanels: new SheetPanelsStore(state), matching: new MatchingStore(state), picks: new PicksStore(state),
+      showTransparency: new ShowTransparencyStore(state), presets: new PresetStore(state),
     };
     refreshOnSettings(settings);
     const { posted } = open(cartLoad, state, settings);
     await flush();
     posted.length = 0;
-    installLs(lsApi({ apiVersion: 2, cartCode: async () => codeOf([uri.toString()], [inFile(uri.toString(), pal(3, tbl([0, 0], ...tried.slice(1)), lit(1)))]) }));
+    installLs(lsApi({ apiVersion: 3, cartCode: async () => codeOf([uri.toString()], [inFile(uri.toString(), pal(3, tbl([0, 0], ...tried.slice(1)), lit(1)))]) }));
     await settings.codePalettes.read(uri);
     await flush();
     assert.deepStrictEqual([stored.get(PALETTE_KEY), shown(posted)], [tried, [['show']]]);
+  });
+  // m6 Call 4.
+  it('shows a cart again when tried transparent colours that its code comes to set cannot be dropped', async () => {
+    const tried = Array.from({ length: 16 }, (_, colour) => colour === 0 || colour === 3);
+    const { stored, state } = memento({ [TRANSPARENCY_KEY]: tried }, { failUpdate: true });
+    const settings = {
+      panels: new CartPanels(), shared: new PartUsesStore(state), mapFollows: new MapFollowsStore(state), palette: new PaletteStore(state),
+      transparency: new TransparencyStore(state), codePalettes: harness.reader(), sheetPanels: new SheetPanelsStore(state), matching: new MatchingStore(state), picks: new PicksStore(state),
+      showTransparency: new ShowTransparencyStore(state), presets: new PresetStore(state),
+    };
+    refreshOnSettings(settings);
+    const { posted } = open(cartLoad, state, settings);
+    await flush();
+    posted.length = 0;
+    installLs(lsApi({ apiVersion: 3, cartCode: async () => codeOf([uri.toString()], [inFile(uri.toString(), palt(3, 3, true))]) }));
+    await settings.codePalettes.read(uri);
+    await flush();
+    assert.deepStrictEqual([stored.get(TRANSPARENCY_KEY), shown(posted)], [tried, [['show']]]);
   });
   it('sends the cart\'s switch with its data, on until off is stored', async () => {
     const opened = [{}, { [FOLLOWS_KEY]: 'no' }, { [FOLLOWS_KEY]: 0 }, { [FOLLOWS_KEY]: true }, { [FOLLOWS_KEY]: false }]
@@ -295,8 +325,9 @@ describe('cart view host', () => {
   it('shows a setting that one view changes in every view of the cart', async () => {
     const { state } = memento();
     const settings = {
-      panels: new CartPanels(), shared: new PartUsesStore(state), mapFollows: new MapFollowsStore(state), palette: new PaletteStore(state), codePalettes: harness.reader(),
-      sheetPanels: new SheetPanelsStore(state), matching: new MatchingStore(state),
+      panels: new CartPanels(), shared: new PartUsesStore(state), mapFollows: new MapFollowsStore(state), palette: new PaletteStore(state),
+      transparency: new TransparencyStore(state), codePalettes: harness.reader(), sheetPanels: new SheetPanelsStore(state), matching: new MatchingStore(state), picks: new PicksStore(state),
+      showTransparency: new ShowTransparencyStore(state), presets: new PresetStore(state),
     };
     refreshOnSettings(settings);
     const both = [open(cartLoad, state, settings), open(cartLoad, state, settings)];
@@ -311,7 +342,7 @@ describe('cart view host', () => {
   it('asks PICO-8-LS nothing for a .p8.png or a cart without a document', async () => {
     // An answer that never comes would hold a view that waited for one.
     let asked = 0;
-    installLs(lsApi({ apiVersion: 2, cartCode: () => { asked++; return new Promise<CartCode>(() => undefined); } }));
+    installLs(lsApi({ apiVersion: 3, cartCode: () => { asked++; return new Promise<CartCode>(() => undefined); } }));
     const p8 = open(cartLoad, memento().state);
     const image = open(cartLoad, memento().state, { format: 'p8png' });
     await flush();
@@ -331,7 +362,7 @@ describe('the palette of a cart view', () => {
   // A table call that sets the palette, on line 3 of A.
   const tableCall = (values: readonly number[]) => pal(3, tbl([0, values[0]], ...values.slice(1)), lit(1));
   // PICO-8-LS, whose answer for A, the first of the files, holds these calls.
-  const answering = (files: StubUri[], calls: Call[]) => installLs(lsApi({ apiVersion: 2, cartCode: async () => harness.answer(files, calls) }));
+  const answering = (files: StubUri[], calls: Call[]) => installLs(lsApi({ apiVersion: 3, cartCode: async () => harness.answer(files, calls) }));
   // PICO-8-LS, whose answer for A sets the palette by one table call.
   const setting = (values: readonly number[]) => answering([harness.A], [tableCall(values)]);
   // Views of A, of the text given or of text, once each has shown the cart, with nothing posted since.
@@ -404,7 +435,7 @@ describe('the palette of a cart view', () => {
     // An answer that takes a second, which the test waits for before it ends, comes in a show of its own.
     const answers: Promise<CartCode>[] = [];
     installLs(lsApi({
-      apiVersion: 2,
+      apiVersion: 3,
       cartCode: () => {
         const later = delay(1000).then(() => harness.answer([harness.A], [tableCall(GARDEN)]));
         answers.push(later);
@@ -426,7 +457,7 @@ describe('the palette of a cart view', () => {
     this.timeout(3000);
     let asked = 0;
     installLs(lsApi({
-      apiVersion: 2,
+      apiVersion: 3,
       cartCode: async () => {
         asked++;
         return harness.answer([harness.A], harness.callsIn(harness.A, harness.textOf(harness.A), ['pal']));
@@ -613,6 +644,280 @@ describe('the palette of a cart view', () => {
     answering([harness.A], []);
     await read();
     assert.deepStrictEqual([...unset, await opened(view, { type: 'showPaletteCode' })], [[], [], []]);
+  });
+});
+
+describe('the transparent colours of a cart view', () => {
+  harness.hostHooks();
+  const cart = harness.A as unknown as vscode.Uri;
+  const text = cartText([['__lua__', ['pal(1,129,1)', 'palt(14,true)', 'palt(0,false)']]]);
+  const shows = (posted: HostMessage[]) => posted.filter(m => m.type === 'show').length;
+  // Sixteen colours, these transparent and the others opaque.
+  const clear = (...colours: number[]) => Array.from({ length: 16 }, (_, colour) => colours.includes(colour));
+  // PICO-8-LS of the version given, 3 unless named, whose answer for A holds these calls.
+  const answering = (calls: Call[], apiVersion = 3) => installLs(lsApi({ apiVersion, cartCode: async () => harness.answer([harness.A], calls) }));
+  // palt(14,true) on line 3 of A, which makes colours 0 and 14 transparent with the default.
+  const fourteen = palt(3, 14, true);
+  async function viewsOfA(deps: CartViewDeps, count: number) {
+    const views = Array.from({ length: count }, () => harness.open(deps, harness.A, text));
+    await harness.waitFor(() => views.every(view => shows(view.posted) === 1) || undefined);
+    views.forEach(view => { view.posted.length = 0; });
+    return views;
+  }
+  const read = async (deps: CartViewDeps) => {
+    await deps.codePalettes.read(cart);
+    await flush();
+  };
+
+  // m6 Call 4.
+  it('tries a colour transparent or opaque for the cart, in every view of it, and keeps no try that leads back to what shows without it', async () => {
+    answering([fourteen]);
+    const { deps } = harness.world();
+    const views = await viewsOfA(deps, 2);
+    // What the store holds after the message that the second view posts, and what each view shows then.
+    const after = async (message: ViewMessage) => {
+      views.forEach(view => { view.posted.length = 0; });
+      views[1].receive.fire(message);
+      await flush();
+      return [deps.transparency.get(cart), views.map(view => harness.palettes(view.posted).map(palette => [palette.transparent, palette.transparencyTried]))];
+    };
+    assert.deepStrictEqual(await after({ type: 'tryTransparent', entry: 0, transparent: false }), [clear(14), [[[clear(14), true]], [[clear(14), true]]]]);
+    assert.deepStrictEqual(await after({ type: 'tryTransparent', entry: 0, transparent: false }), [clear(14), [[], []]]);
+    assert.deepStrictEqual(await after({ type: 'tryTransparent', entry: 3, transparent: true }), [clear(3, 14), [[[clear(3, 14), true]], [[clear(3, 14), true]]]]);
+    await after({ type: 'tryTransparent', entry: 3, transparent: false });
+    assert.deepStrictEqual(await after({ type: 'tryTransparent', entry: 0, transparent: true }), [undefined, [[[clear(0, 14), false]], [[clear(0, 14), false]]]]);
+    // The palette is tried apart from the transparent colours.
+    assert.deepStrictEqual([deps.palette.get(cart), harness.palettes(views[0].posted).at(-1)?.tried], [undefined, false]);
+    for (const bad of [{ entry: 16, transparent: true }, { entry: 0.5, transparent: true }, { entry: 1, transparent: 'yes' }, { entry: 1 }]) {
+      assert.deepStrictEqual(await after({ type: 'tryTransparent', ...bad } as unknown as ViewMessage), [undefined, [[], []]], JSON.stringify(bad));
+    }
+  });
+
+  it('drops a tried transparency once the code sets the same, and each tried store on its own', async () => {
+    answering([fourteen]);
+    const { deps } = harness.world();
+    const [view] = await viewsOfA(deps, 1);
+    const tried = GARDEN.map((value, colour) => (colour === 11 ? 138 : value));
+    await deps.palette.set(cart, tried);
+    await deps.transparency.set(cart, clear(0, 3, 14));
+    await flush();
+    answering([fourteen, palt(4, 3, true)]);
+    view.posted.length = 0;
+    await read(deps);
+    const dropped = [deps.palette.get(cart), deps.transparency.get(cart), harness.palettes(view.posted).at(-1)?.transparencyTried];
+    // The standard palette tried and the default transparency tried, under a code that sets the transparency only.
+    await deps.palette.set(cart, [...STANDARD_PALETTE]);
+    await deps.transparency.set(cart, clear(0));
+    await flush();
+    answering([palt(4, 3, true)]);
+    await read(deps);
+    assert.deepStrictEqual([dropped, [deps.palette.get(cart), deps.transparency.get(cart)]], [[tried, undefined, false], [undefined, clear(0)]]);
+  });
+
+  it('sends the stored transparent colours again when the store fails', async () => {
+    answering([fourteen]);
+    const { deps } = harness.world();
+    const tried = clear(3);
+    const transparency = new TransparencyStore(memento({ ['pico-8-toolbox.transparency:' + harness.A.toString()]: tried }, { failUpdate: true }).state);
+    const [view] = await viewsOfA({ ...deps, transparency }, 1);
+    view.receive.fire({ type: 'tryTransparent', entry: 5, transparent: true });
+    await flush();
+    assert.deepStrictEqual(harness.palettes(view.posted).map(shown => [shown.transparent, shown.transparencyTried]), [[tried, true]]);
+  });
+
+  // Show Transparency holds for every cart: off until a view presses it, kept in the global state, and every view of every
+  // cart shows again once it is stored; a store that fails sends the kept state again (m6 Call 9).
+  it('keeps Show Transparency that a view sets, and shows every view of every cart again', async () => {
+    const { deps, stored } = harness.world();
+    const views = [...await viewsOfA(deps, 2), harness.open(deps, harness.B, text)];
+    await harness.waitFor(() => shows(views[2].posted) === 1 || undefined);
+    views[2].posted.length = 0;
+    const shown = () => views.map(view => view.posted.flatMap(m => (m.type === 'show' ? [m.data.showTransparency] : [])));
+    for (const on of ['true', 1, undefined]) views[0].receive.fire({ type: 'setShowTransparency', on } as unknown as ViewMessage);
+    await flush();
+    const ignored = [[...stored.keys()], shown()];
+    views[2].receive.fire({ type: 'setShowTransparency', on: true });
+    await harness.waitFor(() => shown().every(states => states.length > 0) || undefined);
+    const pressed = [stored.get('pico-8-toolbox.showTransparency'), shown()];
+    const failing = harness.world({ failGlobal: true }).deps;
+    const [view] = await viewsOfA(failing, 1);
+    view.receive.fire({ type: 'setShowTransparency', on: true });
+    await harness.waitFor(() => shows(view.posted) === 1 || undefined);
+    assert.deepStrictEqual([ignored, pressed, view.posted.flatMap(m => (m.type === 'show' ? [m.data.showTransparency] : []))],
+      [[[], [[], [], []]], [true, [[true], [true], [true]]], [false]]);
+  });
+
+  it('reverts both the palette and the transparent colours', async () => {
+    const { deps } = harness.world();
+    const [view] = await viewsOfA(deps, 1);
+    view.receive.fire({ type: 'tryColour', entry: 11, colour: 139 });
+    view.receive.fire({ type: 'tryTransparent', entry: 14, transparent: true });
+    await flush();
+    const both = [deps.palette.get(cart) !== undefined, deps.transparency.get(cart)];
+    view.posted.length = 0;
+    view.receive.fire({ type: 'revertPalette' });
+    await flush();
+    const shown = harness.palettes(view.posted).at(-1);
+    assert.deepStrictEqual([both, deps.palette.get(cart), deps.transparency.get(cart), shown && [shown.current, shown.tried, shown.transparent, shown.transparencyTried]],
+      [[true, clear(0, 14)], undefined, undefined, [[...STANDARD_PALETTE], false, clear(0), false]]);
+  });
+
+  // m6 Calls 2 and 5: what the last line of the Palette panel says comes from the two readings that one answer gives.
+  it('sends what the code says of the transparent colours, from version 3 of the interface', async () => {
+    answering([]);
+    const { deps } = harness.world();
+    const [view] = await viewsOfA(deps, 1);
+    // The kinds of the palette's code and of the transparency's in the latest show, after a reading of these calls.
+    const kinds = async (calls: Call[], apiVersion?: number) => {
+      answering(calls, apiVersion);
+      view.posted.length = 0;
+      await read(deps);
+      const palette = harness.palettes(view.posted).at(-1)!;
+      return [palette.code.kind, palette.codeTransparency];
+    };
+    const entry = pal(2, lit(1), lit(129), lit(1));
+    const readings = [
+      await kinds([entry, fourteen], 2), await kinds([entry, fourteen]), await kinds([entry, unsure(fourteen)]), await kinds([palt(3, -1), palt(4, 2, false)]), await kinds([entry]),
+    ];
+    assert.deepStrictEqual(readings, [
+      ['needsLs', { kind: 'needsLs' }],
+      ['set', { kind: 'set', places: clear(14).map(on => (on ? { file: 'a.p8', line: 4, transparent: true } : null)) }],
+      ['set', { kind: 'unreadable' }],
+      ['none', { kind: 'unreadable' }],
+      ['set', { kind: 'none' }],
+    ]);
+    // A .p8.png has no reading of its code.
+    const image = harness.open(deps, stubUri('/carts/a.p8.png'), text, { format: 'p8png' });
+    await harness.waitFor(() => harness.palettes(image.posted).length > 0 || undefined);
+    assert.deepStrictEqual(harness.palettes(image.posted)[0].codeTransparency, { kind: 'notRead' });
+  });
+
+  it('opens the code where a colour is made transparent or opaque, and the first call that sets the palette or a transparent colour', async () => {
+    const entry = pal(2, lit(1), lit(129), lit(1)), opaque = palt(4, 0, false);
+    answering([fourteen, entry, opaque]);
+    const { deps } = harness.world();
+    const [view] = await viewsOfA(deps, 1);
+    const rangeOf = ({ start, end }: LsRange) => new Range(start.line, start.character, end.line, end.character);
+    const opened = async (message: ViewMessage) => {
+      host.shownDocuments = [];
+      view.receive.fire(message);
+      await flush();
+      return host.shownDocuments.map(({ options }) => (options as vscode.TextDocumentShowOptions).selection);
+    };
+    assert.deepStrictEqual([
+      await opened({ type: 'showPaletteCode', colour: 14, palt: true }), await opened({ type: 'showPaletteCode', colour: 0, palt: true }),
+      await opened({ type: 'showPaletteCode', colour: 1, palt: true }), await opened({ type: 'showPaletteCode', colour: 1 }),
+      await opened({ type: 'showPaletteCode' }), await opened({ type: 'showPaletteCode', colour: 14, palt: 1 } as unknown as ViewMessage),
+    ], [[rangeOf(fourteen.range)], [rangeOf(opaque.range)], [], [rangeOf(entry.args[1].range)], [rangeOf(fourteen.range)], []]);
+    // The first call of the answer that sets either: here the pal call.
+    answering([entry, fourteen]);
+    await read(deps);
+    assert.deepStrictEqual(await opened({ type: 'showPaletteCode' }), [rangeOf(entry.range)]);
+  });
+
+  // m6 Call 6.
+  it('copies the palt calls of the colours whose transparency differs from the default', async () => {
+    answering([fourteen]);
+    const { deps } = harness.world();
+    const [view] = await viewsOfA(deps, 1);
+    await view.act({ type: 'copyPaltCall' });
+    const given = harness.lastResult(view.posted)!;
+    view.receive.fire({ type: 'tryTransparent', entry: 0, transparent: false });
+    await flush();
+    await view.act({ type: 'copyPaltCall' });
+    const tried = harness.lastResult(view.posted)!;
+    // A .p8.png, whose code is not read, copies the default unless a try changes it.
+    const image = harness.open(deps, stubUri('/carts/a.p8.png'), text, { format: 'p8png' });
+    await harness.waitFor(() => harness.palettes(image.posted).length > 0 || undefined);
+    await image.act({ type: 'copyPaltCall' });
+    assert.deepStrictEqual([given, tried].map(result => [harness.lines(result), result.tab, result.outcome, result.undo]), [
+      [['Copied the call', 'palt(14,true)', ''], 'sprites', 'done', false],
+      [['Copied the call', 'palt(0,false) palt(14,true)', ''], 'sprites', 'done', false],
+    ]);
+    assert.deepStrictEqual(host.clipboard, ['palt(14,true)', 'palt(0,false) palt(14,true)', 'palt()']);
+  });
+});
+
+// The entries that a user sets by hand for colours of 24 bits, kept for each cart, and the method of the others, kept
+// for every cart (m6 brief 9).
+describe('the colour mapping of a cart view', () => {
+  harness.hostHooks();
+  const cart = harness.A as unknown as vscode.Uri;
+  const key = 'pico-8-toolbox.picks:' + harness.A.toString();
+  const shows = (posted: HostMessage[]) => posted.filter(m => m.type === 'show').length;
+  // What the shows posted say of the method and of the entries set by hand.
+  const shown = (posted: HostMessage[]) => posted.flatMap(m => (m.type === 'show' ? [[m.data.matching, m.data.picks]] : []));
+  async function viewOfA(deps: CartViewDeps) {
+    const view = harness.open(deps, harness.A, cartText([]));
+    await harness.waitFor(() => shows(view.posted) === 1 || undefined);
+    view.posted.length = 0;
+    return view;
+  }
+
+  // A pick is stored for the cart, in place of the one that its colour had, and null takes it away; with the last of
+  // them gone nothing is stored. The method is stored alone, for every cart, and stores no entry (m6 brief 9).
+  it('stores the entry set by hand for a colour, takes it away, and stores no other with the method', async () => {
+    const { deps, settings, stored } = harness.world();
+    const view = await viewOfA(deps);
+    const seen: unknown[] = [];
+    const after = async (message: ViewMessage) => {
+      view.posted.length = 0;
+      view.receive.fire(message);
+      await harness.waitFor(() => shows(view.posted) === 1 || undefined);
+      seen.push([settings.get(key), stored.get('pico-8-toolbox.colourMapping'), shown(view.posted)[0]]);
+    };
+    await after({ type: 'setMapping', rgb: 0xff004d, entry: 9 });
+    await after({ type: 'setMapping', rgb: 0x00e436, entry: 0 });
+    await after({ type: 'setMatching', matching: 'pico8' });
+    await after({ type: 'setMapping', rgb: 0xff004d, entry: 2 });
+    await after({ type: 'setMapping', rgb: 0xff004d, entry: null });
+    await after({ type: 'setMapping', rgb: 0x00e436, entry: null });
+    const one = [[0xff004d, 9]], two = [[0xff004d, 9], [0x00e436, 0]], changed = [[0xff004d, 2], [0x00e436, 0]], left = [[0x00e436, 0]];
+    assert.deepStrictEqual(seen, [
+      [one, undefined, ['ciede2000', one]],
+      [two, undefined, ['ciede2000', two]],
+      [two, 'pico8', ['pico8', two]],
+      [changed, 'pico8', ['pico8', changed]],
+      [left, 'pico8', ['pico8', left]],
+      [undefined, 'pico8', ['pico8', []]],
+    ]);
+  });
+
+  // The host stores only what the store reads back: a colour of 24 bits and an entry 0–15, or null for a colour that
+  // has one. The entry that a colour has already, and null for a colour that has none, store nothing.
+  it('ignores an entry set by hand that is none, and stores nothing where nothing changes', async () => {
+    const { deps, settings, stored } = harness.world();
+    const kept: [number, number][] = [[0xff004d, 9], [0x00e436, 11]];
+    await deps.picks.set(cart, kept);
+    const view = await viewOfA(deps);
+    const entries: unknown[][] = [[0x1000000, 1], [-1, 1], [1.5, 1], ['0', 1], [undefined, null], [0x1000000, null], [0, 16], [0, -1], [0, 1.5], [0, '1'],
+      [0xff004d, undefined], [0x00e436, 11], [0x123456, null]];
+    for (const [rgb, entry] of entries) view.receive.fire({ type: 'setMapping', rgb, entry } as unknown as ViewMessage);
+    for (const matching of ['custom', 'PICO-8', undefined, 0]) view.receive.fire({ type: 'setMatching', matching } as unknown as ViewMessage);
+    await flush();
+    assert.deepStrictEqual([settings.get(key), stored.has('pico-8-toolbox.colourMapping'), shows(view.posted)], [kept, false, 0]);
+  });
+
+  // What an earlier build stored, a method that may be Custom and the entries that it recorded for every colour shown,
+  // is left unread (m6 brief 9).
+  it('reads nothing of the keys of earlier builds', async () => {
+    const { deps, settings, stored } = harness.world();
+    stored.set('pico-8-toolbox.matching', 'pico8');
+    settings.set('pico-8-toolbox.mapping:' + harness.A.toString(), [[0xff004d, 9]]);
+    const view = harness.open(deps, harness.A, cartText([]));
+    await harness.waitFor(() => shows(view.posted) === 1 || undefined);
+    assert.deepStrictEqual(shown(view.posted), [['ciede2000', []]]);
+  });
+
+  // A cart whose stored entries are no list of such pairs has none.
+  it('reads stored entries that are none as no entry', async () => {
+    const { deps } = harness.world();
+    const answers = [];
+    for (const kept of [7, [[0x1000000, 1]], [[0, 16]], [[0, 1, 2]], [[0, 1], 'x']]) {
+      await deps.picks.set(cart, kept as unknown as [number, number][]);
+      answers.push(deps.picks.get(cart));
+    }
+    assert.deepStrictEqual(answers, [undefined, undefined, undefined, undefined, undefined]);
   });
 });
 

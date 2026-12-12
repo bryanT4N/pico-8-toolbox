@@ -12,10 +12,12 @@ export type PaletteTarget = (PalettePlace | undefined)[];
 
 // The display palette that the code sets. values: what each of the 16 colours shows. places: where the code sets each,
 // the first place in reading order, and none for a colour that no call sets. first: the first setting call, by its
-// range. target: absent where nothing can be rewritten. needsLs: no PICO-8-LS gives version 2 of the interface, the
-// first with the pal calls (m5 palette Call 5).
+// range, and firstIndex its index among the calls of the answer, which tells whether it comes before the first call
+// that sets a transparent colour (m6 Call 5). target: absent where nothing can be rewritten. needsLs: no PICO-8-LS gives
+// version 3 of the interface, which the palette is read with, as the transparent colours are (m5 palette Call 5, m6
+// Call 2).
 export type CodePalette =
-  | { kind: 'set'; values: number[]; places: (PalettePlace | undefined)[]; first: PalettePlace; target?: PaletteTarget }
+  | { kind: 'set'; values: number[]; places: (PalettePlace | undefined)[]; first: PalettePlace; firstIndex: number; target?: PaletteTarget }
   | { kind: 'none' }
   | { kind: 'unreadable' }
   | { kind: 'needsLs' };
@@ -102,8 +104,8 @@ export function readPalette(code: CartCode): CodePalette {
   const places: (PalettePlace | undefined)[] = Array(16).fill(undefined);
   // By colour, every place that sets it, as undefined where it is no literal of its own.
   const found: (PalettePlace | undefined)[][] = Array.from({ length: 16 }, () => []);
-  let first: PalettePlace | undefined;
-  for (const call of code.calls) {
+  let first: { place: PalettePlace; index: number } | undefined;
+  for (const [index, call] of code.calls.entries()) {
     if (call.name !== 'pal') continue;
     const role = roleOf(call);
     if (role === 'neither') continue;
@@ -118,12 +120,13 @@ export function readPalette(code: CartCode): CodePalette {
       }
       found[colour].push(own ? place : undefined);
     }
-    first ??= { file: call.file, range: call.range };
+    first ??= { place: { file: call.file, range: call.range }, index };
   }
   if (first === undefined) return { kind: 'none' };
+  const read = { kind: 'set' as const, values, places, first: first.place, firstIndex: first.index };
   // Write to Code is offered only for code that PICO-8-LS read whole (m5 palette Call 5).
-  if (!code.complete) return { kind: 'set', values, places, first };
-  return { kind: 'set', values, places, first, target: found.map(all => (all.length === 1 ? all[0] : undefined)) };
+  if (!code.complete) return read;
+  return { ...read, target: found.map(all => (all.length === 1 ? all[0] : undefined)) };
 }
 
 // The reading of an answer of PICO-8-LS, given the cart's last reading (m5 palette Call 5). No answer, and one for a cart
@@ -134,7 +137,8 @@ export function decidePalette(code: CartCode | undefined, last: CodePalette | un
   if (code === undefined || code.incomplete.some(part => part.kind === 'not-read')) return { kind: 'unreadable' };
   if (!code.incomplete.some(part => part.kind === 'syntax-error')) return readPalette(code);
   if (last === undefined || last.kind === 'needsLs') return { kind: 'unreadable' };
-  return last.kind === 'set' ? { kind: 'set', values: last.values, places: last.places, first: last.first } : last;
+  if (last.kind !== 'set') return last;
+  return { kind: 'set', values: last.values, places: last.places, first: last.first, firstIndex: last.firstIndex };
 }
 
 // What shows without a try: the palette that the code sets, else the standard one (m5 palette Call 7).

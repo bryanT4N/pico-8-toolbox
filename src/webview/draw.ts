@@ -1,6 +1,7 @@
 import type { Rect } from '../view/protocol';
 import type { RingBands } from '../view/ring';
 import { PALETTE } from '../cart/memory';
+import { CHEQUER, CHEQUER_SQUARE, rgbHex } from '../cart/palette';
 
 // The grid lines and the dimming of what the flag filter leaves out, over pixel art.
 export const GRID = 'rgba(255,255,255,0.1)';
@@ -52,6 +53,31 @@ export function hatchTile(): HTMLCanvasElement {
   tile.width = tile.height = period;
   tile.getContext('2d')!.putImageData(image, 0, 0);
   return tile;
+}
+
+// The chequered ground of the transparent colours (CHEQUER of palette.ts), in squares of 8 CSS px, kept as a tile of
+// two squares by two for the size of square it was last made for (m6 Call 9).
+let chequerTile: HTMLCanvasElement | undefined;
+
+// The side of a square of the ground in device pixels: round(8·dpr), at least 1.
+export const chequerSquare = (dpr: number) => Math.max(1, Math.round(CHEQUER_SQUARE * dpr));
+
+// The ground as a pattern of the context, laid from the origin of the context's coordinates, so that it moves with what
+// is drawn from there.
+export function chequerPattern(context: CanvasRenderingContext2D, dpr: number): CanvasPattern {
+  const square = chequerSquare(dpr);
+  if (chequerTile?.width !== 2 * square) {
+    chequerTile = document.createElement('canvas');
+    chequerTile.width = chequerTile.height = 2 * square;
+    const paint = chequerTile.getContext('2d')!;
+    for (let y = 0; y < 2; y++) {
+      for (let x = 0; x < 2; x++) {
+        paint.fillStyle = rgbHex(CHEQUER[(x + y) % 2]);
+        paint.fillRect(x * square, y * square, square, square);
+      }
+    }
+  }
+  return context.createPattern(chequerTile, 'repeat')!;
 }
 
 export function themeColour(variable: string, fallback: string): string {

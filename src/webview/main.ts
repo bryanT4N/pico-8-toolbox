@@ -2,11 +2,11 @@ import type {
   ArtTarget, Clip, EditTab, HostMessage, Notice, OperationResult, Playback, Rect, RevealTarget, SharedSettingShown, SheetPanel, SoundTarget, TabId,
   ViewData, ViewMessage, WebviewStrings,
 } from '../view/protocol';
-import type { Fitted, Matching, Pixels } from '../art/fit';
+import type { FitOptions, Fitted, Mapping, Matching, Pixels } from '../art/fit';
 import type { Info, InfoTarget } from '../view/describe';
 import type { ImageSelection } from '../view/imageSelect';
 import type { Playable } from '../sound/playable';
-import { fitPixels } from '../art/fit';
+import { fitPixels, stripEntries } from '../art/fit';
 import { blockOf, detectScale, mostScale, sourcePicture } from '../art/picture';
 import { mapTile } from '../cart/memory';
 import { commonUse, mapRowRunsOf, PART_COUNT, spriteRunsOf } from '../cart/parts';
@@ -22,9 +22,10 @@ import {
   tabCounts, toggleSong,
 } from '../view/viewState';
 import { decodeImage } from './decode';
-import { MAC, primaryKey } from './dom';
+import { MAC, primaryKey, px } from './dom';
 import { fromBase64, toBase64 } from './draw';
 import type { Picture } from './imagePanel';
+import { pictureStrip } from './imagePanel';
 import { LabelTab } from './label';
 import { MapTab } from './map';
 import { ActionMenu, MenuAction } from './menu';
@@ -52,7 +53,8 @@ interface Ui {
 }
 
 // version is that of the cart's document that the data was read from, which every message that writes names but undo.
-interface Shown { data: ViewData; memory: Uint8Array; strings: WebviewStrings; counts: TabCounts; version: number }
+// mapping is the method of Colour Mapping with the entries set by hand in the cart (m6 brief 9).
+interface Shown { data: ViewData; memory: Uint8Array; strings: WebviewStrings; counts: TabCounts; version: number; mapping: Mapping }
 
 const vscode = acquireVsCodeApi();
 // VS Code rebuilds the webview each time its tab is shown again, so the view state is saved with every change.
@@ -100,9 +102,9 @@ let bodies: readonly SheetPanel[] = [];
 // message overtook (m5 image Calls 1 and 3).
 let picture: Picture | undefined;
 let images = 0;
-// The selection in the image fitted to the current palette, kept for the source picture, the selection, the palette and
-// the method of matching it was worked out from, so that it is worked out again only when one of them changes (m5 image
-// Calls 5 and 11, import fixes brief 1).
+// The selection in the image fitted to the current palette, kept for the source picture, the selection, the entries of
+// the picture's strip colours and the transparent colours it was worked out from, so that it is worked out again only
+// when one of them changes (m5 image Calls 5 and 11, import fixes brief 1, m6 Calls 10 and 12).
 let selectionFit: { source: Pixels; key: string; fitted: Fitted } | undefined;
 
 // What is there for the info bar to show beside the sprites: a cell while the body of Palette shows, and the image
@@ -304,9 +306,10 @@ function posting(message: ViewMessage): () => void {
 }
 
 // The block of a selection in the image, as a copy and a drop name it: the image's id, the selection's place and size,
-// and its pixels of the source picture, 8 a square, in base64, as the source picture has them (m5 image Calls 12 and 14).
-function imageBlock({ id, source }: Picture, { x, y, w, h }: ImageSelection): { id: number; x: number; y: number; w: number; h: number; pixels: string } {
-  return { id, x, y, w, h, pixels: toBase64(blockOf(source, x, y, 8 * w, 8 * h).data) };
+// its pixels of the source picture, 8 a square, in base64, as the source picture has them (m5 image Calls 12 and 14),
+// and the strip of the whole source picture, through which the host maps the block as the view shows it (m6 Call 11).
+function imageBlock({ id, source }: Picture, { x, y, w, h }: ImageSelection): Omit<Extract<ViewMessage, { type: 'copyImage' }>, 'type'> {
+  return { id, x, y, w, h, pixels: toBase64(blockOf(source, x, y, 8 * w, 8 * h).data), strip: pictureStrip(source) };
 }
 
 // The run of Copy where operand gives the image for it, which nothing else decides: it posts the selection as it was
@@ -546,9 +549,24 @@ function openImageMenu(at: { x: number; y: number }): void {
   ui.menu.show([[menuItem(strings.copy, copy !== undefined, () => copy?.(), 'copy')]], at, back);
 }
 
-// The menu of Colour Matching opens from its button with the two methods, the one shown checked and with the focus,
-// and a pick posts the method, which the host stores and every view then shows (import fixes briefs 1 and 2). A click
-// on the button closes the menu that it opened, as one on More does; the menu gives the focus back to the button.
+// The menu of a cell of the current palette, which a right-click has selected: its one item tries the colour the other
+// way, Make Transparent or Make Opaque, as a pick of a colour tries one, and the cell stays selected and the latest
+// selection. The menu is named as the cell is, and gives the focus back to it (m6 Call 8).
+function openColourMenu(entry: number, at: { x: number; y: number }, cell: HTMLButtonElement): void {
+  if (!ui || !shown) return;
+  const strings = shown.strings, transparent = shown.data.palette.transparent[entry];
+  const run = () => {
+    state.sprites.latest = 'entry';
+    operate({ type: 'tryTransparent', entry, transparent: !transparent });
+  };
+  const label = cell.getAttribute('aria-label') ?? strings.palette;
+  ui.menu.show([[menuItem(transparent ? strings.makeOpaque : strings.makeTransparent, true, run)]], at, cell, label);
+}
+
+// The menu of Colour Mapping is the list of its button, the two methods, the one in force checked and with the focus,
+// and a pick posts the method, which the host stores and every view then shows (import fixes briefs 1 and 2, m6 brief
+// 9). A click on the button closes the menu that it opened, as one on More does; the menu gives the focus back to the
+// button.
 function openMatchingMenu(button: HTMLButtonElement): void {
   if (!ui || !shown) return;
   if (ui.menu.open) {
@@ -558,7 +576,8 @@ function openMatchingMenu(button: HTMLButtonElement): void {
   const { strings, data } = shown;
   const item = (matching: Matching, label: string): MenuAction =>
     ({ label, enabled: true, checked: matching === data.matching, choice: true, run: () => vscode.postMessage({ type: 'setMatching', matching }) });
-  ui.menu.show([[item('pico8', strings.matchPico8), item('ciede2000', strings.matchCiede2000)]], button, button, button.title);
+  const name = button.getAttribute('aria-label') ?? strings.mappingLabel;
+  ui.menu.show([[item('ciede2000', strings.matchCiede2000), item('pico8', strings.matchPico8)]], { listOf: button }, button, name);
 }
 
 // A menu of the view that is open takes the keys: the menu of a tab, the options of the shared memory, or that of +N.
@@ -628,6 +647,16 @@ function buildUi(strings: WebviewStrings): Ui {
       copyCall: () => operate({ type: 'copyPalCall' }),
       // The link opens the code and closes no result, as the links of a result do.
       showCode: () => vscode.postMessage({ type: 'showPaletteCode' }),
+      menu: openColourMenu,
+      copyPalt: () => operate({ type: 'copyPaltCall' }),
+      // The switch holds for every cart and closes no result, as the method of Colour Mapping does; the host shows
+      // every view again once it is stored (m6 Call 9).
+      showTransparency: on => vscode.postMessage({ type: 'setShowTransparency', on }),
+      // A preset is tried as a group is, and a change of one closes the result shown, whose place its own result takes
+      // (m6 Calls 15 and 16).
+      tryPreset: slot => operate({ type: 'tryPreset', slot }),
+      savePreset: slot => operate({ type: 'savePreset', slot }),
+      clearPreset: slot => operate({ type: 'clearPreset', slot }),
     },
     // Choose Image… asks the host to open its dialog and closes no result, which the host's answer does (m5 image Call 3).
     // The tools change the settings of the image and render, as those of the sheet do. A step of the scale shows another
@@ -649,6 +678,9 @@ function buildUi(strings: WebviewStrings): Ui {
       snap: on => change(() => { state.image.snap = on; }),
       fitted: on => change(() => { state.image.fitted = on; }),
       matching: openMatchingMenu,
+      // An entry set by hand holds for the cart and closes no result, as the method does; the host shows every view of
+      // the cart again once it is stored (m6 brief 9).
+      map: (rgb, entry) => vscode.postMessage({ type: 'setMapping', rgb, entry }),
       zoom: zoom => change(() => { state.image.zoom = zoom; }),
       // A scroll changes nothing to draw.
       scroll: scroll => {
@@ -735,7 +767,7 @@ function unreadable(title: string, notice: Notice | undefined, { data, strings }
 // The notice of the shown tab when its section cannot be read, or else the drawing of the tab. A tab is shown before it
 // draws, since a hidden element has no layout to scroll or to keep the middle of the map by.
 function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: boolean; region?: Rect }): NoticeView | (() => void) {
-  const { data, memory, strings, version } = shown;
+  const { data, memory, strings, version, mapping } = shown;
   const { graphics, sound } = data.analysis;
   const writable = data.format === 'p8';
   switch (state.tab) {
@@ -745,7 +777,7 @@ function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: 
         ui.sprites.element.hidden = false;
         ui.sprites.render({
           memory, uses: data.uses, mapCells: graphics.mapCells, palette: data.palette, expanded: data.expanded, state: state.sprites, picture, image: state.image,
-          matching: data.matching, flag: state.flag, dpr: devicePixelRatio, version, writable,
+          mapping, flag: state.flag, dpr: devicePixelRatio, version, writable, showTransparency: data.showTransparency, presets: data.presets,
         });
         if (scroll.selection) ui.sprites.scrollToSelected();
       };
@@ -753,7 +785,10 @@ function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: 
       if (data.notices.graphics || !graphics) return unreadable(strings.graphicsUnreadable, data.notices.graphics, shown);
       return () => {
         ui.map.element.hidden = false;
-        ui.map.render({ memory, uses: data.uses, palette: data.palette.current, state: state.map, flag: state.flag, dpr: devicePixelRatio });
+        ui.map.render({
+          memory, uses: data.uses, palette: data.palette.current, clear: data.showTransparency ? data.palette.transparent : undefined, state: state.map,
+          flag: state.flag, dpr: devicePixelRatio,
+        });
         if (scroll.region) ui.map.showRegion(scroll.region);
         else if (scroll.highlight) ui.map.scrollToHighlight();
       };
@@ -780,20 +815,21 @@ function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: 
   }
 }
 
-// The selection in the image fitted to the current palette by the method: its block of the source picture, which holds
-// it.
-function fittedSelection(source: Pixels, { x, y, w, h }: ImageSelection, palette: readonly number[], matching: Matching): Fitted {
-  const key = `${x},${y},${w},${h}:${matching}:${palette.join()}`;
+// The selection in the image fitted to the current palette and transparent colours through the picture's strip by the
+// mapping: its block of the source picture, which holds it.
+function fittedSelection(source: Pixels, { x, y, w, h }: ImageSelection, palette: readonly number[], fit: FitOptions): Fitted {
+  const entries = stripEntries(fit.strip, palette, fit.mapping);
+  const key = `${x},${y},${w},${h}:${entries.join()}:${fit.transparent.join()}`;
   if (selectionFit?.source !== source || selectionFit.key !== key) {
-    selectionFit = { source, key, fitted: fitPixels(blockOf(source, x, y, 8 * w, 8 * h), palette, matching) };
+    selectionFit = { source, key, fitted: fitPixels(blockOf(source, x, y, 8 * w, 8 * h), palette, fit) };
   }
   return selectionFit.fitted;
 }
 
 // The Sprites tab describes what the info bar shows: the sprites, a cell of the palette, or the image, with its selection
-// fitted to the current palette by the method of matching (m5 palette Call 12, m5 image Calls 10 and 11, import fixes
-// brief 1).
-function infoOf({ data, memory, strings }: Shown): Info | undefined {
+// fitted to the current palette and transparent colours through the picture's strip by the mapping (m5 palette Call 12,
+// m5 image Calls 10 and 11, import fixes brief 1, m6 Calls 10 to 12).
+function infoOf({ data, memory, strings, mapping }: Shown): Info | undefined {
   const input = { memory, analysis: data.analysis, uses: data.uses, strings };
   if (result && result.tab === state.tab) return { kind: 'result', result };
   switch (state.tab) {
@@ -802,7 +838,10 @@ function infoOf({ data, memory, strings }: Shown): Info | undefined {
       if (entry !== undefined && shows === 'entry') return describeColour(entry, data.palette, input);
       if (picture && shows === 'image') {
         const { name, file, scale, source } = picture, selection = state.image.selection;
-        const fitted = selection && fittedSelection(source, selection, data.palette.current, data.matching);
+        // Only a selection takes the strip here, so that a picture with nothing selected costs the bar no reduction.
+        const fitted = selection && fittedSelection(source, selection, data.palette.current, {
+          mapping, strip: pictureStrip(source), transparent: data.palette.transparent,
+        });
         return describeImage({ name, file, scale, source, selection, fitted }, strings);
       }
       return describeSprites(state.sprites.selection, input);
@@ -846,6 +885,7 @@ function render(): void {
     undo: shownResult?.undo ? { id: shownResult.id, enabled: shownResult.id === undoable } : undefined,
   } : undefined);
   if (typeof view === 'function') view();
+  if (ui.sprites.element.hidden) ui.sprites.hide();
   fit();
 }
 
@@ -857,8 +897,20 @@ function fit(): void {
   ui.shell.fit(state.tab === 'music' ? () => music.fitSongs() : undefined);
 }
 
+// Every grid of colour cells lies on whole device pixels with gaps of one width: cells of 20 CSS px rounded to device
+// pixels, and gaps of the least whole number of device pixels not under the ratio, 1 at 100 % and 2 from 125 % to
+// 200 %. The stylesheet reads both from the root (m6 design 5, m6 Call 17).
+function gridSizes(): void {
+  const dpr = devicePixelRatio, root = document.documentElement.style;
+  root.setProperty('--pcell', px(Math.round(20 * dpr) / dpr));
+  root.setProperty('--pgap', px(Math.ceil(dpr) / dpr));
+}
+
+gridSizes();
+
 window.addEventListener('resize', () => {
   ui?.menu.close();
+  gridSizes();
   fit();
 });
 
@@ -888,8 +940,8 @@ const infoEvents: InfoEvents = {
   undo: id => operate({ type: 'undo', id }),
   fix: id => operate({ type: 'fix', id, version: shown?.version ?? 0 }),
   install: () => vscode.postMessage({ type: 'installLs' }),
-  // The host finds the place, and the cell stays selected (m5 palette Call 13).
-  place: colour => vscode.postMessage({ type: 'showPaletteCode', colour }),
+  // The host finds the place, and the cell stays selected (m5 palette Call 13, m6 Call 7).
+  place: (colour, palt) => vscode.postMessage(palt ? { type: 'showPaletteCode', colour, palt } : { type: 'showPaletteCode', colour }),
 };
 
 // Whether a tab other than Sprites has a selection, which Escape would clear.
@@ -1051,11 +1103,12 @@ document.addEventListener('keydown', event => {
   else if (acts) action.run();
 });
 
-// A window moved to a screen of another pixel density can keep its size in CSS pixels, which the ResizeObserver of a
-// tab watches, so only this query sees the change.
+// A window moved to a screen of another pixel density can keep its size in CSS pixels, which the resize event and the
+// ResizeObserver of a tab follow, so only this query sees the change.
 function watchPixelRatio(): void {
   matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change', () => {
     watchPixelRatio();
+    gridSizes();
     render();
   }, { once: true });
 }
@@ -1091,7 +1144,10 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
         ui.sfx.cancelDrag();
         ui.music.cancelDrag();
       }
-      shown = { data, memory, strings, counts: tabCounts(memory, data.analysis, data.uses), version: message.version };
+      shown = {
+        data, memory, strings, counts: tabCounts(memory, data.analysis, data.uses), version: message.version,
+        mapping: { matching: data.matching, picks: new Map(data.picks) },
+      };
       // An open menu names what it acts on and the version of the last show, which this one replaces.
       ui.menu.close();
       change(() => {

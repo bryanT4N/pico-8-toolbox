@@ -1148,10 +1148,14 @@ canvas {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg2) 30%, transparent);
 }
 
-/* The body of Palette: 6 px above and under and 7 px at each side, and three blocks 6 px apart, the current palette,
-   the standard and the hidden colours side by side 10 px apart, and the last line, 174 px high in all and 358 px wide
-   with the padding, whatever they hold (m5 palette Call 11). The tag of a cell lies in it, where palettePanel.ts puts
-   it. */
+/* The body of Palette: 6 px above and under and 7 px at each side, and three blocks 6 px apart at 100 %, the current
+   palette, the standard and the hidden colours side by side 10 px apart, and the last line; 174 px high in all at every
+   ratio, and 358 px wide with the padding at 100 % without the presets right of them, whatever they hold (m5 palette
+   Call 11, m6 Call 17). It clips what it holds at its right edge, the presets where the view is narrow and the groups
+   as well where it is narrower than they are, as at 360 px at ratios a little above 1; a clip, unlike a hidden
+   overflow, makes no box that scrolls, so that a control past the edge that takes the focus scrolls nothing across (m6
+   design 4), and palettePanel.ts takes a group of the presets wholly past the edge out of the order of the Tab key (m6
+   Ruling 4). The tag of a cell lies in it, where palettePanel.ts puts it. */
 .palette .pbody {
   position: relative;
   display: flex;
@@ -1159,11 +1163,60 @@ canvas {
   align-items: flex-start;
   gap: 6px;
   padding: 6px 7px;
+  overflow-x: clip;
 }
 
-.prow {
+/* The groups of colours in two rows: the current palette, then the standard and the hidden colours, and 24 px right of
+   them the four presets, two beside each (m6 design 4). A grid is 2·cell + gap high, 41 px at 100 %; the second row lies
+   6 - 2·(2·cell + gap - 41) px under the first, giving back what its grids and those above gain over 41 px, so that the
+   body stays 174 px high (m6 Call 17). Each group keeps its own width, so that the current palette's label row is as
+   wide as its grid. */
+.pgroups {
+  display: grid;
+  grid-template-columns: max-content max-content;
+  gap: calc(6px - 2 * (2 * var(--pcell) + var(--pgap) - 41px)) 24px;
+  justify-items: start;
+}
+
+.pgroups > .pblock {
+  grid-area: 1 / 1;
+}
+
+.pgroups > .prow {
+  grid-area: 2 / 1;
+}
+
+.ppresets.r1 {
+  grid-area: 1 / 2;
+}
+
+.ppresets.r2 {
+  grid-area: 2 / 2;
+}
+
+.prow, .ppresets {
   display: flex;
   gap: 10px;
+}
+
+/* An empty preset is one button of a block's size: 8 cells and 7 gaps across, and the label row, its gap and the grid
+   down (m6 design 4). */
+.pslot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(8 * var(--pcell) + 7 * var(--pgap));
+  height: calc(23px + 2 * var(--pcell) + var(--pgap));
+  border: 1px dashed var(--line2);
+  border-radius: 4px;
+  color: var(--fg2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.pslot:hover {
+  background: var(--hover);
+  color: var(--fg);
 }
 
 /* A block of colours is a label row of 20 px, 3 px, and a grid of 8 × 2 cells. The label row takes no width of its own,
@@ -1180,8 +1233,7 @@ canvas {
 .plabel {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  gap: 4px;
   width: 0;
   min-width: 100%;
   height: 20px;
@@ -1202,11 +1254,44 @@ canvas {
   padding: 0 6px;
 }
 
+/* The free room of a label row lies before its first button, so that the buttons keep its right end whether the tick
+   shows or not. */
+.plabel > button:first-of-type {
+  margin-left: auto;
+}
+
+/* The tick after the title of a group that holds the current palette: 8 px wide and 3 px after the title and before
+   the button after it; where it does not show, it takes no room (m6 design 4). */
+.pcheck {
+  display: none;
+  flex: none;
+  margin: 0 -1px;
+  color: var(--fg);
+}
+
+.pcheck.on {
+  display: inline-flex;
+}
+
+/* The icon buttons of a saved preset, Replace with Current Palette and Clear, low enough for the label row and side by
+   side (m6 design 4). */
+.plabel .ibtn {
+  flex: none;
+  width: 18px;
+  height: 20px;
+}
+
+.plabel .ibtn + .ibtn {
+  margin-left: -4px;
+}
+
+/* Every grid of colour cells lies on whole device pixels with gaps of one width, the sizes that main.ts sets on the root
+   (m6 design 5, m6 Call 17). */
 .pgrid {
   display: grid;
-  grid-template-columns: repeat(8, 20px);
-  grid-auto-rows: 20px;
-  gap: 1px;
+  grid-template-columns: repeat(8, var(--pcell));
+  grid-auto-rows: var(--pcell);
+  gap: var(--pgap);
 }
 
 /* The last line: a sentence at the left, which ends in an ellipsis where the line is too narrow for it, and
@@ -1235,17 +1320,19 @@ canvas {
 
 /* A cell has a hairline inside its edge, so that #fff1e8 shows as a cell on a white panel and #000000 on a black one.
    A cell of the current palette is pressed to select it, so it keeps the arrow, as a tile does (m5 palette Call 16, m5
-   design 2.2). The focus takes the place of the hairline, in the colour of every focus. */
+   design 2.2). The focus takes the place of the hairline, in the colour of every focus. A cell holds the triangle of a
+   transparent colour below. */
 .pcell {
+  position: relative;
   outline: 1px solid color-mix(in srgb, var(--fg2) 30%, transparent);
   outline-offset: -1px;
   cursor: default;
 }
 
-/* A click on a cell of Standard Colours or Hidden Colours, the two blocks of .prow, puts its colour into the selected
-   cell of the current palette, so it shows the arrow with a plus, also while no cell is selected, when the click asks
-   for one first (import fixes brief 2). */
-.prow .pcell {
+/* A click on a cell of Standard Colours or Hidden Colours, the two blocks of .prow, or of a preset puts its colour into
+   the selected cell of the current palette, so it shows the arrow with a plus, also while no cell is selected, when the
+   click asks for one first (import fixes brief 2, m6 design 4). */
+.prow .pcell, .ppreset .pcell {
   cursor: copy;
 }
 
@@ -1254,11 +1341,27 @@ canvas {
 }
 
 /* A selected cell has the ring of a selected tile outside its box, the same three shadows, above its neighbours, whose
-   edges the ring covers by 3 px; it keeps its hairline under the ring, as a selected tile keeps its own frame (m5
-   palette Call 16). */
-.pcell[aria-pressed="true"] {
+   edges the ring covers by 3 px at 100 %; it keeps its hairline under the ring, as a selected tile keeps its own frame
+   (m5 palette Call 16). A segment of an image's lower strip whose popup is open has the ring of a selected cell (m6
+   design 3.4). */
+.pcell[aria-pressed="true"], .sseg[aria-expanded="true"] {
   z-index: 1;
   box-shadow: 0 0 0 1px #000000, 0 0 0 3px #ffffff, 0 0 0 4px #000000;
+}
+
+/* A colour of the current palette that is transparent has a triangle of the chequered ground of the image panel in its
+   bottom right corner (m6 design 2.4). The triangle paints after the cell's outline, so it lies 1 px inside the edge,
+   where it leaves the hairline and the focus whole. Its greys must equal CHEQUER of src/cart/palette.ts; its squares are
+   3 px, to fit the triangle. */
+.pcell.clear::after {
+  content: "";
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  width: 11px;
+  height: 11px;
+  background: conic-gradient(#808080 25%, #a0a0a0 0 50%, #808080 0 75%, #a0a0a0 0) 0 0 / 6px 6px;
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
 }
 
 /* The header row of Import from Image has the name of the image's file after its title, in the colour of a
@@ -1277,9 +1380,18 @@ canvas {
   margin-right: 6px;
 }
 
+/* Show Transparency stands at the right end of the Palette panel's header row, in both states of the panel, a switch as
+   those of the tools, low enough for the row (m6 Call 9). */
+.pcontrols .ibtn {
+  width: 22px;
+  height: 20px;
+  margin-right: 6px;
+}
+
 /* The body of Import from Image, as high as sprites.ts makes it: with no image one line of 24 px in the colour of a
-   description; with an image a row of 30 px for the tools, and under it the viewport, the scroller of the picture, on
-   the ground of the sheet (m5 image Calls 6 and 7). */
+   description; with an image the four rows of its tools and its colours, 107 px, which IMAGE_ROWS of src/view/zoom.ts
+   must equal, and under them the viewport, the scroller of the picture, on the ground of the sheet (m5 image Calls 6 and
+   7, m6 brief 9). The tag of a segment of the strips lies in it, where imageStrips.ts puts it. */
 .image .pbody {
   position: relative;
 }
@@ -1293,77 +1405,110 @@ canvas {
   white-space: nowrap;
 }
 
-/* The row of tools of the image: the group Scale, the two switches, Colour Matching and, at the right end, the zoom. It
-   has a class of its own, apart from the shell's tools, which Shell.fit makes smaller step by step. The value keeps the
-   room of 1/16, and auto its own room where it does not show, so that the buttons of the stepper stay under the pointer
-   through its steps. Fit shows its icon alone, as the shell's tools show it under their mark f-fit (m5 image Calls 4 and
-   7). Its parts keep their widths, so that a row too narrow for them overflows, and imagePanel.ts then takes the steps
-   below, in their order, as Shell.fit does: the label of the scale goes, then the separator, and last the level of the
-   zoom (import fixes brief 1). */
-.itools {
-  display: flex;
+/* The four rows over the picture: Resample, Colour Mapping and the two strips of its colours, each label in the middle
+   of its row. The first two are 24 px high, under 4 px that part them from Choose Image…; the last three are one group,
+   8 px under the first, with the strips 6 px under their tools and 3 px apart (m6 brief 9). The first two rows share
+   their columns, so that their parts stand one under the other: the labels, the stepper over the button of Colour
+   Mapping, both as wide as the wider, Snap to the 8-Pixel Grid over Show in the Cart's Palette, and the zoom at the
+   right end. The strips take all the columns after the labels, which start where the Palette panel's groups do. */
+.irows {
+  display: grid;
+  grid-template-columns: repeat(3, max-content) minmax(0, 1fr);
   align-items: center;
-  gap: 2px;
-  height: 30px;
-  padding: 0 6px 0 8px;
+  gap: 3px 8px;
+  margin-right: 6px;
+  padding: 4px 0 6px 7px;
+  line-height: 16px;
   white-space: nowrap;
 }
 
-.itools > * {
-  flex: none;
+.irows > .glabel {
+  grid-column: 1;
 }
 
-.itools.i-label .glabel, .itools.i-sep .vsep, .itools.i-level .zlvl {
-  display: none;
+.irows > :nth-child(-n + 4) {
+  margin-bottom: 5px;
 }
 
-.itools .vsep {
-  margin: 0 4px;
+.irows > :nth-child(n + 5):nth-child(-n + 7) {
+  margin-bottom: 3px;
 }
 
-.itools > :last-child {
+.irows .ibtn, .irows .fitbtn {
+  width: 24px;
+  height: 24px;
+}
+
+/* The zoom keeps its width, so that a first row too narrow for it overflows at the right, and imagePanel.ts then takes
+   its level away (m6 brief 9). Fit shows its icon alone, as the shell's tools show it under their mark f-fit (m5 image
+   Calls 4 and 7). */
+.irows > .group {
   margin-left: auto;
 }
 
-.itools .ibtn:disabled, .itools .ibtn:disabled:hover {
+.irows.i-level .zlvl {
+  display: none;
+}
+
+.irows .ibtn:disabled, .irows .ibtn:disabled:hover {
   background: none;
   color: var(--fg3);
   cursor: default;
 }
 
-.itools .fitbtn {
-  width: 26px;
+.irows .fitbtn {
   padding: 0;
 }
 
-.itools .fitbtn .ftext {
+.irows .fitbtn .ftext {
   display: none;
 }
 
-.itools .fitbtn svg {
+.irows .fitbtn svg {
   display: block;
 }
 
+/* The stepper of the scale and the button of Colour Mapping are boxes of one look. The stepper has a button at each end
+   and its value in the middle, which keeps the room of 1/16, so that the buttons stay under the pointer through its
+   steps (m5 image Call 4). */
+.istep, .mdrop {
+  display: flex;
+  align-items: center;
+  height: 24px;
+  border: 1px solid var(--line2);
+  border-radius: 4px;
+}
+
+.istep .ibtn {
+  height: 22px;
+  border: 0;
+  border-radius: 3px;
+}
+
 .ival {
-  width: 4ch;
+  flex: 1 0 4ch;
   font: 12px var(--mono);
   text-align: center;
 }
 
-.iauto {
-  color: var(--fg2);
-  font-size: 11px;
+/* The button of Colour Mapping has a chevron, as a button that opens a list (m6 brief 9). It lays the names of its two
+   methods in one cell, the one not in force unseen but keeping its room, so that the button has the width of the wider
+   name in the view's font whichever it shows, and nothing after it moves when the method changes (import fixes
+   Ruling 2). */
+.mdrop {
+  justify-content: space-between;
+  gap: 4px;
+  padding: 0 4px 0 7px;
+  font-size: 12px;
 }
 
-.iauto.off {
-  visibility: hidden;
+.mdrop:hover {
+  background: var(--hover);
 }
 
-/* Colour Matching lays the names of both methods in one cell, the one not in force unseen but keeping its room, so that
-   the button has the width of the wider name in the view's font whichever it shows, and nothing after it moves when the
-   method changes (import fixes Ruling 2). */
 .mnames {
   display: inline-grid;
+  text-align: left;
 }
 
 .mnames > * {
@@ -1374,6 +1519,78 @@ canvas {
   visibility: hidden;
 }
 
+/* The two strips of the image's colours, the last two of its rows: the colours of the picture over the colours that they
+   map to, each strip 16 px high, each colour a segment of one width over its counterpart (m6 design 3.2, m6 brief 9). A
+   lower segment is a button, which keeps the arrow, as a cell of the current palette does, and has the ring of a
+   selected cell, by the rule of .pcell, while its popup is open (m6 design 3.4). */
+.istrip {
+  display: flex;
+  grid-column: 2 / -1;
+  height: 16px;
+}
+
+.sseg {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  cursor: default;
+}
+
+/* A segment of the lower strip whose entry is transparent has the triangle of a transparent cell in its bottom right
+   corner, scaled to the strip: its legs are 8 px, or as long as the segment is wide where it is narrower, and its
+   squares 2 px (m6 design 3.2). Its greys must equal CHEQUER of src/cart/palette.ts. */
+.sseg.clear::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: min(8px, 100%);
+  aspect-ratio: 1;
+  background: conic-gradient(#808080 25%, #a0a0a0 0 50%, #808080 0 75%, #a0a0a0 0) 0 0 / 4px 4px;
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
+
+/* A segment whose entry is set by hand has a white dot of 6 px with a black edge of 1 px in its middle (m6 brief 9). It
+   is a gradient over the whole segment, since a box of its own is rounded to device pixels on each side apart, and is
+   then no circle at a pixel ratio such as 1.25. */
+.sseg.picked::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle, #ffffff 2.75px, #000000 3.25px 3.75px, transparent 4.25px);
+}
+
+/* The popup of a segment of the lower strip lies over the view, where imageStrips.ts places it, as the menus do, and
+   holds the 16 colours of the current palette in a grid of the Palette panel (m6 design 3.4, m6 Call 17), and under them
+   Reset to Automatic (m6 brief 9). */
+.menu.spick {
+  position: fixed;
+  right: auto;
+  bottom: auto;
+  z-index: 40;
+  width: max-content;
+  padding: 6px;
+}
+
+.sreset {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 3px 0;
+  border-radius: 3px;
+  font-size: 12px;
+  text-align: center;
+}
+
+.sreset:enabled:hover {
+  background: var(--hover);
+}
+
+.sreset:disabled {
+  color: var(--fg3);
+  cursor: default;
+}
+
 /* The viewport of the picture, a stop of the Tab key, where a drag selects squares, or carries the selection onto the
    sheet, and no text. The cursor says what a press would do (m5 design 2.2, m5 image Calls 9 and 14): the crosshair over
    a square that can be selected, the arrow by the mark locked wherever a press does nothing, and the open hand by the
@@ -1382,7 +1599,7 @@ canvas {
    hands of Space held and of a pan, by the marks space and panning that pan.ts gives it, come after them, so that they
    win, as on the map. */
 .image .scroller {
-  top: 30px;
+  top: 107px;
   background: var(--well);
   cursor: crosshair;
   user-select: none;
@@ -1407,7 +1624,9 @@ canvas {
 /* The picture sits at the top, in the middle across, as the sheet does, and its box keeps the height of the picture for
    the same reason; imagePanel.ts gives the box the padding that holds the margin of the ring (m5 image Call 8). The
    picture lies over a chequered ground of squares of 8 px, which only the picture covers, from its top left, and which
-   shows where it is transparent, in its own colours and in the cart's palette alike (import fixes brief 1). */
+   shows where it is transparent, in its own colours and in the cart's palette alike (import fixes brief 1). Its greys
+   and its square must equal CHEQUER and CHEQUER_SQUARE of src/cart/palette.ts, from which the canvases of the view and
+   the hover draw the same ground (m6 Call 9). */
 .ibox {
   align-self: flex-start;
   margin: 0 auto;
@@ -1416,8 +1635,9 @@ canvas {
 
 /* The canvas of the ring takes its static place at the picture's top left, and imagePanel.ts gives it negative margins
    of the ring's margin, which the padding of the box holds. It lies over the picture, which is not positioned, and lets
-   the pointer through to it (m5 Call 18, m5 image Call 9). */
-.ibox > .ring {
+   the pointer through to it (m5 Call 18, m5 image Call 9). The canvas of the outline, which pixelOutline.ts places, does
+   the same under the ring (m6 brief 9). */
+.ibox > .ring, .ibox > .outline {
   position: absolute;
   pointer-events: none;
 }

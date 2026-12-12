@@ -15,10 +15,10 @@ import { writeGraphics } from '../cart/write';
 import type { Call, CartCode } from '../code/ls';
 import { callsUsing, codeSprites, unreadSpriteCalls } from '../code/spriteCalls';
 import { wordArtResult } from './artResults';
-import type { ArtWords, ImageColours } from './artResults';
+import type { ArtWords } from './artResults';
 import type { CartSource, CartViewDeps } from './cartView';
 import { ranges } from './describe';
-import { askClear, codeNote, codeOf, nextId, placeList, sourcePalette, writable } from './operations';
+import { askClear, codeNote, codeOf, nextId, placeList, sourceMapping, sourcePalette, sourceTransparency, writable } from './operations';
 import type { FreshAnswer, Operations, Plan } from './operations';
 import { artTarget, isVersion } from './protocol';
 import type { ArtTarget, EditTab, SoundTarget, ViewMessage } from './protocol';
@@ -73,8 +73,8 @@ async function confirmPartial(partial: readonly Call[]): Promise<boolean> {
 export class ArtTools {
   private readonly key: string;
   // The last stop whose result has a button, with the operation, the tab it was asked on and the answers that the button
-  // carries (Call 15), and for a paste from an image the colours of the fit that the operation holds (m5 image Call 13).
-  private stop: { id: number; asked: Asked; tab: EditTab; answers: Answers; image?: ImageColours } | undefined;
+  // carries (Call 15), and whether it is a paste from an image (m5 image Call 13).
+  private stop: { id: number; asked: Asked; tab: EditTab; answers: Answers; fromImage: boolean } | undefined;
 
   constructor(private readonly source: CartSource, private readonly deps: CartViewDeps, private readonly operations: Operations) {
     this.key = source.uri.toString();
@@ -159,27 +159,26 @@ export class ArtTools {
     await this.run({ kind: replacing ? 'replace' : 'paste', clip, at: place, sameCart: clip.uri === this.key }, tab, {});
   }
 
-  // A paste from an image, as a paste runs one (m5 image Call 13). When its turn comes the clip is fitted to the current
-  // palette of this cart by the method of matching kept then (import fixes brief 1), and where every square is empty
-  // under it the paste stops. Else the fitted copy is pasted or replaces as one from another cart, with the colours of
-  // the fit beside the operation, so that the button of a stop places what this fit gave. exact: a drop, which goes to
-  // the sprite of at or stops there (m5 image Call 14). A target that the view cannot select does nothing, whatever the
-  // fit (m5 Call 8).
+  // A paste from an image, as a paste runs one (m5 image Call 13). When its turn comes the clip is fitted through its
+  // strip to the current palette and transparent colours of this cart by its mapping then (import fixes brief 1, m6
+  // Calls 10 to 13), and where every square is empty under them the paste stops. Else the fitted copy
+  // is pasted or replaces as one from another cart, so that the button of a stop places what this fit gave. exact: a
+  // drop, which goes to the sprite of at or stops there (m5 image Call 14). A target that the view cannot select does
+  // nothing, whatever the fit (m5 Call 8).
   async pasteImage(clip: ImageClip, tab: EditTab, at: SoundTarget | ArtTarget | undefined, replacing: boolean, exact?: boolean): Promise<void> {
     const place = at !== undefined && (at.tab === 'sprites' || at.tab === 'map') ? at : undefined;
     const uses = this.uses();
     if (place !== undefined && !inShownRows(place, uses)) return;
-    const palette = sourcePalette(this.source, this.deps);
-    const fitted = imageSprites(clip, palette, this.deps.matching.get());
-    if (fitted === undefined) {
+    const fit = { mapping: sourceMapping(this.source, this.deps), transparent: sourceTransparency(this.source, this.deps) };
+    const sprites = imageSprites(clip, sourcePalette(this.source, this.deps), fit);
+    if (sprites === undefined) {
       const words: ArtWords = { kind: 'stopped', tab, action: replacing ? 'replace' : 'paste', stop: { kind: 'emptySprites' }, options: [] };
       this.operations.show(wordArtResult(nextId(), words, uses, resultStrings()));
       return;
     }
-    const { clip: sprites, colours, replaced } = fitted;
     const asked: Asked = replacing ? { kind: 'replace', clip: sprites, at: place, sameCart: false }
       : { kind: 'paste', clip: sprites, at: place, sameCart: false, ...(exact === true ? { exact } : {}) };
-    await this.run(asked, tab, {}, { colours, replaced });
+    await this.run(asked, tab, {}, true);
   }
 
   // The button of the last stop runs its operation again with the answers that it carries (Call 15). false: the id is not
@@ -188,14 +187,14 @@ export class ArtTools {
     const stop = this.stop;
     if (stop?.id !== id) return false;
     this.stop = undefined;
-    await this.run(stop.asked, stop.tab, stop.answers, stop.image);
+    await this.run(stop.asked, stop.tab, stop.answers, stop.fromImage);
     return true;
   }
 
-  // One operation as one edit. A stop with a button is kept for it, with the colours of the fit of a paste from an image.
-  // A move reads the switch from the store when its plan runs, after the operations queued before it, so that it moves
-  // under the switch as it is then (move Call 6).
-  private async run(asked: Asked, tab: EditTab, answers: Answers, image?: ImageColours): Promise<void> {
+  // One operation as one edit. A stop with a button is kept for it, with whether it is a paste from an image. A move reads
+  // the switch from the store when its plan runs, after the operations queued before it, so that it moves under the
+  // switch as it is then (move Call 6).
+  private async run(asked: Asked, tab: EditTab, answers: Answers, fromImage = false): Promise<void> {
     const ended = await this.operations.edit<Stopped>({
       tab,
       action: actionOf(asked, answers),
@@ -203,21 +202,21 @@ export class ArtTools {
       write: writeGraphics,
       plan: ({ memory }, answer) => {
         const op = asked.kind === 'move' ? { ...asked, mapFollows: this.deps.mapFollows.get(this.source.uri) } : asked;
-        return this.plan(op, answers, memory, answer, image);
+        return this.plan(op, answers, memory, answer, fromImage);
       },
       refused: (id, { action, stop, options, uses }) => wordArtResult(id, { kind: 'stopped', tab, action, stop, options }, uses, resultStrings()),
     });
     const [option] = ended?.refusal.kind === 'stopped' ? ended.refusal.options : [];
-    if (ended !== undefined && option !== undefined) this.stop = { id: ended.id, asked, tab, answers: option, image };
+    if (ended !== undefined && option !== undefined) this.stop = { id: ended.id, asked, tab, answers: option, fromImage };
   }
 
   // The operation under the uses of the cart's parts, which its words name sprites under; a target of either tab that the
   // view cannot select does nothing (m5 Call 8). A move names no target, and stops where it would cross into a part of
   // another use (m5 Call 4). A clear of sprites in use asks first. The result names the calls that use a sprite the
   // operation changed, and counts the sprite calls whose needed arguments have no value as not checked (Calls 19, 20);
-  // that of a clear of a region says nothing about code. A move rewrites its literals in code (planMove). image: the
-  // colours of the fit of a paste from an image, which its result names (m5 image Call 13).
-  private async plan(op: ArtOp, answers: Answers, memory: Uint8Array, answer: FreshAnswer, image: ImageColours | undefined): Promise<Plan | { refusal: Stopped } | undefined> {
+  // that of a clear of a region says nothing about code. A move rewrites its literals in code (planMove). fromImage: a
+  // paste from an image, whose result names no sprite numbers (m5 image Call 13).
+  private async plan(op: ArtOp, answers: Answers, memory: Uint8Array, answer: FreshAnswer, fromImage: boolean): Promise<Plan | { refusal: Stopped } | undefined> {
     const code = codeOf(answer);
     const uses = this.uses();
     const target = op.kind === 'clear' ? op.target : op.kind === 'move' ? undefined : op.at;
@@ -231,7 +230,7 @@ export class ArtTools {
     const calls = callsUsing(code, new Set(changedSprites(done)));
     if (done.kind === 'spritesCleared' && !await this.confirmClear(done, memory, uses, sprites, code, calls.length)) return undefined;
     const note = done.kind === 'regionCleared' ? { kind: 'none' as const } : codeNote(answer, [], read => unreadSpriteCalls(read).length);
-    const words: ArtWords = { kind: 'done', action, done, calls: calls.length, code: note, image };
+    const words: ArtWords = { kind: 'done', action, done, calls: calls.length, code: note, fromImage };
     return {
       next: done.memory,
       edits: [],

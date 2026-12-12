@@ -51,10 +51,11 @@ describe('the palette that the pal calls set', () => {
     const afterP: [string, Call][] = [['pal(1,129,1,f())', pal(3, lit(1), lit(129), lit(1), more())], ['pal({129},1,f())', pal(3, tbl(129), lit(1), more())]];
     for (const [text, call] of afterP) assert.deepEqual(valuesOf(read(call)), S({ 1: 129 }), text);
 
-    // first is the first call that sets the display palette, not the first pal call.
+    // first is the first call that sets the display palette, not the first pal call, and firstIndex its index among the
+    // calls of the answer, those of other names among them.
     const third = pal(5, lit(1), lit(129), lit(1));
-    const late = setOf(read(pal(3), pal(4, lit(1), lit(7)), third));
-    assert.deepEqual([late.values, late.first], [S({ 1: 129 }), at(third.range)]);
+    const late = setOf(read(pal(3), { ...pal(4, lit(14), lit(1)), name: 'palt' }, pal(4, lit(1), lit(7)), third));
+    assert.deepEqual([late.values, late.first, late.firstIndex], [S({ 1: 129 }), at(third.range), 3]);
   });
 
   it('cuts colours and values as PICO-8 does', () => {
@@ -215,7 +216,7 @@ describe('the palette that the pal calls set', () => {
     const whole = codeWith(table);
     const written = setOf(readPalette(whole));
     assert.notEqual(written.target, undefined);
-    const unwritable: CodePalette = { kind: 'set', values: written.values, places: written.places, first: written.first };
+    const unwritable: CodePalette = { kind: 'set', values: written.values, places: written.places, first: written.first, firstIndex: 0 };
 
     const notRead: Incomplete = { kind: 'not-read', message: 'the cart has no code' };
     assert.deepEqual([decidePalette(undefined, written), decidePalette(codeOf([A], [], [notRead]), written)], [UNREADABLE, UNREADABLE]);
@@ -231,7 +232,7 @@ describe('the palette that the pal calls set', () => {
     assert.deepEqual([decidePalette(cut, undefined), decidePalette(cut, NEEDS_LS)], [UNREADABLE, UNREADABLE]);
 
     const missing: Incomplete = { kind: 'missing-include', file: A, range: range(1, 0, 16), name: 'b.lua' };
-    const withoutTarget = { kind: 'set', values: S({ 1: 130 }), places: placesWith({ 1: at(before[0].args[1].range) }), first: at(before[0].range) };
+    const withoutTarget = { kind: 'set', values: S({ 1: 130 }), places: placesWith({ 1: at(before[0].args[1].range) }), first: at(before[0].range), firstIndex: 0 };
     assert.deepEqual(decidePalette(codeOf([A], before, [missing]), written), withoutTarget);
     assert.deepEqual(decidePalette(codeOf([A], before, [missing, syntaxError]), written), unwritable);
     assert.deepEqual(decidePalette(codeOf([A], before, [syntaxError, missing]), NONE), NONE);

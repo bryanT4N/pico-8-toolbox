@@ -21,9 +21,11 @@ import { HostMessage, RevealTarget } from '../src/view/protocol';
 import { ALL_MAP } from '../src/cart/parts';
 import { PartUsesStore } from '../src/view/partUses';
 import { RecentCarts } from '../src/view/recent';
+import { ShowTransparencyStore } from '../src/view/showTransparency';
+import { TransparencyStore } from '../src/view/transparencyStore';
 import { SPLIT } from './artHelpers';
 import { basicCart, cartText, codeOf, delay, fixture, lsApi, repoFile, sfxLine, sfxRows } from './helpers';
-import { A, GARDEN, lit, pal, tbl } from './paletteHelpers';
+import { A, GARDEN, lit, pal, palt, tbl } from './paletteHelpers';
 
 const BASIC = fs.readFileSync(fixture('basic.p8'), 'latin1');
 const BASIC_CODE = 'spr(1,0,0)\nsfx(8)\nmusic(0)';
@@ -58,13 +60,17 @@ function globMatches(pattern: string, file: string): boolean {
   return new RegExp(`^${source}$`).test(file);
 }
 
-// The provider gets the settings of the carts from the states given, or from empty ones, and reads the code with a
-// service of its own, which is disposed after the hover.
+// The provider gets the settings of the carts from the states given, or from empty ones, and Show Transparency from the
+// global state given, and reads the code with a service of its own, which is disposed after the hover.
 async function hoverAt(document: ReturnType<typeof textDocument>, line: number, character: number,
-  options: { shared?: vscode.Memento; palette?: vscode.Memento; recent?: RecentCarts } = {}): Promise<Hover | undefined> {
+  options: { shared?: vscode.Memento; palette?: vscode.Memento; transparency?: vscode.Memento; global?: vscode.Memento; recent?: RecentCarts } = {},
+): Promise<Hover | undefined> {
   const codePalettes = new CodePalettes();
-  const provider = new CartHoverProvider(new PartUsesStore(options.shared ?? memento()), new PaletteStore(options.palette ?? memento()),
-    codePalettes, options.recent ?? new RecentCarts());
+  const provider = new CartHoverProvider({
+    shared: new PartUsesStore(options.shared ?? memento()), palette: new PaletteStore(options.palette ?? memento()),
+    transparency: new TransparencyStore(options.transparency ?? memento()), showTransparency: new ShowTransparencyStore(options.global ?? memento()),
+    codePalettes, recent: options.recent ?? new RecentCarts(),
+  });
   try {
     const hover = await provider.provideHover(document as unknown as vscode.TextDocument, { line, character } as vscode.Position);
     return hover as unknown as Hover | undefined;
@@ -161,11 +167,11 @@ describe('hover in the code', () => {
       const png = PNG.sync.read(Buffer.from(/\(data:image\/png;base64,([^)]*)\)/.exec(hover!.contents.value)![1], 'base64'));
       return '#' + [...png.data.subarray(0, 3)].map(value => value.toString(16).padStart(2, '0')).join('');
     };
-    // PICO-8-LS of version 2, whose answer for A, after the wait given, sets GARDEN by a table call.
+    // PICO-8-LS of version 3, whose answer for A, after the wait given, sets GARDEN by a table call.
     let asked = 0;
     const answers: Promise<CartCode>[] = [];
     const answering = (ms: number) => installLs(lsApi({
-      apiVersion: 2,
+      apiVersion: 3,
       cartCode: () => {
         asked++;
         const answer = delay(ms).then(() => codeOf([A], [pal(3, tbl([0, GARDEN[0]], ...GARDEN.slice(1)), lit(1))]));
@@ -199,6 +205,31 @@ describe('hover in the code', () => {
       [['Sprite 130 is in the shared memory, which this cart uses as map.'], '**SFX 8**', 0]);
     assert.ok(note.ms < 250 && sfx.ms < 250, `the note came ${note.ms} ms and the sfx ${sfx.ms} ms after they were asked for`);
     assert.ok(slow.ms >= 290 && slow.ms < 700, `the picture came ${slow.ms} ms after it was asked for`);
+  });
+  // With Show Transparency pressed, the picture shows the cart's current transparent colours as the chequered ground,
+  // #a0a0a0 in the square of its first pixel: those tried, else those that the code sets (m6 Calls 4 and 9).
+  it('previews a sprite with its transparent colours as the chequered ground, with Show Transparency pressed', async function () {
+    this.timeout(3000);
+    // The cart A, whose code holds spr(1) on line 3, counted from 0, and whose sprite 1 starts with a pixel of 11.
+    const text = cartText([['__lua__', ['spr(1)']], ['__gfx__', ['0'.repeat(8) + 'b'.repeat(8) + '0'.repeat(112)]]]);
+    const cart = textDocument('/carts/a.p8', text);
+    disk.set(A, Buffer.from(text));
+    const first = (hover: Hover | undefined) => {
+      const png = PNG.sync.read(Buffer.from(/\(data:image\/png;base64,([^)]*)\)/.exec(hover!.contents.value)![1], 'base64'));
+      return '#' + [...png.data.subarray(0, 3)].map(value => value.toString(16).padStart(2, '0')).join('');
+    };
+    // PICO-8-LS of version 3, whose answer for A makes colour 11 transparent by palt(11,true).
+    installLs(lsApi({ apiVersion: 3, cartCode: async () => codeOf([A], [palt(3, 11, true)]) }));
+    const on = memento({ 'pico-8-toolbox.showTransparency': true });
+    // Colour 11 tried opaque, with colour 0 transparent as by default; and the standard palette tried, under which the
+    // transparent colours are still those that the code sets.
+    const transparency = memento({ ['pico-8-toolbox.transparency:' + A]: STANDARD_PALETTE.map(value => value === 0) });
+    const palette = memento({ ['pico-8-toolbox.palette:' + A]: [...STANDARD_PALETTE] });
+    const shows = [
+      first(await hoverAt(cart, 3, 4)), first(await hoverAt(cart, 3, 4, { global: on })), first(await hoverAt(cart, 3, 4, { global: on, transparency })),
+      first(await hoverAt(cart, 3, 4, { global: on, palette })),
+    ];
+    assert.deepStrictEqual(shows, ['#00e436', '#a0a0a0', '#00e436', '#a0a0a0']);
   });
   it('passes the cart uri to the command as it is, whatever characters it holds', async () => {
     const link = shown((await hoverAt(textDocument('/carts/a (1) 100%25.p8', BASIC), 4, 4))!).at(-1)!;

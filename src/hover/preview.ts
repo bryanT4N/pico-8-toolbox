@@ -3,7 +3,7 @@ import { noteAt, pitchColour, SFX_GRAPH_COLOURS, sfxHeader } from '../analysis/s
 import { analyzeCart } from '../analysis/usage';
 import { Cart, DataSection, firstUnreadable, GRAPHICS_SECTIONS, SOUND_SECTIONS } from '../cart/cart';
 import { spritePixel } from '../cart/memory';
-import { colourRgb } from '../cart/palette';
+import { CHEQUER, CHEQUER_SQUARE, colourRgb } from '../cart/palette';
 import { partOfSprite } from '../cart/parts';
 import type { PartUses } from '../cart/parts';
 import { CallAt } from '../code/calls';
@@ -25,14 +25,17 @@ function setPixel(png: PNG, x: number, y: number, rgb: number): void {
   png.data[o + 3] = 255;
 }
 
-// A pixel of value v shows what entry v of the palette shows (m5 palette Call 20).
-export function spritePng(memory: Uint8Array, sprite: number, palette: readonly number[]): Buffer {
+// A pixel of value v shows what entry v of the palette shows (m5 palette Call 20). clear: the cart's transparent colours
+// while Show Transparency is pressed, whose pixels show the chequered ground instead, in squares of 8 pixels of the
+// picture (m6 Call 9).
+export function spritePng(memory: Uint8Array, sprite: number, palette: readonly number[], clear?: readonly boolean[]): Buffer {
   const size = 8 * SPRITE_SCALE;
   const png = new PNG({ width: size, height: size });
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const value = spritePixel(memory, sprite, Math.floor(x / SPRITE_SCALE), Math.floor(y / SPRITE_SCALE));
-      setPixel(png, x, y, colourRgb(palette[value]));
+      const ground = CHEQUER[(Math.floor(x / CHEQUER_SQUARE) + Math.floor(y / CHEQUER_SQUARE)) % 2];
+      setPixel(png, x, y, clear?.[value] ? ground : colourRgb(palette[value]));
     }
   }
   return PNG.sync.write(png);
@@ -83,8 +86,10 @@ export function previewNote(cart: Cart, call: CallAt, uses: PartUses): HoverPrev
 }
 
 // The note of the call, else its item. palette is the cart's current palette, in which the picture of a sprite shows,
-// and a sprite call is previewed by its first sprite.
-export function previewFor(cart: Cart, call: CallAt, uses: PartUses, strings: WebviewStrings, palette: readonly number[]): HoverPreview {
+// with clear as spritePng takes it, and a sprite call is previewed by its first sprite.
+export function previewFor(
+  cart: Cart, call: CallAt, uses: PartUses, strings: WebviewStrings, palette: readonly number[], clear?: readonly boolean[],
+): HoverPreview {
   const note = previewNote(cart, call, uses);
   if (note) return note;
   const n = call.value;
@@ -92,7 +97,7 @@ export function previewFor(cart: Cart, call: CallAt, uses: PartUses, strings: We
   const input: DescribeInput = { memory, analysis: analyzeCart(cart, uses), uses, strings };
   switch (call.kind) {
     case 'spr':
-      return itemPreview(describeSprites({ x: n & 15, y: n >> 4, w: 1, h: 1 }, input), spritePng(memory, n, palette), { tab: 'sprites', sprite: n }, strings);
+      return itemPreview(describeSprites({ x: n & 15, y: n >> 4, w: 1, h: 1 }, input), spritePng(memory, n, palette, clear), { tab: 'sprites', sprite: n }, strings);
     case 'sfx':
       return itemPreview(describeSfx(n, input), sfxHeader(memory, n).waveform ? undefined : sfxPng(memory, n), { tab: 'sfx', sfx: n }, strings);
     case 'music': {

@@ -184,44 +184,69 @@ export function webviewStrings(): WebviewStrings {
     setByCode: vscode.l10n.t('Set by the code'),
     codeSetsNone: vscode.l10n.t('No pal call in the code sets the display palette.'),
     codeUnreadable: vscode.l10n.t('The display palette that the code sets cannot be read.'),
-    paletteNeedsLs: vscode.l10n.t('Reading the palette from the code needs PICO-8-LS 0.8.3 or later.'),
+    paletteNeedsLs: vscode.l10n.t('Reading the palette from the code needs PICO-8-LS 0.8.4 or later.'),
     differsFromCode: vscode.l10n.t('Differs from the code.'),
     revert: vscode.l10n.t('Revert'),
     revertToCode: vscode.l10n.t('Show the palette that the code sets'),
     revertToStandard: vscode.l10n.t('Show the standard palette'),
     writeToCode: vscode.l10n.t('Write to Code'),
     copyPalCall: vscode.l10n.t('Copy pal Call'),
+    // The transparent colours: the one item of the menu of a cell of the current palette, by whether the colour is
+    // transparent now; on line 2 of a cell, that the colour is transparent now, and on line 3 where the code makes it
+    // transparent or opaque; the button of the last line that copies the palt calls of the colours tried, and its
+    // sentence where the code's transparent colours cannot be read (m6 design 2.5 and 2.6, m6 Calls 5, 7 and 8).
+    makeTransparent: vscode.l10n.t('Make Transparent'),
+    makeOpaque: vscode.l10n.t('Make Opaque'),
+    transparentWhenDrawn: vscode.l10n.t('transparent when drawn'),
+    madeTransparentIn: vscode.l10n.t('made transparent in {0}, line {1}'),
+    madeOpaqueIn: vscode.l10n.t('made opaque in {0}, line {1}'),
+    copyPaltCall: vscode.l10n.t('Copy palt Call'),
+    transparencyUnreadable: vscode.l10n.t('The transparent colours that the code sets cannot be read.'),
+    // The switch of the Palette panel's header row, as its tooltip and its name (m6 Call 9).
+    showTransparency: vscode.l10n.t('Show Transparency'),
+    // The palette presets: the title of a saved one, with its number from 1; the one button of an empty one; and the
+    // tooltip and name of the icon button of a saved one that puts the current palette in its place, beside Clear (m6
+    // design 4).
+    preset: vscode.l10n.t('Preset {0}'),
+    savePreset: vscode.l10n.t('Save Current Palette'),
+    replacePreset: vscode.l10n.t('Replace with Current Palette'),
     // The panel Import from Image: its title, the button of its header row and the line of its body while no image is
     // chosen (m5 image Call 7).
     importFromImage: vscode.l10n.t('Import from Image'),
     chooseImage: vscode.l10n.t('Choose Image…'),
     imageFormats: vscode.l10n.t('PNG, GIF and BMP images.'),
     // The tools of the image: the label of the stepper of the scale, its value, which is also the label of each of its
-    // buttons, the word after the value while it is the scale found and the value's tooltip, and the two switches, each
-    // as its label and its tooltip (m5 image Calls 4 and 7).
+    // buttons, and the value's tooltip, and the two switches, each as its label and its tooltip (m5 image Calls 4 and
+    // 7).
     scale: vscode.l10n.t('Resample'),
     scaleValue: vscode.l10n.t('1/{0}'),
-    scaleAuto: vscode.l10n.t('auto'),
     scaleTip: vscode.l10n.t('Every {0} × {0} pixels of the image make 1 pixel'),
     snapToGrid: vscode.l10n.t('Snap to the 8-Pixel Grid'),
     showInPalette: vscode.l10n.t('Show in the Cart\'s Palette'),
-    // The button of Colour Matching, as its tooltip and its name, with at {0} the name of the method, which is the same in
-    // every language, and the two items of its menu (import fixes brief 1).
-    colourMatching: vscode.l10n.t('Colour Matching: {0}'),
+    // The label of the row of Colour Mapping; the name of its button, with at {0} the name of the method on the button,
+    // CIEDE2000 and PICO-8 the same in every language; and the items of its menu, of which the checked one is also the
+    // tooltip of the button (import fixes brief 1, m6 brief 9).
+    mappingLabel: vscode.l10n.t('Colour Mapping'),
+    colourMapping: vscode.l10n.t('Colour Mapping: {0}'),
     matchPico8: vscode.l10n.t('PICO-8 (as PICO-8\'s own import)'),
     matchCiede2000: vscode.l10n.t('CIEDE2000 (by perceived colour difference)'),
+    // The labels of the two strips under the tools of an image: the colours of the picture over the colours that they map
+    // to (m6 design 3.2).
+    stripImage: vscode.l10n.t('Image'),
+    stripMapped: vscode.l10n.t('Mapped'),
+    // The tooltip of a colour of the lower strip that is set by hand, with at {0} the one it has otherwise; and the
+    // button under the 16 colours of the popup that takes the entry set by hand away (m6 brief 9).
+    setByHand: vscode.l10n.t('{0}, set by hand'),
+    resetToAutomatic: vscode.l10n.t('Reset to Automatic'),
     // The info lines of the image: with nothing selected the file's name and size and the size after scaling; with a
-    // selection where it starts and its size in sprites, what the palette replaces of its colours, and that transparent
-    // pixels become colour 0 (m5 image Call 11).
+    // selection where it starts and its size in sprites, and that all its pixels are transparent, or the colour that its
+    // transparent pixels become (m5 image Call 11, m6 Call 14).
     imageSize: vscode.l10n.t('{0}: {1} × {2} pixels'),
     imageScaled: vscode.l10n.t('resampled 1/{0}: {1} × {2} pixels'),
     imageSprite: vscode.l10n.t('{0}: 1 sprite from pixel {1}, {2}'),
     imageSprites: vscode.l10n.t('{0}: {1} × {2} sprites from pixel {3}, {4}'),
-    coloursAllIn: vscode.l10n.t('all colours are in the current palette'),
-    coloursReplaced: vscode.l10n.t('{0} of {1} colours replaced by the nearest in the palette'),
-    onlyColourReplaced: vscode.l10n.t('its only colour is replaced by the nearest in the palette'),
     allTransparent: vscode.l10n.t('all pixels are transparent'),
-    transparentToZero: vscode.l10n.t('transparent pixels become colour 0'),
+    transparentTo: vscode.l10n.t('transparent pixels become colour {0}'),
   };
 }
 
@@ -358,14 +383,11 @@ export function resultStrings() {
     imageTooLarge: vscode.l10n.t('The image is larger than 4096 × 4096 pixels'),
     imageTooManyBytes: vscode.l10n.t('The image file is larger than 16 MB'),
     // A copy from an image: line 1, formatted with the count, which the Chinese writes at {0} for one sprite as well, and
-    // line 2, the words of line 1 of the info bar for the selection, the file's name at {0} (m5 image Call 12). The
-    // sentence of the colours that the palette lacks, which starts line 3 of a paste from an image (m5 image Call 13).
+    // line 2, the words of line 1 of the info bar for the selection, the file's name at {0} (m5 image Call 12).
     copiedImageSprite: vscode.l10n.t('Copied 1 sprite from the image'),
     copiedImageSprites: vscode.l10n.t('Copied {0} sprites from the image'),
     imageSprite: vscode.l10n.t('{0}: 1 sprite from pixel {1}, {2}'),
     imageSprites: vscode.l10n.t('{0}: {1} × {2} sprites from pixel {3}, {4}'),
-    coloursReplaced: vscode.l10n.t('{0} of {1} colours replaced by the nearest in the palette'),
-    onlyColourReplaced: vscode.l10n.t('its only colour is replaced by the nearest in the palette'),
     // The operations of the Sprites and Map tabs: a copy.
     copiedSprite: vscode.l10n.t('Copied sprite {0}'),
     copiedSprites: vscode.l10n.t('Copied {0} sprites'),
@@ -464,6 +486,10 @@ export function resultStrings() {
     // palette Calls 17 and 19).
     wrotePalette: vscode.l10n.t('Wrote the palette to {0}, line {1}'),
     copiedCall: vscode.l10n.t('Copied the call'),
+    // Line 1 of a change of a palette preset, which names it by its number from 1 (m6 Call 16).
+    savedPreset: vscode.l10n.t('Saved the current palette to Preset {0}'),
+    replacedPreset: vscode.l10n.t('Replaced Preset {0} with the current palette'),
+    clearedPreset: vscode.l10n.t('Cleared Preset {0}'),
   };
 }
 

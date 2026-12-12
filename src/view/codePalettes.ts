@@ -5,18 +5,22 @@ import { lsApiVersion, lsCartCode } from '../code/ls';
 import type { CartCode } from '../code/ls';
 import { decidePalette } from '../code/palette';
 import type { CodePalette } from '../code/palette';
+import { decideTransparency } from '../code/transparency';
+import type { CodeTransparency } from '../code/transparency';
 
 // How long the text of a cart's code stands still before the cart is read again, and the longest that soon waits for an
 // answer (m5 palette Call 6).
 const WAIT_MS = 300;
 
-// What the service keeps of a cart. key: the path key of the cart. files: the path keys of the files of its code after
-// the cart. request: the number of its latest read, whose promise latest is. watches: how many watches it has, and
-// timer its one wait.
+// What the service keeps of a cart. key: the path key of the cart. reading and transparency: the readings of the
+// palette and of the transparent colours, both from one answer, the latter none while the former needs PICO-8-LS (m6
+// Call 2). files: the path keys of the files of its code after the cart. request: the number of its latest read, whose
+// promise latest is. watches: how many watches it has, and timer its one wait.
 interface CartReadings {
   uri: vscode.Uri;
   key: string;
   reading?: CodePalette;
+  transparency?: CodeTransparency;
   files: Set<string>;
   request: number;
   latest?: Promise<CodePalette>;
@@ -39,10 +43,11 @@ function filesOf(cart: vscode.Uri, code: CartCode): Set<string> {
   return new Set(files.map(keyOf));
 }
 
-// The latest reading of the palette that each cart's code sets (m5 palette Calls 5 and 6).
+// The latest reading of the palette that each cart's code sets (m5 palette Calls 5 and 6), and of its transparent
+// colours (m6 Call 2).
 export class CodePalettes implements vscode.Disposable {
   private readonly changed = new vscode.EventEmitter<vscode.Uri>();
-  // The reading of a cart is another than before.
+  // A reading of a cart is another than before.
   readonly onDidChange: vscode.Event<vscode.Uri> = this.changed.event;
   private readonly carts = new Map<string, CartReadings>();
   private readonly subscriptions: vscode.Disposable[];
@@ -62,22 +67,29 @@ export class CodePalettes implements vscode.Disposable {
     return this.carts.get(cart.toString())?.reading;
   }
 
-  // Asks PICO-8-LS now and gives the latest reading of the cart. Only the answer of the cart's latest read counts, and an
-  // earlier read gives what the latest gives (m5 palette Call 6). An answer that is missing leaves the files to watch as
-  // they were.
+  // undefined before the first reading of the cart, and while no PICO-8-LS gives version 3 of the interface.
+  lastTransparency(cart: vscode.Uri): CodeTransparency | undefined {
+    return this.carts.get(cart.toString())?.transparency;
+  }
+
+  // Asks PICO-8-LS now and gives the latest reading of the cart's palette, with which lastTransparency then gives that of
+  // its transparent colours. Only the answer of the cart's latest read counts, and an earlier read gives what the latest
+  // gives (m5 palette Call 6). An answer that is missing leaves the files to watch as they were.
   read(cart: vscode.Uri): Promise<CodePalette> {
     const readings = this.readingsOf(cart);
     const request = ++readings.request;
     const latest = (async (): Promise<CodePalette> => {
       const version = await lsApiVersion();
-      const needsLs = version === undefined || version < 2;
+      const needsLs = version === undefined || version < 3;
       const code = needsLs ? undefined : await lsCartCode(cart);
       if (request !== readings.request) return readings.latest!;
       if (code !== undefined) readings.files = filesOf(cart, code);
       const reading: CodePalette = needsLs ? { kind: 'needsLs' } : decidePalette(code, readings.reading);
-      const before = readings.reading;
+      const transparency = needsLs ? undefined : decideTransparency(code, readings.transparency);
+      const before = readings.reading, transparencyBefore = readings.transparency;
       readings.reading = reading;
-      if (before === undefined || !isDeepStrictEqual(before, reading)) this.changed.fire(readings.uri);
+      readings.transparency = transparency;
+      if (before === undefined || !isDeepStrictEqual([before, transparencyBefore], [reading, transparency])) this.changed.fire(readings.uri);
       return reading;
     })();
     readings.latest = latest;

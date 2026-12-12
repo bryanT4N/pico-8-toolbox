@@ -1,14 +1,20 @@
 import * as assert from 'assert';
 import { imageSprites, makeArtClip } from '../src/art/clip';
 import type { ImageClip } from '../src/art/clip';
+import type { Matching } from '../src/art/fit';
 import { setCell } from '../src/art/sheet';
+import { stripOf } from '../src/art/strip';
 import type { ArtTarget, Rect } from '../src/art/target';
 import { blankMemory, spritePixel, spriteRowAddress } from '../src/cart/memory';
 import { colourHex } from '../src/cart/palette';
 import { ALL_MAP, ALL_SPRITES } from '../src/cart/parts';
 import type { PartUses } from '../src/cart/parts';
+import { DEFAULT_TRANSPARENT } from '../src/code/transparency';
 import { paint, sheet, SPLIT } from './artHelpers';
 import { HIDDEN, pixels, rgb, STANDARD } from './imageHelpers';
+
+// A fit by the method, with no colour set by hand and colour 0 alone transparent, as by default.
+const fit = (matching: Matching) => ({ mapping: { matching, picks: new Map<number, number>() }, transparent: DEFAULT_TRANSPARENT });
 
 const SRC = 'file:///carts/source.p8';
 const TREE: Rect = { x: 0, y: 2, w: 2, h: 2 };
@@ -71,27 +77,28 @@ describe('copying sprites and map regions', () => {
   // The copy of sprites is that of a blank memory whose sprite 0 alone has every pixel at the value, and flags 0. Its uri
   // is the image's, the empty string, which is no cart's (m5 image Calls 12 and 13).
   it('makes sprites of a block of an image under a palette', () => {
-    const image = (w: number, h: number, at: (x: number, y: number) => readonly number[]): ImageClip =>
-      ({ kind: 'image', uri: '', file: 'tiles.png', x: 8, y: 16, w, h, pixels: new Uint8Array(pixels(8 * w, 8 * h, at).data), sprites: 1 });
+    const image = (w: number, h: number, at: (x: number, y: number) => readonly number[]): ImageClip => {
+      const block = pixels(8 * w, 8 * h, at);
+      return { kind: 'image', uri: '', file: 'tiles.png', x: 8, y: 16, w, h, pixels: new Uint8Array(block.data), strip: stripOf(block), sprites: 1 };
+    };
     const spriteZeroAt = (value: number) => {
       const memory = blankMemory();
       for (let y = 0; y < 8; y++) memory.fill(value * 17, spriteRowAddress(0, y), spriteRowAddress(0, y) + 4);
       return memory;
     };
-    const made = (memory: Uint8Array, colours: number, replaced: number) =>
-      ({ clip: { kind: 'sprites', uri: '', file: 'tiles.png', memory, rect: { x: 0, y: 0, w: 2, h: 1 }, sprites: [0] }, colours, replaced });
+    const made = (memory: Uint8Array) => ({ kind: 'sprites', uri: '', file: 'tiles.png', memory, rect: { x: 0, y: 0, w: 2, h: 1 }, sprites: [0] });
     // The left square is #00e436, colour 11 of the standard palette, and the right one is transparent. The hidden colours
     // lack it: by red, green and blue it is nearest to #00b543, their entry 11, and by CIEDE2000 to #a8e72e, their entry
     // 10 (import fixes brief 1).
     const green = image(2, 1, x => (x < 8 ? rgb('#00e436') : [0, 0, 0, 0]));
-    assert.deepEqual(imageSprites(green, STANDARD, 'pico8'), made(spriteZeroAt(11), 1, 0));
-    assert.deepEqual(imageSprites(green, HIDDEN, 'pico8'), made(spriteZeroAt(11), 1, 1));
-    assert.deepEqual(imageSprites(green, HIDDEN, 'ciede2000'), made(spriteZeroAt(10), 1, 1));
-    assert.equal(imageSprites(image(2, 1, () => [255, 0, 77, 127]), STANDARD, 'pico8'), undefined);
-    assert.equal(imageSprites(image(1, 1, () => rgb('#000000')), STANDARD, 'pico8'), undefined);
+    assert.deepEqual(imageSprites(green, STANDARD, fit('pico8')), made(spriteZeroAt(11)));
+    assert.deepEqual(imageSprites(green, HIDDEN, fit('pico8')), made(spriteZeroAt(11)));
+    assert.deepEqual(imageSprites(green, HIDDEN, fit('ciede2000')), made(spriteZeroAt(10)));
+    assert.equal(imageSprites(image(2, 1, () => [255, 0, 77, 127]), STANDARD, fit('pico8')), undefined);
+    assert.equal(imageSprites(image(1, 1, () => rgb('#000000')), STANDARD, fit('pico8')), undefined);
     // #00001e is colour 0 by red, green and blue, and colour 1, #1d2b53, by CIEDE2000.
     const navy = image(2, 1, x => (x < 8 ? rgb('#00001e') : [0, 0, 0, 0]));
-    assert.deepEqual([imageSprites(navy, STANDARD, 'pico8'), imageSprites(navy, STANDARD, 'ciede2000')], [undefined, made(spriteZeroAt(1), 1, 1)]);
+    assert.deepEqual([imageSprites(navy, STANDARD, fit('pico8')), imageSprites(navy, STANDARD, fit('ciede2000'))], [undefined, made(spriteZeroAt(1))]);
   });
 
   // Sprites 0–2 and 16–18 of a sheet, drawn in the colours of the standard palette as a block of 3 × 2 squares, come back
@@ -100,8 +107,9 @@ describe('copying sprites and map regions', () => {
   it('puts each square of a block of an image at the sprite of its column and row', () => {
     const memory = sheet({ 0: 1, 1: 2, 2: 3, 16: 4, 17: 5, 18: 6 });
     const at = (x: number, y: number) => rgb(colourHex(spritePixel(memory, 16 * (y >> 3) + (x >> 3), x & 7, y & 7)));
-    const clip: ImageClip = { kind: 'image', uri: '', file: 'tiles.png', x: 0, y: 0, w: 3, h: 2, pixels: new Uint8Array(pixels(24, 16, at).data), sprites: 6 };
-    assert.deepEqual(imageSprites(clip, STANDARD, 'pico8'),
-      { clip: { kind: 'sprites', uri: '', file: 'tiles.png', memory, rect: { x: 0, y: 0, w: 3, h: 2 }, sprites: [0, 1, 2, 16, 17, 18] }, colours: 15, replaced: 0 });
+    const block = pixels(24, 16, at);
+    const clip: ImageClip = { kind: 'image', uri: '', file: 'tiles.png', x: 0, y: 0, w: 3, h: 2, pixels: new Uint8Array(block.data), strip: stripOf(block), sprites: 6 };
+    assert.deepEqual(imageSprites(clip, STANDARD, fit('pico8')),
+      { kind: 'sprites', uri: '', file: 'tiles.png', memory, rect: { x: 0, y: 0, w: 3, h: 2 }, sprites: [0, 1, 2, 16, 17, 18] });
   });
 });

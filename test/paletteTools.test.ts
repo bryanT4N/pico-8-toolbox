@@ -26,13 +26,13 @@ const GARDEN_TEXT = cartWith('-- garden', 'function _init()', ` ${TABLE}`, 'end'
 
 const uriOf = (uri: StubUri) => uri as unknown as vscode.Uri;
 
-// PICO-8-LS of version 2. It answers for a cart with the open documents of the cart and of the files that includes
+// PICO-8-LS of version 3. It answers for a cart with the open documents of the cart and of the files that includes
 // gives, each with the pal calls of its text as it is then; carts gives the carts that include a file, and incomplete
 // what it could not read. asked counts its answers.
 function answering(options: { includes?: StubUri[]; carts?: Record<string, StubUri[]>; incomplete?: Incomplete[] } = {}) {
   const ls = { asked: 0 };
   installLs(lsApi({
-    apiVersion: 2,
+    apiVersion: 3,
     cartCode: async (cart: string) => {
       ls.asked++;
       const files = [stubUri(cart.slice('file://'.length)), ...(options.includes ?? [])];
@@ -190,7 +190,7 @@ describe('the palette tools in the host', () => {
     // The operations ask PICO-8-LS again for a second before they refuse.
     this.timeout(3000);
     installLs(lsApi({
-      apiVersion: 2,
+      apiVersion: 3,
       cartCode: async () => {
         // The answer gives the version before the document's.
         const code = answer([A], palCallsIn(A, textOf(A)));

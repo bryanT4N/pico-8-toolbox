@@ -1,18 +1,21 @@
-import type { Matching, Pixels } from '../art/fit';
+import type { Mapping, Matching, Pixels } from '../art/fit';
 import type { ImageGrid, ImageSelection } from '../view/imageSelect';
 import type { WebviewStrings } from '../view/protocol';
 import type { Cell, ViewState, ZoomSetting } from '../view/viewState';
-import { fitPixels, OPAQUE_FROM } from '../art/fit';
+import { fitPixels, stripEntries } from '../art/fit';
 import { mostScale } from '../art/picture';
+import { stripOf } from '../art/strip';
 import { paletteIndex } from '../cart/palette';
 import { format } from '../view/describe';
 import { dragImage, firstSquare, originOf, sameSelection, stepImage } from '../view/imageSelect';
 import { ringBands, ringMargin } from '../view/ring';
 import { ARROW_STEPS } from '../view/viewState';
 import { mostZoom, zoomPercent } from '../view/zoom';
-import { element, MAC, overflows, px } from './dom';
+import { element, icon, MAC, overflows, px } from './dom';
 import { GRID, PixelImage, RING_MIDDLE, scrollBoxIntoView, scrollToOffset, selectionRing } from './draw';
+import { ImageStrips } from './imageStrips';
 import { Pan, wheelSteps } from './pan';
+import { PixelOutline } from './pixelOutline';
 import { PixelScroller } from './pixelScroller';
 import { panelFrame, PanelFrame } from './sheetPanel';
 import { iconButton, zoomTools, ZoomTools } from './tools';
@@ -28,7 +31,8 @@ export interface Picture { id: number; name: string; file: Pixels; found: number
 // Call 9). menu opens the menu of the picture at a point of the window, after a right-click has selected what it
 // selects (m5 image Call 10). drop asks to paste the selection onto the sheet from sprite to, in the cart at version,
 // which the Sprites tab calls at a release where the block can land (m5 image Call 14). matching opens the menu of
-// Colour Matching from its button (import fixes brief 1).
+// Colour Mapping from its button (import fixes brief 1), and map sets the entry of a strip colour, by its 24 bits, by
+// hand, or with null takes the one set away (m6 brief 9).
 export interface ImageEvents {
   toggle(): void;
   choose(): void;
@@ -36,6 +40,7 @@ export interface ImageEvents {
   snap(on: boolean): void;
   fitted(on: boolean): void;
   matching(button: HTMLButtonElement): void;
+  map(rgb: number, entry: number | null): void;
   zoom(zoom: ZoomSetting): void;
   scroll(scroll: { x: number; y: number }): void;
   select(selection: ImageSelection, origin: Cell): void;
@@ -43,15 +48,18 @@ export interface ImageEvents {
   drop(to: number, version: number): void;
 }
 
-// picture is the image, once decoded, and state its settings; palette is the cart's current palette, and matching how the
-// picture's colours are matched to it (import fixes brief 1); shows and height are those of the body, which the tab lays
-// out (m5 image Call 6); draggable says that a selection can be dragged onto the sheet, in a cart that can be written
-// while the sheet shows (m5 image Call 14).
+// picture is the image, once decoded, and state its settings; palette is the cart's current palette, transparent its
+// current transparent colours, and mapping how the colours of the picture's strip take its entries (import fixes brief
+// 1, m6 Calls 10 to 12); showTransparency is the switch of the Palette panel (m6 Call 9); shows and height are those of
+// the body, which the tab lays out (m5 image Call 6); draggable says that a selection can be dragged onto the sheet, in
+// a cart that can be written while the sheet shows (m5 image Call 14).
 export interface ImagePanelInput {
   picture: Picture | undefined;
   state: ViewState['image'];
   palette: readonly number[];
-  matching: Matching;
+  transparent: readonly boolean[];
+  mapping: Mapping;
+  showTransparency: boolean;
   shows: boolean;
   height: number;
   dpr: number;
@@ -68,18 +76,20 @@ interface Anchor { x: number; y: number; at: { x: number; y: number } }
 
 let scaleGroups = 0;
 
-// The names of the methods of matching, which are the same in every language (import fixes brief 1).
-const MATCHING_NAMES: Record<Matching, string> = { pico8: 'PICO-8', ciede2000: 'CIEDE2000' };
+// The names of the methods of Colour Mapping, the same in every language (import fixes brief 1).
+const MATCHING_NAMES: Record<Matching, string> = { ciede2000: 'CIEDE2000', pico8: 'PICO-8' };
 
-// The steps that make the row of tools narrower, in this order, while it overflows, as Shell.fit makes the tools of a
-// tab narrower: the label of the scale goes, which stays the name of its group, then the separator, and last the level
-// of the zoom, whose buttons and Fit stay (import fixes brief 1).
-const ROW_STEPS = ['i-label', 'i-sep', 'i-level'] as const;
+// The strip of each source picture, worked out once for it: a step of the scale gives another source picture, with a
+// strip of its own (m6 Call 11).
+const sourceStrips = new WeakMap<Pixels, number[]>();
 
-// Whether the last part of a row that shows ends past the row's padding, which the scroll width of the row leaves out.
-function overrun(row: HTMLElement): boolean {
-  const box = row.getBoundingClientRect(), last = row.lastElementChild?.getBoundingClientRect().right ?? 0;
-  return box.width > 0 && last > box.right - parseFloat(getComputedStyle(row).paddingRight) + 0.5;
+export function pictureStrip(source: Pixels): number[] {
+  let strip = sourceStrips.get(source);
+  if (!strip) {
+    strip = stripOf(source);
+    sourceStrips.set(source, strip);
+  }
+  return strip;
 }
 
 // The grid of the squares over the source picture shown, from the origin of the settings (m5 image Call 9).
@@ -89,10 +99,12 @@ const covers = ({ x, y, w, h }: ImageSelection, pixel: Cell) => pixel.x >= x && 
 
 // The panel Import from Image under the Palette panel (m5 design 5.1, 7.1): a header row with the title, the file's name
 // once its picture shows and Choose Image… while the body shows, and a body that holds a line while no image is chosen,
-// and with one the row of tools over the viewport, a PixelScroller of the source picture, which pans and zooms as the
-// map does, and in which the pointer and the arrows select squares of the picture (m5 image Calls 7 to 9). grab takes
-// each press of the main button inside a selection that can be dragged, with the source pixel pressed: the Sprites tab
-// holds the drag of the selection onto the sheet from that press on (m5 image Call 14).
+// and with one four rows, each with its label at the left, and the viewport under them. The rows are the tools of the
+// picture, under Resample; those of its colours, under Colour Mapping; and the two strips of its colours (m6 brief 9).
+// The viewport is a PixelScroller of the source picture, which pans and zooms as the map does, and in which the pointer
+// and the arrows select squares of the picture (m5 image Calls 7 to 9). grab takes each press of the main button inside
+// a selection that can be dragged, with the source pixel pressed: the Sprites tab holds the drag of the selection onto
+// the sheet from that press on (m5 image Call 14).
 export class ImagePanel {
   readonly element: HTMLElement;
   readonly head: HTMLElement;
@@ -101,22 +113,20 @@ export class ImagePanel {
   private readonly name = element('span', 'pfile');
   private readonly choose: HTMLButtonElement;
   private readonly empty: HTMLElement;
-  private readonly tools = element('div', 'itools');
-  // The stepper of the scale: its buttons to the next smaller value, 1/(k + 1), and to the next larger, 1/(k − 1), its
-  // value and the word after it.
+  private readonly rows = element('div', 'irows');
+  // The stepper of the scale: its buttons to the next smaller value, 1/(k + 1), and to the next larger, 1/(k − 1), and
+  // its value.
   private readonly smaller: HTMLButtonElement;
   private readonly larger: HTMLButtonElement;
   private readonly value = element('span', 'ival');
-  private readonly auto: HTMLElement;
   private readonly snapButton: HTMLButtonElement;
   private readonly paletteButton: HTMLButtonElement;
-  private readonly matchingButton = element('button', 'tbtn');
-  // The names of the methods in the button of Colour Matching, which lays them in one cell, the one not in force unseen
-  // but keeping its room: the button has the width of the wider name in the view's font whichever it shows, so that
-  // nothing after it moves when the method changes and the steps of the row depend on its width alone (import fixes
-  // Ruling 2).
-  private readonly methodNames = new Map((Object.keys(MATCHING_NAMES) as Matching[])
-    .map(method => [method, element('span', '', MATCHING_NAMES[method])] as const));
+  private readonly matchingButton = element('button', 'mdrop');
+  // The names of the two methods in the button of Colour Mapping, which lays them in one cell, the one not in force
+  // unseen but keeping its room: the button has the width of the wider name in the view's font whichever it shows, so
+  // that nothing after it moves when the method changes (import fixes Ruling 2).
+  private readonly names = new Map((Object.keys(MATCHING_NAMES) as Matching[]).map(matching => [matching, element('span', '', MATCHING_NAMES[matching])] as const));
+  private readonly strips: ImageStrips;
   private readonly zoom: ZoomTools;
   private readonly scroller: PixelScroller;
   private readonly box = element('div', 'ibox');
@@ -124,6 +134,10 @@ export class ImagePanel {
   // The ring of the selection, over the picture and ringMargin device pixels past it on every side, in the padding of the
   // box, so that the picture's canvas and every conversion from the pointer stay as they are (m5 Call 18).
   private readonly ring = element('canvas', 'ring');
+  // The place in the strip of the colour whose popup is open, none while none is, and the outline of the pixels that
+  // take it (m6 brief 9).
+  private outlined: number | undefined;
+  private readonly outline = new PixelOutline();
   private readonly pan: Pan;
   private readonly wheelStep = wheelSteps();
   private input: ImagePanelInput | undefined;
@@ -138,9 +152,9 @@ export class ImagePanel {
   private follow = false;
   // The id and the scale of the picture that the viewport last laid out, none before the first.
   private laidOut: { id: number; scale: number } | undefined;
-  // The source picture fitted to a palette, kept for the picture and the palette and the method of matching it was made
-  // from, so that the fit is made again only when one of them changes (m5 image Call 5), and in its own colours, kept for
-  // the picture; and what the canvas shows.
+  // The source picture fitted to a palette, kept for the picture, the entries of its strip colours, the palette, the
+  // transparent colours and Show Transparency it was made from, so that the fit is made again only when one of them
+  // changes (m5 image Call 5, m6 Calls 9 and 12), and in its own colours, kept for the picture; and what the canvas shows.
   private fitted: { source: Pixels; key: string; image: HTMLCanvasElement } | undefined;
   private own: { source: Pixels; image: HTMLCanvasElement } | undefined;
   private drawn: { image: HTMLCanvasElement; zoom: number; origin: Cell } | undefined;
@@ -163,19 +177,18 @@ export class ImagePanel {
     };
     this.smaller = iconButton('zoomOut', '', step(1));
     this.larger = iconButton('zoomIn', '', step(-1));
-    this.auto = element('span', 'iauto', strings.scaleAuto);
     const label = element('span', 'glabel', strings.scale);
     label.id = `image-scale-${++scaleGroups}`;
-    const scale = element('div', 'group', label, this.smaller, this.value, this.auto, this.larger);
+    const scale = element('div', 'istep', this.smaller, this.value, this.larger);
     scale.setAttribute('role', 'group');
     scale.setAttribute('aria-labelledby', label.id);
     this.snapButton = iconButton('snap', strings.snapToGrid, () => {
       if (this.input) events.snap(!this.input.state.snap);
     });
-    this.paletteButton = iconButton('swatch', strings.showInPalette, () => {
+    this.paletteButton = iconButton('eye', strings.showInPalette, () => {
       if (this.input) events.fitted(!this.input.state.fitted);
     });
-    this.matchingButton.append(element('span', 'mnames', ...this.methodNames.values()));
+    this.matchingButton.append(element('span', 'mnames', ...this.names.values()), icon('list'));
     this.matchingButton.setAttribute('aria-haspopup', 'menu');
     this.matchingButton.setAttribute('aria-expanded', 'false');
     this.matchingButton.addEventListener('click', () => events.matching(this.matchingButton));
@@ -184,14 +197,22 @@ export class ImagePanel {
       zoomIn: () => this.zoomTo(this.scroller.zoomedIn()),
       fit: () => events.zoom('fit'),
     });
-    this.tools.append(scale, element('div', 'vsep'), this.snapButton, this.paletteButton, this.matchingButton, this.zoom.element);
+    this.strips = new ImageStrips(strings, this.body, {
+      map: (rgb, entry) => events.map(rgb, entry),
+      opened: at => {
+        this.outlined = at;
+        this.showOutline();
+      },
+    });
+    this.rows.append(label, scale, this.snapButton, this.zoom.element, element('span', 'glabel', strings.mappingLabel), this.matchingButton, this.paletteButton, ...this.strips.rows);
 
     this.scroller = new PixelScroller(this.canvas, scroll => events.scroll(scroll));
-    // The ring comes first, so that its static place is the picture's top left, from which its margins take it out.
+    // The outline and the ring come first, so that the static place of each is the picture's top left, from which their
+    // margins take them, and the ring lies over the outline.
     this.ring.setAttribute('aria-hidden', 'true');
-    this.box.append(this.ring, this.canvas);
+    this.box.append(this.outline.element, this.ring, this.canvas);
     this.scroller.element.append(this.box);
-    this.body.append(this.empty, this.tools, this.scroller.element);
+    this.body.append(this.empty, this.rows, this.scroller.element, this.strips.tag);
 
     const viewport = this.scroller.element;
     // The viewport is a stop of the Tab key, where Space would page it down, and, being focusable, takes the focus at a
@@ -217,7 +238,8 @@ export class ImagePanel {
   }
 
   // The name keeps its words in data-text, and is measured after each show, which the tab makes each time it lays itself
-  // out, as at a new width or a new font.
+  // out, as at a new width or a new font. Without an image there are no rows (m6 design 3.2). An open popup of a colour
+  // follows its segment, which a new size of the view moves.
   show(input: ImagePanelInput): void {
     this.input = input;
     const { picture, shows, height } = input;
@@ -228,28 +250,35 @@ export class ImagePanel {
     this.name.dataset.text = picture?.name ?? '';
     this.body.style.height = px(height);
     this.empty.hidden = picture !== undefined;
-    this.tools.hidden = picture === undefined;
+    this.rows.hidden = picture === undefined;
     this.scroller.element.hidden = picture === undefined;
     if (shows && picture) this.layout(picture, input);
+    else this.strips.hide();
     this.fit();
+    this.strips.place();
   }
 
-  // The listeners of the scroller and of the pan outlive the panel's elements.
+  // The panel no longer shows with its tab, and closes the popup of a colour, which lies outside it (m6 brief 9).
+  hide(): void {
+    this.strips.hide();
+  }
+
+  // The listeners of the scroller, of the pan and of the strips' popup outlive the panel's elements, and so does the
+  // timer of the outline, which ends as the popup closes.
   dispose(): void {
+    this.strips.dispose();
     this.scroller.dispose();
     this.pan.dispose();
   }
 
   // The file's name ends in an ellipsis where the header row is too narrow for it, and has its words as its tooltip only
-  // then, as a line of the info bar (m5 image Call 7). The row of tools takes the steps that it needs to fit.
+  // then, as a line of the info bar (m5 image Call 7). The first row fits a view of 360 px; in a narrower one, where it
+  // overflows, the level of the zoom goes, whose buttons and Fit stay (m6 brief 9).
   private fit(): void {
     if (overflows(this.name)) this.name.title = this.name.dataset.text ?? '';
     else this.name.removeAttribute('title');
-    this.tools.classList.remove(...ROW_STEPS);
-    for (const step of ROW_STEPS) {
-      if (!overrun(this.tools)) break;
-      this.tools.classList.add(step);
-    }
+    this.rows.classList.remove('i-level');
+    this.rows.classList.toggle('i-level', overflows(this.rows));
   }
 
   // The source picture at the zoom set or at Fit, the largest whole zoom at which it fits the viewport inside its
@@ -263,17 +292,19 @@ export class ImagePanel {
   // The ring, cheap to draw, is drawn anew at each layout, on a canvas of the picture's size and ringMargin more on every
   // side. After an arrow the selection comes into view, and the marks of the cursor follow what the layout changed under
   // the pointer.
-  private layout(picture: Picture, { state, palette, matching, dpr }: ImagePanelInput): void {
+  private layout(picture: Picture, input: ImagePanelInput): void {
+    const { state, palette, transparent, mapping, dpr } = input;
     const { source } = picture, anchor = this.anchor, last = this.laidOut, same = picture.id === last?.id;
     const opens = same ? undefined : state.scroll, middle = same && picture.scale !== last.scale ? this.middle(last.scale / picture.scale) : undefined;
     this.anchor = undefined;
     this.laidOut = { id: picture.id, scale: picture.scale };
-    this.showTools(picture, state, matching);
+    this.showTools(picture, state, mapping.matching);
+    this.strips.show({ colours: pictureStrip(source), palette, transparent, mapping });
     this.box.style.padding = px(Math.max(PADDING, ringMargin(dpr) / dpr));
     const room = this.scroller.room(this.box);
     this.scroller.layout({ zoom: state.zoom, room, size: source, dpr, scroll: state.scroll, most: mostZoom(source) }, scale => {
       this.zoom.show(zoomPercent(this.scroller.zoom, dpr), state.zoom === 'fit');
-      this.draw(source, palette, matching, state);
+      this.draw(source, input);
       this.canvas.style.width = px(source.width * scale);
       this.canvas.style.height = px(source.height * scale);
       this.drawRing(source, state.selection, dpr);
@@ -290,6 +321,23 @@ export class ImagePanel {
     if (this.follow && state.selection) this.bringIntoView(state.selection, dpr);
     this.follow = false;
     this.mark();
+    this.showOutline();
+  }
+
+  // While the popup of a strip colour is open, its pixels are outlined in what shows of the picture, in either view of
+  // it (m6 brief 9).
+  private showOutline(): void {
+    const input = this.input, source = input?.picture?.source, scale = this.scroller.scale;
+    if (this.outlined === undefined || !input || !source || scale === undefined) {
+      this.outline.end();
+      return;
+    }
+    const view = this.scroller.element.getBoundingClientRect(), box = this.canvas.getBoundingClientRect();
+    this.outline.show(source, pictureStrip(source), this.outlined, {
+      left: Math.max(0, Math.floor((view.left - box.left) / scale)), right: Math.min(source.width, Math.ceil((view.right - box.left) / scale)),
+      top: Math.max(0, Math.floor((view.top - box.top) / scale)), bottom: Math.min(source.height, Math.ceil((view.bottom - box.top) / scale)),
+      zoom: this.scroller.zoom, dpr: input.dpr,
+    });
   }
 
   // The point of the picture at the middle of the viewport, in source pixels, times by; none before the first layout.
@@ -302,24 +350,22 @@ export class ImagePanel {
     };
   }
 
-  // The stepper shows 1/k, with auto after it while k is the scale found and its tooltip for a scale other than 1. Its
-  // buttons step k by one, from 1 to mostScale of the image, each labelled with the value that a press gives (m5 image
-  // Call 4). auto keeps its room where it does not show, so that the button after it stays under the pointer. The button
-  // of Colour Matching shows the name of the method in force, and its tooltip and its name say what it chooses (import
-  // fixes brief 1).
-  private showTools({ file, found, scale: k }: Picture, { snap, fitted }: ViewState['image'], matching: Matching): void {
+  // The stepper shows 1/k, with its tooltip for a scale other than 1. Its buttons step k by one, from 1 to mostScale of
+  // the image, each labelled with the value that a press gives (m5 image Call 4). The button of Colour Mapping shows
+  // the name of the method in force, its name says what it chooses, and its tooltip is the checked item of its menu
+  // (import fixes brief 1, m6 brief 9).
+  private showTools({ file, scale: k }: Picture, { snap, fitted }: ViewState['image'], matching: Matching): void {
     const strings = this.strings, value = (n: number) => format(strings.scaleValue, n);
     this.value.textContent = value(k);
     if (k === 1) this.value.removeAttribute('title');
     else this.value.title = format(strings.scaleTip, k);
-    this.auto.classList.toggle('off', k !== found);
     stepTo(this.smaller, k < mostScale(file) ? value(k + 1) : undefined, strings.scale);
     stepTo(this.larger, k > 1 ? value(k - 1) : undefined, strings.scale);
     this.snapButton.setAttribute('aria-pressed', String(snap));
     this.paletteButton.setAttribute('aria-pressed', String(fitted));
-    for (const [method, name] of this.methodNames) name.classList.toggle('off', method !== matching);
-    this.matchingButton.title = format(strings.colourMatching, MATCHING_NAMES[matching]);
-    this.matchingButton.setAttribute('aria-label', this.matchingButton.title);
+    for (const [method, name] of this.names) name.classList.toggle('off', method !== matching);
+    this.matchingButton.title = matching === 'pico8' ? strings.matchPico8 : strings.matchCiede2000;
+    this.matchingButton.setAttribute('aria-label', format(strings.colourMapping, MATCHING_NAMES[matching]));
   }
 
   // A plain wheel and the trackpad scroll the viewport natively, and Ctrl+wheel steps the zoom around the pointer, as on
@@ -414,10 +460,11 @@ export class ImagePanel {
   }
 
   // A scroll under a pointer that stays put, as by the wheel, brings another pixel under it, which a drag reaches and the
-  // marks follow.
+  // marks follow, and other pixels into view, which the outline covers.
   private scrolled(): void {
     if (this.selecting) this.extend();
     else this.mark();
+    this.showOutline();
   }
 
   // The squares from the press to the pointer, selected anew only where they change.
@@ -497,8 +544,9 @@ export class ImagePanel {
   // pixel from the grid's origin, none on the picture's edge, drawn as the sheet's grid where a source pixel has 2 device
   // pixels or more (m5 image Call 8, import fixes brief 1). A layout that changes none of these, as one for a selection,
   // leaves the canvas as it is.
-  private draw(source: Pixels, palette: readonly number[], matching: Matching, { fitted, origin }: ViewState['image']): void {
-    const image = fitted ? this.fittedImage(source, palette, matching) : this.ownImage(source), drawn = this.drawn;
+  private draw(source: Pixels, input: ImagePanelInput): void {
+    const { fitted, origin } = input.state;
+    const image = fitted ? this.fittedImage(source, input) : this.ownImage(source), drawn = this.drawn;
     const canvas = this.canvas, zoom = this.scroller.zoom, width = source.width * zoom, height = source.height * zoom;
     if (drawn?.image === image && drawn.zoom === zoom && drawn.origin.x === origin.x && drawn.origin.y === origin.y) return;
     if (canvas.width !== width || canvas.height !== height) {
@@ -534,15 +582,21 @@ export class ImagePanel {
     selectionRing(context, { x: selection.x * zoom, y: selection.y * zoom, w: selection.w * square, h: selection.h * square }, ringBands(square, dpr), RING_MIDDLE);
   }
 
-  // The picture as an import gives it: each pixel fitted to the palette by the method shows what its entry shows, opaque,
-  // and a pixel of an alpha under 128, which an import makes colour 0, shows nothing, so that the chequered ground shows
-  // there as it does under the picture in its own colours (m5 design 5.5, m5 image Call 8, import fixes brief 1).
-  private fittedImage(source: Pixels, palette: readonly number[], matching: Matching): HTMLCanvasElement {
-    const key = `${matching}:${palette.join()}`;
+  // The picture as an import gives it: each pixel fitted to the palette through the picture's strip by the mapping
+  // shows what its entry shows, opaque (m5 design 5.5, m5 image Call 8, import fixes brief 1, m6 Calls 11 and 12). A
+  // pixel of an alpha under 128 takes the lowest transparent colour, else colour 0 (m6 Call 10). With Show Transparency
+  // released the source's alpha decides: such a pixel shows nothing, so that the chequered ground shows there as it
+  // does under the picture in its own colours. With it pressed the entry alone decides, as spr() draws: a pixel whose
+  // entry is transparent shows nothing, an opaque one fitted to a transparent colour among them, and where no colour is
+  // transparent a transparent pixel shows colour 0 (m6 Call 9).
+  private fittedImage(source: Pixels, { palette, transparent, mapping, showTransparency }: ImagePanelInput): HTMLCanvasElement {
+    const strip = pictureStrip(source), entries = stripEntries(strip, palette, mapping);
+    const key = `${entries.join()}:${palette.join()}:${transparent.join()}:${showTransparency}`;
     if (this.fitted?.source !== source || this.fitted.key !== key) {
-      const { values } = fitPixels(source, palette, matching), shown = palette.map(paletteIndex), image = new PixelImage(source.width, source.height);
+      const { values, clear } = fitPixels(source, palette, { mapping, strip, transparent });
+      const shown = palette.map(paletteIndex), image = new PixelImage(source.width, source.height);
       for (let i = 0; i < values.length; i++) {
-        if (source.data[i * 4 + 3] >= OPAQUE_FROM) image.set(i % source.width, Math.floor(i / source.width), shown[values[i]]);
+        if (showTransparency ? !transparent[values[i]] : clear[i] === 0) image.set(i % source.width, Math.floor(i / source.width), shown[values[i]]);
       }
       this.fitted = { source, key, image: image.done() };
     }

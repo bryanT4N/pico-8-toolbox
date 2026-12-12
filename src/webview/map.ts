@@ -10,7 +10,7 @@ import {
 } from '../view/viewState';
 import { MAP_LEVELS, mapFitLevel, nearestLevel, zoomPercent } from '../view/zoom';
 import { clamp, element, MAC, px } from './dom';
-import { devicePixels, hatchTile, scrollBoxIntoView, ScrollSaver, scrollToOffset, themeColour } from './draw';
+import { chequerPattern, devicePixels, hatchTile, scrollBoxIntoView, ScrollSaver, scrollToOffset, themeColour } from './draw';
 import {
   cellsInView, dimCells, dimRows, drawCells, drawGrid, drawHover, drawRulers, drawSelection, highlightCells, mapImage, RulerStyle,
 } from './mapDraw';
@@ -19,11 +19,14 @@ import { Pan, wheelSteps } from './pan';
 import { artTools, ArtTools } from './tools';
 
 // uses are those of the parts of the shared memory, which say the rows that are map; the map has its 64 rows under
-// every use (m5 design 3.2). palette is the cart's current palette, in which the map and the minimap show.
+// every use (m5 design 3.2). palette is the cart's current palette, in which the map and the minimap show, and clear its
+// transparent colours while Show Transparency is pressed, which both leave to the chequered ground, with the cells of
+// sprite 0 (m6 Call 9).
 export interface MapTabInput {
   memory: Uint8Array;
   uses: PartUses;
   palette: readonly number[];
+  clear: readonly boolean[] | undefined;
   state: ViewState['map'];
   flag: number | null;
   dpr: number;
@@ -88,7 +91,8 @@ export class MapTab {
   // CSS pixels per PICO-8 pixel at the last layout, and none before the first.
   private scale: number | undefined;
   private fitLevel = MAP_LEVELS[0];
-  private image: { memory: Uint8Array; canvas: HTMLCanvasElement } | undefined;
+  // The map's image, kept for the memory, the palette and the transparent colours it was built from.
+  private image: { memory: Uint8Array; key: string; canvas: HTMLCanvasElement } | undefined;
   private hatch: HTMLCanvasElement | undefined;
   // What the canvases draw with, read at each layout, which a new theme brings.
   private theme: Theme = { sameSprite: '', sameSpriteLine: '', ruler: { colour: '', shared: '', fontSize: 0, fontFamily: '' } };
@@ -209,19 +213,19 @@ export class MapTab {
   private layout(): void {
     const input = this.input;
     if (!input || this.element.hidden) return;
-    const { memory, uses, palette, state, dpr } = input, viewport = this.viewport;
+    const { memory, uses, palette, clear, state, dpr } = input, viewport = this.viewport;
     const anchor = this.anchor;
     this.anchor = undefined;
-    // The image is kept for the memory it was built from: every show brings a memory of its own with its palette, so a
-    // new palette comes with a new memory (m5 palette Call 20).
-    if (this.image?.memory !== memory) this.image = { memory, canvas: mapImage(memory, palette) };
+    const key = `${palette.join()}:${clear?.join() ?? ''}`;
+    if (this.image?.memory !== memory || this.image.key !== key) this.image = { memory, key, canvas: mapImage(memory, palette, clear) };
     this.level = state.zoom ?? nearestLevel(MAP_LEVELS, 2 * dpr);
     const scale = this.level / dpr, before = this.scale, size = 8 * scale;
     // A new zoom or pixel ratio keeps the point of the map at the anchor, or else in the middle of the view, in place.
     const keep = before !== undefined && before !== scale ? anchor ?? this.pointAt(before) : undefined;
     this.scale = scale;
     this.readTheme();
-    this.minimap.paint(this.image.canvas, dimmedRuns(uses), { narrow: this.content.clientWidth < NARROW, compact: viewport.clientHeight < SHORT }, dpr);
+    const form = { narrow: this.content.clientWidth < NARROW, compact: viewport.clientHeight < SHORT };
+    this.minimap.paint(this.image.canvas, dimmedRuns(uses), form, dpr, clear !== undefined);
     // The minimap is measured in the form it takes, with its caption in.
     this.showMinimap();
     const minimap = this.minimap.element.getBoundingClientRect(), offset = parseFloat(getComputedStyle(this.minimap.element).bottom);
@@ -295,8 +299,10 @@ export class MapTab {
   }
 
   // The view canvas shows the world's device pixels from those at the scroll on. The rows that are not map are dimmed
-  // and hatched, under the grid, and the flag filter and the highlight leave them as they are (m5 Calls 13, 14).
-  private drawView({ memory, uses, state, flag, dpr }: MapTabInput, hovered: Cell | undefined): void {
+  // and hatched, under the grid, and the flag filter and the highlight leave them as they are (m5 Calls 13, 14). With
+  // Show Transparency pressed the cells lie over the chequered ground, laid from the map's top left so that it scrolls
+  // with the map, as the hatch does (m6 Call 9).
+  private drawView({ memory, uses, clear, state, flag, dpr }: MapTabInput, hovered: Cell | undefined): void {
     const canvas = this.canvas, context = canvas.getContext('2d')!, cell = 8 * this.level;
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.clearRect(0, 0, canvas.width, canvas.height);
@@ -304,6 +310,10 @@ export class MapTab {
     const span = cellsInView(x, y, canvas.width, canvas.height, cell);
     if (!this.image || !span) return;
     context.setTransform(1, 0, 0, 1, -x, -y);
+    if (clear) {
+      context.fillStyle = chequerPattern(context, dpr);
+      context.fillRect(span.left * cell, span.top * cell, (span.right - span.left) * cell, (span.bottom - span.top) * cell);
+    }
     drawCells(context, this.image.canvas, span, cell);
     if (flag !== null) dimCells(context, memory, uses, span, cell, flag);
     this.hatch ??= hatchTile();

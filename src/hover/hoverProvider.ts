@@ -1,17 +1,22 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
+import type { Cart } from '../cart/cart';
 import { readP8 } from '../cart/p8';
+import type { PartUses } from '../cart/parts';
 import { callAt } from '../code/calls';
 import type { CallAt } from '../code/calls';
 import { chooseCart } from '../code/includes';
 import { currentPalette } from '../code/palette';
+import { currentTransparency } from '../code/transparency';
 import { includerName, includersOf, readText } from '../commands/openCartView';
 import { SHOW_IN_CART_VIEW } from '../commands/showInCartView';
 import type { CodePalettes } from '../view/codePalettes';
 import type { PaletteStore } from '../view/paletteStore';
 import type { PartUsesStore } from '../view/partUses';
 import { RecentCarts } from '../view/recent';
+import type { ShowTransparencyStore } from '../view/showTransparency';
 import { webviewStrings } from '../view/strings';
+import type { TransparencyStore } from '../view/transparencyStore';
 import { HoverPreview, previewFor, previewNote } from './preview';
 
 // The languages are those of PICO-8-LS; the file patterns give the hover without it. VS Code matches a pattern
@@ -66,15 +71,20 @@ function hoverMarkdown(preview: HoverPreview, cart: HoverCart): vscode.MarkdownS
   return markdown;
 }
 
-// The uses of the parts and the palette tried are read from the stores at each hover, so that a hover follows the last
-// setting (m5 Call 9, m5 palette Call 1).
+// The stores of the cart views that a hover reads, and the readings of the code that they share.
+export interface HoverDeps {
+  shared: PartUsesStore;
+  palette: PaletteStore;
+  transparency: TransparencyStore;
+  showTransparency: ShowTransparencyStore;
+  codePalettes: CodePalettes;
+  recent: RecentCarts;
+}
+
+// The uses of the parts, the palette and transparent colours tried, and Show Transparency are read from the stores at each
+// hover, so that a hover follows the last setting (m5 Call 9, m5 palette Call 1, m6 Call 9).
 export class CartHoverProvider implements vscode.HoverProvider {
-  constructor(
-    private readonly shared: PartUsesStore,
-    private readonly palette: PaletteStore,
-    private readonly codePalettes: CodePalettes,
-    private readonly recent: RecentCarts,
-  ) {}
+  constructor(private readonly deps: HoverDeps) {}
 
   async provideHover(document: vscode.TextDocument, position: vscode.Position): Promise<vscode.Hover | undefined> {
     const call = callAt(document.lineAt(position.line).text, position.character);
@@ -83,19 +93,23 @@ export class CartHoverProvider implements vscode.HoverProvider {
     if (!cart) return undefined;
     const read = readP8(cart.text);
     if (read.kind !== 'cart') return undefined;
-    const uses = this.shared.get(cart.uri);
-    const preview = previewNote(read.cart, call, uses) ?? previewFor(read.cart, call, uses, webviewStrings(), await this.paletteOf(cart.uri, call));
+    const uses = this.deps.shared.get(cart.uri);
+    const preview = previewNote(read.cart, call, uses) ?? await this.itemOf(read.cart, cart.uri, call, uses);
     return new vscode.Hover(hoverMarkdown(preview, cart), new vscode.Range(position.line, call.start, position.line, call.end));
   }
 
-  // The cart's current palette (m5 palette Call 1). The picture of a sprite is the one part of a hover that shows a
-  // palette (m5 palette Call 20), so only a hover that shows that picture, of a cart with nothing tried, asks
-  // PICO-8-LS, and waits 300 ms at most for the answer (m5 palette Call 6): a note asks for no palette, and the item of
-  // another call, which draws none, gets the reading that the host has, without a request.
-  private async paletteOf(cart: vscode.Uri, call: CallAt): Promise<readonly number[]> {
-    const tried = this.palette.get(cart);
-    const asks = tried === undefined && call.kind === 'spr';
-    return currentPalette(tried, asks ? await this.codePalettes.soon(cart) : this.codePalettes.last(cart));
+  // The item of the call, whose picture of a sprite shows the cart's current palette (m5 palette Call 1), and, with Show
+  // Transparency pressed, its current transparent colours as the chequered ground (m6 Call 9). That picture is the one
+  // part of a hover that shows either (m5 palette Call 20), so only a hover that shows it, of a cart with nothing tried
+  // that it shows, asks PICO-8-LS, and waits 300 ms at most for the answer (m5 palette Call 6): the item of another call,
+  // which draws none, gets the readings that the host has, without a request.
+  private async itemOf(read: Cart, cart: vscode.Uri, call: CallAt, uses: PartUses): Promise<HoverPreview> {
+    const { palette, transparency, showTransparency, codePalettes } = this.deps;
+    const tried = palette.get(cart), triedTransparency = transparency.get(cart), shows = showTransparency.get();
+    const asks = call.kind === 'spr' && (tried === undefined || (shows && triedTransparency === undefined));
+    if (asks) await codePalettes.soon(cart);
+    const clear = shows ? currentTransparency(triedTransparency, codePalettes.lastTransparency(cart)) : undefined;
+    return previewFor(read, call, uses, webviewStrings(), currentPalette(tried, codePalettes.last(cart)), clear);
   }
 
   // A .lua file has no data of its own: its previews come from a cart that includes it, which is named with its folder
@@ -106,7 +120,7 @@ export class CartHoverProvider implements vscode.HoverProvider {
       return { uri, text: document.getText(), name: path.posix.basename(uri.path), included: false };
     }
     if (uri.scheme !== 'file') return undefined;
-    const file = chooseCart((await includersOf(uri)).carts, this.recent.list(), process.platform);
+    const file = chooseCart((await includersOf(uri)).carts, this.deps.recent.list(), process.platform);
     if (file === undefined) return undefined;
     return { uri: vscode.Uri.file(file), text: await readText(file), name: includerName(uri, file).full, included: true };
   }

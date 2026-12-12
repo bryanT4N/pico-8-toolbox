@@ -94,21 +94,20 @@ export class PopupMenu {
 // with choice one of a group of choices, of which the checked one is in force (import fixes brief 1).
 export interface MenuAction { label: string; keys?: string; enabled: boolean; checked?: boolean; choice?: boolean; run(): void }
 
-const MARGIN = 4;
+// The room in CSS px that a layer keeps from the window's edges, and the popup of a colour of an image from the strips
+// (m6 design 3.4).
+export const MARGIN = 4;
 
-// The menu of the operations of a tab, which the More button of the info bar and a right-click on a tile, the sprite
-// sheet or the map open, drawn in the page in the look of the menus above; the button Colour Matching of the image opens
-// it with the methods of matching (import fixes brief 1). From the button it opens upward, its right edge at the
-// button's; from a point it opens down and to the right, and upward or to the left where the window has no room that
-// way; either way it stays MARGIN px inside the window. Opening gives the focus to the choice in force, as the menus
-// above give it to their checked item, or else to its first item that can be picked: a switch that is on does not take
-// it, so that the menu of a tab opens on its first item (import fixes, review of Task 1). The arrows move it among the items that
-// can be picked. It closes on Escape, on a pick, when the focus leaves it and on a press anywhere else, and gives the
-// focus back to what it was given; a press on the button that opened it is left to the button, which closes it.
-export class ActionMenu {
-  readonly element = element('div', 'menu actions');
-  private readonly label: string;
-  private items: HTMLButtonElement[] = [];
+// A layer over the view, drawn in the page, which a control or a point of the window opens; the control, if any, says by
+// aria-expanded that the layer is open. The layer takes the focus from a click on its padding, so that the click keeps
+// it open. Tab and Shift+Tab move the focus among the stops of the Tab key that it holds, and a Tab past either end
+// closes it, as any Tab does where it holds none (m6 brief 9). It closes on Escape as well, when the focus leaves it
+// but for its control, and on a press anywhere else, a press on the control being left to the control; Escape and Tab
+// go no further than the layer. Closing gives the focus back to what it was given where the layer had it, or where
+// nothing has it, and calls closed. The menu of a tab, whose items are no stops, and the popup of a colour of an image
+// are such layers (m6 design 3.4).
+export class Layer {
+  closed: (() => void) | undefined;
   private anchor: HTMLElement | undefined;
   private back: HTMLElement | undefined;
   private readonly press = (event: PointerEvent) => {
@@ -116,15 +115,22 @@ export class ActionMenu {
     if (!this.element.contains(target) && !this.anchor?.contains(target)) this.close();
   };
 
-  constructor(label: string) {
-    this.label = label;
-    this.element.setAttribute('role', 'menu');
-    this.element.tabIndex = -1;
-    this.element.hidden = true;
-    this.element.addEventListener('keydown', event => this.key(event));
-    this.element.addEventListener('focusout', event => {
+  constructor(readonly element: HTMLElement) {
+    element.tabIndex = -1;
+    element.hidden = true;
+    element.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' && event.key !== 'Tab') return;
+      event.preventDefault();
+      event.stopPropagation();
+      const stops = Array.from(element.querySelectorAll<HTMLElement>('button:enabled')).filter(stop => stop.tabIndex >= 0);
+      const at = stops.findIndex(stop => stop === document.activeElement);
+      const next = event.key === 'Tab' ? stops[at + (event.shiftKey ? -1 : 1)] : undefined;
+      if (next) next.focus({ preventScroll: true });
+      else this.close();
+    });
+    element.addEventListener('focusout', event => {
       const next = event.relatedTarget as Node | null;
-      if (!this.element.contains(next) && !this.anchor?.contains(next)) this.close();
+      if (!element.contains(next) && !this.anchor?.contains(next)) this.close();
     });
   }
 
@@ -132,14 +138,66 @@ export class ActionMenu {
     return !this.element.hidden;
   }
 
-  // at is the button that opens the menu, or the point of a right-click in CSS px of the window; back takes the focus
-  // when the menu closes; label names the menu, which is that of the tabs' menus unless given.
-  show(groups: readonly (readonly MenuAction[])[], at: HTMLElement | { x: number; y: number }, back: HTMLElement, label = this.label): void {
-    this.element.setAttribute('aria-label', label);
+  // The control that opened the layer, while it is open.
+  get opener(): HTMLElement | undefined {
+    return this.open ? this.anchor : undefined;
+  }
+
+  // Shows the layer opened from anchor, none for a point of the window; back takes the focus when it closes.
+  showFrom(anchor: HTMLElement | undefined, back: HTMLElement): void {
     this.anchor?.setAttribute('aria-expanded', 'false');
-    this.anchor = at instanceof HTMLElement ? at : undefined;
+    this.anchor = anchor;
     this.back = back;
-    this.anchor?.setAttribute('aria-expanded', 'true');
+    anchor?.setAttribute('aria-expanded', 'true');
+    this.element.hidden = false;
+    document.addEventListener('pointerdown', this.press, true);
+  }
+
+  close(): void {
+    if (this.element.hidden) return;
+    this.element.hidden = true;
+    this.anchor?.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('pointerdown', this.press, true);
+    if (this.element.contains(document.activeElement) || document.activeElement === document.body) this.back?.focus({ preventScroll: true });
+    this.closed?.();
+  }
+
+  // The layer lies where at gives for its size, and MARGIN px inside the window whatever at gives.
+  place(at: (width: number, height: number) => { left: number; top: number }): void {
+    const style = this.element.style;
+    style.left = style.top = '0px';
+    const { width, height } = this.element.getBoundingClientRect(), { left, top } = at(width, height);
+    style.left = `${Math.round(clamp(left, MARGIN, innerWidth - width - MARGIN))}px`;
+    style.top = `${Math.round(clamp(top, MARGIN, innerHeight - height - MARGIN))}px`;
+  }
+}
+
+// The menu of the operations of a tab, which the More button of the info bar and a right-click on a tile, the sprite
+// sheet or the map open, drawn in the page in the look of the menus above; the button Colour Mapping of the image opens
+// it with the two methods (import fixes brief 1, m6 brief 9). From More it opens upward, its right edge at the
+// button's; from a point it opens down and to the right, and upward or to the left where the window has no room that
+// way; and as the list of a button it opens under the button, their left edges together, and over it where there is no
+// room. Opening gives the focus to the choice in force, as the menus above give it to their checked item, or else to
+// its first item that can be picked: a switch that is on does not take it, so that the menu of a tab opens on its first
+// item (import fixes, review of Task 1). The arrows move it among the items that can be picked. It is a layer, which a
+// pick closes as well.
+export class ActionMenu extends Layer {
+  private readonly label: string;
+  private items: HTMLButtonElement[] = [];
+
+  constructor(label: string) {
+    super(element('div', 'menu actions'));
+    this.label = label;
+    this.element.setAttribute('role', 'menu');
+    this.element.addEventListener('keydown', event => this.key(event));
+  }
+
+  // at is the button that opens the menu, as its list where listOf names it, or the point of a right-click in CSS px of
+  // the window; back takes the focus when the menu closes; label names the menu, which is that of the tabs' menus
+  // unless given.
+  show(groups: readonly (readonly MenuAction[])[], at: HTMLElement | { listOf: HTMLElement } | { x: number; y: number }, back: HTMLElement, label = this.label): void {
+    this.element.setAttribute('aria-label', label);
+    this.showFrom(at instanceof HTMLElement ? at : 'listOf' in at ? at.listOf : undefined, back);
     const nodes: HTMLElement[] = [];
     this.items = [];
     let inForce: HTMLButtonElement | undefined;
@@ -172,40 +230,23 @@ export class ActionMenu {
       }
     });
     this.element.replaceChildren(...nodes);
-    this.element.hidden = false;
-    this.place(at);
+    this.place((width, height) => {
+      if (at instanceof HTMLElement) {
+        const r = at.getBoundingClientRect();
+        return { left: r.right - width, top: r.top - MARGIN - height >= MARGIN ? r.top - MARGIN - height : r.bottom + MARGIN };
+      }
+      if ('listOf' in at) {
+        const r = at.listOf.getBoundingClientRect();
+        return { left: r.left, top: r.bottom + MARGIN + height + MARGIN <= innerHeight ? r.bottom + MARGIN : r.top - MARGIN - height };
+      }
+      return { left: at.x + width + MARGIN <= innerWidth ? at.x : at.x - width, top: at.y + height + MARGIN <= innerHeight ? at.y : at.y - height };
+    });
     // A label too long for the menu at its widest ends in an ellipsis, with its words as its tooltip (design 7.3).
     this.element.querySelectorAll<HTMLElement>('.mlabel').forEach(label => {
       if (label.scrollWidth > label.clientWidth + 0.5) label.title = label.dataset.text ?? '';
       else label.removeAttribute('title');
     });
-    document.addEventListener('pointerdown', this.press, true);
     (inForce ?? this.items[0] ?? this.element).focus({ preventScroll: true });
-  }
-
-  close(): void {
-    if (this.element.hidden) return;
-    this.element.hidden = true;
-    this.anchor?.setAttribute('aria-expanded', 'false');
-    document.removeEventListener('pointerdown', this.press, true);
-    if (this.element.contains(document.activeElement) || document.activeElement === document.body) this.back?.focus({ preventScroll: true });
-  }
-
-  private place(at: HTMLElement | { x: number; y: number }): void {
-    const style = this.element.style;
-    style.left = style.top = '0px';
-    const { width, height } = this.element.getBoundingClientRect();
-    let left: number, top: number;
-    if (at instanceof HTMLElement) {
-      const r = at.getBoundingClientRect();
-      left = r.right - width;
-      top = r.top - MARGIN - height >= MARGIN ? r.top - MARGIN - height : r.bottom + MARGIN;
-    } else {
-      left = at.x + width + MARGIN <= innerWidth ? at.x : at.x - width;
-      top = at.y + height + MARGIN <= innerHeight ? at.y : at.y - height;
-    }
-    style.left = `${Math.round(clamp(left, MARGIN, innerWidth - width - MARGIN))}px`;
-    style.top = `${Math.round(clamp(top, MARGIN, innerHeight - height - MARGIN))}px`;
   }
 
   private key(event: KeyboardEvent): void {
@@ -215,8 +256,6 @@ export class ActionMenu {
       items[at < 0 ? (step > 0 ? 0 : items.length - 1) : (at + step + items.length) % items.length].focus();
     } else if (event.key === 'Home' || event.key === 'End') {
       items[event.key === 'Home' ? 0 : items.length - 1]?.focus();
-    } else if (event.key === 'Escape' || event.key === 'Tab') {
-      this.close();
     } else {
       return;
     }

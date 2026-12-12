@@ -32,7 +32,7 @@ export interface ListItem { text: string; target?: InfoTarget; template?: string
 // inside a sentence (m5 Call 17); a fix part of a refused result the one button that answers the refusal and then does
 // operation id (design 2.7), and an install part the link that installs PICO-8-LS (design 5). A place part is a link to
 // where the code sets colour, an entry of the palette, which the host finds, as the view names no file (m5 palette
-// Call 13).
+// Call 13), and with palt to where it makes the entry transparent or opaque (m6 Call 7).
 export type InfoPart =
   | { kind: 'text'; text: string }
   | { kind: 'flags'; text: string; flags: number[] }
@@ -43,7 +43,7 @@ export type InfoPart =
   | { kind: 'code'; text: string; id: number; template?: string }
   | { kind: 'fix'; text: string; id: number }
   | { kind: 'install'; text: string }
-  | { kind: 'place'; text: string; colour: number };
+  | { kind: 'place'; text: string; colour: number; palt?: true };
 
 // An item fills the three lines of the info bar: its title and call, its properties, and its relations with the actions
 // that apply to it. A none fills only the first line. A result of an operation fills them until it is dismissed.
@@ -263,16 +263,26 @@ function whereSet(entry: number, { current, code }: PaletteData, strings: Webvie
   return [{ kind: 'place', text: words, colour: entry }];
 }
 
+// Where the code makes an entry transparent or opaque, a link, where it does (m6 Call 7).
+function whereTransparencySet(entry: number, { codeTransparency }: PaletteData, strings: WebviewStrings): InfoPart[] {
+  const place = codeTransparency.kind === 'set' ? codeTransparency.places[entry] : null;
+  if (place === null) return [];
+  const words = format(place.transparent ? strings.madeTransparentIn : strings.madeOpaqueIn, place.file, place.line);
+  return [{ kind: 'place', text: words, colour: entry, palt: true }];
+}
+
 // A cell of the current palette (m5 palette Call 13): line 1 names the entry and the colour it shows, with its #rrggbb,
-// and the colour's number only where it is another; line 2 says whether the sprite sheet uses the entry, and is empty
-// for entry 0, as every empty place is colour 0 (m5 design 4.5); line 3 says where the code sets it.
+// and the colour's number only where it is another; line 2 says whether the sprite sheet uses the entry, which it does
+// not for entry 0, as every empty place is colour 0 (m5 design 4.5), and whether the entry is transparent (m6 Call 7);
+// line 3 says where the code sets it, and where it makes it transparent or opaque.
 export function describeColour(entry: number, palette: PaletteData, { memory, uses, strings }: DescribeInput): Info {
   const colour = palette.current[entry], hex = colourHex(colour);
+  const used = entry === 0 ? [] : [text(usedOnSheet(memory, uses, entry) ? strings.colourUsed : strings.colourNotUsed)];
   return {
     kind: 'item',
     title: colour === entry ? format(strings.colour, entry, hex) : format(strings.colourShown, entry, colour, hex),
-    properties: entry === 0 ? [] : [text(usedOnSheet(memory, uses, entry) ? strings.colourUsed : strings.colourNotUsed)],
-    relations: whereSet(entry, palette, strings),
+    properties: palette.transparent[entry] ? [...used, text(strings.transparentWhenDrawn)] : used,
+    relations: [...whereSet(entry, palette, strings), ...whereTransparencySet(entry, palette, strings)],
   };
 }
 
@@ -286,25 +296,17 @@ export function imageSelectionTitle(
   return w === 1 && h === 1 ? format(strings.imageSprite, name, x, y) : format(strings.imageSprites, name, w, h, x, y);
 }
 
-// The sentence of the colours of a block of the image that the palette lacks, each replaced by the nearest entry, for a
-// block that lacks one at least: its only colour, or how many of its colours (m5 design 5.5; m5 image Calls 11 and 13).
-export function coloursReplaced(
-  { colours, replaced }: Pick<Fitted, 'colours' | 'replaced'>, strings: Pick<WebviewStrings, 'onlyColourReplaced' | 'coloursReplaced'>,
-): string {
-  return colours === 1 ? strings.onlyColourReplaced : format(strings.coloursReplaced, replaced, colours);
-}
-
-// Line 2 of a selection of the image, for its opaque pixels under the current palette: that none is replaced, how many
-// of its colours are, its only one, or that it has no opaque pixel (m5 design 5.5, 7.3; m5 image Call 11).
-function coloursOf(fitted: Fitted, strings: WebviewStrings): string {
-  if (!fitted.opaque) return strings.allTransparent;
-  return fitted.replaced === 0 ? strings.coloursAllIn : coloursReplaced(fitted, strings);
+// Line 2 of a selection of the image (m6 design 3.5, m6 Call 14): that it has no opaque pixel; else the colour that its
+// transparent pixels take where it has them; else nothing.
+function transparencyOf(fitted: Fitted, strings: WebviewStrings): string[] {
+  if (!fitted.opaque) return [strings.allTransparent];
+  return fitted.transparent ? [format(strings.transparentTo, fitted.values[fitted.clear.indexOf(1)])] : [];
 }
 
 // The image, an item with no call (m5 image Call 11). With nothing selected, line 1 names the file and its size in
 // pixels, and line 2 the size of the source picture where the scale is not 1. With a selection, line 1 says where it
-// starts and how many sprites it has; line 2 what the palette replaces of its colours, fitted, the selection under the
-// current palette; and line 3 that its transparent pixels become colour 0, where it has them beside opaque ones.
+// starts and how many sprites it has; line 2 whether its pixels are all transparent, or the colour that its transparent
+// pixels take, by fitted, the selection under the current transparent colours; and line 3 is empty (m6 Call 14).
 export function describeImage(
   image: { name: string; file: Size; scale: number; source: Size; selection?: ImageSelection; fitted?: Fitted }, strings: WebviewStrings,
 ): Info {
@@ -316,8 +318,8 @@ export function describeImage(
   return {
     kind: 'item',
     title: imageSelectionTitle(name, selection, strings),
-    properties: fitted ? [text(coloursOf(fitted, strings))] : [],
-    relations: fitted?.transparent && fitted.opaque ? [text(strings.transparentToZero)] : [],
+    properties: fitted ? transparencyOf(fitted, strings).map(text) : [],
+    relations: [],
   };
 }
 

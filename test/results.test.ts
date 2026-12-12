@@ -560,7 +560,7 @@ describe('the words of results', () => {
   // in its places.
   it('words a copy from an image', () => {
     const copy = (x: number, y: number, w: number, h: number, sprites: number) => {
-      const clip: ImageClip = { kind: 'image', uri: '', file: 'tiles-x4.png', x, y, w, h, pixels: new Uint8Array(256 * w * h), sprites };
+      const clip: ImageClip = { kind: 'image', uri: '', file: 'tiles-x4.png', x, y, w, h, pixels: new Uint8Array(256 * w * h), strip: [], sprites };
       const r = { en: wordImageCopy(7, clip, en), zh: wordImageCopy(7, clip, zh) };
       assert.deepStrictEqual([r.en.id, r.en.tab, r.en.outcome, r.en.undo, r.en.call, 'select' in r.en], [7, 'sprites', 'done', false, undefined, false]);
       return [lines(r.en, en), lines(r.zh, zh)];

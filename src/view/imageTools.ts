@@ -4,12 +4,13 @@ import * as vscode from 'vscode';
 import type { ImageClip } from '../art/clip';
 import { filledSquares, fitPixels } from '../art/fit';
 import { imageHeader, MAX_IMAGE_SIDE } from '../art/picture';
+import { isStripOf } from '../art/strip';
 import { wordArtResult } from './artResults';
 import type { ArtWords } from './artResults';
 import type { ArtTools } from './artTools';
 import type { CartSource, CartViewDeps } from './cartView';
 import { isSquares } from './imageSelect';
-import { nextId, sourcePalette, writable } from './operations';
+import { nextId, sourceMapping, sourcePalette, sourceTransparency, writable } from './operations';
 import type { Operations } from './operations';
 import { fields, isIndex, isVersion } from './protocol';
 import type { ArtTarget, HostMessage, ViewMessage } from './protocol';
@@ -25,8 +26,9 @@ export const MAX_IMAGE_BYTES = 16 * 1024 * 1024;
 // two sides that its header gives (m5 image Call 3).
 interface KeptImage { id: number; name: string; data: string; width: number; height: number }
 
-// A block of the image kept, as a copy or a drop names it, with the name of the image's file.
-type Block = Pick<ImageClip, 'file' | 'x' | 'y' | 'w' | 'h' | 'pixels'>;
+// A block of the image kept, as a copy or a drop names it, with the strip of the whole picture and the name of the
+// image's file.
+type Block = Pick<ImageClip, 'file' | 'x' | 'y' | 'w' | 'h' | 'pixels' | 'strip'>;
 
 const base64 = (bytes: Uint8Array) => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
 
@@ -162,30 +164,34 @@ export class ImageTools {
 
   // The block that a copyImage or a pasteImage names, where it is one of the image kept (m5 image Calls 3 and 12): w and
   // h whole numbers from 1 to 16; x and y whole numbers from 0 that keep the block inside the sides of the image's file,
-  // which no source picture of it passes; and pixels the base64 of exactly its 8w × 8h pixels of four bytes, whose length
-  // is checked before it is decoded. undefined for any other, as for one sent from a picture that a new choice has
-  // replaced.
+  // which no source picture of it passes; pixels the base64 of exactly its 8w × 8h pixels of four bytes, whose length is
+  // checked before it is decoded; and strip one that can be the strip of a picture holding the block (m6 Call 11).
+  // undefined for any other, as for one sent from a picture that a new choice has replaced.
   private blockOf(message: ViewMessage): Block | undefined {
-    const { id, x, y, w, h, pixels } = fields(message);
+    const { id, x, y, w, h, pixels, strip } = fields(message);
     const image = this.image;
     if (image === undefined || id !== image.id || !isSquares(w) || !isSquares(h)) return undefined;
     if (!startsInside(x, 8 * w, image.width) || !startsInside(y, 8 * h, image.height)) return undefined;
     const bytes = 8 * w * 8 * h * 4;
     if (typeof pixels !== 'string' || pixels.length !== 4 * Math.ceil(bytes / 3)) return undefined;
-    const data = Buffer.from(pixels, 'base64');
-    return data.length === bytes ? { file: image.name, x, y, w, h, pixels: new Uint8Array(data) } : undefined;
+    const data = new Uint8Array(Buffer.from(pixels, 'base64'));
+    if (data.length !== bytes || !isStripOf(strip, data)) return undefined;
+    return { file: image.name, x, y, w, h, pixels: data, strip: [...strip] };
   }
 
-  // The copy of a block, with how many of its squares are not empty under the current palette of this cart and the method
-  // of matching kept. Its uri is the empty string, which is no cart's (m5 image Call 12, import fixes brief 1).
+  // The copy of a block, with how many of its squares are not empty through its strip under the current palette,
+  // transparent colours and mapping of this cart. Its uri is the empty string, which is no cart's (m5 image Call 12,
+  // import fixes brief 1, m6 Calls 10 to 13).
   private clipOf(block: Block): ImageClip {
     const palette = sourcePalette(this.source, this.deps);
-    const fitted = fitPixels({ width: 8 * block.w, height: 8 * block.h, data: block.pixels }, palette, this.deps.matching.get());
+    const fit = { mapping: sourceMapping(this.source, this.deps), strip: block.strip, transparent: sourceTransparency(this.source, this.deps) };
+    const fitted = fitPixels({ width: 8 * block.w, height: 8 * block.h, data: block.pixels }, palette, fit);
     return { kind: 'image', uri: '', ...block, sprites: filledSquares(fitted).length };
   }
 
   // A copy that the window's clipboard then holds, with its result; or, where every square is empty under the current
-  // palette of this cart, its refusal, and the clipboard keeps what it held (m5 image Call 12).
+  // palette, transparent colours and mapping of this cart, its refusal, and the clipboard keeps what it held (m5 image
+  // Call 12).
   private async copy(block: Block): Promise<void> {
     const clip = this.clipOf(block);
     if (clip.sprites === 0) {

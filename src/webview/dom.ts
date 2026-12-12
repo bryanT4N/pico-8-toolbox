@@ -36,14 +36,18 @@ const ICONS = {
   chevronDown: { size: 16, box: 16, stroke: 1.3, shapes: [path('M4 6l4 4 4-4')] },
   code: { size: 13, box: 16, stroke: 1.4, shapes: [path('M5 4.5L1.5 8 5 11.5M11 4.5l3.5 3.5-3.5 3.5M9.5 3l-3 10')] },
   grid: { size: 14, box: 14, stroke: 1.2, shapes: [rect(1.5, 1.5, 11, 11), path('M1.5 5.2h11M1.5 8.8h11M5.2 1.5v11M8.8 1.5v11')] },
-  // The switches of the image's tools: Snap to the 8-Pixel Grid, a grid with its first square filled, and Show in the
-  // Cart's Palette, a painter's palette (m5 image Call 7).
+  // The tools of the image: Snap to the 8-Pixel Grid, a grid with its first square filled, Show in the Cart's Palette,
+  // an eye, and the chevron of a button that opens a list, that of Colour Mapping (m5 image Call 7, m6 brief 9).
   snap: { size: 14, box: 14, stroke: 1.2, shapes: [path('M1.5 7.5h11M7.5 1.5v11M1.5 1.5h11v11h-11z'), solid(rect(2.5, 2.5, 4, 4))] },
-  swatch: {
-    size: 14, box: 14, stroke: 1.2,
-    shapes: [path('M7 1.5a5.5 5.5 0 1 0 0 11c1 0 1.3-.8.9-1.5-.4-.8.1-1.5 1-1.5h1.6a2 2 0 0 0 2-2A5.5 5.5 0 0 0 7 1.5z'),
-      solid(circle(4.2, 6.2, 1)), solid(circle(6.4, 3.9, 1)), solid(circle(9.4, 4.7, 1))],
-  },
+  eye: { size: 14, box: 14, stroke: 1.2, shapes: [path('M1 7c1.4-2.5 3.5-3.8 6-3.8S11.6 4.5 13 7c-1.4 2.5-3.5 3.8-6 3.8S2.4 9.5 1 7z'), circle(7, 7, 1.9)] },
+  list: { size: 14, box: 14, stroke: 1.2, shapes: [path('M4 5.5l3 3 3-3')] },
+  // The switch Show Transparency of the Palette panel: a square of the chequered ground (m6 Call 9).
+  chequer: { size: 14, box: 14, stroke: 1.2, shapes: [rect(1.5, 1.5, 11, 11), solid(rect(2, 2, 5, 5)), solid(rect(7, 7, 5, 5))] },
+  // The tick after the title of a group of the Palette panel that holds the current palette, narrower than check, and
+  // the buttons of a saved preset, Replace with Current Palette, a disk, and Clear, a bin (m6 design 4).
+  tick: { size: 8, box: 8, stroke: 1.5, shapes: [path('M.75 4.5l2.25 2.25 4.25-4.75')] },
+  save: { size: 14, box: 14, stroke: 1.2, shapes: [path('M2 1.5h8l2.5 2.5v8.5h-10.5z'), path('M4.5 1.5v3.5h5v-3.5'), rect(4.5, 8, 5, 4.5)] },
+  trash: { size: 14, box: 14, stroke: 1.2, shapes: [path('M1.5 3.5h11M5.5 3.5V2h3v1.5'), path('M3 3.5l.8 9h6.4l.8-9'), path('M5.8 6v4.5M8.2 6v4.5')] },
   zoomOut: { size: 14, box: 14, stroke: 1.4, shapes: [path('M3 7h8')] },
   zoomIn: { size: 14, box: 14, stroke: 1.4, shapes: [path('M3 7h8M7 3v8')] },
   fit: { size: 14, box: 14, stroke: 1.3, shapes: [path('M1.5 4.5v-3h3M9.5 1.5h3v3M12.5 9.5v3h-3M4.5 12.5h-3v-3'), rect(4.5, 4.5, 5, 5)] },

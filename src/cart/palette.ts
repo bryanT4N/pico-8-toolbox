@@ -28,9 +28,19 @@ export function colourRgb(value: number): number {
   return PALETTE[paletteIndex(value)];
 }
 
-export function colourHex(value: number): string {
-  return '#' + colourRgb(value).toString(16).padStart(6, '0');
+export function rgbHex(rgb: number): string {
+  return '#' + rgb.toString(16).padStart(6, '0');
 }
+
+export function colourHex(value: number): string {
+  return rgbHex(colourRgb(value));
+}
+
+// The chequered ground that shows where a colour is transparent: squares of 8 pixels of a picture, CSS px in the view,
+// of two greys of 24 bits, the first at the top left and the second beside it (m6 Call 9). The hover and the canvases
+// of the view draw it from here; media/cart.css writes the same values for the ground under the picture of an image.
+export const CHEQUER_SQUARE = 8;
+export const CHEQUER: readonly [number, number] = [0xa0a0a0, 0x808080];
 
 // A palette kept somewhere that may hold anything: 16 palette values, or undefined.
 export function paletteFrom(stored: unknown): number[] | undefined {

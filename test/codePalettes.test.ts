@@ -4,10 +4,11 @@ import * as assert from 'assert';
 import type * as vscode from 'vscode';
 import type { Call, CartCode, Incomplete } from '../src/code/ls';
 import { readPalette } from '../src/code/palette';
+import { readTransparency } from '../src/code/transparency';
 import type { CodePalette } from '../src/code/palette';
 import { delay, lsApi, range } from './helpers';
 import { A, answer, B, disposeReaders, flush, LIB, MAIN, reader, waitFor } from './hostHarness';
-import { GARDEN, lit, pal, tbl } from './paletteHelpers';
+import { GARDEN, lit, pal, palt, tbl } from './paletteHelpers';
 
 const NEEDS_LS: CodePalette = { kind: 'needsLs' };
 const UNREADABLE: CodePalette = { kind: 'unreadable' };
@@ -19,11 +20,11 @@ const entry = (value: number) => pal(1, lit(1), lit(value), lit(1));
 // The reading of a whole answer for A that holds these calls.
 const readingOf = (...calls: Call[]) => readPalette(answer([A], calls));
 
-// PICO-8-LS with version 2 of the interface, whose answer for a cart is what answerFor gives. It gives the carts that it
+// PICO-8-LS with version 3 of the interface, whose answer for a cart is what answerFor gives. It gives the carts that it
 // was asked for, in order.
 function answering(answerFor: (cart: string) => CartCode | Promise<CartCode>): string[] {
   const asked: string[] = [];
-  installLs(lsApi({ apiVersion: 2, cartCode: async (cart: string) => { asked.push(cart); return answerFor(cart); } }));
+  installLs(lsApi({ apiVersion: 3, cartCode: async (cart: string) => { asked.push(cart); return answerFor(cart); } }));
   return asked;
 }
 
@@ -34,19 +35,25 @@ describe('the readings of the palette that the code of a cart sets', () => {
   afterEach(disposeReaders);
   afterEach(resetHost);
 
-  it('needs PICO-8-LS with version 2 of the interface', async () => {
+  // Both readings need version 3, the first with the palt calls (m6 Call 2).
+  it('needs PICO-8-LS with version 3 of the interface, and reads the palette and the transparent colours from one answer', async () => {
     const palettes = reader();
     const without = await palettes.read(a);
     let asked = 0;
-    installLs(lsApi({ cartCode: async () => { asked++; return answer([A], [entry(129)]); } }));
-    const versionOne = await palettes.read(a);
-    assert.deepEqual([without, versionOne, asked], [NEEDS_LS, NEEDS_LS, 0]);
-    answering(() => answer([A], [entry(129)]));
+    const calls = [entry(129), palt(2, 14, true)];
+    const older: CodePalette[] = [];
+    for (const apiVersion of [1, 2]) {
+      installLs(lsApi({ apiVersion, cartCode: async () => { asked++; return answer([A], calls); } }));
+      older.push(await palettes.read(a));
+    }
+    assert.deepEqual([without, older, asked, palettes.lastTransparency(a)], [NEEDS_LS, [NEEDS_LS, NEEDS_LS], 0, undefined]);
+    answering(() => answer([A], calls));
     const reading = await palettes.read(a);
-    assert.deepEqual([reading.kind, reading, palettes.last(a)], ['set', readingOf(entry(129)), readingOf(entry(129))]);
+    assert.deepEqual([reading.kind, reading, palettes.last(a)], ['set', readingOf(...calls), readingOf(...calls)]);
+    assert.deepEqual(palettes.lastTransparency(a), readTransparency(answer([A], calls)));
   });
 
-  it('tells when the reading of a cart is another than before, and not when it is the same', async () => {
+  it('tells when a reading of a cart is another than before, and not when it is the same', async () => {
     const palettes = reader();
     const told: string[] = [];
     palettes.onDidChange(cart => told.push(cart.toString()));
@@ -72,10 +79,16 @@ describe('the readings of the palette that the code of a cart sets', () => {
     await read();
     const withoutTarget = palettes.last(a);
     await read();
+    // A palt call added changes the reading of the transparent colours alone.
+    incomplete = [];
+    await read();
+    const whole = palettes.last(a);
+    calls = [...calls, palt(3, 14, true)];
+    await read();
     // Whether a set reading has a target, or the kind of another.
     const targeted = (reading: CodePalette | undefined) => (reading?.kind === 'set' ? reading.target !== undefined : reading?.kind);
-    assert.deepEqual([counts, targeted(withTarget), targeted(withoutTarget)], [[1, 1, 2, 3, 4, 4], true, false]);
-    assert.deepEqual(told, Array(4).fill(A.toString()));
+    assert.deepEqual([counts, targeted(withTarget), targeted(withoutTarget), palettes.last(a)], [[1, 1, 2, 3, 4, 4, 5, 6], true, false, whole]);
+    assert.deepEqual(told, Array(6).fill(A.toString()));
   });
 
   it('only the latest answer of a cart counts', async () => {

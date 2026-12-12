@@ -14,10 +14,14 @@ import { MatchingStore } from './view/matching';
 import { PaletteStore } from './view/paletteStore';
 import { CartPanels } from './view/panels';
 import { PartUsesStore } from './view/partUses';
+import { PicksStore } from './view/picksStore';
+import { PresetStore } from './view/presets';
 import { CART_IMAGE_VIEW, CART_VIEW, CartImageEditorProvider, CartTextEditorProvider } from './view/providers';
 import { RecentCarts } from './view/recent';
 import { ReloadNotice } from './view/reloadNotice';
 import { SheetPanelsStore } from './view/sheetPanels';
+import { ShowTransparencyStore } from './view/showTransparency';
+import { TransparencyStore } from './view/transparencyStore';
 
 // The one player of the window (Call 15). It is not among the subscriptions: VS Code disposes those without waiting,
 // and PICO-8's folder can go only after PICO-8 has exited, so deactivate ends it (Call 16).
@@ -28,11 +32,15 @@ export function activate(context: vscode.ExtensionContext): void {
   const shared = new PartUsesStore(context.workspaceState);
   const mapFollows = new MapFollowsStore(context.workspaceState);
   const palette = new PaletteStore(context.workspaceState);
+  const transparency = new TransparencyStore(context.workspaceState);
   const codePalettes = new CodePalettes();
   const sheetPanels = new SheetPanelsStore(context.workspaceState);
-  // How the colours of an image are matched, and the folder of the image chosen last, hold for every workspace (import
-  // fixes brief 1).
+  const picks = new PicksStore(context.workspaceState);
+  // How the colours of an image are mapped, the folder of the image chosen last, Show Transparency and the palette presets
+  // hold for every workspace (import fixes brief 1, m6 Calls 9 and 15).
   const matching = new MatchingStore(context.globalState);
+  const showTransparency = new ShowTransparencyStore(context.globalState);
+  const presets = new PresetStore(context.globalState);
   const imageFolder = new ImageFolderStore(context.globalState);
   const recent = new RecentCarts();
   const actions = new Pico8Actions();
@@ -49,8 +57,8 @@ export function activate(context: vscode.ExtensionContext): void {
     onVisible: reason => log.warn(`PICO-8 could not be started on a hidden desktop, so it is started directly: ${reason}`),
   });
   const deps: CartViewDeps = {
-    extensionUri: context.extensionUri, panels, shared, mapFollows, palette, codePalettes, sheetPanels, matching, imageFolder, recent, actions, clipboard,
-    notice, player, log,
+    extensionUri: context.extensionUri, panels, shared, mapFollows, palette, transparency, codePalettes, sheetPanels, matching, picks,
+    showTransparency, presets, imageFolder, recent, actions, clipboard, notice, player, log,
   };
   context.subscriptions.push(
     log,
@@ -58,9 +66,13 @@ export function activate(context: vscode.ExtensionContext): void {
     shared,
     mapFollows,
     palette,
+    transparency,
     codePalettes,
     sheetPanels,
     matching,
+    picks,
+    showTransparency,
+    presets,
     imageFolder,
     clipboard,
     refreshOnSettings(deps),
@@ -76,7 +88,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('pico-8-toolbox.exportSheet', (uri?: vscode.Uri) => exportCommand(actions, uri, 'sheet')),
     vscode.commands.registerCommand('pico-8-toolbox.showCode', (uri?: vscode.Uri) => showCodeCommand(uri)),
     vscode.commands.registerCommand('pico-8-toolbox.selectPico8', () => actions.selectPico8()),
-    vscode.languages.registerHoverProvider(HOVER_SELECTOR, new CartHoverProvider(shared, palette, codePalettes, recent)),
+    vscode.languages.registerHoverProvider(HOVER_SELECTOR, new CartHoverProvider({ shared, palette, transparency, showTransparency, codePalettes, recent })),
   );
   // Open Cart View and Run on a .lua file wait for this key, so that Lua projects without carts, which do not activate
   // the extension, do not get the buttons.

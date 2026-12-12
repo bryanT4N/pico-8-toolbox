@@ -53,29 +53,31 @@ describe('runtime strings', () => {
       ['Copied {0} sprites from the image', '已从图片复制 {0} 个精灵'],
       ['{0}: 1 sprite from pixel {1}, {2}', '{0}：自像素 {1}，{2} 起的 1 个精灵'],
       ['{0}: {1} × {2} sprites from pixel {3}, {4}', '{0}：自像素 {3}，{4} 起的 {1} × {2} 个精灵'],
-      ['{0} of {1} colours replaced by the nearest in the palette', '{1} 种颜色中有 {0} 种以最接近的颜色代替'],
-      ['its only colour is replaced by the nearest in the palette', '其中唯一的颜色以最接近的颜色代替'],
       ['1 sprite', '1 个精灵'],
       ['Import from Image', '从图片导入'],
       ['Choose Image…', '选择图片…'],
       ['PNG, GIF and BMP images.', '支持 PNG、GIF 和 BMP 格式的图片。'],
       ['Resample', '重新采样'],
       ['1/{0}', '1/{0}'],
-      ['auto', '自动'],
       ['Every {0} × {0} pixels of the image make 1 pixel', '图片中每 {0} × {0} 个像素合并为 1 个像素'],
       ['Snap to the 8-Pixel Grid', '吸附到 8 像素网格'],
       ['Show in the Cart\'s Palette', '按卡带的调色板显示'],
-      // The rows of task 6 whose English is new; its other four have the English and the Chinese of four rows of task 3
-      // above.
+      // The rows of task 6 whose English is new.
       ['{0}: {1} × {2} pixels', '{0}：{1} × {2} 像素'],
       ['resampled 1/{0}: {1} × {2} pixels', '按 1/{0} 重新采样后为 {1} × {2} 像素'],
-      ['all colours are in the current palette', '所有颜色均在当前调色板中'],
       ['all pixels are transparent', '所选像素均为透明'],
-      ['transparent pixels become colour 0', '透明像素记为颜色 0'],
-      // The strings of Colour Matching (import fixes brief 1).
-      ['Colour Matching: {0}', '换色方法：{0}'],
+      // The strings of Colour Mapping (import fixes brief 1, m6 brief 9).
+      ['Colour Mapping', '颜色映射'],
+      ['Colour Mapping: {0}', '颜色映射：{0}'],
       ['PICO-8 (as PICO-8\'s own import)', 'PICO-8（与 PICO-8 自带的导入相同）'],
       ['CIEDE2000 (by perceived colour difference)', 'CIEDE2000（按人眼感知的色差）'],
+      ['Reset to Automatic', '恢复自动映射'],
+      ['{0}, set by hand', '{0}，手动指定'],
+      // The labels of the two strips of an image's colours (m6 design 3.2).
+      ['Image', '原图'],
+      ['Mapped', '映射后'],
+      // The colour that the transparent pixels of a selection take (m6 Call 14).
+      ['transparent pixels become colour {0}', '透明像素记为颜色 {0}'],
     ];
     assert.deepStrictEqual(rows.map(([english]) => bundleZh[english]), rows.map(([, chinese]) => chinese));
   });
@@ -106,15 +108,29 @@ describe('runtime strings', () => {
       ['Set by the code', '由代码设置'],
       ['No pal call in the code sets the display palette.', '代码中没有设置显示调色板的 pal 调用。'],
       ['The display palette that the code sets cannot be read.', '无法读取代码设置的显示调色板。'],
-      ['Reading the palette from the code needs PICO-8-LS 0.8.3 or later.', '从代码读取调色板需要 PICO-8-LS 0.8.3 或更高版本。'],
+      ['Reading the palette from the code needs PICO-8-LS 0.8.4 or later.', '从代码读取调色板需要 PICO-8-LS 0.8.4 或更高版本。'],
       ['Differs from the code.', '与代码不同。'],
       ['Revert', '恢复'],
       ['Show the palette that the code sets', '恢复为代码设置的调色板'],
       ['Show the standard palette', '恢复为标准调色板'],
       ['Write to Code', '写入代码'],
       ['Copy pal Call', '复制 pal 调用'],
+      ['Make Transparent', '设为透明'],
+      ['Make Opaque', '设为不透明'],
+      ['transparent when drawn', '绘制时透明'],
+      ['made transparent in {0}, line {1}', '在 {0} 第 {1} 行设为透明'],
+      ['made opaque in {0}, line {1}', '在 {0} 第 {1} 行设为不透明'],
+      ['Copy palt Call', '复制 palt 调用'],
+      ['The transparent colours that the code sets cannot be read.', '无法读取代码设置的透明色。'],
+      ['Show Transparency', '显示透明色'],
+      ['Preset {0}', '预设 {0}'],
+      ['Save Current Palette', '保存当前调色板'],
+      ['Replace with Current Palette', '用当前调色板替换'],
       ['Wrote the palette to {0}, line {1}', '已将调色板写入 {0} 第 {1} 行'],
       ['Copied the call', '已复制调用'],
+      ['Saved the current palette to Preset {0}', '已将当前调色板保存到预设 {0}'],
+      ['Replaced Preset {0} with the current palette', '已用当前调色板替换预设 {0}'],
+      ['Cleared Preset {0}', '已清空预设 {0}'],
       ['the code to replace in {0}, from line {1}, holds a section header line', '{0} 第 {1} 行起待替换的代码中包含段标题行'],
     ];
     assert.deepEqual(rows.map(([english]) => bundleZh[english]), rows.map(([, chinese]) => chinese));

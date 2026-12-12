@@ -2,25 +2,30 @@
 import { disk, host, installLs, StubUri, stubUri } from './vscodeStub';
 import * as assert from 'assert';
 import type * as vscode from 'vscode';
+import { fitPixels } from '../src/art/fit';
+import type { Mapping } from '../src/art/fit';
+import { blockOf } from '../src/art/picture';
+import { stripOf } from '../src/art/strip';
 import { blankMemory, spriteFlags, spritePixel } from '../src/cart/memory';
+import { DEFAULT_TRANSPARENT } from '../src/code/transparency';
 import { readP8 } from '../src/cart/p8';
 import type { CartViewDeps, LoadedCart } from '../src/view/cartView';
 import type { HostMessage, OperationResult, ViewMessage } from '../src/view/protocol';
 import { crowded, others, SPLIT, withCells } from './artHelpers';
-import { basicCart, cartText, gffRows, gfxRows, lsApi, mapRows } from './helpers';
+import { basicCart, cartText, gffRows, gfxRows, lsApi, mapRows, span } from './helpers';
 import {
   A, answer, B, C, clipboards, D, flush, hostHooks, lastResult, lines, open, palCallsIn, results, rowLines, textOf, View, ViewOptions, waitFor, world,
 } from './hostHarness';
-import { block, FLOWERS, GARDEN, gifHeader, HIDDEN, KEY, pngHeader, rgb, STANDARD } from './imageHelpers';
+import { block, FLOWERS, FORTY, GARDEN, gifHeader, HIDDEN, KEY, pngHeader, rgb, STANDARD } from './imageHelpers';
 
 const TEXT = cartText([]);
 const TILES = pngHeader(16, 8, 200);
 // The first bytes of a JPEG, which is none of the three formats whatever its name.
 const JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00]);
 const MB16 = 16 * 1024 * 1024;
-// Where the global state keeps the folder of the image chosen last and the method of matching (import fixes brief 1).
+// Where the global state keeps the folder of the image chosen last and the method of Colour Mapping (m6 brief 9).
 const FOLDER_KEY = 'pico-8-toolbox.imageFolder';
-const MATCHING_KEY = 'pico-8-toolbox.matching';
+const MATCHING_KEY = 'pico-8-toolbox.colourMapping';
 
 const images = (posted: HostMessage[]) => posted.flatMap(m => (m.type === 'image' ? [m] : []));
 const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64');
@@ -292,17 +297,17 @@ describe('the image of a cart view', () => {
     assert.deepStrictEqual([got.images.map(m => m.name), got.results, String(host.dialogs.at(-1)!.options.defaultUri)], [['tiles.png'], [], 'file:///carts']);
   });
 
-  it('sends the method of matching with each show, PICO-8\'s unless the other is kept', async function () {
+  it('sends the method of Colour Mapping with each show, CIEDE2000 unless PICO-8\'s is kept', async function () {
     this.timeout(4000);
     const methods: unknown[] = [];
-    for (const kept of [undefined, 'pico8', 'ciede2000', 'oklab', 1]) {
+    for (const kept of [undefined, 'pico8', 'ciede2000', 'custom', 'oklab', 1]) {
       const { deps, state } = world();
       await state.update(MATCHING_KEY, kept);
       const view = open(deps, A, TEXT);
       await answered(view);
       methods.push(view.posted.flatMap(m => (m.type === 'show' ? [m.data.matching] : [])));
     }
-    assert.deepStrictEqual(methods, [['pico8'], ['pico8'], ['ciede2000'], ['pico8'], ['pico8']]);
+    assert.deepStrictEqual(methods, [['ciede2000'], ['pico8'], ['ciede2000'], ['ciede2000'], ['ciede2000'], ['ciede2000']]);
   });
 
   it('keeps the method that a view sets, and shows every view of every cart again', async function () {
@@ -310,20 +315,20 @@ describe('the image of a cart view', () => {
     const { deps, stored } = world();
     const views = [await shownView(deps, A), await shownView(deps, A), await shownView(deps, B)];
     const shown = () => views.map(view => view.posted.flatMap(m => (m.type === 'show' ? [m.data.matching] : [])));
-    for (const matching of ['oklab', undefined, 'CIEDE2000']) views[0].receive.fire({ type: 'setMatching', matching } as unknown as ViewMessage);
+    for (const matching of ['oklab', undefined, 'PICO8']) views[0].receive.fire({ type: 'setMatching', matching } as unknown as ViewMessage);
     await flush();
     const ignored = [[...stored.keys()], shown()];
-    views[2].receive.fire({ type: 'setMatching', matching: 'ciede2000' });
+    views[2].receive.fire({ type: 'setMatching', matching: 'pico8' });
     await waitFor(() => shown().every(methods => methods.length > 0) || undefined);
-    assert.deepStrictEqual([ignored, stored.get(MATCHING_KEY), shown()], [[[], [[], [], []]], 'ciede2000', [['ciede2000'], ['ciede2000'], ['ciede2000']]]);
+    assert.deepStrictEqual([ignored, stored.get(MATCHING_KEY), shown()], [[[], [[], [], []]], 'pico8', [['pico8'], ['pico8'], ['pico8']]]);
   });
 
   it('shows the kept method again where the store fails', async function () {
     this.timeout(4000);
     const view = await shownView(world({ failGlobal: true }).deps);
-    view.receive.fire({ type: 'setMatching', matching: 'ciede2000' });
+    view.receive.fire({ type: 'setMatching', matching: 'pico8' });
     await waitFor(() => view.posted.some(m => m.type === 'show') || undefined);
-    assert.deepStrictEqual(view.posted.flatMap(m => (m.type === 'show' ? [m.data.matching] : [])), ['pico8']);
+    assert.deepStrictEqual(view.posted.flatMap(m => (m.type === 'show' ? [m.data.matching] : [])), ['ciede2000']);
   });
 });
 
@@ -334,8 +339,6 @@ const cartWith = (memory: Uint8Array, lua: string[] = []) =>
 const BLANK = cartWith(blankMemory());
 // The image of the copies and the drops, of 256 × 192 pixels.
 const IMAGE = pngHeader(256, 192);
-// Line 3 of a paste of FLOWERS under the standard palette.
-const COLOURS = '3 of 5 colours replaced by the nearest in the palette';
 const EMPTY_COPY = refusal('Can\'t copy: the selected sprites are empty');
 // A palette whose entry 0 shows colour 129, #111d35.
 const DARK = STANDARD.map((value, entry) => (entry === 0 ? 129 : value));
@@ -349,7 +352,7 @@ const memoryIn = (view: View) => {
 const pixelsOf = (memory: Uint8Array, sprite: number) => Array.from({ length: 64 }, (_, i) => spritePixel(memory, sprite, i % 8, Math.floor(i / 8)));
 // A block of one square of one colour.
 const square = (hex: string) => block(1, 1, () => rgb(hex));
-// The pixels of the square of FLOWERS at the column and row given under the standard palette, which by PICO-8's matching
+// The pixels of the square of FLOWERS at the column and row given under the standard palette, which by PICO-8's rule
 // gives its five colours entries 3, 5, 4, 10 and 7.
 const flowerSquare = (column: number, row: number) =>
   Array.from({ length: 64 }, (_, i) => [3, 5, 4, 10, 7][(8 * column + i % 8 + 2 * (8 * row + Math.floor(i / 8))) % 5]);
@@ -360,7 +363,7 @@ describe('a copy from the image of a cart view, and its paste', () => {
   // of a result holds nothing about code.
   beforeEach(() => {
     installLs(lsApi({
-      apiVersion: 2,
+      apiVersion: 3,
       cartCode: async (cart: string) => {
         const uri = stubUri(cart.slice('file://'.length));
         return answer([uri], palCallsIn(uri, textOf(uri)));
@@ -464,6 +467,9 @@ describe('a copy from the image of a cart view, and its paste', () => {
       // As long as the base64 of the pixels of one square, with no character of base64.
       { id, x: 0, y: 0, ...KEY, pixels: '*'.repeat(KEY.pixels.length) },
       { id, x: 0, y: 0, ...KEY, pixels: [...Buffer.from(KEY.pixels, 'base64')] },
+      // A strip that is none (m6 Call 11): missing, empty for a block that has opaque pixels, of 33 colours, with a colour
+      // twice, with a colour past 24 bits, below 0, not whole or not a number.
+      ...[undefined, 7, [], span(0, 32), [0, 0], [0x1000000], [-1], [1.5], ['0']].map(strip => ({ id, x: 0, y: 0, ...KEY, strip })),
     ];
     for (const message of cannot) await a.act({ type: 'copyImage', ...message } as unknown as ViewMessage);
     await flush();
@@ -474,6 +480,7 @@ describe('a copy from the image of a cart view, and its paste', () => {
   it('pastes a copy as sprites fitted to the palette of the cart it goes into', async function () {
     this.timeout(4000);
     const { deps } = world();
+    await deps.matching.set('pico8');
     await deps.palette.set(uriOf(B), [...HIDDEN]);
     const b = await shownView(deps, B, {}, BLANK);
     const { view: a, id } = await withImage(deps, A);
@@ -488,10 +495,10 @@ describe('a copy from the image of a cart view, and its paste', () => {
       assert.ok(range.start.line === range.end.line && range.start.character === 0 && rows.has(range.start.line), `${JSON.stringify(range)} is no row`);
     }
     const memory = memoryIn(b);
-    // The hidden colours lack #00e436, which PICO-8's matching gives #00b543, their entry 11.
+    // The hidden colours lack #00e436, which PICO-8's rule gives #00b543, their entry 11.
     assert.deepStrictEqual([pixelsOf(memory, 1), spriteFlags(memory, 1)], [Array(64).fill(11), 0]);
     assert.deepStrictEqual([said(pasted), pasted.select], [
-      ['sprites', 'done', true, 'Pasted spr(1, x, y)', 'added sprite 1', 'its only colour is replaced by the nearest in the palette'],
+      ['sprites', 'done', true, 'Pasted spr(1, x, y)', 'added sprite 1', ''],
       { tab: 'sprites', rect: { x: 1, y: 0, w: 1, h: 1 } }]);
     await b.act({ type: 'undo', id: pasted.id });
     assert.equal(b.document.getText(), BLANK);
@@ -506,6 +513,7 @@ describe('a copy from the image of a cart view, and its paste', () => {
   it('places a block as a paste of sprites does', async function () {
     this.timeout(6000);
     const { deps } = world();
+    await deps.matching.set('pico8');
     const { view: a, id } = await withImage(deps, A);
     await a.act({ type: 'copyImage', id, x: 16, y: 0, ...FLOWERS });
     const paste = async (view: View, more: Partial<Pick<Extract<ViewMessage, { type: 'paste' }>, 'at' | 'replace'>> = {}) => {
@@ -517,13 +525,13 @@ describe('a copy from the image of a cart view, and its paste', () => {
     const again = await paste(b);
     const at64 = await paste(b, { at: { tab: 'sprites', rect: { x: 0, y: 4, w: 1, h: 1 } } });
     assert.deepStrictEqual([lines(placed), lines(again), lines(at64), host.workspaceEdits.length], [
-      ['Pasted spr(1, x, y, 2, 2)', 'added sprites 1–2, 17–18', COLOURS],
-      ['Already here spr(1, x, y, 2, 2)', 'sprites 1–2, 17–18 are the same as the copy; nothing changed', COLOURS],
-      ['Pasted spr(64, x, y, 2, 2)', 'added sprites 64–65, 80–81', COLOURS], 2]);
+      ['Pasted spr(1, x, y, 2, 2)', 'added sprites 1–2, 17–18', ''],
+      ['Already here spr(1, x, y, 2, 2)', 'sprites 1–2, 17–18 are the same as the copy; nothing changed', ''],
+      ['Pasted spr(64, x, y, 2, 2)', 'added sprites 64–65, 80–81', ''], 2]);
     // Sprites 3 and 4 of C are painted, and its cell 0, 0 names sprite 3.
     const c = await shownView(deps, C, {}, cartWith(withCells(others(3, 4), { x: 0, y: 0 }, [[3]])));
     const replaced = await paste(c, { at: { tab: 'sprites', rect: { x: 3, y: 0, w: 1, h: 1 } }, replace: true });
-    assert.deepStrictEqual(lines(replaced), ['Replaced spr(3, x, y, 2, 2)', 'changed sprites 3–4, 19–20', `${COLOURS} · affected: the map`]);
+    assert.deepStrictEqual(lines(replaced), ['Replaced spr(3, x, y, 2, 2)', 'changed sprites 3–4, 19–20', 'affected: the map']);
     // D has four free sprites and no free place of 2 × 2. Its palette is the standard one when the paste stops, and the
     // hidden colours are tried there before the button, which places the four as the stop's fit had them.
     const d = await shownView(deps, D, {}, cartWith(crowded(15, 16, 31, 32)));
@@ -533,7 +541,7 @@ describe('a copy from the image of a cart view, and its paste', () => {
     await d.act({ type: 'fix', id: stop.id });
     const memory = memoryIn(d);
     assert.deepStrictEqual([lines(lastResult(d.posted)!), [15, 16, 31, 32].map(sprite => pixelsOf(memory, sprite))], [
-      ['Pasted 4 sprites', 'added sprites 15, 16, 31, 32', COLOURS], [flowerSquare(0, 0), flowerSquare(1, 0), flowerSquare(0, 1), flowerSquare(1, 1)]]);
+      ['Pasted 4 sprites', 'added sprites 15, 16, 31, 32', ''], [flowerSquare(0, 0), flowerSquare(1, 0), flowerSquare(0, 1), flowerSquare(1, 1)]]);
     // A copy from an image is no copy of the cart it was made in, which finds the block the second time.
     const own = [await paste(a), await paste(a)];
     assert.deepStrictEqual(own.map(r => lines(r)[0]), ['Pasted spr(1, x, y, 2, 2)', 'Already here spr(1, x, y, 2, 2)']);
@@ -552,9 +560,37 @@ describe('a copy from the image of a cart view, and its paste', () => {
       ['Copied 1 sprite from the image', refusal('Can\'t paste: the selected sprites are empty'), 0, BLANK]);
   });
 
-  // The squares of a copy are counted, and a paste or a drop is fitted, by the method of matching kept when each runs
-  // (import fixes brief 1). Under the standard palette #00001e is colour 0 by red, green and blue and colour 1 by
-  // CIEDE2000, and #6cc24a colour 5 by red, green and blue and colour 11 by CIEDE2000.
+  // A transparent pixel takes the lowest transparent colour of the cart that a paste or a drop goes into, else colour 0,
+  // and a square of only transparent pixels is empty whatever colour they take (m6 design 2.7, m6 Call 10).
+  it('fits transparent pixels to the lowest transparent colour of the cart pasted into', async function () {
+    this.timeout(6000);
+    const { deps } = world();
+    // B makes colours 3 and 14 transparent and 0 opaque, C no colour, and A keeps the default, colour 0 alone.
+    const clear = (...colours: number[]) => STANDARD.map(colour => colours.includes(colour));
+    await deps.transparency.set(uriOf(B), clear(3, 14));
+    await deps.transparency.set(uriOf(C), clear());
+    const b = await shownView(deps, B, {}, BLANK);
+    const c = await shownView(deps, C, {}, BLANK);
+    const { view: a, id } = await withImage(deps, A);
+    // A square of a red outline, colour 8, round transparent pixels, and the sprite that it gives where those take the
+    // colour given.
+    const edge = (x: number, y: number) => x === 0 || x === 7 || y === 0 || y === 7;
+    const ring = block(1, 1, (x, y) => (edge(x, y) ? rgb('#ff004d') : [0, 0, 0, 0]));
+    const ringOf = (inside: number) => Array.from({ length: 64 }, (_, i) => (edge(i % 8, Math.floor(i / 8)) ? 8 : inside));
+    await a.act({ type: 'copyImage', id, x: 0, y: 0, ...ring });
+    await b.act({ type: 'paste', tab: 'sprites', replace: false });
+    await c.act({ type: 'paste', tab: 'sprites', replace: false });
+    await a.act({ type: 'pasteImage', id, x: 0, y: 0, ...ring, to: 64 });
+    // Under colour 14 alone, a square of only transparent pixels is all 14 and still no sprite to copy.
+    await deps.transparency.set(uriOf(A), clear(14));
+    await a.act({ type: 'copyImage', id, x: 0, y: 0, ...block(1, 1, () => [0, 0, 0, 0]) });
+    assert.deepStrictEqual([pixelsOf(memoryIn(b), 1), pixelsOf(memoryIn(c), 1), pixelsOf(memoryIn(a), 64), said(lastResult(a.posted)!)],
+      [ringOf(3), ringOf(0), ringOf(0), EMPTY_COPY]);
+  });
+
+  // The squares of a copy are counted, and a paste or a drop is fitted, by the method of Colour Mapping kept when each
+  // runs (import fixes brief 1, m6 Call 13). Under the standard palette #00001e is colour 0 by red, green and blue and
+  // colour 1 by CIEDE2000, and #6cc24a colour 5 by red, green and blue and colour 11 by CIEDE2000.
   it('counts a copy and fits a paste or a drop by the method kept when each runs', async function () {
     this.timeout(6000);
     const { deps } = world();
@@ -566,7 +602,7 @@ describe('a copy from the image of a cart view, and its paste', () => {
       await a.act({ type: 'copyImage', id, x: 0, y: 0, ...square('#00001e') });
       copied.push(said(lastResult(a.posted)!));
     }
-    // A copy made under PICO-8's matching is pasted under CIEDE2000, and again under PICO-8's.
+    // A copy made under PICO-8's rule is pasted under CIEDE2000, and again under PICO-8's.
     await deps.matching.set('pico8');
     await a.act({ type: 'copyImage', id, x: 0, y: 0, ...square('#6cc24a') });
     const pasted = [];
@@ -580,6 +616,58 @@ describe('a copy from the image of a cart view, and its paste', () => {
     assert.deepStrictEqual([copied, pasted, pixelsOf(memoryIn(b), 1), pixelsOf(memoryIn(b), 2), pixelsOf(memoryIn(a), 64)], [
       [EMPTY_COPY, ['sprites', 'done', false, 'Copied 1 sprite from the image', 'tiles.png: 1 sprite from pixel 0, 0', '']],
       ['Pasted spr(1, x, y)', 'Pasted spr(2, x, y)'], Array(64).fill(11), Array(64).fill(5), Array(64).fill(11)]);
+  });
+
+  // A picture of more than 32 colours goes through its strip of 32 colours. The view sends with a copy or a drop the strip
+  // of the whole picture, and the host fits the block through it to the cart that the block goes into, so that each
+  // pixel takes the entry that the view shows for it in the whole picture fitted to that cart (m6 Calls 11 and 12). The
+  // block of FORTY from 32, 0 holds squares 4, 5, 12 and 13, of which 4, 5 and 12 take other entries through the strip
+  // than by their own colours, so a fit of the block by its own colours would show.
+  it('fits a block of a picture of more than 32 colours through the strip of the whole picture', async function () {
+    this.timeout(6000);
+    const { deps } = world();
+    await deps.matching.set('pico8');
+    await deps.palette.set(uriOf(C), [...HIDDEN]);
+    const b = await shownView(deps, B, {}, BLANK);
+    const c = await shownView(deps, C, {}, BLANK);
+    const { view: a, id } = await withImage(deps, A);
+    const strip = stripOf(FORTY), part = blockOf(FORTY, 32, 0, 16, 16), sent = { w: 2, h: 2, pixels: Buffer.from(part.data).toString('base64'), strip };
+    await a.act({ type: 'copyImage', id, x: 32, y: 0, ...sent });
+    await b.act({ type: 'paste', tab: 'sprites', replace: false });
+    await c.act({ type: 'paste', tab: 'sprites', replace: false });
+    await a.act({ type: 'pasteImage', id, x: 32, y: 0, ...sent, to: 64 });
+    // The four squares of the block in the whole picture as the view fits it to a palette, each row by row.
+    const pico8: Mapping = { matching: 'pico8', picks: new Map() };
+    const shown = (palette: readonly number[]) => {
+      const { values } = fitPixels(FORTY, palette, { mapping: pico8, strip, transparent: DEFAULT_TRANSPARENT });
+      return [0, 1, 2, 3].map(square => Array.from({ length: 64 }, (_, i) => values[(8 * (square >> 1) + (i >> 3)) * 64 + 32 + 8 * (square & 1) + (i & 7)]));
+    };
+    const sprites = (view: View, at: number) => [at, at + 1, at + 16, at + 17].map(sprite => pixelsOf(memoryIn(view), sprite));
+    assert.deepStrictEqual([sprites(b, 1), sprites(c, 1), sprites(a, 64)], [shown(STANDARD), shown(HIDDEN), shown(STANDARD)]);
+    const own = fitPixels(part, STANDARD, { mapping: pico8, strip: stripOf(part), transparent: DEFAULT_TRANSPARENT }).values;
+    assert.notDeepStrictEqual(Array.from({ length: 4 }, (_, square) => Array.from({ length: 64 }, (_, i) => own[(8 * (square >> 1) + (i >> 3)) * 16 + 8 * (square & 1) + (i & 7)])),
+      shown(STANDARD));
+  });
+
+  // A colour takes the entry set by hand for it in the cart that a paste or a drop goes into, and not the one set in
+  // the cart the copy was made in, under either method (m6 brief 9). #00e436 is colour 11 of the standard palette, for
+  // which A has 9 set by hand and B 12, and C nothing.
+  it('fits by the colours set by hand in the cart that a paste or a drop goes into', async function () {
+    this.timeout(6000);
+    const { deps } = world();
+    await deps.picks.set(uriOf(A), [[0x00e436, 9]]);
+    await deps.picks.set(uriOf(B), [[0x00e436, 12]]);
+    const b = await shownView(deps, B, {}, BLANK);
+    const c = await shownView(deps, C, {}, BLANK);
+    const { view: a, id } = await withImage(deps, A);
+    await a.act({ type: 'copyImage', id, x: 0, y: 0, ...square('#00e436') });
+    await b.act({ type: 'paste', tab: 'sprites', replace: false });
+    await c.act({ type: 'paste', tab: 'sprites', replace: false });
+    await a.act({ type: 'pasteImage', id, x: 0, y: 0, ...square('#00e436'), to: 64 });
+    await deps.matching.set('pico8');
+    await a.act({ type: 'pasteImage', id, x: 0, y: 0, ...square('#00e436'), to: 66 });
+    assert.deepStrictEqual([pixelsOf(memoryIn(b), 1), pixelsOf(memoryIn(c), 1), pixelsOf(memoryIn(a), 64), pixelsOf(memoryIn(a), 66)],
+      [Array(64).fill(12), Array(64).fill(11), Array(64).fill(9), Array(64).fill(9)]);
   });
 
   it('pastes on any tab, and not into a .p8.png', async function () {
@@ -605,7 +693,7 @@ describe('a copy from the image of a cart view, and its paste', () => {
     const { view: a, id } = await withImage(deps, A);
     const dropped = await drop(a, id, 64);
     assert.deepStrictEqual([said(dropped), dropped.select, host.workspaceEdits.length], [
-      ['sprites', 'done', true, 'Pasted spr(64, x, y, 2, 2)', 'added sprites 64–65, 80–81', COLOURS], { tab: 'sprites', rect: { x: 0, y: 4, w: 2, h: 2 } }, 1]);
+      ['sprites', 'done', true, 'Pasted spr(64, x, y, 2, 2)', 'added sprites 64–65, 80–81', ''], { tab: 'sprites', rect: { x: 0, y: 4, w: 2, h: 2 } }, 1]);
     await a.act({ type: 'undo', id: dropped.id });
     assert.equal(a.document.getText(), BLANK);
     // The block from sprite 14 ends on the last column of the sheet, and the one from sprite 224 on its last row.
@@ -613,8 +701,8 @@ describe('a copy from the image of a cart view, and its paste', () => {
     await drop(a, id, 14);
     await drop(a, id, 224);
     assert.deepStrictEqual(results(a.posted).map(said), [
-      ['sprites', 'done', true, 'Pasted spr(14, x, y, 2, 2)', 'added sprites 14–15, 30–31', COLOURS],
-      ['sprites', 'done', true, 'Pasted spr(224, x, y, 2, 2)', 'added sprites 224–225, 240–241', COLOURS]]);
+      ['sprites', 'done', true, 'Pasted spr(14, x, y, 2, 2)', 'added sprites 14–15, 30–31', ''],
+      ['sprites', 'done', true, 'Pasted spr(224, x, y, 2, 2)', 'added sprites 224–225, 240–241', '']]);
     const edits = host.workspaceEdits.length;
     // Each cart has a view of its own with the image. Sprite 65 of B is painted. Sprite 64 of C is empty and cell 3, 0 of
     // its map names it, which keeps a paste that names no exact place from it. D's parts are split, so that the block
@@ -655,6 +743,9 @@ describe('a copy from the image of a cart view, and its paste', () => {
     await drop(b, 136, { id: split });
     await drop(b, 136, { id: split, ...square('#000000') });
     await drop(png, 64, { id: fromPng });
+    // A strip that is none, as one empty for a block that has opaque pixels (m6 Call 11).
+    await drop(a, 64, { strip: [] });
+    await drop(a, 64, { strip: span(0, 32) });
     // C's view has no image.
     await drop(c, 64);
     assert.deepStrictEqual([[a, b, png, c].map(view => results(view.posted)), host.workspaceEdits.length], [[[], [], [], []], 0]);

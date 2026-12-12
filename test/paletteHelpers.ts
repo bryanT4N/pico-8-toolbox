@@ -53,6 +53,23 @@ export function pal(line: number, ...args: ArgOf[]): Call {
   return { name: 'pal', file: A, range: range(line, 0, column), certain: true, args: placed };
 }
 
+// An argument of palt as PICO-8-LS gives it: a number is a literal number with its value, true and false are the literal
+// true and false, null is nil, which has the truth false, and undefined any other expression (m6 Call 1).
+export type PaltArg = number | boolean | null | undefined;
+
+// A certain palt call in A on the line, counted from 0, each argument with columns of its own.
+export function palt(line: number, ...args: PaltArg[]): Call {
+  let column = 'palt('.length;
+  const placed = args.map((given): Arg => {
+    const arg: Arg = { range: range(line, column, column + 1) };
+    column += 2;
+    if (typeof given === 'number') arg.value = given;
+    else if (given !== undefined) arg.truth = given ?? false;
+    return arg;
+  });
+  return { name: 'palt', file: A, range: range(line, 0, column), certain: true, args: placed };
+}
+
 // The call where the code may give the name pal another function.
 export const unsure = (call: Call): Call => ({ ...call, certain: false });
 

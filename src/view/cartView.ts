@@ -6,6 +6,7 @@ import { HIDDEN_COLOURS, isPaletteValue, samePalette, STANDARD_PALETTE } from '.
 import { isPartUse, withUse } from '../cart/parts';
 import { currentPalette, givenPalette } from '../code/palette';
 import type { PalettePlace } from '../code/palette';
+import { currentTransparency, firstSettingCall, givenTransparency, sameTransparency } from '../code/transparency';
 import type { Pico8Actions } from '../pico8/actions';
 import { Audition } from './audition';
 import type { AuditionPlayer } from './audition';
@@ -16,15 +17,21 @@ import { cartViewHtml } from './html';
 import type { ImageFolderStore } from './imageFolder';
 import type { MapFollowsStore } from './mapFollows';
 import type { MatchingStore } from './matching';
-import { paletteReading, writable } from './operations';
+import { paletteReading, transparencyReading, writable } from './operations';
 import type { PaletteStore } from './paletteStore';
 import { CartPanels } from './panels';
 import type { PartUsesStore } from './partUses';
+import { isRgb } from './picksStore';
+import type { PicksStore } from './picksStore';
+import { PRESET_SLOTS } from './presets';
+import type { PresetStore } from './presets';
 import { HostMessage, isIndex, partList, sheetPanelList, ViewMessage, WebviewStrings } from './protocol';
 import { RecentCarts } from './recent';
 import type { ReloadNotice } from './reloadNotice';
 import type { SheetPanelsStore } from './sheetPanels';
+import type { ShowTransparencyStore } from './showTransparency';
 import { readErrorMessage, unreadableNotice, webviewStrings } from './strings';
+import type { TransparencyStore } from './transparencyStore';
 import { buildViewData, paletteData } from './viewData';
 
 export type LoadedCart =
@@ -51,14 +58,20 @@ export interface CartViewDeps {
   panels: CartPanels;
   shared: PartUsesStore;
   mapFollows: MapFollowsStore;
-  // The palette tried on each cart and the latest reading of the palette that its code sets (m5 palette Call 1).
+  // The palette and the transparent colours tried on each cart, and the latest readings of those that its code sets (m5
+  // palette Call 1, m6 Call 4).
   palette: PaletteStore;
+  transparency: TransparencyStore;
   codePalettes: CodePalettes;
   // The panels under the sheet that each cart has expanded (m5 palette Call 10).
   sheetPanels: SheetPanelsStore;
-  // How the colours of an image are matched, and the folder of the image chosen last, for every cart (import fixes brief
-  // 1).
+  // How the colours of an image are mapped, and the folder of the image chosen last, for every cart (import fixes brief
+  // 1), whether the transparent colours show as a chequered ground (m6 Call 9) and the palette presets (m6 Call 15); and
+  // the entries set by hand in each cart for colours (m6 brief 9).
   matching: MatchingStore;
+  picks: PicksStore;
+  showTransparency: ShowTransparencyStore;
+  presets: PresetStore;
   imageFolder: ImageFolderStore;
   recent: RecentCarts;
   actions: Pick<Pico8Actions, 'run' | 'locate'>;
@@ -70,23 +83,31 @@ export interface CartViewDeps {
 }
 
 // Every view of a cart shows a change of one of the cart's settings, whichever view or button made it (m4 move Call
-// 17), and a change of the reading of its code. A tried palette that a new reading makes equal to what shows without it
-// is dropped, under every kind of reading, and the cart shows again once the store has dropped it or has failed to
-// (m5 palette Call 7). A change of how the colours of an image are matched shows every view again, of every cart
-// (import fixes brief 1).
+// 17), and a change of the reading of its code. A tried palette, and tried transparent colours, that a new reading makes
+// equal to what shows without them are dropped, each on its own, under every kind of reading, and the cart shows again
+// once each store has dropped its try or has failed to (m5 palette Call 7, m6 Call 4). A change of how the colours of an
+// image are mapped, of Show Transparency or of the palette presets shows every view again, of every cart (import fixes
+// brief 1, m6 Calls 9 and 15).
 export function refreshOnSettings(
-  { panels, shared, mapFollows, palette, codePalettes, sheetPanels, matching }:
-    Pick<CartViewDeps, 'panels' | 'shared' | 'mapFollows' | 'palette' | 'codePalettes' | 'sheetPanels' | 'matching'>,
+  { panels, shared, mapFollows, palette, transparency, codePalettes, sheetPanels, matching, picks, showTransparency, presets }: Pick<CartViewDeps,
+    'panels' | 'shared' | 'mapFollows' | 'palette' | 'transparency' | 'codePalettes' | 'sheetPanels' | 'matching' | 'picks' | 'showTransparency'
+    | 'presets'>,
 ): vscode.Disposable {
   const refresh = (uri: vscode.Uri) => panels.refresh(uri.toString());
   const readingChanged = (uri: vscode.Uri) => {
-    const tried = palette.get(uri);
-    if (tried === undefined || !samePalette(tried, givenPalette(codePalettes.last(uri)))) refresh(uri);
-    else void palette.set(uri, undefined).then(undefined, () => refresh(uri));
+    const tried = palette.get(uri), triedTransparency = transparency.get(uri);
+    const drops = [
+      ...(tried !== undefined && samePalette(tried, givenPalette(codePalettes.last(uri))) ? [palette.set(uri, undefined)] : []),
+      ...(triedTransparency !== undefined && sameTransparency(triedTransparency, givenTransparency(codePalettes.lastTransparency(uri)))
+        ? [transparency.set(uri, undefined)] : []),
+    ];
+    if (drops.length === 0) refresh(uri);
+    else drops.forEach(drop => void drop.then(undefined, () => refresh(uri)));
   };
   const subscriptions = [
-    shared.onDidChange(refresh), mapFollows.onDidChange(refresh), palette.onDidChange(refresh), codePalettes.onDidChange(readingChanged),
-    sheetPanels.onDidChange(refresh), matching.onDidChange(() => panels.refreshAll()),
+    shared.onDidChange(refresh), mapFollows.onDidChange(refresh), palette.onDidChange(refresh), transparency.onDidChange(refresh),
+    codePalettes.onDidChange(readingChanged), sheetPanels.onDidChange(refresh), matching.onDidChange(() => panels.refreshAll()),
+    picks.onDidChange(refresh), showTransparency.onDidChange(() => panels.refreshAll()), presets.onDidChange(() => panels.refreshAll()),
   ];
   return new vscode.Disposable(() => subscriptions.forEach(s => s.dispose()));
 }
@@ -108,8 +129,8 @@ async function goToLine(uri: vscode.Uri, line: number): Promise<void> {
   if (line >= 1 && line <= document.lineCount) await showCode(document, document.lineAt(line - 1).range);
 }
 
-// A place where the code sets the palette, selected in its file. A place whose first line the text no longer has, after
-// an edit, is ignored, as a line of goToLine is.
+// A place where the code sets the palette or a transparent colour, selected in its file. A place whose first line the
+// text no longer has, after an edit, is ignored, as a line of goToLine is.
 async function showPalettePlace(place: PalettePlace): Promise<void> {
   const document = await vscode.workspace.openTextDocument(vscode.Uri.parse(place.file));
   const { start, end } = place.range;
@@ -136,6 +157,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
   // its palette is the one tried or the standard one (m5 palette Call 9).
   const readsCode = writable(source);
   const reading = () => paletteReading(source, deps.codePalettes);
+  const transparencyRead = () => transparencyReading(source, deps.codePalettes);
   const post = (message: HostMessage) => void webview.postMessage(message);
   // The tools and the audition post after waits and questions, by when the view may have closed.
   const postWhileOpen = (message: HostMessage) => { if (!disposed) post(message); };
@@ -160,9 +182,12 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
       mapFollows: deps.mapFollows.get(source.uri),
       png: loaded.png,
       notice: unreadableNotice,
-      palette: paletteData(deps.palette.get(source.uri), reading(), writable(source)),
+      palette: paletteData(deps.palette.get(source.uri), reading(), writable(source), deps.transparency.get(source.uri), transparencyRead()),
       expanded: deps.sheetPanels.get(source.uri),
       matching: deps.matching.get(),
+      picks: deps.picks.get(source.uri) ?? [],
+      showTransparency: deps.showTransparency.get(),
+      presets: deps.presets.get(),
     });
     const memory = firstUnreadable(loaded.cart, SOUND_SECTIONS) === undefined ? loaded.cart.memory : undefined;
     return { message: { type: 'show', data, strings, version }, memory };
@@ -218,8 +243,10 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
   };
 
   // The palette tried, or none, is stored for the cart, and every view of it shows the cart again (refreshOnSettings);
-  // a store that fails sends the stored palette again (m5 palette Call 8).
+  // a store that fails sends the stored palette again (m5 palette Call 8). So are the transparent colours tried (m6 Call
+  // 4).
   const storePalette = (tried: number[] | undefined) => void deps.palette.set(source.uri, tried).then(undefined, () => send());
+  const storeTransparency = (tried: boolean[] | undefined) => void deps.transparency.set(source.uri, tried).then(undefined, () => send());
   // A try is applied to the palette tried, else to what shows without a try, and a palette that comes to equal what shows
   // without a try is not kept (m5 palette Calls 7 and 8). A try that changes nothing stores nothing.
   const tryPalette = (change: (palette: readonly number[]) => number[]) => {
@@ -227,11 +254,31 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
     const next = change(current);
     if (!samePalette(next, current)) storePalette(samePalette(next, givenPalette(code)) ? undefined : next);
   };
-  // Where the code sets the colour, or without a colour its first setting call; nothing where the code read sets no
-  // palette or not that colour (m5 palette Calls 13 and 14).
-  const showPaletteCode = async (colour: number | undefined) => {
-    const code = reading();
-    const place = code?.kind !== 'set' ? undefined : colour === undefined ? code.first : code.places[colour];
+  // A colour made transparent or opaque is tried as a colour of the palette is: on the transparent colours tried, else
+  // on what shows without a try, and colours that come to equal what shows without a try are not kept (m6 Call 4).
+  const tryTransparent = (entry: number, transparent: boolean) => {
+    const code = transparencyRead(), current = currentTransparency(deps.transparency.get(source.uri), code);
+    if (current[entry] === transparent) return;
+    const next = current.map((on, at) => (at === entry ? transparent : on));
+    storeTransparency(sameTransparency(next, givenTransparency(code)) ? undefined : next);
+  };
+  // The entry of one colour set by hand, in place of the one it had, or taken away with null, and nothing is kept once
+  // the last is gone (m6 brief 9). What changes nothing stores nothing.
+  const pick = (rgb: number, entry: number | null) => {
+    const picks = new Map(deps.picks.get(source.uri));
+    if ((picks.get(rgb) ?? null) === entry) return;
+    if (entry === null) picks.delete(rgb);
+    else picks.set(rgb, entry);
+    void deps.picks.set(source.uri, picks.size > 0 ? [...picks] : undefined).then(undefined, () => send());
+  };
+  // Where the code sets the colour, with palt where it makes the colour transparent or opaque, or without a colour the
+  // first call that sets the palette or a transparent colour; nothing where the code read sets none of these (m5 palette
+  // Calls 13 and 14, m6 Calls 5 and 7).
+  const showPaletteCode = async (colour: number | undefined, palt: boolean) => {
+    const code = reading(), transparency = transparencyRead();
+    const place = colour === undefined ? firstSettingCall(code, transparency)
+      : palt ? (transparency?.kind === 'set' ? transparency.places[colour] ?? undefined : undefined)
+      : code?.kind === 'set' ? code.places[colour] : undefined;
     if (place !== undefined) await showPalettePlace(place);
   };
 
@@ -278,10 +325,17 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
           void deps.sheetPanels.set(source.uri, sheetPanelList(message.expanded ? [...others, panel] : others)).then(undefined, () => send());
           break;
         }
-        // The method holds for every cart, and every view shows again once it is stored (refreshOnSettings); a store that
-        // fails sends the stored method again, as for a panel (import fixes brief 1).
+        // The method and Show Transparency hold for every cart, and every view shows again once one is stored
+        // (refreshOnSettings); a store that fails sends the stored setting again, as for a panel (import fixes brief 1, m6
+        // Call 9).
         case 'setMatching':
           if (isMatching(message.matching)) void deps.matching.set(message.matching).then(undefined, () => send());
+          break;
+        case 'setMapping':
+          if (isRgb(message.rgb) && (message.entry === null || isIndex(message.entry, 16))) pick(message.rgb, message.entry);
+          break;
+        case 'setShowTransparency':
+          if (typeof message.on === 'boolean') void deps.showTransparency.set(message.on).then(undefined, () => send());
           break;
         case 'tryColour':
           if (isIndex(message.entry, 16) && isPaletteValue(message.colour)) {
@@ -292,12 +346,22 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
         case 'tryAll':
           if (typeof message.hidden === 'boolean') tryPalette(() => [...(message.hidden ? HIDDEN_COLOURS : STANDARD_PALETTE)]);
           break;
+        // A saved preset is tried as a group is, and an empty slot tries nothing (m6 Call 15).
+        case 'tryPreset': {
+          const colours = isIndex(message.slot, PRESET_SLOTS) ? deps.presets.get()[message.slot] : null;
+          if (colours) tryPalette(() => [...colours]);
+          break;
+        }
+        case 'tryTransparent':
+          if (isIndex(message.entry, 16) && typeof message.transparent === 'boolean') tryTransparent(message.entry, message.transparent);
+          break;
         case 'revertPalette':
           storePalette(undefined);
+          storeTransparency(undefined);
           break;
         case 'showPaletteCode':
-          if (message.colour === undefined || isIndex(message.colour, 16)) {
-            void showPaletteCode(message.colour).then(undefined, error => { deps.log.error('An operation failed:', error); });
+          if ((message.colour === undefined || isIndex(message.colour, 16)) && (message.palt === undefined || message.palt === true)) {
+            void showPaletteCode(message.colour, message.palt === true).then(undefined, error => { deps.log.error('An operation failed:', error); });
           }
           break;
         // The call of the info bar is no copy of the window: the clipboard forgets the window's last copy, and every view

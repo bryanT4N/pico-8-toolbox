@@ -59,17 +59,38 @@ const coloursInput = (uses: PartUses = ALL_SPRITES, words: WebviewStrings = stri
 });
 const sixth = { file: 'garden.p8', line: 6 };
 const gardenCode: CodePaletteShown = { kind: 'set', values: [...GARDEN], places: GARDEN.map(() => sixth) };
-const paletteOf = (code: CodePaletteShown, current: readonly number[] = GARDEN): PaletteData => ({ current: [...current], tried: false, canWrite: false, code });
+// The transparent colours of a code that sets none, which leave colour 0 alone transparent.
+const plainClear: Pick<PaletteData, 'transparent' | 'transparencyTried' | 'codeTransparency'> =
+  { transparent: STANDARD_PALETTE.map((_, colour) => colour === 0), transparencyTried: false, codeTransparency: { kind: 'none' } };
+const paletteOf = (code: CodePaletteShown, current: readonly number[] = GARDEN, clear = plainClear): PaletteData =>
+  ({ current: [...current], tried: false, canWrite: false, code, ...clear });
+// The transparent colours of garden.p8 with palt(14,true) on line 7, and with palt(0,false) on line 8 as well (m6 Call 7).
+const seventh = { file: 'garden.p8', line: 7 }, eighth = { file: 'garden.p8', line: 8 };
+const gardenClear = (opaqueZero: boolean): typeof plainClear => ({
+  transparent: STANDARD_PALETTE.map((_, colour) => colour === 14 || (colour === 0 && !opaqueZero)),
+  transparencyTried: false,
+  codeTransparency: {
+    kind: 'set',
+    places: STANDARD_PALETTE.map((_, colour) =>
+      (colour === 14 ? { ...seventh, transparent: true } : colour === 0 && opaqueZero ? { ...eighth, transparent: false } : null)),
+  },
+});
 const tried = (entry: number, colour: number) => GARDEN.map((value, at) => (at === entry ? colour : value));
 // The three lines of an item as the info bar words them.
 const linesOf = (info: Info, words: WebviewStrings = strings) =>
   (info.kind === 'item' ? [info.title, ...[info.properties, info.relations].map(parts => parts.map(part => partText(part, words)).join(' · '))] : info);
+// Lines 2 and 3 of an item.
+const lines23 = (info: Info, words: WebviewStrings = strings) => (info.kind === 'item' ? (linesOf(info, words) as string[]).slice(1) : info);
 // tiles-x4.png of the UI check, a file of 256 × 192 pixels at the scale 4, whose source picture is 64 × 48, and a
-// selection in it with a fit of so many colours, of which so many are replaced, and with transparent pixels or none (m5
-// image Call 11); describeImage reads only the counts of the fit.
+// selection in it with a fit with opaque pixels or none and transparent pixels or none (m5 image Call 11), which take the
+// colour given, 0 unless named (m6 Call 10): the last pixel where it has opaque ones, else every pixel. describeImage
+// reads only whether the fit has each and the colour of its transparent pixels.
 const TILES = { name: 'tiles-x4.png', file: { width: 256, height: 192 }, scale: 4, source: { width: 64, height: 48 } };
-const fitOf = (colours: number, replaced: number, transparent: boolean): Fitted =>
-  ({ width: 8, height: 8, values: new Uint8Array(64), colours, replaced, transparent, opaque: colours > 0 });
+const fitOf = (opaque: boolean, transparent: boolean, value = 0): Fitted => {
+  const values = new Uint8Array(64), clear = new Uint8Array(64);
+  if (transparent) for (let at = opaque ? 63 : 0; at < 64; at++) [values[at], clear[at]] = [value, 1];
+  return { width: 8, height: 8, values, clear, transparent, opaque };
+};
 const selected = (selection: ImageSelection, fitted: Fitted) => ({ ...TILES, selection, fitted });
 
 describe('the info bar', () => {
@@ -335,7 +356,9 @@ describe('the info bar', () => {
     assert.deepStrictEqual(linesOf(describeColour(4, garden, coloursInput())), ['Colour 4 (#ab5236)', 'not used on the sprite sheet', 'set in garden.p8, line 6']);
     assert.deepStrictEqual([ALL_SPRITES, SPLIT].map(uses => linesOf(describeColour(13, garden, coloursInput(uses)))),
       [['Colour 13 (#83769c)', 'used on the sprite sheet', 'set in garden.p8, line 6'], ['Colour 13 (#83769c)', 'not used on the sprite sheet', 'set in garden.p8, line 6']]);
-    is(describeColour(0, garden, coloursInput()), { kind: 'item', title: 'Colour 0 (#000000)', properties: [], relations: [place('set in garden.p8, line 6', 0)] });
+    // Entry 0 has no use sentence, and only the default makes it transparent here.
+    is(describeColour(0, garden, coloursInput()),
+      { kind: 'item', title: 'Colour 0 (#000000)', properties: [text('transparent when drawn')], relations: [place('set in garden.p8, line 6', 0)] });
     // Entry 11 tried at 11, where the code sets 139; entry 4, which the try leaves as the code sets it, has the line of an
     // entry that shows what the code sets.
     const elevenTried = { ...paletteOf(gardenCode, tried(11, 11)), tried: true };
@@ -344,7 +367,7 @@ describe('the info bar', () => {
     assert.deepStrictEqual(linesOf(describeColour(4, elevenTried, coloursInput())), ['Colour 4 (#ab5236)', 'not used on the sprite sheet', 'set in garden.p8, line 6']);
 
     // The code sets colours 1 and 11 by a call each, on lines 4 and 7.
-    const fourth = { file: 'garden.p8', line: 4 }, seventh = { file: 'garden.p8', line: 7 };
+    const fourth = { file: 'garden.p8', line: 4 };
     const values = STANDARD_PALETTE.map(value => (value === 1 ? 129 : value === 11 ? 139 : value));
     const entries: CodePaletteShown = { kind: 'set', values, places: values.map((_, at) => (at === 1 ? fourth : at === 11 ? seventh : null)) };
     const relations = (entry: number, palette: PaletteData) => {
@@ -360,18 +383,50 @@ describe('the info bar', () => {
     assert.equal(partText(place('set in garden.p8, line 6', 11), strings), 'set in garden.p8, line 6');
   });
 
+  it('says of a cell of the current palette whether it is transparent, and where the code makes it transparent or opaque', () => {
+    const place = (words: string, colour: number): InfoPart => ({ kind: 'place', text: words, colour });
+    const palt = (words: string, colour: number): InfoPart => ({ kind: 'place', text: words, colour, palt: true });
+    const garden = paletteOf(gardenCode, GARDEN, gardenClear(false));
+    is(describeColour(14, garden, coloursInput()), {
+      kind: 'item', title: 'Colour 14 (#ff77a8)', properties: [text('not used on the sprite sheet'), text('transparent when drawn')],
+      relations: [place('set in garden.p8, line 6', 14), palt('made transparent in garden.p8, line 7', 14)],
+    });
+    // Entry 0, which has no use sentence, transparent by default, and made opaque by palt(0,false).
+    assert.deepStrictEqual(linesOf(describeColour(0, garden, coloursInput())), ['Colour 0 (#000000)', 'transparent when drawn', 'set in garden.p8, line 6']);
+    assert.deepStrictEqual(linesOf(describeColour(0, paletteOf(gardenCode, GARDEN, gardenClear(true)), coloursInput())),
+      ['Colour 0 (#000000)', '', 'set in garden.p8, line 6 · made opaque in garden.p8, line 8']);
+    // A try shows on line 2, while line 3 says what the code does; entry 11 is opaque.
+    const tried = { ...garden, transparent: garden.transparent.map((on, colour) => (colour === 14 ? false : colour === 11 || on)), transparencyTried: true };
+    assert.deepStrictEqual([14, 11].map(entry => linesOf(describeColour(entry, tried, coloursInput()))), [
+      ['Colour 14 (#ff77a8)', 'not used on the sprite sheet', 'set in garden.p8, line 6 · made transparent in garden.p8, line 7'],
+      ['Colour 11 shown as colour 139 (#00b543)', 'used on the sprite sheet · transparent when drawn', 'set in garden.p8, line 6'],
+    ]);
+    // Without pal calls the line says so before the palt call; where the code sets no transparency, or it is not read,
+    // line 3 says nothing of it.
+    assert.deepStrictEqual(lines23(describeColour(14, paletteOf({ kind: 'none' }, STANDARD_PALETTE, gardenClear(false)), coloursInput())),
+      ['not used on the sprite sheet · transparent when drawn', 'no pal call sets this colour · made transparent in garden.p8, line 7']);
+    for (const kind of ['none', 'unreadable', 'needsLs', 'notRead'] as const) {
+      const info = describeColour(14, paletteOf(gardenCode, GARDEN, { ...gardenClear(false), codeTransparency: { kind } }), coloursInput());
+      assert.deepStrictEqual(lines23(info), ['not used on the sprite sheet · transparent when drawn', 'set in garden.p8, line 6'], kind);
+    }
+  });
+
   it('describes the image and its selection', () => {
     is(describeImage(TILES, strings), { kind: 'item', title: 'tiles-x4.png: 256 × 192 pixels', properties: [text('resampled 1/4: 64 × 48 pixels')], relations: [] });
     assert.deepStrictEqual(linesOf(describeImage({ ...TILES, scale: 1, source: { width: 256, height: 192 } }, strings)), ['tiles-x4.png: 256 × 192 pixels', '', '']);
-    assert.deepStrictEqual(linesOf(describeImage(selected({ x: 16, y: 0, w: 2, h: 2 }, fitOf(5, 3, false)), strings)),
-      ['tiles-x4.png: 2 × 2 sprites from pixel 16, 0', '3 of 5 colours replaced by the nearest in the palette', '']);
-    assert.deepStrictEqual(linesOf(describeImage(selected({ x: 19, y: 34, w: 1, h: 1 }, fitOf(3, 1, true)), strings)),
-      ['tiles-x4.png: 1 sprite from pixel 19, 34', '1 of 3 colours replaced by the nearest in the palette', 'transparent pixels become colour 0']);
+    assert.deepStrictEqual(linesOf(describeImage(selected({ x: 16, y: 0, w: 2, h: 2 }, fitOf(true, false)), strings)),
+      ['tiles-x4.png: 2 × 2 sprites from pixel 16, 0', '', '']);
+    assert.deepStrictEqual(linesOf(describeImage(selected({ x: 19, y: 34, w: 1, h: 1 }, fitOf(true, true)), strings)),
+      ['tiles-x4.png: 1 sprite from pixel 19, 34', 'transparent pixels become colour 0', '']);
+    // Line 2 says the colour that the transparent pixels take, where the selection has them beside opaque ones, that all
+    // are transparent where it has no opaque one, whatever colour they take, and nothing of the colours of its opaque
+    // pixels; line 3 is empty (m6 Call 14).
     const lines = (fitted: Fitted) => linesOf(describeImage(selected({ x: 0, y: 0, w: 1, h: 1 }, fitted), strings));
-    assert.deepStrictEqual([lines(fitOf(2, 0, false)), lines(fitOf(1, 0, true)), lines(fitOf(1, 1, false)), lines(fitOf(0, 0, true))], [
-      ['tiles-x4.png: 1 sprite from pixel 0, 0', 'all colours are in the current palette', ''],
-      ['tiles-x4.png: 1 sprite from pixel 0, 0', 'all colours are in the current palette', 'transparent pixels become colour 0'],
-      ['tiles-x4.png: 1 sprite from pixel 0, 0', 'its only colour is replaced by the nearest in the palette', ''],
+    assert.deepStrictEqual([fitOf(true, false), fitOf(true, true), fitOf(true, true, 14), fitOf(false, true), fitOf(false, true, 14)].map(lines), [
+      ['tiles-x4.png: 1 sprite from pixel 0, 0', '', ''],
+      ['tiles-x4.png: 1 sprite from pixel 0, 0', 'transparent pixels become colour 0', ''],
+      ['tiles-x4.png: 1 sprite from pixel 0, 0', 'transparent pixels become colour 14', ''],
+      ['tiles-x4.png: 1 sprite from pixel 0, 0', 'all pixels are transparent', ''],
       ['tiles-x4.png: 1 sprite from pixel 0, 0', 'all pixels are transparent', ''],
     ]);
   });
@@ -424,18 +479,24 @@ describe('the Chinese of the info bar', () => {
     const input = coloursInput(ALL_SPRITES, zhStrings), garden = paletteOf(gardenCode), zh = (info: Info) => linesOf(info, zhStrings);
     assert.deepStrictEqual(zh(describeColour(11, garden, input)),
       [format('颜色 {0} 显示为颜色 {1}（{2}）', 11, 139, '#00b543'), '精灵表中使用了此颜色', format('在 {0} 第 {1} 行设置', 'garden.p8', 6)]);
-    assert.deepStrictEqual(zh(describeColour(0, garden, input)), [format('颜色 {0}（{1}）', 0, '#000000'), '', format('在 {0} 第 {1} 行设置', 'garden.p8', 6)]);
+    assert.deepStrictEqual(zh(describeColour(0, garden, input)), [format('颜色 {0}（{1}）', 0, '#000000'), '绘制时透明', format('在 {0} 第 {1} 行设置', 'garden.p8', 6)]);
     assert.deepStrictEqual(zh(describeColour(11, { ...paletteOf(gardenCode, tried(11, 11)), tried: true }, input)),
       [format('颜色 {0}（{1}）', 11, '#00e436'), '精灵表中使用了此颜色', format('代码在 {1} 第 {2} 行将其设为颜色 {0}', 139, 'garden.p8', 6)]);
+    assert.deepStrictEqual(lines23(describeColour(14, paletteOf(gardenCode, GARDEN, gardenClear(false)), input), zhStrings),
+      ['精灵表中未使用此颜色 · 绘制时透明', `${format('在 {0} 第 {1} 行设置', 'garden.p8', 6)} · ${format('在 {0} 第 {1} 行设为透明', 'garden.p8', 7)}`]);
+    assert.deepStrictEqual(lines23(describeColour(0, paletteOf(gardenCode, GARDEN, gardenClear(true)), input), zhStrings),
+      ['', `${format('在 {0} 第 {1} 行设置', 'garden.p8', 6)} · ${format('在 {0} 第 {1} 行设为不透明', 'garden.p8', 8)}`]);
   });
 
   it('describes the image and its selection', () => {
     const zh = (info: Info) => linesOf(info, zhStrings);
     assert.deepStrictEqual(zh(describeImage(TILES, zhStrings)),
       [format('{0}：{1} × {2} 像素', 'tiles-x4.png', 256, 192), format('按 1/{0} 重新采样后为 {1} × {2} 像素', 4, 64, 48), '']);
-    assert.deepStrictEqual(zh(describeImage(selected({ x: 16, y: 0, w: 2, h: 2 }, fitOf(5, 3, false)), zhStrings)),
-      [format('{0}：自像素 {3}，{4} 起的 {1} × {2} 个精灵', 'tiles-x4.png', 2, 2, 16, 0), format('{1} 种颜色中有 {0} 种以最接近的颜色代替', 3, 5), '']);
-    assert.deepStrictEqual(zh(describeImage(selected({ x: 19, y: 34, w: 1, h: 1 }, fitOf(3, 1, true)), zhStrings)),
-      [format('{0}：自像素 {1}，{2} 起的 1 个精灵', 'tiles-x4.png', 19, 34), format('{1} 种颜色中有 {0} 种以最接近的颜色代替', 1, 3), '透明像素记为颜色 0']);
+    assert.deepStrictEqual(zh(describeImage(selected({ x: 16, y: 0, w: 2, h: 2 }, fitOf(true, false)), zhStrings)),
+      [format('{0}：自像素 {3}，{4} 起的 {1} × {2} 个精灵', 'tiles-x4.png', 2, 2, 16, 0), '', '']);
+    assert.deepStrictEqual(zh(describeImage(selected({ x: 19, y: 34, w: 1, h: 1 }, fitOf(true, true, 14)), zhStrings)),
+      [format('{0}：自像素 {1}，{2} 起的 1 个精灵', 'tiles-x4.png', 19, 34), format('透明像素记为颜色 {0}', 14), '']);
+    assert.deepStrictEqual(zh(describeImage(selected({ x: 19, y: 34, w: 1, h: 1 }, fitOf(false, true, 14)), zhStrings)),
+      [format('{0}：自像素 {1}，{2} 起的 1 个精灵', 'tiles-x4.png', 19, 34), '所选像素均为透明', '']);
   });
 });

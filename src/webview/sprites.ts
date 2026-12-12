@@ -1,4 +1,4 @@
-import type { Matching } from '../art/fit';
+import type { Mapping } from '../art/fit';
 import type { PartUses } from '../cart/parts';
 import type { ImageSelection } from '../view/imageSelect';
 import type { PaletteData, Rect, SheetPanel, WebviewStrings } from '../view/protocol';
@@ -14,7 +14,7 @@ import {
 } from '../view/viewState';
 import { imageBody, SHEET, sheetLayout, stackLayout, zoomPercent } from '../view/zoom';
 import { clamp, element, MAC, px } from './dom';
-import { DIM, GRID, hatchTile, PixelImage, RING_MIDDLE, scrollBoxIntoView, selectionRing, themeColour } from './draw';
+import { chequerPattern, DIM, GRID, hatchTile, PixelImage, RING_MIDDLE, scrollBoxIntoView, selectionRing, themeColour } from './draw';
 import { ImageEvents, ImagePanel, Picture } from './imagePanel';
 import { PaletteEvents, PalettePanel } from './palettePanel';
 import { PixelScroller } from './pixelScroller';
@@ -24,9 +24,13 @@ import { artTools, ArtTools } from './tools';
 // from the view data's analysis; palette is the cart's palette, whose current one the sheet and the picture show;
 // expanded are the panels under the sheet that the host shows expanded, in the order in which they were expanded; state
 // holds the selected cell of the current palette beside the selection of sprites, and the panel shows it; picture is
-// the image last chosen in the view, once decoded, image its settings (m5 image Call 3) and matching how its colours are
-// matched to the palette (import fixes brief 1); version is that of the show the sheet was drawn from, which a move and
-// a drop from the image name; writable is false for a .p8.png, whose sprites do not move and which takes no drop.
+// the image last chosen in the view, once decoded, image its settings (m5 image Call 3) and mapping how its colours take
+// entries of the palette (import fixes brief 1, m6 brief 9); version is that of the show the sheet was drawn from,
+// which a move and a drop from the image name; writable is false for a .p8.png, whose sprites do not move and which
+// takes no drop.
+// showTransparency: the switch of the Palette panel, under which the sheet and the picture in the cart's palette leave
+// the transparent colours to the chequered ground (m6 Call 9). presets: the four palette presets, which the panel shows
+// (m6 Call 15).
 export interface SpriteTabInput {
   memory: Uint8Array;
   uses: PartUses;
@@ -36,11 +40,13 @@ export interface SpriteTabInput {
   state: ViewState['sprites'];
   picture: Picture | undefined;
   image: ViewState['image'];
-  matching: Matching;
+  mapping: Mapping;
   flag: number | null;
   dpr: number;
   version: number;
   writable: boolean;
+  showTransparency: boolean;
+  presets: readonly (readonly number[] | null)[];
 }
 
 // scroll is in pixels of the sheet. menu opens the menu of the tab at a point of the window, after a right-click has
@@ -98,12 +104,19 @@ const BOUNDARY_ROW = FIRST_SHARED_SPRITE >> 4;
 const BOUNDARY = '#29adff';
 const BOUNDARY_EDGE = '#000000';
 
-// A pixel of value v shows what entry v of the palette shows (m5 palette Call 20).
-function sheetImage(memory: Uint8Array, palette: readonly number[]): HTMLCanvasElement {
+// A pixel of value v shows what entry v of the palette shows (m5 palette Call 20). clear: the transparent colours while
+// Show Transparency is pressed, under which a pixel of one of them is left undrawn, as spr() leaves it, for the ground to
+// show (m6 Call 9).
+function sheetImage(memory: Uint8Array, palette: readonly number[], clear?: readonly boolean[]): HTMLCanvasElement {
   const shown = palette.map(paletteIndex), image = new PixelImage(128, 128);
   for (let sprite = 0; sprite < 256; sprite++) {
     const left = (sprite & 15) * 8, top = (sprite >> 4) * 8;
-    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) image.set(left + x, top + y, shown[spritePixel(memory, sprite, x, y)]);
+    for (let y = 0; y < 8; y++) {
+      for (let x = 0; x < 8; x++) {
+        const value = spritePixel(memory, sprite, x, y);
+        if (!clear?.[value]) image.set(left + x, top + y, shown[value]);
+      }
+    }
   }
   return image.done();
 }
@@ -134,7 +147,8 @@ export class SpriteTab {
   private readonly resize = new ResizeObserver(() => this.layout());
   private readonly onKey = (event: KeyboardEvent) => this.key(event);
   private input: SpriteTabInput | undefined;
-  private image: { memory: Uint8Array; canvas: HTMLCanvasElement } | undefined;
+  // The sheet's image, kept for the memory, the palette and the transparent colours it was built from.
+  private image: { memory: Uint8Array; key: string; canvas: HTMLCanvasElement } | undefined;
   private hatch: HTMLCanvasElement | undefined;
   private corners: Corners | undefined;
   private dragging = false;
@@ -274,6 +288,11 @@ export class SpriteTab {
     if (selection) this.bringIntoView(selection);
   }
 
+  // The tab no longer shows, and so closes the popup of a colour of the image, which lies outside the tab (m6 brief 9).
+  hide(): void {
+    this.imagePanel.hide();
+  }
+
   // A drag, a move or a block of the image held when the tab goes ends first, as SlotGrid.dispose ends its drag: the
   // canvas, taken out of the page, hears no loss of its pointer, and the page would keep the cursors of a move.
   dispose(): void {
@@ -314,7 +333,9 @@ export class SpriteTab {
   // uses does, so that no block lands on a sheet that is not shown and the page keeps no cursor of a drag: a hidden
   // canvas has no size by which a release could tell where it drops the block, and no pointer over it (m5 image Call
   // 14). A change of zoom keeps the selection in view.
-  // The panels measure what they may cut at their width.
+  // The sheet's area takes its height before the panels under it are shown, so that the popup of a colour of the image,
+  // which is placed by where its strip lies, finds the strip where it comes to lie (m6 brief 9). The panels measure
+  // what they may cut at their width.
   private layout(): void {
     const input = this.input;
     if (!input || this.element.hidden) return;
@@ -326,18 +347,22 @@ export class SpriteTab {
     };
     const { shown, panels } = stackLayout(pane.height, input.expanded, picture !== undefined);
     const sheet = sheetLayout(pane, panels, padding, state.zoom, dpr);
-    this.palette.show({ palette: input.palette, expanded: shown.includes('palette'), entry: state.entry });
-    this.palette.fit();
-    this.imagePanel.show({
-      picture, state: input.image, palette: input.palette.current, matching: input.matching, shows: shown.includes('image'),
-      height: imageBody(pane.height, shown, picture !== undefined, sheet), dpr, draggable: input.writable && sheet.shows,
-    });
     if (this.shows && !sheet.shows) {
       this.cancelDrag();
       this.pointer = undefined;
     }
     this.area.hidden = !sheet.shows;
+    this.area.style.height = px(sheet.height);
     this.noRoom.hidden = sheet.shows;
+    this.palette.show({
+      palette: input.palette, expanded: shown.includes('palette'), entry: state.entry, showTransparency: input.showTransparency, presets: input.presets,
+    });
+    this.palette.fit();
+    this.imagePanel.show({
+      picture, state: input.image, palette: input.palette.current, transparent: input.palette.transparent, mapping: input.mapping,
+      showTransparency: input.showTransparency, shows: shown.includes('image'),
+      height: imageBody(pane.height, shown, picture !== undefined, sheet), dpr, draggable: input.writable && sheet.shows,
+    });
     if (this.shows !== sheet.shows) {
       this.shows = sheet.shows;
       this.events.room(sheet.shows);
@@ -347,7 +372,6 @@ export class SpriteTab {
       this.events.bodies(shown);
     }
     if (!sheet.shows) return;
-    this.area.style.height = px(sheet.height);
     // The scroller fits the sheet in the room that sheetLayout fits it in, and restores a saved scroll only past Fit.
     const room = { width: pane.width - padding.width, height: pane.height - panels - padding.height };
     this.scroller.layout({ zoom: state.zoom, room, size: SHEET, dpr, scroll: state.scroll }, scale => {
@@ -373,8 +397,8 @@ export class SpriteTab {
   }
 
   // Each row whose part is not sprites is dimmed and hatched, and the flag filter dims only the places for sprites (m5
-  // Call 13).
-  private draw({ memory, uses, palette, state, flag, dpr }: SpriteTabInput): void {
+  // Call 13). With Show Transparency pressed the sheet lies over the chequered ground, laid from its top left (m6 Call 9).
+  private draw({ memory, uses, palette, state, flag, dpr, showTransparency }: SpriteTabInput): void {
     const canvas = this.canvas, size = 128 * this.scroller.zoom, cell = 8 * this.scroller.zoom;
     if (canvas.width !== size) {
       canvas.width = size;
@@ -382,9 +406,12 @@ export class SpriteTab {
     }
     const context = canvas.getContext('2d')!;
     context.imageSmoothingEnabled = false;
-    // The image is kept for the memory it was built from: every show brings a memory of its own with its palette, so a
-    // new palette comes with a new memory (m5 palette Call 20).
-    if (this.image?.memory !== memory) this.image = { memory, canvas: sheetImage(memory, palette.current) };
+    const clear = showTransparency ? palette.transparent : undefined, key = `${palette.current.join()}:${clear?.join() ?? ''}`;
+    if (this.image?.memory !== memory || this.image.key !== key) this.image = { memory, key, canvas: sheetImage(memory, palette.current, clear) };
+    if (clear) {
+      context.fillStyle = chequerPattern(context, dpr);
+      context.fillRect(0, 0, size, size);
+    }
     context.drawImage(this.image.canvas, 0, 0, size, size);
     if (flag !== null) {
       context.fillStyle = DIM;

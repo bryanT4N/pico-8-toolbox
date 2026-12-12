@@ -25,15 +25,21 @@ const HOVER = '#ffffffc8';
 
 // A pixel of value v shows what entry v of the palette shows. map() leaves out sprite 0, so its cells show what entry 0
 // shows, as a screen cleared by cls() does (m5 palette Call 20). The map has its 64 rows under every use (m5 design
-// 3.2).
-export function mapImage(memory: Uint8Array, palette: readonly number[]): HTMLCanvasElement {
+// 3.2). clear: the transparent colours while Show Transparency is pressed, under which a pixel of one of them and a cell
+// of sprite 0 are left undrawn, as map() leaves them, for the ground to show (m6 Call 9).
+export function mapImage(memory: Uint8Array, palette: readonly number[], clear?: readonly boolean[]): HTMLCanvasElement {
   const shown = palette.map(paletteIndex);
-  const image = new PixelImage(128 * 8, MAP_ROWS * 8, shown[0]);
+  const image = new PixelImage(128 * 8, MAP_ROWS * 8, clear ? undefined : shown[0]);
   for (let row = 0; row < MAP_ROWS; row++) {
     for (let column = 0; column < 128; column++) {
       const sprite = mapTile(memory, column, row);
       if (sprite === 0) continue;
-      for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) image.set(column * 8 + x, row * 8 + y, shown[spritePixel(memory, sprite, x, y)]);
+      for (let y = 0; y < 8; y++) {
+        for (let x = 0; x < 8; x++) {
+          const value = spritePixel(memory, sprite, x, y);
+          if (!clear?.[value]) image.set(column * 8 + x, row * 8 + y, shown[value]);
+        }
+      }
     }
   }
   return image.done();
