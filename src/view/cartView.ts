@@ -1,7 +1,6 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { isMatching } from '../art/fit';
-import { STRIP_COLOURS } from '../art/strip';
 import { Cart, firstUnreadable, SOUND_SECTIONS } from '../cart/cart';
 import { HIDDEN_COLOURS, isPaletteValue, samePalette, STANDARD_PALETTE } from '../cart/palette';
 import { isPartUse, withUse } from '../cart/parts';
@@ -17,13 +16,13 @@ import type { CodePalettes } from './codePalettes';
 import { cartViewHtml } from './html';
 import type { ImageFolderStore } from './imageFolder';
 import type { MapFollowsStore } from './mapFollows';
-import { isMappingPair } from './mappingStore';
-import type { MappingStore } from './mappingStore';
 import type { MatchingStore } from './matching';
 import { paletteReading, transparencyReading, writable } from './operations';
 import type { PaletteStore } from './paletteStore';
 import { CartPanels } from './panels';
 import type { PartUsesStore } from './partUses';
+import { isRgb } from './picksStore';
+import type { PicksStore } from './picksStore';
 import { PRESET_SLOTS } from './presets';
 import type { PresetStore } from './presets';
 import { HostMessage, isIndex, partList, sheetPanelList, ViewMessage, WebviewStrings } from './protocol';
@@ -68,9 +67,9 @@ export interface CartViewDeps {
   sheetPanels: SheetPanelsStore;
   // How the colours of an image are mapped, and the folder of the image chosen last, for every cart (import fixes brief
   // 1), whether the transparent colours show as a chequered ground (m6 Call 9) and the palette presets (m6 Call 15); and
-  // the entries that each cart records for colours (m6 Call 13).
+  // the entries set by hand in each cart for colours (m6 brief 9).
   matching: MatchingStore;
-  mapping: MappingStore;
+  picks: PicksStore;
   showTransparency: ShowTransparencyStore;
   presets: PresetStore;
   imageFolder: ImageFolderStore;
@@ -90,8 +89,8 @@ export interface CartViewDeps {
 // image are mapped, of Show Transparency or of the palette presets shows every view again, of every cart (import fixes
 // brief 1, m6 Calls 9 and 15).
 export function refreshOnSettings(
-  { panels, shared, mapFollows, palette, transparency, codePalettes, sheetPanels, matching, mapping, showTransparency, presets }: Pick<CartViewDeps,
-    'panels' | 'shared' | 'mapFollows' | 'palette' | 'transparency' | 'codePalettes' | 'sheetPanels' | 'matching' | 'mapping' | 'showTransparency'
+  { panels, shared, mapFollows, palette, transparency, codePalettes, sheetPanels, matching, picks, showTransparency, presets }: Pick<CartViewDeps,
+    'panels' | 'shared' | 'mapFollows' | 'palette' | 'transparency' | 'codePalettes' | 'sheetPanels' | 'matching' | 'picks' | 'showTransparency'
     | 'presets'>,
 ): vscode.Disposable {
   const refresh = (uri: vscode.Uri) => panels.refresh(uri.toString());
@@ -108,7 +107,7 @@ export function refreshOnSettings(
   const subscriptions = [
     shared.onDidChange(refresh), mapFollows.onDidChange(refresh), palette.onDidChange(refresh), transparency.onDidChange(refresh),
     codePalettes.onDidChange(readingChanged), sheetPanels.onDidChange(refresh), matching.onDidChange(() => panels.refreshAll()),
-    mapping.onDidChange(refresh), showTransparency.onDidChange(() => panels.refreshAll()), presets.onDidChange(() => panels.refreshAll()),
+    picks.onDidChange(refresh), showTransparency.onDidChange(() => panels.refreshAll()), presets.onDidChange(() => panels.refreshAll()),
   ];
   return new vscode.Disposable(() => subscriptions.forEach(s => s.dispose()));
 }
@@ -186,7 +185,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
       palette: paletteData(deps.palette.get(source.uri), reading(), writable(source), deps.transparency.get(source.uri), transparencyRead()),
       expanded: deps.sheetPanels.get(source.uri),
       matching: deps.matching.get(),
-      mapping: deps.mapping.get(source.uri) ?? [],
+      picks: deps.picks.get(source.uri) ?? [],
       showTransparency: deps.showTransparency.get(),
       presets: deps.presets.get(),
     });
@@ -263,26 +262,14 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
     const next = current.map((on, at) => (at === entry ? transparent : on));
     storeTransparency(sameTransparency(next, givenTransparency(code)) ? undefined : next);
   };
-  // The entries that the view showed for the colours of its image before a switch to Custom are recorded for those colours
-  // that the cart has no entry for, the first of a colour that comes twice, and none is overwritten, so that a switch to
-  // another mode and back loses no entry set (m6 design 3.4, m6 Call 13). A recording that adds nothing stores nothing.
-  const recordStart = async (start: readonly [number, number][]) => {
-    const recorded = deps.mapping.get(source.uri) ?? [], known = new Set(recorded.map(([rgb]) => rgb)), added: [number, number][] = [];
-    for (const [rgb, entry] of start) {
-      if (known.has(rgb)) continue;
-      known.add(rgb);
-      added.push([rgb, entry]);
-    }
-    if (added.length > 0) await deps.mapping.set(source.uri, [...recorded, ...added]);
-  };
-  // One colour's entry, recorded in place of the one it had (m6 Call 13). An entry that the colour has already stores
-  // nothing.
-  const recordEntry = (rgb: number, entry: number) => {
-    const recorded = deps.mapping.get(source.uri) ?? [];
-    if (recorded.some(pair => pair[0] === rgb && pair[1] === entry)) return;
-    const next = recorded.some(([colour]) => colour === rgb)
-      ? recorded.map((pair): [number, number] => (pair[0] === rgb ? [rgb, entry] : pair)) : [...recorded, [rgb, entry] as [number, number]];
-    void deps.mapping.set(source.uri, next).then(undefined, () => send());
+  // The entry of one colour set by hand, in place of the one it had, or taken away with null, and nothing is kept once
+  // the last is gone (m6 brief 9). What changes nothing stores nothing.
+  const pick = (rgb: number, entry: number | null) => {
+    const picks = new Map(deps.picks.get(source.uri));
+    if ((picks.get(rgb) ?? null) === entry) return;
+    if (entry === null) picks.delete(rgb);
+    else picks.set(rgb, entry);
+    void deps.picks.set(source.uri, picks.size > 0 ? [...picks] : undefined).then(undefined, () => send());
   };
   // Where the code sets the colour, with palt where it makes the colour transparent or opaque, or without a colour the
   // first call that sets the palette or a transparent colour; nothing where the code read sets none of these (m5 palette
@@ -338,19 +325,14 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
           void deps.sheetPanels.set(source.uri, sheetPanelList(message.expanded ? [...others, panel] : others)).then(undefined, () => send());
           break;
         }
-        // The mode and Show Transparency hold for every cart, and every view shows again once one is stored
+        // The method and Show Transparency hold for every cart, and every view shows again once one is stored
         // (refreshOnSettings); a store that fails sends the stored setting again, as for a panel (import fixes brief 1, m6
-        // Call 9). Custom comes with the entries shown before it, of the 32 colours of a strip at most, which are recorded
-        // first, so that the show of Custom has them (m6 Call 13); another mode ignores them.
-        case 'setMatching': {
-          const { matching, start } = message;
-          if (!isMatching(matching) || !(start === undefined || Array.isArray(start) && start.length <= STRIP_COLOURS && start.every(isMappingPair))) break;
-          const recorded = matching === 'custom' && start !== undefined ? recordStart(start) : Promise.resolve();
-          void recorded.then(() => deps.matching.set(matching)).then(undefined, () => send());
+        // Call 9).
+        case 'setMatching':
+          if (isMatching(message.matching)) void deps.matching.set(message.matching).then(undefined, () => send());
           break;
-        }
         case 'setMapping':
-          if (isMappingPair([message.rgb, message.entry])) recordEntry(message.rgb, message.entry);
+          if (isRgb(message.rgb) && (message.entry === null || isIndex(message.entry, 16))) pick(message.rgb, message.entry);
           break;
         case 'setShowTransparency':
           if (typeof message.on === 'boolean') void deps.showTransparency.set(message.on).then(undefined, () => send());

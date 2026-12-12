@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { ciede2000, entryOf, filledSquares, fitPixels } from '../src/art/fit';
+import { ciede2000, DEFAULT_MATCHING, entryOf, filledSquares, fitPixels, isMatching } from '../src/art/fit';
 import type { Mapping, Matching, Pixels } from '../src/art/fit';
 import { stripColourOf } from '../src/art/strip';
 import { PALETTE } from '../src/cart/memory';
@@ -10,9 +10,9 @@ import { GARDEN, HIDDEN, pixels, rgb, STANDARD } from './imageHelpers';
 
 const METHODS: readonly Matching[] = ['pico8', 'ciede2000'];
 
-// A mode with no entry recorded for any colour.
-const mode = (matching: Matching, custom: Record<string, number> = {}): Mapping =>
-  ({ matching, custom: new Map(Object.entries(custom).map(([hex, entry]) => [parseInt(hex.slice(1), 16), entry])) });
+// A method with no colour set by hand unless picks, from #rrggbb to an entry, says so.
+const by = (matching: Matching, picks: Record<string, number> = {}): Mapping =>
+  ({ matching, picks: new Map(Object.entries(picks).map(([hex, entry]) => [parseInt(hex.slice(1), 16), entry])) });
 
 // The red, green and blue of the colour that a palette value shows.
 function shown(value: number): [number, number, number] {
@@ -25,7 +25,7 @@ const withEntries = (palette: readonly number[], entries: Record<number, number>
 
 // The entry of a colour of red, green and blue under a palette by a mapping.
 const fitter = (palette: readonly number[], mapping: Mapping | Matching) => (red: number, green: number, blue: number) =>
-  entryOf((red << 16) | (green << 8) | blue, palette, typeof mapping === 'string' ? mode(mapping) : mapping);
+  entryOf((red << 16) | (green << 8) | blue, palette, typeof mapping === 'string' ? by(mapping) : mapping);
 
 const fits = (palette: readonly number[], hexes: string[], mapping: Mapping | Matching) => {
   const fit = fitter(palette, mapping);
@@ -38,7 +38,7 @@ const colourOf = (hex: string) => parseInt(hex.slice(1), 16);
 // The fit of a block to the standard palette, each opaque pixel through its own colour where strip is not given.
 const fitted = (block: Pixels, options: { mapping?: Mapping; strip?: readonly number[]; transparent?: readonly boolean[] } = {}) => {
   const strip = options.strip ?? ownColours(block);
-  return fitPixels(block, STANDARD, { mapping: options.mapping ?? mode('pico8'), strip, transparent: options.transparent ?? DEFAULT_TRANSPARENT });
+  return fitPixels(block, STANDARD, { mapping: options.mapping ?? by('pico8'), strip, transparent: options.transparent ?? DEFAULT_TRANSPARENT });
 };
 
 // The colours of the opaque pixels of a block, a strip of a picture of 32 colours or fewer.
@@ -182,30 +182,35 @@ describe('the fit of a picture to a palette', () => {
     assert.deepEqual(fits(withEntries(STANDARD, { 1: 12, 12: 1 }), ['#024ac5'], 'pico8'), [1]);
   });
 
-  // Custom takes the entry that the cart records for a colour, else PICO-8's rule; the other modes leave the records alone
-  // (m6 Call 12). Under the garden's palette PICO-8's rule gives the light green and the red its grey and brown, and
-  // CIEDE2000 its green and red.
-  it('takes by Custom the entry recorded for a colour, else the entry of PICO-8\'s rule', () => {
-    const records = { '#6cc24a': 13, '#000000': 7 };
-    assert.deepEqual(fits(GARDEN, ['#6cc24a', '#d8343a', '#000000'], mode('custom', records)), [13, 4, 7]);
-    assert.deepEqual(fits(GARDEN, ['#6cc24a', '#d8343a', '#000000'], mode('pico8', records)), [5, 4, 0]);
-    assert.deepEqual(fits(GARDEN, ['#6cc24a', '#d8343a', '#000000'], mode('ciede2000', records)), [11, 8, 0]);
-    // A colour without a record takes PICO-8's entry under Custom, not CIEDE2000's.
-    const story = ['#3a9d4a', '#6cc24a', '#7a4a2a', '#a86a3c', '#8a8f99', '#b8bcc4', '#d8343a', '#e88a2c', '#2f5fa8', '#9a5cc0'];
-    assert.deepEqual(fits(GARDEN, story, mode('custom')), story.map(hex => byFormulas(GARDEN, 'pico8')(rgb(hex))));
+  // A colour set by hand takes its entry whichever method is chosen and under every palette, and each other colour the
+  // entry of the method under the palette in force (m6 brief 9). Without the picks the light green takes the garden's
+  // grey by PICO-8's rule and its green by CIEDE2000, and the red its brown and its red.
+  it('gives a colour set by hand its entry over either method, and each other colour the method\'s', () => {
+    const hexes = ['#6cc24a', '#d8343a', '#000000'], picks = { '#6cc24a': 13, '#000000': 7 };
+    assert.deepEqual(METHODS.map(matching => fits(GARDEN, hexes, by(matching))), [[5, 4, 0], [11, 8, 0]]);
+    assert.deepEqual(METHODS.map(matching => fits(GARDEN, hexes, by(matching, picks))), [[13, 4, 7], [13, 8, 7]]);
+    // Under the hidden half of the palette the red takes other entries still, and the two picks stay.
+    const red = METHODS.map(matching => byFormulas(HIDDEN, matching)(rgb('#d8343a')));
+    assert.deepEqual(METHODS.map(matching => fits(HIDDEN, hexes, by(matching, picks))), red.map(entry => [13, entry, 7]));
+  });
+
+  // A method that no one chose is CIEDE2000, and a word that names neither method is none (m6 brief 9).
+  it('has two methods, of which CIEDE2000 is the default', () => {
+    assert.equal(DEFAULT_MATCHING, 'ciede2000');
+    assert.deepEqual(['ciede2000', 'pico8', 'custom', 'CIEDE2000', undefined, 1].map(isMatching), [true, true, false, false, false, false]);
   });
 
   // Each opaque pixel takes the entry of its strip colour, the nearest of the strip by red, green and blue, and so the
-  // entry recorded for that colour, not for its own (m6 Calls 11 and 12).
+  // entry set by hand for that colour, not for its own (m6 Calls 11 and 12).
   it('fits each opaque pixel through the nearest colour of the strip', () => {
     const strip = ['#ff004d', '#29adff'].map(colourOf);
     const block = row(['#ff1050', '#20a0f0', '#ff004d', '#29adff'].map(rgb));
     assert.deepEqual([...fitted(block, { strip }).values], [8, 12, 8, 12]);
-    assert.deepEqual([...fitted(block, { strip, mapping: mode('custom', { '#ff004d': 3, '#ff1050': 5 }) }).values], [3, 12, 3, 12]);
+    assert.deepEqual([...fitted(block, { strip, mapping: by('pico8', { '#ff004d': 3, '#ff1050': 5 }) }).values], [3, 12, 3, 12]);
     // Under the garden's palette the light green takes the grey, 5, by itself, and the green, 11, through a strip whose
     // nearest colour to it is #3a9d4a.
     const green = row([rgb('#6cc24a')]);
-    const garden = (strip: readonly number[]) => [...fitPixels(green, GARDEN, { mapping: mode('pico8'), strip, transparent: DEFAULT_TRANSPARENT }).values];
+    const garden = (strip: readonly number[]) => [...fitPixels(green, GARDEN, { mapping: by('pico8'), strip, transparent: DEFAULT_TRANSPARENT }).values];
     assert.deepEqual([garden([colourOf('#6cc24a')]), garden([colourOf('#3a9d4a'), colourOf('#d8343a')])], [[5], [11]]);
   });
 
@@ -223,13 +228,13 @@ describe('the fit of a picture to a palette', () => {
   it('makes a pixel of an alpha under 128 the lowest transparent colour, else colour 0, by either method', () => {
     const alphas = row([127, 128, 0, 255].map(alpha => [...rgb('#ff004d'), alpha]));
     for (const matching of METHODS) {
-      const fit = fitted(alphas, { mapping: mode(matching) });
+      const fit = fitted(alphas, { mapping: by(matching) });
       assert.deepEqual(
         { ...fit, values: [...fit.values], clear: [...fit.clear] },
         { width: 4, height: 1, values: [0, 8, 0, 8], clear: [1, 0, 1, 0], transparent: true, opaque: true },
         matching,
       );
-      const values = (transparent: boolean[]) => [...fitted(alphas, { mapping: mode(matching), transparent }).values];
+      const values = (transparent: boolean[]) => [...fitted(alphas, { mapping: by(matching), transparent }).values];
       assert.deepEqual([values(clear(14)), values(clear(3, 14)), values(clear())], [[14, 8, 14, 8], [3, 8, 3, 8], [0, 8, 0, 8]], matching);
     }
   });
@@ -241,13 +246,13 @@ describe('the fit of a picture to a palette', () => {
     assert.deepEqual(holds(row([[...rgb('#3a9d4a'), 200], [0, 0, 0, 0]])), { transparent: true, opaque: true });
   });
 
-  // Each mode fits a picture larger than any block of a selection, of which each colour is once, and a block of 16 × 16
-  // pixels cut from it, through a strip of 32 colours: by red, green and blue the 262144 colours whose channels are
+  // Each method fits a picture larger than any block of a selection, of which each colour is once, and a block of 16 ×
+  // 16 pixels cut from it, through a strip of 32 colours: by red, green and blue the 262144 colours whose channels are
   // multiples of 4, and by CIEDE2000, which takes longer, the 32768 whose channels are multiples of 8.
   it('fits a picture of many colours as it fits the strip colour of each alone', () => {
     const strip = span(0, 31).map(i => ((i * 97) % 256 << 16) | ((i * 53) % 256 << 8) | ((i * 151) % 256));
     for (const [matching, step] of [['pico8', 4], ['ciede2000', 8]] as const) {
-      const levels = 256 / step, width = levels * levels, height = levels, options = { mapping: mode(matching), strip, transparent: DEFAULT_TRANSPARENT };
+      const levels = 256 / step, width = levels * levels, height = levels, options = { mapping: by(matching), strip, transparent: DEFAULT_TRANSPARENT };
       const colourAt = (x: number, y: number) => [y * step, Math.floor(x / levels) * step, (x % levels) * step];
       const picture = fitPixels(pixels(width, height, colourAt), GARDEN, options);
       const entry = byFormulas(GARDEN, matching);

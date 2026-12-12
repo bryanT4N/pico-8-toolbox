@@ -8,7 +8,7 @@ export const STRIP_COLOURS = 32;
 const MOST_ROUNDS = 64;
 
 // The seed of the random numbers that start the reduction, fixed, so that a picture gives the same strip each time and
-// the entries that a cart records for its colours stay valid (m6 design 3.3).
+// the entries set by hand for its colours stay with them (m6 design 3.3).
 const SEED = 1;
 
 // The most points of the reduction: a picture of more colours takes part as groups of its colours, of which there are

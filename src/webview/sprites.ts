@@ -25,7 +25,7 @@ import { artTools, ArtTools } from './tools';
 // expanded are the panels under the sheet that the host shows expanded, in the order in which they were expanded; state
 // holds the selected cell of the current palette beside the selection of sprites, and the panel shows it; picture is
 // the image last chosen in the view, once decoded, image its settings (m5 image Call 3) and mapping how its colours take
-// entries of the palette (import fixes brief 1, m6 Call 13); version is that of the show the sheet was drawn from,
+// entries of the palette (import fixes brief 1, m6 brief 9); version is that of the show the sheet was drawn from,
 // which a move and a drop from the image name; writable is false for a .p8.png, whose sprites do not move and which
 // takes no drop.
 // showTransparency: the switch of the Palette panel, under which the sheet and the picture in the cart's palette leave
@@ -288,6 +288,11 @@ export class SpriteTab {
     if (selection) this.bringIntoView(selection);
   }
 
+  // The tab no longer shows, and so closes the popup of a colour of the image, which lies outside the tab (m6 brief 9).
+  hide(): void {
+    this.imagePanel.hide();
+  }
+
   // A drag, a move or a block of the image held when the tab goes ends first, as SlotGrid.dispose ends its drag: the
   // canvas, taken out of the page, hears no loss of its pointer, and the page would keep the cursors of a move.
   dispose(): void {
@@ -328,7 +333,9 @@ export class SpriteTab {
   // uses does, so that no block lands on a sheet that is not shown and the page keeps no cursor of a drag: a hidden
   // canvas has no size by which a release could tell where it drops the block, and no pointer over it (m5 image Call
   // 14). A change of zoom keeps the selection in view.
-  // The panels measure what they may cut at their width.
+  // The sheet's area takes its height before the panels under it are shown, so that the popup of a colour of the image,
+  // which is placed by where its strip lies, finds the strip where it comes to lie (m6 brief 9). The panels measure
+  // what they may cut at their width.
   private layout(): void {
     const input = this.input;
     if (!input || this.element.hidden) return;
@@ -340,6 +347,13 @@ export class SpriteTab {
     };
     const { shown, panels } = stackLayout(pane.height, input.expanded, picture !== undefined);
     const sheet = sheetLayout(pane, panels, padding, state.zoom, dpr);
+    if (this.shows && !sheet.shows) {
+      this.cancelDrag();
+      this.pointer = undefined;
+    }
+    this.area.hidden = !sheet.shows;
+    this.area.style.height = px(sheet.height);
+    this.noRoom.hidden = sheet.shows;
     this.palette.show({
       palette: input.palette, expanded: shown.includes('palette'), entry: state.entry, showTransparency: input.showTransparency, presets: input.presets,
     });
@@ -349,12 +363,6 @@ export class SpriteTab {
       showTransparency: input.showTransparency, shows: shown.includes('image'),
       height: imageBody(pane.height, shown, picture !== undefined, sheet), dpr, draggable: input.writable && sheet.shows,
     });
-    if (this.shows && !sheet.shows) {
-      this.cancelDrag();
-      this.pointer = undefined;
-    }
-    this.area.hidden = !sheet.shows;
-    this.noRoom.hidden = sheet.shows;
     if (this.shows !== sheet.shows) {
       this.shows = sheet.shows;
       this.events.room(sheet.shows);
@@ -364,7 +372,6 @@ export class SpriteTab {
       this.events.bodies(shown);
     }
     if (!sheet.shows) return;
-    this.area.style.height = px(sheet.height);
     // The scroller fits the sheet in the room that sheetLayout fits it in, and restores a saved scroll only past Fit.
     const room = { width: pane.width - padding.width, height: pane.height - panels - padding.height };
     this.scroller.layout({ zoom: state.zoom, room, size: SHEET, dpr, scroll: state.scroll }, scale => {

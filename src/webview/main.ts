@@ -53,7 +53,7 @@ interface Ui {
 }
 
 // version is that of the cart's document that the data was read from, which every message that writes names but undo.
-// mapping is the mode of Colour Mapping with the entries that the cart records for colours (m6 Call 13).
+// mapping is the method of Colour Mapping with the entries set by hand in the cart (m6 brief 9).
 interface Shown { data: ViewData; memory: Uint8Array; strings: WebviewStrings; counts: TabCounts; version: number; mapping: Mapping }
 
 const vscode = acquireVsCodeApi();
@@ -563,29 +563,21 @@ function openColourMenu(entry: number, at: { x: number; y: number }, cell: HTMLB
   ui.menu.show([[menuItem(transparent ? strings.makeOpaque : strings.makeTransparent, true, run)]], at, cell, label);
 }
 
-// The menu of Colour Mapping opens from its button with the three modes, the one in force checked and with the focus,
-// and a pick posts the mode, which the host stores and every view then shows (import fixes briefs 1 and 2). A switch to
-// Custom posts with it the entry that each strip colour of the image shows before it, which the host records for the
-// colours that the cart has no entry for, so that those keep the entry they showed; a colour with an entry takes it,
-// which may differ from what it showed (m6 design 3.4, m6 Call 13). A click on the button closes the menu that it
-// opened, as one on More does; the menu gives the focus back to the button.
+// The menu of Colour Mapping is the list of its button, the two methods, the one in force checked and with the focus,
+// and a pick posts the method, which the host stores and every view then shows (import fixes briefs 1 and 2, m6 brief
+// 9). A click on the button closes the menu that it opened, as one on More does; the menu gives the focus back to the
+// button.
 function openMatchingMenu(button: HTMLButtonElement): void {
   if (!ui || !shown) return;
   if (ui.menu.open) {
     ui.menu.close();
     return;
   }
-  const { strings, data, mapping } = shown;
-  const start = (): [number, number][] | undefined => {
-    if (!picture) return undefined;
-    const strip = pictureStrip(picture.source), entries = stripEntries(strip, data.palette.current, mapping);
-    return strip.map((colour, at) => [colour, entries[at]]);
-  };
-  const post = (matching: Matching): ViewMessage =>
-    (matching === 'custom' && data.matching !== 'custom' ? { type: 'setMatching', matching, start: start() } : { type: 'setMatching', matching });
+  const { strings, data } = shown;
   const item = (matching: Matching, label: string): MenuAction =>
-    ({ label, enabled: true, checked: matching === data.matching, choice: true, run: () => vscode.postMessage(post(matching)) });
-  ui.menu.show([[item('pico8', strings.matchPico8), item('ciede2000', strings.matchCiede2000), item('custom', strings.matchCustomItem)]], button, button, button.title);
+    ({ label, enabled: true, checked: matching === data.matching, choice: true, run: () => vscode.postMessage({ type: 'setMatching', matching }) });
+  const name = button.getAttribute('aria-label') ?? strings.mappingLabel;
+  ui.menu.show([[item('ciede2000', strings.matchCiede2000), item('pico8', strings.matchPico8)]], { listOf: button }, button, name);
 }
 
 // A menu of the view that is open takes the keys: the menu of a tab, the options of the shared memory, or that of +N.
@@ -657,8 +649,8 @@ function buildUi(strings: WebviewStrings): Ui {
       showCode: () => vscode.postMessage({ type: 'showPaletteCode' }),
       menu: openColourMenu,
       copyPalt: () => operate({ type: 'copyPaltCall' }),
-      // The switch holds for every cart and closes no result, as the mode of Colour Mapping does; the host shows every view
-      // again once it is stored (m6 Call 9).
+      // The switch holds for every cart and closes no result, as the method of Colour Mapping does; the host shows
+      // every view again once it is stored (m6 Call 9).
       showTransparency: on => vscode.postMessage({ type: 'setShowTransparency', on }),
       // A preset is tried as a group is, and a change of one closes the result shown, whose place its own result takes
       // (m6 Calls 15 and 16).
@@ -686,8 +678,8 @@ function buildUi(strings: WebviewStrings): Ui {
       snap: on => change(() => { state.image.snap = on; }),
       fitted: on => change(() => { state.image.fitted = on; }),
       matching: openMatchingMenu,
-      // An entry of Custom holds for the cart and closes no result, as the mode does; the host shows every view of the
-      // cart again once it is recorded (m6 Call 13).
+      // An entry set by hand holds for the cart and closes no result, as the method does; the host shows every view of
+      // the cart again once it is stored (m6 brief 9).
       map: (rgb, entry) => vscode.postMessage({ type: 'setMapping', rgb, entry }),
       zoom: zoom => change(() => { state.image.zoom = zoom; }),
       // A scroll changes nothing to draw.
@@ -893,6 +885,7 @@ function render(): void {
     undo: shownResult?.undo ? { id: shownResult.id, enabled: shownResult.id === undoable } : undefined,
   } : undefined);
   if (typeof view === 'function') view();
+  if (ui.sprites.element.hidden) ui.sprites.hide();
   fit();
 }
 
@@ -1153,7 +1146,7 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       }
       shown = {
         data, memory, strings, counts: tabCounts(memory, data.analysis, data.uses), version: message.version,
-        mapping: { matching: data.matching, custom: new Map(data.mapping) },
+        mapping: { matching: data.matching, picks: new Map(data.picks) },
       };
       // An open menu names what it acts on and the version of the last show, which this one replaces.
       ui.menu.close();

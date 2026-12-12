@@ -180,8 +180,8 @@ export class ImageTools {
   }
 
   // The copy of a block, with how many of its squares are not empty through its strip under the current palette,
-  // transparent colours and recorded entries of this cart and the mode kept. Its uri is the empty string, which is no
-  // cart's (m5 image Call 12, import fixes brief 1, m6 Calls 10 to 13).
+  // transparent colours and mapping of this cart. Its uri is the empty string, which is no cart's (m5 image Call 12,
+  // import fixes brief 1, m6 Calls 10 to 13).
   private clipOf(block: Block): ImageClip {
     const palette = sourcePalette(this.source, this.deps);
     const fit = { mapping: sourceMapping(this.source, this.deps), strip: block.strip, transparent: sourceTransparency(this.source, this.deps) };

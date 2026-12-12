@@ -216,26 +216,28 @@ export function webviewStrings(): WebviewStrings {
     chooseImage: vscode.l10n.t('Choose Image…'),
     imageFormats: vscode.l10n.t('PNG, GIF and BMP images.'),
     // The tools of the image: the label of the stepper of the scale, its value, which is also the label of each of its
-    // buttons, the word after the value while it is the scale found and the value's tooltip, and the two switches, each
-    // as its label and its tooltip (m5 image Calls 4 and 7).
+    // buttons, and the value's tooltip, and the two switches, each as its label and its tooltip (m5 image Calls 4 and
+    // 7).
     scale: vscode.l10n.t('Resample'),
     scaleValue: vscode.l10n.t('1/{0}'),
-    scaleAuto: vscode.l10n.t('auto'),
     scaleTip: vscode.l10n.t('Every {0} × {0} pixels of the image make 1 pixel'),
     snapToGrid: vscode.l10n.t('Snap to the 8-Pixel Grid'),
     showInPalette: vscode.l10n.t('Show in the Cart\'s Palette'),
-    // The button of Colour Mapping, as its tooltip and its name, with at {0} the name of the mode on the button, PICO-8
-    // and CIEDE2000 the same in every language, and Custom; and the three items of its menu (import fixes brief 1, m6
-    // design 3.1).
+    // The label of the row of Colour Mapping; the name of its button, with at {0} the name of the method on the button,
+    // CIEDE2000 and PICO-8 the same in every language; and the items of its menu, of which the checked one is also the
+    // tooltip of the button (import fixes brief 1, m6 brief 9).
+    mappingLabel: vscode.l10n.t('Colour Mapping'),
     colourMapping: vscode.l10n.t('Colour Mapping: {0}'),
     matchPico8: vscode.l10n.t('PICO-8 (as PICO-8\'s own import)'),
     matchCiede2000: vscode.l10n.t('CIEDE2000 (by perceived colour difference)'),
-    matchCustom: vscode.l10n.t('Custom'),
-    matchCustomItem: vscode.l10n.t('Custom (set one by one)'),
     // The labels of the two strips under the tools of an image: the colours of the picture over the colours that they map
     // to (m6 design 3.2).
     stripImage: vscode.l10n.t('Image'),
     stripMapped: vscode.l10n.t('Mapped'),
+    // The tooltip of a colour of the lower strip that is set by hand, with at {0} the one it has otherwise; and the
+    // button under the 16 colours of the popup that takes the entry set by hand away (m6 brief 9).
+    setByHand: vscode.l10n.t('{0}, set by hand'),
+    resetToAutomatic: vscode.l10n.t('Reset to Automatic'),
     // The info lines of the image: with nothing selected the file's name and size and the size after scaling; with a
     // selection where it starts and its size in sprites, and that all its pixels are transparent, or the colour that its
     // transparent pixels become (m5 image Call 11, m6 Call 14).

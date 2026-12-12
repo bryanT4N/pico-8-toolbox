@@ -160,8 +160,8 @@ export class ArtTools {
   }
 
   // A paste from an image, as a paste runs one (m5 image Call 13). When its turn comes the clip is fitted through its
-  // strip to the current palette, transparent colours and recorded entries of this cart by the mode kept then (import
-  // fixes brief 1, m6 Calls 10 to 13), and where every square is empty under them the paste stops. Else the fitted copy
+  // strip to the current palette and transparent colours of this cart by its mapping then (import fixes brief 1, m6
+  // Calls 10 to 13), and where every square is empty under them the paste stops. Else the fitted copy
   // is pasted or replaces as one from another cart, so that the button of a stop places what this fit gave. exact: a
   // drop, which goes to the sprite of at or stops there (m5 image Call 14). A target that the view cannot select does
   // nothing, whatever the fit (m5 Call 8).

@@ -13,8 +13,8 @@ import { DEFAULT_TRANSPARENT } from '../src/code/transparency';
 import { paint, sheet, SPLIT } from './artHelpers';
 import { HIDDEN, pixels, rgb, STANDARD } from './imageHelpers';
 
-// A fit by the mode, with no entry recorded for a colour and colour 0 alone transparent, as by default.
-const fit = (matching: Matching) => ({ mapping: { matching, custom: new Map<number, number>() }, transparent: DEFAULT_TRANSPARENT });
+// A fit by the method, with no colour set by hand and colour 0 alone transparent, as by default.
+const fit = (matching: Matching) => ({ mapping: { matching, picks: new Map<number, number>() }, transparent: DEFAULT_TRANSPARENT });
 
 const SRC = 'file:///carts/source.p8';
 const TREE: Rect = { x: 0, y: 2, w: 2, h: 2 };

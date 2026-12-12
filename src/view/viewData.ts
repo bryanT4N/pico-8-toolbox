@@ -35,15 +35,15 @@ function noticesOf(cart: Cart, notice: (unreadable: Unreadable) => string): View
 // This module never imports vscode, so notice, from the host, words the notice of a section in the language of VS Code.
 // uses are those of the parts of the cart's shared memory, which the view draws and the analysis counts under. palette
 // is what the view draws of the cart's palette (paletteData), expanded the panels under the sheet that the cart has
-// expanded, matching how the colours of an image are mapped (import fixes brief 1) and mapping the entries that the cart
-// records for colours (m6 Call 13), showTransparency whether the transparent colours show as a chequered ground (m6
+// expanded, matching how the colours of an image are mapped (import fixes brief 1) and picks the entries set by hand in
+// the cart for colours (m6 brief 9), showTransparency whether the transparent colours show as a chequered ground (m6
 // Call 9), and presets the four palette presets of the machine (m6 Call 15).
 export function buildViewData(input: {
   fileName: string; cart: Cart; uses: PartUses; mapFollows: boolean; png?: Uint8Array; notice: (unreadable: Unreadable) => string;
-  palette: PaletteData; expanded: readonly SheetPanel[]; matching: Matching; mapping: readonly (readonly [number, number])[]; showTransparency: boolean;
+  palette: PaletteData; expanded: readonly SheetPanel[]; matching: Matching; picks: readonly (readonly [number, number])[]; showTransparency: boolean;
   presets: readonly (readonly number[] | null)[];
 }): ViewData {
-  const { fileName, cart, uses, mapFollows, png, notice, palette, expanded, matching, mapping, showTransparency, presets } = input;
+  const { fileName, cart, uses, mapFollows, png, notice, palette, expanded, matching, picks, showTransparency, presets } = input;
   return {
     fileName,
     format: cart.format,
@@ -56,7 +56,7 @@ export function buildViewData(input: {
     palette,
     expanded: [...expanded],
     matching,
-    mapping: mapping.map(([rgb, entry]) => [rgb, entry]),
+    picks: picks.map(([rgb, entry]) => [rgb, entry]),
     showTransparency,
     presets: presets.map(slot => (slot === null ? null : [...slot])),
   };

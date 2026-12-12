@@ -7,22 +7,18 @@ export interface Pixels { width: number; height: number; data: Uint8Array | Uint
 // A pixel whose alpha is under it is transparent (m5 design 5.5).
 export const OPAQUE_FROM = 128;
 
-// How a colour takes an entry of the palette (import fixes brief 1, m6 design 3.1): pico8 the entry whose shown colour is
-// nearest by the sum of the squared differences of red, green and blue, as PICO-8 0.2.7's own import fits an image,
-// which is the default; ciede2000 the one nearest by the CIEDE2000 difference of the two in CIELAB; and custom the entry
-// that the cart records for the colour, else pico8's (m6 Call 12).
-export type Matching = 'pico8' | 'ciede2000' | 'custom';
+// How a colour takes an entry of the palette (import fixes brief 1): ciede2000 the entry whose shown colour is nearest
+// by the CIEDE2000 difference of the two in CIELAB, which is the default (m6 brief 9); and pico8 the one nearest by the
+// sum of the squared differences of red, green and blue, as PICO-8 0.2.7's own import fits an image.
+export type Matching = 'ciede2000' | 'pico8';
 
-export const DEFAULT_MATCHING: Matching = 'pico8';
+export const DEFAULT_MATCHING: Matching = 'ciede2000';
 
-export const isMatching = (value: unknown): value is Matching => value === 'pico8' || value === 'ciede2000' || value === 'custom';
+export const isMatching = (value: unknown): value is Matching => value === 'ciede2000' || value === 'pico8';
 
-// The two ways of measuring the distance of a colour to the shown colour of an entry.
-type Measure = Exclude<Matching, 'custom'>;
-
-// The mode, which holds for every cart, and the entries that a cart records for colours of 24 bits, which custom takes
-// (m6 Calls 12 and 13).
-export interface Mapping { matching: Matching; custom: ReadonlyMap<number, number> }
+// The method, which holds for every cart, and the entries that the user has set by hand in a cart for colours of 24
+// bits: such a colour takes its entry by either method, and every other the method's (m6 brief 9).
+export interface Mapping { matching: Matching; picks: ReadonlyMap<number, number> }
 
 // The linear value of each of the 256 values of a channel of sRGB, so that fitting a colour takes no power (m5 image
 // Call 5).
@@ -72,12 +68,12 @@ export function ciede2000(l1: number, a1: number, b1: number, l2: number, a2: nu
   return Math.sqrt(l * l + c * c + h * h + rotation * c * h);
 }
 
-// The entry, 0–15, of the palette whose shown colour is nearest to a colour of 24 bits by the measure (import fixes brief
-// 1). The entries are tried from 0 up with a strict "less than", so that the lowest of those equally near wins, and a
-// colour that entries show takes the lowest of them, at the distance 0.
-function nearestBy(palette: readonly number[], measure: Measure): (colour: number) => number {
+// The entry, 0–15, of the palette whose shown colour is nearest to a colour of 24 bits by the method (import fixes
+// brief 1). The entries are tried from 0 up with a strict "less than", so that the lowest of those equally near wins,
+// and a colour that entries show takes the lowest of them, at the distance 0.
+function nearestBy(palette: readonly number[], matching: Matching): (colour: number) => number {
   const shown = palette.map(colourRgb);
-  return measure === 'pico8' ? nearestByRgb(shown) : nearestByCiede2000(shown);
+  return matching === 'pico8' ? nearestByRgb(shown) : nearestByCiede2000(shown);
 }
 
 // The place in colours of the one nearest to a colour by the sum of the squared differences of red, green and blue, the
@@ -119,17 +115,18 @@ function nearestByCiede2000(shown: readonly number[]): (colour: number) => numbe
   };
 }
 
-// The entry of each colour of 24 bits under the palette by the mapping (m6 Call 12).
-function entryFor(palette: readonly number[], { matching, custom }: Mapping): (colour: number) => number {
-  const nearest = nearestBy(palette, matching === 'ciede2000' ? 'ciede2000' : 'pico8');
-  return matching === 'custom' ? colour => custom.get(colour) ?? nearest(colour) : nearest;
+// The entry of each colour of 24 bits under the palette by the mapping: the one set by hand, else the method's (m6
+// brief 9).
+function entryFor(palette: readonly number[], { matching, picks }: Mapping): (colour: number) => number {
+  const nearest = nearestBy(palette, matching);
+  return colour => picks.get(colour) ?? nearest(colour);
 }
 
-// The entry, 0–15, that a colour of 24 bits takes under the palette by the mapping (m6 Call 12).
+// The entry, 0–15, that a colour of 24 bits takes under the palette by the mapping (m6 brief 9).
 export const entryOf = (rgb: number, palette: readonly number[], mapping: Mapping): number => entryFor(palette, mapping)(rgb);
 
-// The entry of each colour of a strip under the palette by the mapping, with one measure for them all (m6 Call 12):
-// what the view shows, keys its caches on and records at a switch to Custom, and what a fit gives each pixel.
+// The entry of each colour of a strip under the palette by the mapping, with one search for them all (m6 Call 12): what
+// the view shows and keys its caches on, and what a fit gives each pixel.
 export function stripEntries(strip: readonly number[], palette: readonly number[], mapping: Mapping): number[] {
   return strip.map(entryFor(palette, mapping));
 }
@@ -146,7 +143,7 @@ export interface FitOptions { mapping: Mapping; strip: readonly number[]; transp
 // that is transparent, else 0. transparent, opaque: whether it has such pixels.
 export interface Fitted { width: number; height: number; values: Uint8Array; clear: Uint8Array; transparent: boolean; opaque: boolean }
 
-// Where a fit keeps the entry + 1 of each colour, 0 until it is worked out: slot gives the place of a colour in kept.
+// Where the number of each colour is kept, + 1, and 0 until it is worked out: slot gives the place of a colour in kept.
 interface Places { kept: Uint8Array; slot(colour: number): number }
 
 // The most pixels of a block of a selection, 16 × 16 sprites (m5 image Call 5).
@@ -172,18 +169,27 @@ function placesFor(pixels: number): Places {
   };
 }
 
+// The number, 0–254, that of gives for a colour of 24 bits, worked out once for each colour of a picture of this many
+// pixels, whose pixels are far more than its colours (m5 image Call 5).
+export function oncePerColour(pixels: number, of: (colour: number) => number): (colour: number) => number {
+  const { kept, slot } = pixels <= BLOCK_PIXELS ? placesFor(pixels) : everyColour();
+  return colour => {
+    const place = slot(colour);
+    if (kept[place] === 0) kept[place] = of(colour) + 1;
+    return kept[place] - 1;
+  };
+}
+
 // Each pixel is fitted by itself, with no dithering, by its red, green and blue whatever its alpha (m5 design 5.5, m5 image
 // Call 5): an opaque one takes its strip colour, the nearest of the strip as stripColourOf gives it, and then the entry of
 // that colour by the mapping (m6 Calls 11 and 12). A strip with no colour, which only a picture of no opaque pixel has,
-// leaves each colour its own. The entry + 1 of each colour is kept once it is worked out. A transparent pixel takes the
-// lowest transparent colour, else 0 (m6 Call 10).
+// leaves each colour its own. A transparent pixel takes the lowest transparent colour, else 0 (m6 Call 10).
 export function fitPixels(pixels: Pixels, palette: readonly number[], options: FitOptions): Fitted {
   const { width, height, data } = pixels;
   const values = new Uint8Array(width * height), clear = new Uint8Array(width * height);
   const { strip, mapping } = options, hidden = transparentValue(options.transparent);
   const entries = stripEntries(strip, palette, mapping), inStrip = nearestByRgb(strip);
-  const entryOfColour = strip.length === 0 ? entryFor(palette, mapping) : (colour: number) => entries[inStrip(colour)];
-  const { kept, slot } = values.length <= BLOCK_PIXELS ? placesFor(values.length) : everyColour();
+  const entryOfColour = oncePerColour(values.length, strip.length === 0 ? entryFor(palette, mapping) : colour => entries[inStrip(colour)]);
   let opaque = false, transparent = false;
   for (let pixel = 0; pixel < values.length; pixel++) {
     const at = pixel * 4;
@@ -194,9 +200,7 @@ export function fitPixels(pixels: Pixels, palette: readonly number[], options: F
       continue;
     }
     opaque = true;
-    const colour = (data[at] << 16) | (data[at + 1] << 8) | data[at + 2], place = slot(colour);
-    if (kept[place] === 0) kept[place] = entryOfColour(colour) + 1;
-    values[pixel] = kept[place] - 1;
+    values[pixel] = entryOfColour((data[at] << 16) | (data[at + 1] << 8) | data[at + 2]);
   }
   return { width, height, values, clear, transparent, opaque };
 }

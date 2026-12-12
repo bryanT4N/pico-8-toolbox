@@ -24,10 +24,10 @@ function coloursData(tried: readonly number[] | undefined, code: CodePalette | u
   const { current, tried: isTried, canWrite, code: shown } = paletteData(tried, code, writable, undefined, undefined);
   return { current, tried: isTried, canWrite, code: shown };
 }
-// The palette of a cart with nothing tried whose code was not read, no panel expanded, PICO-8's rule with no entry
-// recorded, and Show Transparency off.
+// The palette of a cart with nothing tried whose code was not read, no panel expanded, CIEDE2000 with no colour set by
+// hand, and Show Transparency off.
 const plain = {
-  palette: paletteData(undefined, undefined, false, undefined, undefined), expanded: [], matching: 'pico8', mapping: [], showTransparency: false,
+  palette: paletteData(undefined, undefined, false, undefined, undefined), expanded: [], matching: 'ciede2000', picks: [], showTransparency: false,
   presets: [null, null, null, null],
 } as const;
 
@@ -76,16 +76,16 @@ describe('view data', () => {
     });
     assert.deepEqual(buildViewData({ fileName: 'basic.p8', cart: basicCart(), uses: ALL_SPRITES, mapFollows: true, notice, ...plain }).notices, {});
   });
-  it('sends the palette, the expanded panels, the mode of Colour Mapping, the entries recorded, Show Transparency and the presets that it is given', () => {
+  it('sends the palette, the expanded panels, the method of Colour Mapping, the colours set by hand, Show Transparency and the presets that it is given', () => {
     const palette = paletteData([...HIDDEN_COLOURS], { kind: 'none' }, true, undefined, { kind: 'none' });
-    const mapping: [number, number][] = [[0x6cc24a, 11], [0x000000, 1]];
+    const picks: [number, number][] = [[0x6cc24a, 11], [0x000000, 1]];
     const presets = [null, [...HIDDEN_COLOURS], null, [...STANDARD_PALETTE]];
     const data = buildViewData({
-      fileName: 'basic.p8', cart: basicCart(), uses: ALL_SPRITES, mapFollows: true, notice, palette, expanded: ['palette'], matching: 'custom', mapping,
+      fileName: 'basic.p8', cart: basicCart(), uses: ALL_SPRITES, mapFollows: true, notice, palette, expanded: ['palette'], matching: 'pico8', picks,
       showTransparency: true, presets,
     });
-    assert.deepStrictEqual([data.palette, data.expanded, data.matching, data.mapping, data.showTransparency, data.presets],
-      [palette, ['palette'], 'custom', [[0x6cc24a, 11], [0x000000, 1]], true, [null, [...HIDDEN_COLOURS], null, [...STANDARD_PALETTE]]]);
+    assert.deepStrictEqual([data.palette, data.expanded, data.matching, data.picks, data.showTransparency, data.presets],
+      [palette, ['palette'], 'pico8', [[0x6cc24a, 11], [0x000000, 1]], true, [null, [...HIDDEN_COLOURS], null, [...STANDARD_PALETTE]]]);
   });
   it('gives a view the current palette and what the code says of it', () => {
     const standard = [...STANDARD_PALETTE];

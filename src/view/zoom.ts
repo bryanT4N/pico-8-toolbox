@@ -45,13 +45,14 @@ export function sheetLayout(pane: Size, panels: number, padding: Size, zoom: Zoo
 // has no room.
 export const PANEL_HEAD = 22, PALETTE_BODY = 174, IMAGE_LINE = 24, NO_ROOM_ROW = 24;
 
-// The two strips of an image's colours under its row of tools, with the room under them, as media/cart.css lays them
-// (m6 design 3.2).
-export const IMAGE_STRIPS = 37;
+// The rows over the picture of an image, its tools and the two strips of its colours, with the room under them, as
+// media/cart.css lays them (m6 brief 9).
+export const IMAGE_ROWS = 107;
 
-// The least that the image's body keeps from the sheet with an image (m5 design 7.1), and the strips over the picture,
-// so that they take no room from it (m6 design 3.2).
-export const imageLeast = (pane: number) => Math.max(200, 0.3 * pane) + IMAGE_STRIPS;
+// The least that the image's body keeps from the sheet with an image: the rows, and the picture at the height that m5
+// design 7.1 gives it, 200 px or 30 % of the pane less a row of tools of 30 px, so that the rows take no room from it
+// (m6 brief 9).
+export const imageLeast = (pane: number) => Math.max(200, 0.3 * pane) - 30 + IMAGE_ROWS;
 
 // shown: the panels whose bodies show, Palette before the image. panels: what sheetLayout takes from the pane, the two
 // header rows and what the shown bodies keep.

@@ -10,11 +10,11 @@ import { CartViewDeps, refreshOnSettings } from './view/cartView';
 import { CodePalettes } from './view/codePalettes';
 import { ImageFolderStore } from './view/imageFolder';
 import { MapFollowsStore } from './view/mapFollows';
-import { MappingStore } from './view/mappingStore';
 import { MatchingStore } from './view/matching';
 import { PaletteStore } from './view/paletteStore';
 import { CartPanels } from './view/panels';
 import { PartUsesStore } from './view/partUses';
+import { PicksStore } from './view/picksStore';
 import { PresetStore } from './view/presets';
 import { CART_IMAGE_VIEW, CART_VIEW, CartImageEditorProvider, CartTextEditorProvider } from './view/providers';
 import { RecentCarts } from './view/recent';
@@ -35,7 +35,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const transparency = new TransparencyStore(context.workspaceState);
   const codePalettes = new CodePalettes();
   const sheetPanels = new SheetPanelsStore(context.workspaceState);
-  const mapping = new MappingStore(context.workspaceState);
+  const picks = new PicksStore(context.workspaceState);
   // How the colours of an image are mapped, the folder of the image chosen last, Show Transparency and the palette presets
   // hold for every workspace (import fixes brief 1, m6 Calls 9 and 15).
   const matching = new MatchingStore(context.globalState);
@@ -57,7 +57,7 @@ export function activate(context: vscode.ExtensionContext): void {
     onVisible: reason => log.warn(`PICO-8 could not be started on a hidden desktop, so it is started directly: ${reason}`),
   });
   const deps: CartViewDeps = {
-    extensionUri: context.extensionUri, panels, shared, mapFollows, palette, transparency, codePalettes, sheetPanels, matching, mapping,
+    extensionUri: context.extensionUri, panels, shared, mapFollows, palette, transparency, codePalettes, sheetPanels, matching, picks,
     showTransparency, presets, imageFolder, recent, actions, clipboard, notice, player, log,
   };
   context.subscriptions.push(
@@ -70,7 +70,7 @@ export function activate(context: vscode.ExtensionContext): void {
     codePalettes,
     sheetPanels,
     matching,
-    mapping,
+    picks,
     showTransparency,
     presets,
     imageFolder,

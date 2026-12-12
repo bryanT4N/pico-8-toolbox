@@ -1389,10 +1389,9 @@ canvas {
 }
 
 /* The body of Import from Image, as high as sprites.ts makes it: with no image one line of 24 px in the colour of a
-   description; with an image a row of 30 px for the tools, the two strips of the image's colours, 37 px, which
-   IMAGE_STRIPS of src/view/zoom.ts must equal, and under them the viewport, the scroller of the picture, on the ground of
-   the sheet (m5 image Calls 6 and 7, m6 design 3.2). The tag of a segment of the strips lies in it, where
-   imageStrips.ts puts it. */
+   description; with an image the four rows of its tools and its colours, 107 px, which IMAGE_ROWS of src/view/zoom.ts
+   must equal, and under them the viewport, the scroller of the picture, on the ground of the sheet (m5 image Calls 6 and
+   7, m6 brief 9). The tag of a segment of the strips lies in it, where imageStrips.ts puts it. */
 .image .pbody {
   position: relative;
 }
@@ -1406,19 +1405,40 @@ canvas {
   white-space: nowrap;
 }
 
-/* The row of tools of the image: the group Scale, the two switches, Colour Mapping and, at the right end, the zoom. It
-   has a class of its own, apart from the shell's tools, which Shell.fit makes smaller step by step. The value keeps the
-   room of 1/16, and auto its own room where it does not show, so that the buttons of the stepper stay under the pointer
-   through its steps. Fit shows its icon alone, as the shell's tools show it under their mark f-fit (m5 image Calls 4 and
-   7). Its parts keep their widths, so that a row too narrow for them overflows, and imagePanel.ts then takes the steps
-   below, in their order, as Shell.fit does: the label of the scale goes, then the separator, and last the level of the
-   zoom (import fixes brief 1). */
+/* The four rows over the picture: Resample, Colour Mapping and the two strips of its colours, the labels in one column
+   and what they name in the other, each label in the middle of its row. The last three, which are one group, lie 3 px
+   apart, and 9 px under the first (m6 brief 9). */
+.irows {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 3px 12px;
+  padding: 0 6px 8px 8px;
+}
+
+.irows > .glabel {
+  margin-right: 0;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.irows > :nth-child(-n + 2) {
+  margin-bottom: 6px;
+}
+
+/* The tools of the first two rows: the stepper and Snap to the 8-Pixel Grid, with the zoom at the right end; and the
+   button of Colour Mapping with Show in the Cart's Palette. The rows have a class of their own, apart from the shell's
+   tools, which Shell.fit makes smaller step by step. They start 6 px before their column, so that the icon of the first
+   button of the stepper, and not its box, stands over the strips. The value keeps the room of 1/16, so that the buttons
+   of the stepper stay under the pointer through its steps. Fit shows its icon alone, as the shell's tools show it under
+   their mark f-fit (m5 image Calls 4 and 7). The parts keep their widths, so that a first row too narrow for them
+   overflows, and imagePanel.ts then takes the level of the zoom away (m6 brief 9). */
 .itools {
   display: flex;
   align-items: center;
   gap: 2px;
-  height: 30px;
-  padding: 0 6px 0 8px;
+  height: 26px;
+  margin-left: -6px;
   white-space: nowrap;
 }
 
@@ -1426,16 +1446,20 @@ canvas {
   flex: none;
 }
 
-.itools.i-label .glabel, .itools.i-sep .vsep, .itools.i-level .zlvl {
+.itools.i-level .zlvl {
   display: none;
 }
 
-.itools .vsep {
-  margin: 0 4px;
+.itools > .group + .ibtn {
+  margin-left: 8px;
 }
 
-.itools > :last-child {
+.itools > .ibtn + .group {
   margin-left: auto;
+}
+
+.itools > .mdrop + .ibtn {
+  margin-left: 6px;
 }
 
 .itools .ibtn:disabled, .itools .ibtn:disabled:hover {
@@ -1463,20 +1487,29 @@ canvas {
   text-align: center;
 }
 
-.iauto {
-  color: var(--fg2);
-  font-size: 11px;
+/* The button of Colour Mapping has a border and a chevron, as a button that opens a list (m6 brief 9). It lays the names
+   of its two methods in one cell, the one not in force unseen but keeping its room, so that the button has the width of
+   the wider name in the view's font whichever it shows, and nothing after it moves when the method changes (import fixes
+   Ruling 2). */
+.mdrop {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  margin-left: 6px;
+  padding: 0 4px 0 8px;
+  border: 1px solid var(--line2);
+  border-radius: 4px;
+  font-size: 12px;
 }
 
-.iauto.off {
-  visibility: hidden;
+.mdrop:hover {
+  background: var(--hover);
 }
 
-/* Colour Mapping lays the names of its three modes in one cell, those not in force unseen but keeping their room, so
-   that the button has the width of the widest name in the view's font whichever it shows, and nothing after it moves
-   when the mode changes (import fixes Ruling 2). */
 .mnames {
   display: inline-grid;
+  text-align: left;
 }
 
 .mnames > * {
@@ -1487,30 +1520,13 @@ canvas {
   visibility: hidden;
 }
 
-/* The two strips of the image's colours under the row of tools, across the body inside the padding of the tools: the
-   colours of the picture over the colours that they map to, each strip 14 px high and 3 px from the other, labelled at
-   its left in 11 px of the colour of a description, each colour a segment of one width over its counterpart, and 6 px
-   under them (m6 design 3.2). In Custom a lower segment is a button, which keeps the arrow, as a cell of the current
-   palette does, and has the ring of a selected cell, by the rule of .pcell, while its popup is open (m6 design 3.4). */
-.istrips {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  align-items: center;
-  gap: 3px 8px;
-  height: 37px;
-  padding: 0 6px 6px 8px;
-}
-
-.slabel {
-  color: var(--fg2);
-  font-size: 11px;
-  line-height: 14px;
-  white-space: nowrap;
-}
-
+/* The two strips of the image's colours, the last two of its rows: the colours of the picture over the colours that they
+   map to, each strip 16 px high, each colour a segment of one width over its counterpart (m6 design 3.2, m6 brief 9). A
+   lower segment is a button, which keeps the arrow, as a cell of the current palette does, and has the ring of a
+   selected cell, by the rule of .pcell, while its popup is open (m6 design 3.4). */
 .istrip {
   display: flex;
-  height: 14px;
+  height: 16px;
 }
 
 .sseg {
@@ -1534,8 +1550,23 @@ canvas {
   clip-path: polygon(100% 0, 100% 100%, 0 100%);
 }
 
-/* The popup of Custom lies over the view, where imageStrips.ts places it, as the menus do, and holds the 16 colours of
-   the current palette in a grid of the Palette panel (m6 design 3.4, m6 Call 17). */
+/* A segment whose entry is set by hand has a white dot of 6 px with a black edge in its middle (m6 brief 9). */
+.sseg.picked::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 0 1px #000000;
+}
+
+/* The popup of a segment of the lower strip lies over the view, where imageStrips.ts places it, as the menus do, and
+   holds the 16 colours of the current palette in a grid of the Palette panel (m6 design 3.4, m6 Call 17), and under them
+   Reset to Automatic (m6 brief 9). */
 .menu.spick {
   position: fixed;
   right: auto;
@@ -1543,6 +1574,25 @@ canvas {
   z-index: 40;
   width: max-content;
   padding: 6px;
+}
+
+.sreset {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 3px 0;
+  border-radius: 3px;
+  font-size: 12px;
+  text-align: center;
+}
+
+.sreset:enabled:hover {
+  background: var(--hover);
+}
+
+.sreset:disabled {
+  color: var(--fg3);
+  cursor: default;
 }
 
 /* The viewport of the picture, a stop of the Tab key, where a drag selects squares, or carries the selection onto the
@@ -1553,7 +1603,7 @@ canvas {
    hands of Space held and of a pan, by the marks space and panning that pan.ts gives it, come after them, so that they
    win, as on the map. */
 .image .scroller {
-  top: 67px;
+  top: 107px;
   background: var(--well);
   cursor: crosshair;
   user-select: none;
@@ -1589,8 +1639,9 @@ canvas {
 
 /* The canvas of the ring takes its static place at the picture's top left, and imagePanel.ts gives it negative margins
    of the ring's margin, which the padding of the box holds. It lies over the picture, which is not positioned, and lets
-   the pointer through to it (m5 Call 18, m5 image Call 9). */
-.ibox > .ring {
+   the pointer through to it (m5 Call 18, m5 image Call 9). The canvas of the outline, which pixelOutline.ts places, does
+   the same under the ring (m6 brief 9). */
+.ibox > .ring, .ibox > .outline {
   position: absolute;
   pointer-events: none;
 }

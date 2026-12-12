@@ -11,11 +11,11 @@ import { CodePalettes } from '../src/view/codePalettes';
 import { partText } from '../src/view/describe';
 import { ImageFolderStore } from '../src/view/imageFolder';
 import { MapFollowsStore } from '../src/view/mapFollows';
-import { MappingStore } from '../src/view/mappingStore';
 import { MatchingStore } from '../src/view/matching';
 import { PaletteStore } from '../src/view/paletteStore';
 import { CartPanels } from '../src/view/panels';
 import { PartUsesStore } from '../src/view/partUses';
+import { PicksStore } from '../src/view/picksStore';
 import { PresetStore } from '../src/view/presets';
 import type { HostMessage, OperationResult, ViewMessage } from '../src/view/protocol';
 import { loadP8 } from '../src/view/providers';
@@ -209,7 +209,7 @@ export function world(options: { failGlobal?: boolean } = {}) {
     codePalettes,
     sheetPanels: new SheetPanelsStore(workspace.state),
     matching: new MatchingStore(state),
-    mapping: new MappingStore(workspace.state),
+    picks: new PicksStore(workspace.state),
     showTransparency: new ShowTransparencyStore(state),
     presets: new PresetStore(state),
     imageFolder: new ImageFolderStore(state),

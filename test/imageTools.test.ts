@@ -23,9 +23,9 @@ const TILES = pngHeader(16, 8, 200);
 // The first bytes of a JPEG, which is none of the three formats whatever its name.
 const JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00]);
 const MB16 = 16 * 1024 * 1024;
-// Where the global state keeps the folder of the image chosen last and the mode of Colour Mapping (import fixes brief 1).
+// Where the global state keeps the folder of the image chosen last and the method of Colour Mapping (m6 brief 9).
 const FOLDER_KEY = 'pico-8-toolbox.imageFolder';
-const MATCHING_KEY = 'pico-8-toolbox.matching';
+const MATCHING_KEY = 'pico-8-toolbox.colourMapping';
 
 const images = (posted: HostMessage[]) => posted.flatMap(m => (m.type === 'image' ? [m] : []));
 const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64');
@@ -297,7 +297,7 @@ describe('the image of a cart view', () => {
     assert.deepStrictEqual([got.images.map(m => m.name), got.results, String(host.dialogs.at(-1)!.options.defaultUri)], [['tiles.png'], [], 'file:///carts']);
   });
 
-  it('sends the mode of Colour Mapping with each show, PICO-8\'s unless another is kept', async function () {
+  it('sends the method of Colour Mapping with each show, CIEDE2000 unless PICO-8\'s is kept', async function () {
     this.timeout(4000);
     const methods: unknown[] = [];
     for (const kept of [undefined, 'pico8', 'ciede2000', 'custom', 'oklab', 1]) {
@@ -307,28 +307,28 @@ describe('the image of a cart view', () => {
       await answered(view);
       methods.push(view.posted.flatMap(m => (m.type === 'show' ? [m.data.matching] : [])));
     }
-    assert.deepStrictEqual(methods, [['pico8'], ['pico8'], ['ciede2000'], ['custom'], ['pico8'], ['pico8']]);
+    assert.deepStrictEqual(methods, [['ciede2000'], ['pico8'], ['ciede2000'], ['ciede2000'], ['ciede2000'], ['ciede2000']]);
   });
 
-  it('keeps the mode that a view sets, and shows every view of every cart again', async function () {
+  it('keeps the method that a view sets, and shows every view of every cart again', async function () {
     this.timeout(4000);
     const { deps, stored } = world();
     const views = [await shownView(deps, A), await shownView(deps, A), await shownView(deps, B)];
     const shown = () => views.map(view => view.posted.flatMap(m => (m.type === 'show' ? [m.data.matching] : [])));
-    for (const matching of ['oklab', undefined, 'CIEDE2000']) views[0].receive.fire({ type: 'setMatching', matching } as unknown as ViewMessage);
+    for (const matching of ['oklab', undefined, 'PICO8']) views[0].receive.fire({ type: 'setMatching', matching } as unknown as ViewMessage);
     await flush();
     const ignored = [[...stored.keys()], shown()];
-    views[2].receive.fire({ type: 'setMatching', matching: 'ciede2000' });
+    views[2].receive.fire({ type: 'setMatching', matching: 'pico8' });
     await waitFor(() => shown().every(methods => methods.length > 0) || undefined);
-    assert.deepStrictEqual([ignored, stored.get(MATCHING_KEY), shown()], [[[], [[], [], []]], 'ciede2000', [['ciede2000'], ['ciede2000'], ['ciede2000']]]);
+    assert.deepStrictEqual([ignored, stored.get(MATCHING_KEY), shown()], [[[], [[], [], []]], 'pico8', [['pico8'], ['pico8'], ['pico8']]]);
   });
 
-  it('shows the kept mode again where the store fails', async function () {
+  it('shows the kept method again where the store fails', async function () {
     this.timeout(4000);
     const view = await shownView(world({ failGlobal: true }).deps);
-    view.receive.fire({ type: 'setMatching', matching: 'ciede2000' });
+    view.receive.fire({ type: 'setMatching', matching: 'pico8' });
     await waitFor(() => view.posted.some(m => m.type === 'show') || undefined);
-    assert.deepStrictEqual(view.posted.flatMap(m => (m.type === 'show' ? [m.data.matching] : [])), ['pico8']);
+    assert.deepStrictEqual(view.posted.flatMap(m => (m.type === 'show' ? [m.data.matching] : [])), ['ciede2000']);
   });
 });
 
@@ -480,6 +480,7 @@ describe('a copy from the image of a cart view, and its paste', () => {
   it('pastes a copy as sprites fitted to the palette of the cart it goes into', async function () {
     this.timeout(4000);
     const { deps } = world();
+    await deps.matching.set('pico8');
     await deps.palette.set(uriOf(B), [...HIDDEN]);
     const b = await shownView(deps, B, {}, BLANK);
     const { view: a, id } = await withImage(deps, A);
@@ -512,6 +513,7 @@ describe('a copy from the image of a cart view, and its paste', () => {
   it('places a block as a paste of sprites does', async function () {
     this.timeout(6000);
     const { deps } = world();
+    await deps.matching.set('pico8');
     const { view: a, id } = await withImage(deps, A);
     await a.act({ type: 'copyImage', id, x: 16, y: 0, ...FLOWERS });
     const paste = async (view: View, more: Partial<Pick<Extract<ViewMessage, { type: 'paste' }>, 'at' | 'replace'>> = {}) => {
@@ -586,10 +588,10 @@ describe('a copy from the image of a cart view, and its paste', () => {
       [ringOf(3), ringOf(0), ringOf(0), EMPTY_COPY]);
   });
 
-  // The squares of a copy are counted, and a paste or a drop is fitted, by the mode of Colour Mapping kept when each runs
-  // (import fixes brief 1, m6 Call 13). Under the standard palette #00001e is colour 0 by red, green and blue and
+  // The squares of a copy are counted, and a paste or a drop is fitted, by the method of Colour Mapping kept when each
+  // runs (import fixes brief 1, m6 Call 13). Under the standard palette #00001e is colour 0 by red, green and blue and
   // colour 1 by CIEDE2000, and #6cc24a colour 5 by red, green and blue and colour 11 by CIEDE2000.
-  it('counts a copy and fits a paste or a drop by the mode kept when each runs', async function () {
+  it('counts a copy and fits a paste or a drop by the method kept when each runs', async function () {
     this.timeout(6000);
     const { deps } = world();
     const b = await shownView(deps, B, {}, BLANK);
@@ -624,6 +626,7 @@ describe('a copy from the image of a cart view, and its paste', () => {
   it('fits a block of a picture of more than 32 colours through the strip of the whole picture', async function () {
     this.timeout(6000);
     const { deps } = world();
+    await deps.matching.set('pico8');
     await deps.palette.set(uriOf(C), [...HIDDEN]);
     const b = await shownView(deps, B, {}, BLANK);
     const c = await shownView(deps, C, {}, BLANK);
@@ -634,7 +637,7 @@ describe('a copy from the image of a cart view, and its paste', () => {
     await c.act({ type: 'paste', tab: 'sprites', replace: false });
     await a.act({ type: 'pasteImage', id, x: 32, y: 0, ...sent, to: 64 });
     // The four squares of the block in the whole picture as the view fits it to a palette, each row by row.
-    const pico8: Mapping = { matching: 'pico8', custom: new Map() };
+    const pico8: Mapping = { matching: 'pico8', picks: new Map() };
     const shown = (palette: readonly number[]) => {
       const { values } = fitPixels(FORTY, palette, { mapping: pico8, strip, transparent: DEFAULT_TRANSPARENT });
       return [0, 1, 2, 3].map(square => Array.from({ length: 64 }, (_, i) => values[(8 * (square >> 1) + (i >> 3)) * 64 + 32 + 8 * (square & 1) + (i & 7)]));
@@ -646,15 +649,14 @@ describe('a copy from the image of a cart view, and its paste', () => {
       shown(STANDARD));
   });
 
-  // Custom takes the entries that the cart a paste or a drop goes into records, and not those of the cart the copy was
-  // made in; a colour without one takes PICO-8's rule, and another mode leaves the entries alone (m6 Calls 12 and 13).
-  // #00e436 is colour 11 of the standard palette, for which A records 9 and B 12, and C nothing.
-  it('fits by the custom entries of the cart that a paste or a drop goes into', async function () {
+  // A colour takes the entry set by hand for it in the cart that a paste or a drop goes into, and not the one set in
+  // the cart the copy was made in, under either method (m6 brief 9). #00e436 is colour 11 of the standard palette, for
+  // which A has 9 set by hand and B 12, and C nothing.
+  it('fits by the colours set by hand in the cart that a paste or a drop goes into', async function () {
     this.timeout(6000);
     const { deps } = world();
-    await deps.matching.set('custom');
-    await deps.mapping.set(uriOf(A), [[0x00e436, 9]]);
-    await deps.mapping.set(uriOf(B), [[0x00e436, 12]]);
+    await deps.picks.set(uriOf(A), [[0x00e436, 9]]);
+    await deps.picks.set(uriOf(B), [[0x00e436, 12]]);
     const b = await shownView(deps, B, {}, BLANK);
     const c = await shownView(deps, C, {}, BLANK);
     const { view: a, id } = await withImage(deps, A);
@@ -663,9 +665,9 @@ describe('a copy from the image of a cart view, and its paste', () => {
     await c.act({ type: 'paste', tab: 'sprites', replace: false });
     await a.act({ type: 'pasteImage', id, x: 0, y: 0, ...square('#00e436'), to: 64 });
     await deps.matching.set('pico8');
-    await b.act({ type: 'paste', tab: 'sprites', replace: false });
-    assert.deepStrictEqual([pixelsOf(memoryIn(b), 1), pixelsOf(memoryIn(c), 1), pixelsOf(memoryIn(a), 64), pixelsOf(memoryIn(b), 2)],
-      [Array(64).fill(12), Array(64).fill(11), Array(64).fill(9), Array(64).fill(11)]);
+    await a.act({ type: 'pasteImage', id, x: 0, y: 0, ...square('#00e436'), to: 66 });
+    assert.deepStrictEqual([pixelsOf(memoryIn(b), 1), pixelsOf(memoryIn(c), 1), pixelsOf(memoryIn(a), 64), pixelsOf(memoryIn(a), 66)],
+      [Array(64).fill(12), Array(64).fill(11), Array(64).fill(9), Array(64).fill(9)]);
   });
 
   it('pastes on any tab, and not into a .p8.png', async function () {

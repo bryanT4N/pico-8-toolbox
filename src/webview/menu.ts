@@ -94,17 +94,20 @@ export class PopupMenu {
 // with choice one of a group of choices, of which the checked one is in force (import fixes brief 1).
 export interface MenuAction { label: string; keys?: string; enabled: boolean; checked?: boolean; choice?: boolean; run(): void }
 
-// The room in CSS px that a layer keeps from the window's edges, and the popup of Custom from the strips of an image (m6
-// design 3.4).
+// The room in CSS px that a layer keeps from the window's edges, and the popup of a colour of an image from the strips
+// (m6 design 3.4).
 export const MARGIN = 4;
 
 // A layer over the view, drawn in the page, which a control or a point of the window opens; the control, if any, says by
 // aria-expanded that the layer is open. The layer takes the focus from a click on its padding, so that the click keeps
-// it open. It closes on Escape and on Tab, which go no further, when the focus leaves it but for its control, and on a
-// press anywhere else, a press on the control being left to the control; closing gives the focus back to what it was
-// given where the layer had it, or where nothing has it. The menu of a tab and the popup of Colour Mapping's Custom are
-// such layers (m6 design 3.4).
+// it open. Tab and Shift+Tab move the focus among the stops of the Tab key that it holds, and a Tab past either end
+// closes it, as any Tab does where it holds none (m6 brief 9). It closes on Escape as well, when the focus leaves it
+// but for its control, and on a press anywhere else, a press on the control being left to the control; Escape and Tab
+// go no further than the layer. Closing gives the focus back to what it was given where the layer had it, or where
+// nothing has it, and calls closed. The menu of a tab, whose items are no stops, and the popup of a colour of an image
+// are such layers (m6 design 3.4).
 export class Layer {
+  closed: (() => void) | undefined;
   private anchor: HTMLElement | undefined;
   private back: HTMLElement | undefined;
   private readonly press = (event: PointerEvent) => {
@@ -119,7 +122,11 @@ export class Layer {
       if (event.key !== 'Escape' && event.key !== 'Tab') return;
       event.preventDefault();
       event.stopPropagation();
-      this.close();
+      const stops = Array.from(element.querySelectorAll<HTMLElement>('button:enabled')).filter(stop => stop.tabIndex >= 0);
+      const at = stops.findIndex(stop => stop === document.activeElement);
+      const next = event.key === 'Tab' ? stops[at + (event.shiftKey ? -1 : 1)] : undefined;
+      if (next) next.focus({ preventScroll: true });
+      else this.close();
     });
     element.addEventListener('focusout', event => {
       const next = event.relatedTarget as Node | null;
@@ -152,6 +159,7 @@ export class Layer {
     this.anchor?.setAttribute('aria-expanded', 'false');
     document.removeEventListener('pointerdown', this.press, true);
     if (this.element.contains(document.activeElement) || document.activeElement === document.body) this.back?.focus({ preventScroll: true });
+    this.closed?.();
   }
 
   // The layer lies where at gives for its size, and MARGIN px inside the window whatever at gives.
@@ -166,10 +174,11 @@ export class Layer {
 
 // The menu of the operations of a tab, which the More button of the info bar and a right-click on a tile, the sprite
 // sheet or the map open, drawn in the page in the look of the menus above; the button Colour Mapping of the image opens
-// it with the three modes (import fixes brief 1, m6 Call 13). From the button it opens upward, its right edge at the
+// it with the two methods (import fixes brief 1, m6 brief 9). From More it opens upward, its right edge at the
 // button's; from a point it opens down and to the right, and upward or to the left where the window has no room that
-// way. Opening gives the focus to the choice in force, as the menus above give it to their checked item, or else to its
-// first item that can be picked: a switch that is on does not take it, so that the menu of a tab opens on its first
+// way; and as the list of a button it opens under the button, their left edges together, and over it where there is no
+// room. Opening gives the focus to the choice in force, as the menus above give it to their checked item, or else to
+// its first item that can be picked: a switch that is on does not take it, so that the menu of a tab opens on its first
 // item (import fixes, review of Task 1). The arrows move it among the items that can be picked. It is a layer, which a
 // pick closes as well.
 export class ActionMenu extends Layer {
@@ -183,11 +192,12 @@ export class ActionMenu extends Layer {
     this.element.addEventListener('keydown', event => this.key(event));
   }
 
-  // at is the button that opens the menu, or the point of a right-click in CSS px of the window; back takes the focus
-  // when the menu closes; label names the menu, which is that of the tabs' menus unless given.
-  show(groups: readonly (readonly MenuAction[])[], at: HTMLElement | { x: number; y: number }, back: HTMLElement, label = this.label): void {
+  // at is the button that opens the menu, as its list where listOf names it, or the point of a right-click in CSS px of
+  // the window; back takes the focus when the menu closes; label names the menu, which is that of the tabs' menus
+  // unless given.
+  show(groups: readonly (readonly MenuAction[])[], at: HTMLElement | { listOf: HTMLElement } | { x: number; y: number }, back: HTMLElement, label = this.label): void {
     this.element.setAttribute('aria-label', label);
-    this.showFrom(at instanceof HTMLElement ? at : undefined, back);
+    this.showFrom(at instanceof HTMLElement ? at : 'listOf' in at ? at.listOf : undefined, back);
     const nodes: HTMLElement[] = [];
     this.items = [];
     let inForce: HTMLButtonElement | undefined;
@@ -224,6 +234,10 @@ export class ActionMenu extends Layer {
       if (at instanceof HTMLElement) {
         const r = at.getBoundingClientRect();
         return { left: r.right - width, top: r.top - MARGIN - height >= MARGIN ? r.top - MARGIN - height : r.bottom + MARGIN };
+      }
+      if ('listOf' in at) {
+        const r = at.listOf.getBoundingClientRect();
+        return { left: r.left, top: r.bottom + MARGIN + height + MARGIN <= innerHeight ? r.bottom + MARGIN : r.top - MARGIN - height };
       }
       return { left: at.x + width + MARGIN <= innerWidth ? at.x : at.x - width, top: at.y + height + MARGIN <= innerHeight ? at.y : at.y - height };
     });

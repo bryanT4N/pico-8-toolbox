@@ -59,7 +59,6 @@ describe('runtime strings', () => {
       ['PNG, GIF and BMP images.', '支持 PNG、GIF 和 BMP 格式的图片。'],
       ['Resample', '重新采样'],
       ['1/{0}', '1/{0}'],
-      ['auto', '自动'],
       ['Every {0} × {0} pixels of the image make 1 pixel', '图片中每 {0} × {0} 个像素合并为 1 个像素'],
       ['Snap to the 8-Pixel Grid', '吸附到 8 像素网格'],
       ['Show in the Cart\'s Palette', '按卡带的调色板显示'],
@@ -67,12 +66,13 @@ describe('runtime strings', () => {
       ['{0}: {1} × {2} pixels', '{0}：{1} × {2} 像素'],
       ['resampled 1/{0}: {1} × {2} pixels', '按 1/{0} 重新采样后为 {1} × {2} 像素'],
       ['all pixels are transparent', '所选像素均为透明'],
-      // The strings of Colour Mapping (import fixes brief 1, m6 Call 13).
+      // The strings of Colour Mapping (import fixes brief 1, m6 brief 9).
+      ['Colour Mapping', '颜色映射'],
       ['Colour Mapping: {0}', '颜色映射：{0}'],
       ['PICO-8 (as PICO-8\'s own import)', 'PICO-8（与 PICO-8 自带的导入相同）'],
       ['CIEDE2000 (by perceived colour difference)', 'CIEDE2000（按人眼感知的色差）'],
-      ['Custom', '自定义'],
-      ['Custom (set one by one)', '自定义（逐个指定）'],
+      ['Reset to Automatic', '恢复自动映射'],
+      ['{0}, set by hand', '{0}，手动指定'],
       // The labels of the two strips of an image's colours (m6 design 3.2).
       ['Image', '原图'],
       ['Mapped', '映射后'],

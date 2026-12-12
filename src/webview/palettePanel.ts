@@ -80,7 +80,7 @@ function lastLine(palette: PaletteData, strings: WebviewStrings): LastLine {
 // focus, at first the first, which firstStop makes so. The arrows without a modifier move the focus among them and stop
 // at the edges; every other key goes on to the document, Alt with an arrow among them, which acts on what the info bar
 // shows (m5 palette Calls 12 and 16). The cells are read at each event, so that node may be given others. A grid of
-// colours is such a group, and so is the lower strip of an image in Custom, in one row (m6 design 3.4).
+// colours is such a group, and so is the lower strip of an image, in one row (m6 design 3.4).
 export function roving(node: HTMLElement, columns: number): HTMLElement {
   const cells = () => Array.from(node.children) as HTMLElement[];
   node.addEventListener('focusin', event => {
@@ -101,7 +101,7 @@ export function firstStop(cells: readonly HTMLElement[]): void {
   cells.forEach((cell, at) => { cell.tabIndex = at === 0 ? 0 : -1; });
 }
 
-// A grid of 8 × 2 cells, as the Palette panel's groups and the popup of Colour Mapping's Custom hold (m6 Call 17).
+// A grid of 8 × 2 cells, as the Palette panel's groups and the popup of an image's lower strip hold (m6 Call 17).
 export function grid(cells: HTMLButtonElement[]): HTMLElement {
   firstStop(cells);
   return roving(element('div', 'pgrid', ...cells), 8);
@@ -126,7 +126,7 @@ export function placeTag(tag: HTMLElement, body: HTMLElement, target: HTMLElemen
 }
 
 // A cell of number n that shows colour, labelled for a screen reader by line 1 of its info (m5 palette Call 16); the
-// cells of the popup of Custom are painted so as well (m6 design 3.4).
+// cells of the popup of an image's lower strip are painted so as well (m6 design 3.4).
 export function paintCell(cell: HTMLButtonElement, n: number, colour: number, strings: WebviewStrings): HTMLButtonElement {
   const hex = colourHex(colour);
   cell.style.background = hex;

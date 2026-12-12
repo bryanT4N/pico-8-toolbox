@@ -11,11 +11,11 @@ import { CartClipboard } from '../src/view/cartClipboard';
 import { CartSource, CartViewDeps, LoadedCart, showCartView } from '../src/view/cartView';
 import { ImageFolderStore } from '../src/view/imageFolder';
 import { MapFollowsStore } from '../src/view/mapFollows';
-import { MappingStore } from '../src/view/mappingStore';
 import { MatchingStore } from '../src/view/matching';
 import { PaletteStore } from '../src/view/paletteStore';
 import { CartPanels } from '../src/view/panels';
 import { PartUsesStore } from '../src/view/partUses';
+import { PicksStore } from '../src/view/picksStore';
 import { PresetStore } from '../src/view/presets';
 import type { HostMessage, Playback, SoundTarget, ViewMessage } from '../src/view/protocol';
 import { loadP8 } from '../src/view/providers';
@@ -82,7 +82,7 @@ function world() {
     codePalettes,
     sheetPanels: new SheetPanelsStore(memento().state),
     matching: new MatchingStore(memento().state),
-    mapping: new MappingStore(memento().state),
+    picks: new PicksStore(memento().state),
     showTransparency: new ShowTransparencyStore(memento().state),
     presets: new PresetStore(memento().state),
     imageFolder: new ImageFolderStore(memento().state),
