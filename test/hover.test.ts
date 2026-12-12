@@ -161,7 +161,7 @@ describe('hover in the code', () => {
       const png = PNG.sync.read(Buffer.from(/\(data:image\/png;base64,([^)]*)\)/.exec(hover!.contents.value)![1], 'base64'));
       return '#' + [...png.data.subarray(0, 3)].map(value => value.toString(16).padStart(2, '0')).join('');
     };
-    // PICO-8-LS of version 2, whose answer for A, after the wait given, sets GARDEN by a table call.
+    // PICO-8-LS of version 3, whose answer for A, after the wait given, sets GARDEN by a table call.
     let asked = 0;
     const answers: Promise<CartCode>[] = [];
     const answering = (ms: number) => installLs(lsApi({

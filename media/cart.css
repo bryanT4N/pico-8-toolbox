@@ -1243,8 +1243,10 @@ canvas {
 
 /* A cell has a hairline inside its edge, so that #fff1e8 shows as a cell on a white panel and #000000 on a black one.
    A cell of the current palette is pressed to select it, so it keeps the arrow, as a tile does (m5 palette Call 16, m5
-   design 2.2). The focus takes the place of the hairline, in the colour of every focus. */
+   design 2.2). The focus takes the place of the hairline, in the colour of every focus. A cell holds the triangle of a
+   transparent colour below. */
 .pcell {
+  position: relative;
   outline: 1px solid color-mix(in srgb, var(--fg2) 30%, transparent);
   outline-offset: -1px;
   cursor: default;
@@ -1270,18 +1272,15 @@ canvas {
 }
 
 /* A colour of the current palette that is transparent has a triangle of the chequered ground of the image panel in its
-   bottom right corner, under the hairline, which the outline paints over it (m6 design 2.4). */
-.pcell {
-  position: relative;
-}
-
+   bottom right corner (m6 design 2.4). The triangle paints after the cell's outline, so it lies 1 px inside the edge,
+   where it leaves the hairline and the focus whole. */
 .pcell.clear::after {
   content: "";
   position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 12px;
-  height: 12px;
+  right: 1px;
+  bottom: 1px;
+  width: 11px;
+  height: 11px;
   background: conic-gradient(#808080 25%, #a0a0a0 0 50%, #808080 0 75%, #a0a0a0 0) 0 0 / 6px 6px;
   clip-path: polygon(100% 0, 100% 100%, 0 100%);
 }

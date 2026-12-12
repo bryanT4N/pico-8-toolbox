@@ -39,6 +39,7 @@ const imageUri = stubUri('/carts/basic.p8.png') as unknown as vscode.Uri;
 const KEY = 'pico-8-toolbox.sharedRegion:' + uri.toString();
 const FOLLOWS_KEY = 'pico-8-toolbox.mapFollows:' + uri.toString();
 const PALETTE_KEY = 'pico-8-toolbox.palette:' + uri.toString();
+const TRANSPARENCY_KEY = 'pico-8-toolbox.transparency:' + uri.toString();
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const cartLoad = async () => ({ kind: 'cart' as const, cart: basicCart() });
 const noActions: CartViewDeps['actions'] = { run: async () => undefined, locate: async () => undefined };
@@ -272,6 +273,23 @@ describe('cart view host', () => {
     await settings.codePalettes.read(uri);
     await flush();
     assert.deepStrictEqual([stored.get(PALETTE_KEY), shown(posted)], [tried, [['show']]]);
+  });
+  // m6 Call 4.
+  it('shows a cart again when tried transparent colours that its code comes to set cannot be dropped', async () => {
+    const tried = Array.from({ length: 16 }, (_, colour) => colour === 0 || colour === 3);
+    const { stored, state } = memento({ [TRANSPARENCY_KEY]: tried }, { failUpdate: true });
+    const settings = {
+      panels: new CartPanels(), shared: new PartUsesStore(state), mapFollows: new MapFollowsStore(state), palette: new PaletteStore(state),
+      transparency: new TransparencyStore(state), codePalettes: harness.reader(), sheetPanels: new SheetPanelsStore(state), matching: new MatchingStore(state),
+    };
+    refreshOnSettings(settings);
+    const { posted } = open(cartLoad, state, settings);
+    await flush();
+    posted.length = 0;
+    installLs(lsApi({ apiVersion: 3, cartCode: async () => codeOf([uri.toString()], [inFile(uri.toString(), palt(3, 3, true))]) }));
+    await settings.codePalettes.read(uri);
+    await flush();
+    assert.deepStrictEqual([stored.get(TRANSPARENCY_KEY), shown(posted)], [tried, [['show']]]);
   });
   it('sends the cart\'s switch with its data, on until off is stored', async () => {
     const opened = [{}, { [FOLLOWS_KEY]: 'no' }, { [FOLLOWS_KEY]: 0 }, { [FOLLOWS_KEY]: true }, { [FOLLOWS_KEY]: false }]
@@ -684,6 +702,22 @@ describe('the transparent colours of a cart view', () => {
     answering([palt(4, 3, true)]);
     await read(deps);
     assert.deepStrictEqual([dropped, [deps.palette.get(cart), deps.transparency.get(cart)]], [[tried, undefined, false], [undefined, clear(0)]]);
+  });
+
+  it('sends the stored transparent colours again when the store fails', async () => {
+    answering([fourteen]);
+    const { deps } = harness.world();
+    const tried = clear(3);
+    const transparency = new TransparencyStore(memento({ ['pico-8-toolbox.transparency:' + harness.A.toString()]: tried }, { failUpdate: true }).state);
+    const [view] = await viewsOfA({ ...deps, transparency }, 1);
+    const shows = [];
+    for (const message of [{ type: 'tryTransparent', entry: 5, transparent: true }, { type: 'revertPalette' }] as const) {
+      view.posted.length = 0;
+      view.receive.fire(message);
+      await flush();
+      shows.push(harness.palettes(view.posted).map(shown => [shown.transparent, shown.transparencyTried]));
+    }
+    assert.deepStrictEqual(shows, [[[tried, true]], [[tried, true]]]);
   });
 
   it('reverts both the palette and the transparent colours', async () => {
