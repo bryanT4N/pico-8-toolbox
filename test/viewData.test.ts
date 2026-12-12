@@ -9,15 +9,23 @@ import { HIDDEN_COLOURS, STANDARD_PALETTE } from '../src/cart/palette';
 import { ALL_MAP, ALL_SPRITES } from '../src/cart/parts';
 import { readPalette } from '../src/code/palette';
 import type { CodePalette } from '../src/code/palette';
+import { DEFAULT_TRANSPARENT, readTransparency } from '../src/code/transparency';
+import type { CodeTransparency } from '../src/code/transparency';
+import type { CodeTransparencyShown, PaletteData } from '../src/view/protocol';
 import { buildViewData, paletteData } from '../src/view/viewData';
 import { SPLIT } from './artHelpers';
 import { basicCart, cartText, fixture, span } from './helpers';
-import { codeWith, GARDEN, lit, pal, tbl } from './paletteHelpers';
+import { codeWith, GARDEN, lit, pal, palt, tbl } from './paletteHelpers';
 
 // The host words a notice in the language of VS Code; here it names what it is about.
 const notice = (u: Unreadable) => `${u.section} ${u.reason}`;
+// What a view draws of a palette, without what it draws of the transparent colours, none of which are tried here.
+function coloursData(tried: readonly number[] | undefined, code: CodePalette | undefined, writable: boolean) {
+  const { current, tried: isTried, canWrite, code: shown } = paletteData(tried, code, writable, undefined, undefined);
+  return { current, tried: isTried, canWrite, code: shown };
+}
 // The palette of a cart with nothing tried whose code was not read, no panel expanded, and PICO-8's own matching.
-const plain = { palette: paletteData(undefined, undefined, false), expanded: [], matching: 'pico8' } as const;
+const plain = { palette: paletteData(undefined, undefined, false, undefined, undefined), expanded: [], matching: 'pico8' } as const;
 
 describe('view data', () => {
   it('sends the memory as base64', () => {
@@ -65,7 +73,7 @@ describe('view data', () => {
     assert.deepEqual(buildViewData({ fileName: 'basic.p8', cart: basicCart(), uses: ALL_SPRITES, mapFollows: true, notice, ...plain }).notices, {});
   });
   it('sends the palette, the expanded panels and the method of matching that it is given', () => {
-    const palette = paletteData([...HIDDEN_COLOURS], { kind: 'none' }, true);
+    const palette = paletteData([...HIDDEN_COLOURS], { kind: 'none' }, true, undefined, { kind: 'none' });
     const data = buildViewData({ fileName: 'basic.p8', cart: basicCart(), uses: ALL_SPRITES, mapFollows: true, notice, palette, expanded: ['palette'], matching: 'ciede2000' });
     assert.deepStrictEqual([data.palette, data.expanded, data.matching], [palette, ['palette'], 'ciede2000']);
   });
@@ -73,17 +81,17 @@ describe('view data', () => {
     const standard = [...STANDARD_PALETTE];
     // The palette with these entries changed.
     const changed = (values: readonly number[], changes: Record<number, number>) => values.map((value, colour) => changes[colour] ?? value);
-    assert.deepStrictEqual(paletteData(undefined, undefined, true), { current: standard, tried: false, canWrite: false, code: { kind: 'notRead' } });
+    assert.deepStrictEqual(coloursData(undefined, undefined, true), { current: standard, tried: false, canWrite: false, code: { kind: 'notRead' } });
 
     // pal({[0]=0,129,2,131,…},1) on line 5, counted from 0, of a.p8, and pal(1,129,1) and pal(11,139,1) on lines 5 and 7.
     const byTable = readPalette(codeWith(pal(5, tbl([0, 0], ...GARDEN.slice(1)), lit(1))));
     const byEntries = readPalette(codeWith(pal(5, lit(1), lit(129), lit(1)), pal(7, lit(11), lit(139), lit(1))));
     const entryValues = changed(standard, { 1: 129, 11: 139 });
     const line6 = { file: 'a.p8', line: 6 };
-    assert.deepStrictEqual(paletteData(undefined, byTable, true), {
+    assert.deepStrictEqual(coloursData(undefined, byTable, true), {
       current: [...GARDEN], tried: false, canWrite: false, code: { kind: 'set', values: [...GARDEN], places: span(0, 15).map(() => line6) },
     });
-    const entries = paletteData(undefined, byEntries, true).code;
+    const entries = coloursData(undefined, byEntries, true).code;
     assert.deepStrictEqual(entries.kind === 'set' ? [entries.values, entries.places] : entries.kind,
       [entryValues, span(0, 15).map(colour => (colour === 1 ? line6 : colour === 11 ? { file: 'a.p8', line: 8 } : null))]);
 
@@ -91,22 +99,51 @@ describe('view data', () => {
     // well, which no call sets.
     const tried = changed(GARDEN, { 11: 138 });
     const entryTried = changed(entryValues, { 11: 138 }), noCall = changed(entryValues, { 2: 130, 11: 138 });
-    const shown = (data: ReturnType<typeof paletteData>) => [data.current, data.tried, data.canWrite];
+    const shown = (data: ReturnType<typeof coloursData>) => [data.current, data.tried, data.canWrite];
     assert.deepStrictEqual([
-      paletteData(tried, byTable, true), paletteData(tried, byTable, false), paletteData(entryTried, byEntries, true), paletteData(noCall, byEntries, true),
+      coloursData(tried, byTable, true), coloursData(tried, byTable, false), coloursData(entryTried, byEntries, true), coloursData(noCall, byEntries, true),
     ].map(shown), [[tried, true, true], [tried, true, false], [entryTried, true, true], [noCall, true, false]]);
-    assert.deepStrictEqual(shown(paletteData([...GARDEN], byTable, true)), [[...GARDEN], false, false]);
+    assert.deepStrictEqual(shown(coloursData([...GARDEN], byTable, true)), [[...GARDEN], false, false]);
 
     // What shows without a try under each of the three is the standard palette (m5 palette Call 7).
     const kinds: CodePalette[] = [{ kind: 'none' }, { kind: 'unreadable' }, { kind: 'needsLs' }];
-    assert.deepStrictEqual(kinds.map(code => [paletteData(tried, code, true), paletteData(standard, code, true)]), kinds.map(({ kind }) => [
+    assert.deepStrictEqual(kinds.map(code => [coloursData(tried, code, true), coloursData(standard, code, true)]), kinds.map(({ kind }) => [
       { current: tried, tried: true, canWrite: false, code: { kind } },
       { current: standard, tried: false, canWrite: false, code: { kind } },
     ]));
     // And so it is where the code is not read, as for a .p8.png, which cannot be written.
-    assert.deepStrictEqual([paletteData(tried, undefined, false), paletteData(standard, undefined, false)], [
+    assert.deepStrictEqual([coloursData(tried, undefined, false), coloursData(standard, undefined, false)], [
       { current: tried, tried: true, canWrite: false, code: { kind: 'notRead' } },
       { current: standard, tried: false, canWrite: false, code: { kind: 'notRead' } },
     ]);
+  });
+  it('gives a view the current transparent colours and where the code sets them', () => {
+    const fields = (data: PaletteData) => [data.transparent, data.transparencyTried, data.codeTransparency];
+    const standard = [...STANDARD_PALETTE];
+    const plainClear = [...DEFAULT_TRANSPARENT];
+    // palt(14,true) and palt(0,false) on lines 2 and 4, counted from 0, of a.p8.
+    const code = readTransparency(codeWith(palt(2, 14, true), palt(4, 0, false)));
+    const set = span(0, 15).map(colour => colour === 0 || colour === 14);
+    const clear = set.map((_, colour) => colour === 14);
+    const places = span(0, 15).map(colour => (colour === 14 ? { file: 'a.p8', line: 3, transparent: true }
+      : colour === 0 ? { file: 'a.p8', line: 5, transparent: false } : null));
+    assert.deepStrictEqual(fields(paletteData(undefined, { kind: 'none' }, true, undefined, code)), [clear, false, { kind: 'set', places }]);
+
+    // A try shows; one that equals what shows without it is no try.
+    assert.deepStrictEqual(fields(paletteData(undefined, { kind: 'none' }, true, set, code)), [set, true, { kind: 'set', places }]);
+    assert.deepStrictEqual(fields(paletteData(undefined, { kind: 'none' }, true, clear, code)), [clear, false, { kind: 'set', places }]);
+
+    // Without a reading that sets them the default shows, and the reading is named as it is, needsLs going with the
+    // palette's, as both need the same version (m6 Call 2).
+    const readings: [CodePalette | undefined, CodeTransparency | undefined, CodeTransparencyShown][] = [
+      [{ kind: 'none' }, { kind: 'none' }, { kind: 'none' }],
+      [{ kind: 'none' }, { kind: 'unreadable' }, { kind: 'unreadable' }],
+      [{ kind: 'needsLs' }, undefined, { kind: 'needsLs' }],
+      [undefined, undefined, { kind: 'notRead' }],
+    ];
+    assert.deepStrictEqual(readings.map(([palette, transparency]) => fields(paletteData(undefined, palette, true, undefined, transparency))),
+      readings.map(([, , shown]) => [plainClear, false, shown]));
+    assert.deepStrictEqual(readings.map(([palette, transparency]) => fields(paletteData(standard, palette, true, set, transparency))),
+      readings.map(([, , shown]) => [set, true, shown]));
   });
 });

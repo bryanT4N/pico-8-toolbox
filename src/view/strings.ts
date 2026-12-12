@@ -184,13 +184,24 @@ export function webviewStrings(): WebviewStrings {
     setByCode: vscode.l10n.t('Set by the code'),
     codeSetsNone: vscode.l10n.t('No pal call in the code sets the display palette.'),
     codeUnreadable: vscode.l10n.t('The display palette that the code sets cannot be read.'),
-    paletteNeedsLs: vscode.l10n.t('Reading the palette from the code needs PICO-8-LS 0.8.3 or later.'),
+    paletteNeedsLs: vscode.l10n.t('Reading the palette from the code needs PICO-8-LS 0.8.4 or later.'),
     differsFromCode: vscode.l10n.t('Differs from the code.'),
     revert: vscode.l10n.t('Revert'),
     revertToCode: vscode.l10n.t('Show the palette that the code sets'),
     revertToStandard: vscode.l10n.t('Show the standard palette'),
     writeToCode: vscode.l10n.t('Write to Code'),
     copyPalCall: vscode.l10n.t('Copy pal Call'),
+    // The transparent colours: the one item of the menu of a cell of the current palette, by whether the colour is
+    // transparent now; on line 2 of a cell, that the colour is transparent now, and on line 3 where the code makes it
+    // transparent or opaque; the button of the last line that copies the palt calls of the colours tried, and its
+    // sentence where the code's transparent colours cannot be read (m6 design 2.5 and 2.6, m6 Calls 5, 7 and 8).
+    makeTransparent: vscode.l10n.t('Make Transparent'),
+    makeOpaque: vscode.l10n.t('Make Opaque'),
+    transparentWhenDrawn: vscode.l10n.t('transparent when drawn'),
+    madeTransparentIn: vscode.l10n.t('made transparent in {0}, line {1}'),
+    madeOpaqueIn: vscode.l10n.t('made opaque in {0}, line {1}'),
+    copyPaltCall: vscode.l10n.t('Copy palt Call'),
+    transparencyUnreadable: vscode.l10n.t('The transparent colours that the code sets cannot be read.'),
     // The panel Import from Image: its title, the button of its header row and the line of its body while no image is
     // chosen (m5 image Call 7).
     importFromImage: vscode.l10n.t('Import from Image'),

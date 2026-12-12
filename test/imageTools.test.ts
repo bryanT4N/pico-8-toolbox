@@ -360,7 +360,7 @@ describe('a copy from the image of a cart view, and its paste', () => {
   // of a result holds nothing about code.
   beforeEach(() => {
     installLs(lsApi({
-      apiVersion: 2,
+      apiVersion: 3,
       cartCode: async (cart: string) => {
         const uri = stubUri(cart.slice('file://'.length));
         return answer([uri], palCallsIn(uri, textOf(uri)));

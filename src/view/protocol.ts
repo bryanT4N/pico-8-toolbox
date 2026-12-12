@@ -142,10 +142,27 @@ export type CodePaletteShown =
   | { kind: 'set'; values: number[]; places: (CodePlaceShown | null)[] }
   | { kind: 'none' | 'unreadable' | 'needsLs' | 'notRead' };
 
+// What the code says of the transparent colours, as a view shows it (m6 Call 3): the reading of the code, with where it
+// makes each colour transparent or opaque, and null for a colour that no call sets; needsLs and notRead as for the
+// palette, whose reading needs the same version of PICO-8-LS (m6 Call 2).
+export type CodeTransparencyShown =
+  | { kind: 'set'; places: ({ file: string; line: number; transparent: boolean } | null)[] }
+  | { kind: 'none' | 'unreadable' | 'needsLs' | 'notRead' };
+
 // The palette of a cart as a view draws it, which the view never keeps (m5 palette Call 1). current: the palette tried,
 // else the one the code sets, else the standard one. tried: a palette is tried and differs from what shows without it
-// (m5 palette Call 7). canWrite: Write to Code can make the code set the palette tried (m5 palette Call 17).
-export interface PaletteData { current: number[]; tried: boolean; canWrite: boolean; code: CodePaletteShown }
+// (m5 palette Call 7). canWrite: Write to Code can make the code set the palette tried (m5 palette Call 17). transparent:
+// the current transparent colours, those tried, else those that the code sets, else the default, and transparencyTried
+// whether they are tried and differ from what shows without a try (m6 design 2.2, m6 Call 4).
+export interface PaletteData {
+  current: number[];
+  tried: boolean;
+  canWrite: boolean;
+  code: CodePaletteShown;
+  transparent: boolean[];
+  transparencyTried: boolean;
+  codeTransparency: CodeTransparencyShown;
+}
 
 // What the options of the shared memory show for the parts that they act on (m5 Call 11): the use that those parts have
 // in common, which is checked, or none where their uses differ, and the title that names them.
@@ -315,6 +332,13 @@ export type StringKey =
   | 'revertToStandard'
   | 'writeToCode'
   | 'copyPalCall'
+  | 'makeTransparent'
+  | 'makeOpaque'
+  | 'transparentWhenDrawn'
+  | 'madeTransparentIn'
+  | 'madeOpaqueIn'
+  | 'copyPaltCall'
+  | 'transparencyUnreadable'
   | 'importFromImage'
   | 'chooseImage'
   | 'imageFormats'
@@ -413,13 +437,16 @@ export type HostMessage =
 // show it was sent from; the host ignores a play whose version is not the document's, since the target counts songs and
 // sfx as that show had them, and a play on a newer text would play and mark something other than the selection
 // (Call 11). stop names none: it acts on no selection and stops whatever this view plays.
-// setPanel expands or collapses a panel under the sheet for the cart (m5 palette Call 10). tryColour, tryAll and
-// revertPalette name a change of the cart's palette, not the palette, which the host applies to the palette it has:
-// entry is the entry of the current palette, colour one of the 32, and hidden picks colours 128–143 over 0–15
-// (m5 palette Call 8). showPaletteCode opens the code where it sets the colour, or without one its first setting call
-// (m5 palette Calls 13 and 14). writePalette writes the palette tried to the code, and names the version of the show as
-// every message that writes does; copyPalCall copies the pal call of the current palette (m5 palette Calls 17 and 19).
-// setMatching sets how the colours of an image are matched, for every cart (import fixes brief 1).
+// setPanel expands or collapses a panel under the sheet for the cart (m5 palette Call 10). tryColour and tryAll name a
+// change of the cart's palette, not the palette, which the host applies to the palette it has: entry is the entry of the
+// current palette, colour one of the 32, and hidden picks colours 128–143 over 0–15 (m5 palette Call 8); tryTransparent
+// so names a change of its transparent colours, entry made transparent or opaque (m6 Calls 4 and 8); and revertPalette
+// gives up both tries. showPaletteCode opens the code where it sets the colour, with palt where it makes the colour
+// transparent or opaque, or without a colour the first call that sets the palette or a transparent colour (m5 palette
+// Calls 13 and 14, m6 Calls 5 and 7). writePalette writes the palette tried to the code, and names the version of the
+// show as every message that writes does; copyPalCall copies the pal call of the current palette, and copyPaltCall the
+// palt calls of the current transparent colours (m5 palette Calls 17 and 19, m6 Call 6). setMatching sets how the
+// colours of an image are matched, for every cart (import fixes brief 1).
 export type ViewMessage =
   | { type: 'ready' }
   | { type: 'setParts'; parts: number[]; use: PartUse }
@@ -428,9 +455,11 @@ export type ViewMessage =
   | { type: 'tryColour'; entry: number; colour: number }
   | { type: 'tryAll'; hidden: boolean }
   | { type: 'revertPalette' }
-  | { type: 'showPaletteCode'; colour?: number }
+  | { type: 'showPaletteCode'; colour?: number; palt?: true }
   | { type: 'writePalette'; version: number }
   | { type: 'copyPalCall' }
+  | { type: 'tryTransparent'; entry: number; transparent: boolean }
+  | { type: 'copyPaltCall' }
   | { type: 'setMatching'; matching: Matching }
   | { type: 'copy'; text: string }
   | { type: 'run' }

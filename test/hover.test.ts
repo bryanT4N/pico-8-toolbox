@@ -165,7 +165,7 @@ describe('hover in the code', () => {
     let asked = 0;
     const answers: Promise<CartCode>[] = [];
     const answering = (ms: number) => installLs(lsApi({
-      apiVersion: 2,
+      apiVersion: 3,
       cartCode: () => {
         asked++;
         const answer = delay(ms).then(() => codeOf([A], [pal(3, tbl([0, GARDEN[0]], ...GARDEN.slice(1)), lit(1))]));

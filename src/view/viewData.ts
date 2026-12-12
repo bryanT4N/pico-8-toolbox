@@ -5,7 +5,9 @@ import { samePalette } from '../cart/palette';
 import type { PartUses } from '../cart/parts';
 import { currentPalette, givenPalette, paletteEdits } from '../code/palette';
 import type { CodePalette, PalettePlace } from '../code/palette';
-import { CodePaletteShown, CodePlaceShown, LabelData, PaletteData, SheetPanel, ViewData } from './protocol';
+import { currentTransparency, givenTransparency, sameTransparency } from '../code/transparency';
+import type { CodeTransparency } from '../code/transparency';
+import { CodePaletteShown, CodePlaceShown, CodeTransparencyShown, LabelData, PaletteData, SheetPanel, ViewData } from './protocol';
 import { fileName } from './results';
 
 const base64 = (bytes: Uint8Array) => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
@@ -63,15 +65,31 @@ function codeShown(code: CodePalette | undefined): CodePaletteShown {
   return { kind: 'set', values: [...code.values], places };
 }
 
-// What a view draws of a cart's palette (m5 palette Call 1): tried is the palette stored for the cart, code the latest
-// reading of its code, undefined before the first, and writable says that Write to Code may change the cart's code, as
-// it may not for a .p8.png. A tried palette that equals what shows without it is no try (m5 palette Call 7).
-export function paletteData(tried: readonly number[] | undefined, code: CodePalette | undefined, writable: boolean): PaletteData {
+// The reading of the transparent colours as a view shows it: notRead before the first reading, and needsLs while the
+// palette's reading needs PICO-8-LS, as both need the same version (m6 Call 2).
+function transparencyShown(palette: CodePalette | undefined, code: CodeTransparency | undefined): CodeTransparencyShown {
+  if (code === undefined) return { kind: palette?.kind === 'needsLs' ? 'needsLs' : 'notRead' };
+  if (code.kind !== 'set') return { kind: code.kind };
+  return { kind: 'set', places: code.places.map(place => (place === null ? null : { ...placeShown(place), transparent: place.transparent })) };
+}
+
+// What a view draws of a cart's palette (m5 palette Call 1) and of its transparent colours (m6 Call 4): tried is the
+// palette stored for the cart, code the latest reading of its code, undefined before the first, and writable says that
+// Write to Code may change the cart's code, as it may not for a .p8.png; triedTransparency and codeTransparency are the
+// transparent colours stored for the cart and the latest reading of those that its code sets. A try that equals what
+// shows without it is no try (m5 palette Call 7, m6 Call 4).
+export function paletteData(
+  tried: readonly number[] | undefined, code: CodePalette | undefined, writable: boolean,
+  triedTransparency: readonly boolean[] | undefined, codeTransparency: CodeTransparency | undefined,
+): PaletteData {
   const isTried = tried !== undefined && !samePalette(tried, givenPalette(code));
   return {
     current: [...currentPalette(tried, code)],
     tried: isTried,
     canWrite: isTried && writable && code !== undefined && paletteEdits(code, tried) !== undefined,
     code: codeShown(code),
+    transparent: currentTransparency(triedTransparency, codeTransparency),
+    transparencyTried: triedTransparency !== undefined && !sameTransparency(triedTransparency, givenTransparency(codeTransparency)),
+    codeTransparency: transparencyShown(code, codeTransparency),
   };
 }

@@ -32,7 +32,7 @@ const uriOf = (uri: StubUri) => uri as unknown as vscode.Uri;
 function answering(options: { includes?: StubUri[]; carts?: Record<string, StubUri[]>; incomplete?: Incomplete[] } = {}) {
   const ls = { asked: 0 };
   installLs(lsApi({
-    apiVersion: 2,
+    apiVersion: 3,
     cartCode: async (cart: string) => {
       ls.asked++;
       const files = [stubUri(cart.slice('file://'.length)), ...(options.includes ?? [])];
@@ -190,7 +190,7 @@ describe('the palette tools in the host', () => {
     // The operations ask PICO-8-LS again for a second before they refuse.
     this.timeout(3000);
     installLs(lsApi({
-      apiVersion: 2,
+      apiVersion: 3,
       cartCode: async () => {
         // The answer gives the version before the document's.
         const code = answer([A], palCallsIn(A, textOf(A)));

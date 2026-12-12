@@ -9,7 +9,8 @@ import { panelFrame, PanelFrame } from './sheetPanel';
 // pick asks to try a standard or a hidden colour in the selected cell; applyAll asks to try colours 0–15, or with hidden
 // 128–143, as the whole palette, and revert to give up the try; write asks to write the palette tried to the code, and
 // copyCall to copy the pal call of the current palette; showCode opens the code at its first setting call (m5 palette
-// Calls 8, 12, 14, 15, 17 and 19).
+// Calls 8, 12, 14, 15, 17 and 19). menu opens the menu of a cell of the current palette at a point, after a right-click
+// has selected the cell, and copyPalt copies the palt calls of the current transparent colours (m6 Calls 6 and 8).
 export interface PaletteEvents {
   toggle(): void;
   select(entry: number): void;
@@ -19,6 +20,8 @@ export interface PaletteEvents {
   write(): void;
   copyCall(): void;
   showCode(): void;
+  menu(entry: number, at: { x: number; y: number }, cell: HTMLButtonElement): void;
+  copyPalt(): void;
 }
 
 // palette is the cart's palette, of which the panel shows the current one; expanded says that its body shows, where the
@@ -30,27 +33,32 @@ export interface PalettePanelInput {
   entry: number | undefined;
 }
 
-// The panel's last line (m5 palette Call 14): its sentence, a link to the first setting call where it says that the
-// code sets the palette, and while a palette is tried its buttons: whether the first is Write to Code, which brings the
-// palette tried to the code, or else Copy pal Call, and the tooltip of Revert after it.
-interface LastLine { sentence?: { words: string; link: boolean }; buttons?: { write: boolean; revert: string } }
+// The panel's last line (m5 palette Call 14, m6 Call 5): its sentence, a link to the first setting call where it says
+// that the code sets the palette or the transparent colours, and while either is tried its buttons: where colours are
+// tried, Write to Code, which brings the palette tried to the code, or else Copy pal Call; where transparent colours are
+// tried, Copy palt Call; and the tooltip of Revert after them.
+interface LastLine { sentence?: { words: string; link: boolean }; buttons?: LastButtons }
+interface LastButtons { colours?: 'write' | 'copy'; palt: boolean; revert: string }
 
-// Not tried, the sentence says where the palette comes from. Tried, it says that the palette differs from what shows
-// without a try, where the code was read; where it cannot be read or needs PICO-8-LS, the sentence stays as it is, as
-// the tool cannot tell that the palette differs. Code that was not read gets no sentence (m5 palette Calls 9 and 14).
-// The sentence names no file and no line: line 3 of the info bar names those of the call that sets a selected colour,
-// and a place here as well would read as contradicting it (import fixes brief 2).
-function lastLine({ tried, canWrite, code }: PaletteData, strings: WebviewStrings): LastLine {
-  const revert = code.kind === 'set' ? strings.revertToCode : strings.revertToStandard;
-  const buttons = tried ? { buttons: { write: canWrite, revert } } : {};
-  const says = (words: string, link = false) => ({ sentence: { words, link }, ...buttons });
-  switch (code.kind) {
-    case 'set': return tried ? says(strings.differsFromCode) : says(strings.setByCode, true);
-    case 'none': return says(tried ? strings.differsFromCode : strings.codeSetsNone);
-    case 'unreadable': return says(strings.codeUnreadable);
-    case 'needsLs': return says(strings.paletteNeedsLs);
-    case 'notRead': return buttons;
-  }
+// Not tried, the sentence says where the palette and its transparent colours come from. Tried, it says that they differ
+// from what shows without a try, where the code was read; where either reading cannot be read or needs PICO-8-LS, the
+// sentence stays as it is, as the tool cannot tell that they differ, and the palette's comes first. Code that was not
+// read gets no sentence, as the tool cannot tell either (m5 palette Calls 9 and 14, m6 Call 5). The sentence names no
+// file and no line: line 3 of the info bar names those of the calls that set a selected colour, and a place here as
+// well would read as contradicting it (import fixes brief 2).
+function lastLine(palette: PaletteData, strings: WebviewStrings): LastLine {
+  const { tried, canWrite, code, transparencyTried, codeTransparency } = palette;
+  const setByCode = code.kind === 'set' || codeTransparency.kind === 'set';
+  const revert = setByCode ? strings.revertToCode : strings.revertToStandard;
+  const colours: LastButtons['colours'] = tried ? (canWrite ? 'write' : 'copy') : undefined;
+  const buttons: LastLine = tried || transparencyTried ? { buttons: { colours, palt: transparencyTried, revert } } : {};
+  const says = (words: string, link = false): LastLine => ({ sentence: { words, link }, ...buttons });
+  if (code.kind === 'unreadable') return says(strings.codeUnreadable);
+  if (code.kind === 'needsLs') return says(strings.paletteNeedsLs);
+  if (code.kind === 'notRead') return buttons;
+  if (codeTransparency.kind === 'unreadable') return says(strings.transparencyUnreadable);
+  if (tried || transparencyTried) return says(strings.differsFromCode);
+  return setByCode ? says(strings.setByCode, true) : says(strings.codeSetsNone);
 }
 
 // A grid of 8 × 2 cells is one stop of the Tab key: the cell of it that last had the focus, at first its first. The
@@ -108,7 +116,7 @@ export class PalettePanel {
     this.element.classList.add('palette');
     this.head = this.frame.head;
     this.body = this.frame.body;
-    this.current = Array.from({ length: 16 }, (_, entry) => this.cell(() => events.select(entry)));
+    this.current = Array.from({ length: 16 }, (_, entry) => this.currentCell(entry));
     const own = (colours: readonly number[]) => colours.map(colour => this.paint(this.cell(() => events.pick(colour)), colour, colour));
     const applyAll = (hidden: boolean) => {
       const button = element('button', 'lbtn', strings.applyAll);
@@ -139,6 +147,7 @@ export class PalettePanel {
     palette.current.forEach((colour, n) => {
       this.swatches[n].style.background = colourHex(colour);
       this.paint(this.current[n], n, colour).setAttribute('aria-pressed', String(n === entry));
+      this.current[n].classList.toggle('clear', palette.transparent[n]);
     });
     this.showLine(palette);
     // The tag names what the cell under the pointer shows now, and goes with the body.
@@ -167,6 +176,21 @@ export class PalettePanel {
     return cell;
   }
 
+  // A cell of the current palette, which alone has a menu, as the transparent colours are those of the current palette
+  // (m6 design 2.4). A right-click selects the cell, then opens the menu at the pointer; the menu key of a keyboard gives
+  // a point outside the cell, so the menu opens at its lower left (m6 Call 8).
+  private currentCell(entry: number): HTMLButtonElement {
+    const cell = this.cell(() => this.events.select(entry));
+    cell.addEventListener('contextmenu', event => {
+      event.preventDefault();
+      this.events.select(entry);
+      const box = cell.getBoundingClientRect(), { clientX: x, clientY: y } = event;
+      const inside = x >= box.left && x < box.right && y >= box.top && y < box.bottom;
+      this.events.menu(entry, inside ? { x, y } : { x: box.left, y: box.bottom }, cell);
+    });
+    return cell;
+  }
+
   // The cell of number n shows colour, which its label and its tag name as well where it is another.
   private paint(cell: HTMLButtonElement, n: number, colour: number): HTMLButtonElement {
     const hex = colourHex(colour);
@@ -178,8 +202,8 @@ export class PalettePanel {
 
   // The last line is built again only when it changes, so that a show leaves the focus on its link or on a button. A
   // line built again has taken away the control that had the keys, and the content takes them, as after the button of a
-  // result (shell.ts). The first button, which brings the try to the code or copies its call, has the colours of a
-  // primary button, as frames B5 and B7 of the storyboard of prototype B have it.
+  // result (shell.ts). The first button, which brings the try to the code or copies a call, has the colours of a primary
+  // button, as frames B5 and B7 of the storyboard of prototype B have it.
   private showLine(palette: PaletteData): void {
     const line = lastLine(palette, this.strings), key = JSON.stringify(line);
     if (key === this.shownLine) return;
@@ -195,13 +219,21 @@ export class PalettePanel {
       parts.push(sentence);
     }
     if (line.buttons !== undefined) {
-      const { write } = line.buttons;
-      const first = element('button', 'lbtn primary', write ? this.strings.writeToCode : this.strings.copyPalCall);
-      first.addEventListener('click', () => (write ? this.events.write() : this.events.copyCall()));
-      const revert = element('button', 'lbtn', this.strings.revert);
+      const { colours, palt } = line.buttons;
+      const button = (words: string, press: () => void) => {
+        const made = element('button', 'lbtn', words);
+        made.addEventListener('click', press);
+        return made;
+      };
+      const buttons = [
+        ...(colours === 'write' ? [button(this.strings.writeToCode, () => this.events.write())] : []),
+        ...(colours === 'copy' ? [button(this.strings.copyPalCall, () => this.events.copyCall())] : []),
+        ...(palt ? [button(this.strings.copyPaltCall, () => this.events.copyPalt())] : []),
+      ];
+      buttons[0]?.classList.add('primary');
+      const revert = button(this.strings.revert, () => this.events.revert());
       revert.title = line.buttons.revert;
-      revert.addEventListener('click', () => this.events.revert());
-      parts.push(first, revert);
+      parts.push(...buttons, revert);
     }
     const focused = this.line.contains(document.activeElement);
     this.line.replaceChildren(...parts);

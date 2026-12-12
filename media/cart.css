@@ -1267,6 +1267,23 @@ canvas {
   box-shadow: 0 0 0 1px #000000, 0 0 0 3px #ffffff, 0 0 0 4px #000000;
 }
 
+/* A colour of the current palette that is transparent has a triangle of the chequered ground of the image panel in its
+   bottom right corner, under the hairline, which the outline paints over it (m6 design 2.4). */
+.pcell {
+  position: relative;
+}
+
+.pcell.clear::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 12px;
+  height: 12px;
+  background: conic-gradient(#808080 25%, #a0a0a0 0 50%, #808080 0 75%, #a0a0a0 0) 0 0 / 6px 6px;
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
+
 /* The header row of Import from Image has the name of the image's file after its title, in the colour of a
    description, which ends in an ellipsis where the row is too narrow for it, and imagePanel.ts then gives it its whole
    name as its tooltip; Choose Image… stands in the place for controls while the body shows (m5 image Call 7). */

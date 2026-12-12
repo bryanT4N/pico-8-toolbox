@@ -546,6 +546,20 @@ function openImageMenu(at: { x: number; y: number }): void {
   ui.menu.show([[menuItem(strings.copy, copy !== undefined, () => copy?.(), 'copy')]], at, back);
 }
 
+// The menu of a cell of the current palette, which a right-click has selected: its one item tries the colour the other
+// way, Make Transparent or Make Opaque, as a pick of a colour tries one, and the cell stays selected and the latest
+// selection. The menu is named as the cell is, and gives the focus back to it (m6 Call 8).
+function openColourMenu(entry: number, at: { x: number; y: number }, cell: HTMLButtonElement): void {
+  if (!ui || !shown) return;
+  const strings = shown.strings, transparent = shown.data.palette.transparent[entry];
+  const run = () => {
+    state.sprites.latest = 'entry';
+    operate({ type: 'tryTransparent', entry, transparent: !transparent });
+  };
+  const label = cell.getAttribute('aria-label') ?? strings.palette;
+  ui.menu.show([[menuItem(transparent ? strings.makeOpaque : strings.makeTransparent, true, run)]], at, cell, label);
+}
+
 // The menu of Colour Matching opens from its button with the two methods, the one shown checked and with the focus,
 // and a pick posts the method, which the host stores and every view then shows (import fixes briefs 1 and 2). A click
 // on the button closes the menu that it opened, as one on More does; the menu gives the focus back to the button.
@@ -628,6 +642,8 @@ function buildUi(strings: WebviewStrings): Ui {
       copyCall: () => operate({ type: 'copyPalCall' }),
       // The link opens the code and closes no result, as the links of a result do.
       showCode: () => vscode.postMessage({ type: 'showPaletteCode' }),
+      menu: openColourMenu,
+      copyPalt: () => operate({ type: 'copyPaltCall' }),
     },
     // Choose Image… asks the host to open its dialog and closes no result, which the host's answer does (m5 image Call 3).
     // The tools change the settings of the image and render, as those of the sheet do. A step of the scale shows another
@@ -900,8 +916,8 @@ const infoEvents: InfoEvents = {
   undo: id => operate({ type: 'undo', id }),
   fix: id => operate({ type: 'fix', id, version: shown?.version ?? 0 }),
   install: () => vscode.postMessage({ type: 'installLs' }),
-  // The host finds the place, and the cell stays selected (m5 palette Call 13).
-  place: colour => vscode.postMessage({ type: 'showPaletteCode', colour }),
+  // The host finds the place, and the cell stays selected (m5 palette Call 13, m6 Call 7).
+  place: (colour, palt) => vscode.postMessage(palt ? { type: 'showPaletteCode', colour, palt } : { type: 'showPaletteCode', colour }),
 };
 
 // Whether a tab other than Sprites has a selection, which Escape would clear.

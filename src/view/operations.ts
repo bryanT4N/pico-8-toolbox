@@ -11,6 +11,8 @@ import { lsCartCode, lsPresent, PICO8_LS, showingWait } from '../code/ls';
 import type { CartCode, Incomplete, LsRange } from '../code/ls';
 import { currentPalette } from '../code/palette';
 import type { CodePalette } from '../code/palette';
+import { currentTransparency } from '../code/transparency';
+import type { CodeTransparency } from '../code/transparency';
 import { showCode } from './cartView';
 import type { CartSource, CartViewDeps } from './cartView';
 import type { CodePalettes } from './codePalettes';
@@ -39,6 +41,14 @@ export const paletteReading = (source: CartSource, codePalettes: CodePalettes): 
 // The cart's current palette: the one tried, else what its code sets, else the standard one (m5 palette Call 1).
 export const sourcePalette = (source: CartSource, deps: CartViewDeps): readonly number[] =>
   currentPalette(deps.palette.get(source.uri), paletteReading(source, deps.codePalettes));
+
+// The latest reading of the transparent colours that the source's code sets, read as its palette is (m6 Call 2).
+export const transparencyReading = (source: CartSource, codePalettes: CodePalettes): CodeTransparency | undefined =>
+  (writable(source) ? codePalettes.lastTransparency(source.uri) : undefined);
+
+// The cart's current transparent colours: those tried, else those that its code sets, else the default (m6 Call 4).
+export const sourceTransparency = (source: CartSource, deps: CartViewDeps): boolean[] =>
+  currentTransparency(deps.transparency.get(source.uri), transparencyReading(source, deps.codePalettes));
 
 const lsRange = ({ start, end }: LsRange) => new vscode.Range(start.line, start.character, end.line, end.character);
 // PICO-8-LS writes a uri as vscode.Uri.toString() does; reading it back the same way makes it compare with a document's.

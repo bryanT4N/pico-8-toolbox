@@ -32,7 +32,7 @@ export interface ListItem { text: string; target?: InfoTarget; template?: string
 // inside a sentence (m5 Call 17); a fix part of a refused result the one button that answers the refusal and then does
 // operation id (design 2.7), and an install part the link that installs PICO-8-LS (design 5). A place part is a link to
 // where the code sets colour, an entry of the palette, which the host finds, as the view names no file (m5 palette
-// Call 13).
+// Call 13), and with palt to where it makes the entry transparent or opaque (m6 Call 7).
 export type InfoPart =
   | { kind: 'text'; text: string }
   | { kind: 'flags'; text: string; flags: number[] }
@@ -43,7 +43,7 @@ export type InfoPart =
   | { kind: 'code'; text: string; id: number; template?: string }
   | { kind: 'fix'; text: string; id: number }
   | { kind: 'install'; text: string }
-  | { kind: 'place'; text: string; colour: number };
+  | { kind: 'place'; text: string; colour: number; palt?: true };
 
 // An item fills the three lines of the info bar: its title and call, its properties, and its relations with the actions
 // that apply to it. A none fills only the first line. A result of an operation fills them until it is dismissed.
@@ -263,16 +263,26 @@ function whereSet(entry: number, { current, code }: PaletteData, strings: Webvie
   return [{ kind: 'place', text: words, colour: entry }];
 }
 
+// Where the code makes an entry transparent or opaque, a link, where it does (m6 Call 7).
+function whereTransparencySet(entry: number, { codeTransparency }: PaletteData, strings: WebviewStrings): InfoPart[] {
+  const place = codeTransparency.kind === 'set' ? codeTransparency.places[entry] : null;
+  if (place === null) return [];
+  const words = format(place.transparent ? strings.madeTransparentIn : strings.madeOpaqueIn, place.file, place.line);
+  return [{ kind: 'place', text: words, colour: entry, palt: true }];
+}
+
 // A cell of the current palette (m5 palette Call 13): line 1 names the entry and the colour it shows, with its #rrggbb,
-// and the colour's number only where it is another; line 2 says whether the sprite sheet uses the entry, and is empty
-// for entry 0, as every empty place is colour 0 (m5 design 4.5); line 3 says where the code sets it.
+// and the colour's number only where it is another; line 2 says whether the sprite sheet uses the entry, which it does
+// not for entry 0, as every empty place is colour 0 (m5 design 4.5), and whether the entry is transparent (m6 Call 7);
+// line 3 says where the code sets it, and where it makes it transparent or opaque.
 export function describeColour(entry: number, palette: PaletteData, { memory, uses, strings }: DescribeInput): Info {
   const colour = palette.current[entry], hex = colourHex(colour);
+  const used = entry === 0 ? [] : [text(usedOnSheet(memory, uses, entry) ? strings.colourUsed : strings.colourNotUsed)];
   return {
     kind: 'item',
     title: colour === entry ? format(strings.colour, entry, hex) : format(strings.colourShown, entry, colour, hex),
-    properties: entry === 0 ? [] : [text(usedOnSheet(memory, uses, entry) ? strings.colourUsed : strings.colourNotUsed)],
-    relations: whereSet(entry, palette, strings),
+    properties: palette.transparent[entry] ? [...used, text(strings.transparentWhenDrawn)] : used,
+    relations: [...whereSet(entry, palette, strings), ...whereTransparencySet(entry, palette, strings)],
   };
 }
 

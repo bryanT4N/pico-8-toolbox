@@ -20,6 +20,7 @@ import { loadP8 } from '../src/view/providers';
 import { RecentCarts } from '../src/view/recent';
 import { ReloadNotice } from '../src/view/reloadNotice';
 import { SheetPanelsStore } from '../src/view/sheetPanels';
+import { TransparencyStore } from '../src/view/transparencyStore';
 import { resultStrings } from '../src/view/strings';
 import { delay, FakePlayer } from './helpers';
 
@@ -199,6 +200,7 @@ export function world(options: { failGlobal?: boolean } = {}) {
     shared: new PartUsesStore(workspace.state),
     mapFollows: new MapFollowsStore(workspace.state),
     palette: new PaletteStore(workspace.state),
+    transparency: new TransparencyStore(workspace.state),
     codePalettes,
     sheetPanels: new SheetPanelsStore(workspace.state),
     matching: new MatchingStore(state),

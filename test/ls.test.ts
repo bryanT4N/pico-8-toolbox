@@ -101,6 +101,19 @@ describe('PICO-8-LS', () => {
       assert.deepEqual(await lsCartCode(vscode.Uri.file('/ws/a.p8')), code, JSON.stringify(call));
     }
   });
+  it('takes the palt calls of version 3 as they are, with the truths of their arguments, and rejects a truth that is no boolean', async () => {
+    // palt(14,true), palt(3,nil), palt(-1) and palt(c,false) (m6 Call 1).
+    const palt = (...args: Arg[]): Call => ({ name: 'palt', file: A, range: R, certain: true, args });
+    const calls = [palt({ range: R, value: 14 }, { range: R, truth: true }), palt({ range: R, value: 3 }, { range: R, truth: false }), palt({ range: R, value: -1 }),
+      palt({ range: R }, { range: R, truth: false })];
+    const code = codeOf([A], calls);
+    installLs(lsApi({ apiVersion: 3, cartCode: async () => code }));
+    assert.deepEqual(await lsCartCode(vscode.Uri.file('/ws/a.p8')), code);
+    for (const truth of [1, 'true', null]) {
+      installLs(lsApi({ apiVersion: 3, cartCode: async () => ({ ...codeOf([A]), calls: [{ ...calls[0], args: [{ range: R, value: 14 }, { range: R, truth }] }] }) }));
+      assert.equal(await lsCartCode(vscode.Uri.file('/ws/a.p8')), undefined, JSON.stringify(truth));
+    }
+  });
   it('tells the version of the interface', async () => {
     assert.equal(await lsApiVersion(), undefined);
     installLs({});

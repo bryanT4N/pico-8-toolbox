@@ -20,6 +20,7 @@ import { loadP8 } from '../src/view/providers';
 import { RecentCarts } from '../src/view/recent';
 import { ReloadNotice } from '../src/view/reloadNotice';
 import { SheetPanelsStore } from '../src/view/sheetPanels';
+import { TransparencyStore } from '../src/view/transparencyStore';
 import { cartText, FakePlayer, hex, musicRows, sfxLine, sfxRows, until } from './helpers';
 import { disposeReaders, reader } from './hostHarness';
 
@@ -74,6 +75,7 @@ function world() {
     shared: new PartUsesStore(memento().state),
     mapFollows: new MapFollowsStore(memento().state),
     palette: new PaletteStore(memento().state),
+    transparency: new TransparencyStore(memento().state),
     codePalettes,
     sheetPanels: new SheetPanelsStore(memento().state),
     matching: new MatchingStore(memento().state),
