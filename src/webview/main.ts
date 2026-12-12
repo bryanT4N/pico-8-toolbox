@@ -22,7 +22,7 @@ import {
   tabCounts, toggleSong,
 } from '../view/viewState';
 import { decodeImage } from './decode';
-import { MAC, primaryKey } from './dom';
+import { MAC, primaryKey, px } from './dom';
 import { fromBase64, toBase64 } from './draw';
 import type { Picture } from './imagePanel';
 import { LabelTab } from './label';
@@ -857,8 +857,20 @@ function fit(): void {
   ui.shell.fit(state.tab === 'music' ? () => music.fitSongs() : undefined);
 }
 
+// Every grid of colour cells lies on whole device pixels with gaps of one width: cells of 20 CSS px rounded to device
+// pixels, and gaps of the least whole number of device pixels not under the ratio, 1 at 100 % and 2 from 125 % to
+// 200 %. The stylesheet reads both from the root (m6 design 5, m6 Call 17).
+function gridSizes(): void {
+  const dpr = devicePixelRatio, root = document.documentElement.style;
+  root.setProperty('--pcell', px(Math.round(20 * dpr) / dpr));
+  root.setProperty('--pgap', px(Math.ceil(dpr) / dpr));
+}
+
+gridSizes();
+
 window.addEventListener('resize', () => {
   ui?.menu.close();
+  gridSizes();
   fit();
 });
 
@@ -1051,11 +1063,12 @@ document.addEventListener('keydown', event => {
   else if (acts) action.run();
 });
 
-// A window moved to a screen of another pixel density can keep its size in CSS pixels, which the ResizeObserver of a
-// tab watches, so only this query sees the change.
+// A window moved to a screen of another pixel density can keep its size in CSS pixels, which the resize event and the
+// ResizeObserver of a tab follow, so only this query sees the change.
 function watchPixelRatio(): void {
   matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change', () => {
     watchPixelRatio();
+    gridSizes();
     render();
   }, { once: true });
 }
