@@ -43,15 +43,18 @@ export interface ImageEvents {
   drop(to: number, version: number): void;
 }
 
-// picture is the image, once decoded, and state its settings; palette is the cart's current palette, and matching how the
-// picture's colours are matched to it (import fixes brief 1); shows and height are those of the body, which the tab lays
-// out (m5 image Call 6); draggable says that a selection can be dragged onto the sheet, in a cart that can be written
-// while the sheet shows (m5 image Call 14).
+// picture is the image, once decoded, and state its settings; palette is the cart's current palette, transparent its
+// current transparent colours, and matching how the picture's colours are matched to it (import fixes brief 1, m6 Call
+// 10); showTransparency is the switch of the Palette panel (m6 Call 9); shows and height are those of the body, which the
+// tab lays out (m5 image Call 6); draggable says that a selection can be dragged onto the sheet, in a cart that can be
+// written while the sheet shows (m5 image Call 14).
 export interface ImagePanelInput {
   picture: Picture | undefined;
   state: ViewState['image'];
   palette: readonly number[];
+  transparent: readonly boolean[];
   matching: Matching;
+  showTransparency: boolean;
   shows: boolean;
   height: number;
   dpr: number;
@@ -138,9 +141,9 @@ export class ImagePanel {
   private follow = false;
   // The id and the scale of the picture that the viewport last laid out, none before the first.
   private laidOut: { id: number; scale: number } | undefined;
-  // The source picture fitted to a palette, kept for the picture and the palette and the method of matching it was made
-  // from, so that the fit is made again only when one of them changes (m5 image Call 5), and in its own colours, kept for
-  // the picture; and what the canvas shows.
+  // The source picture fitted to a palette, kept for the picture, the palette, the transparent colours, the method of
+  // matching and Show Transparency it was made from, so that the fit is made again only when one of them changes (m5
+  // image Call 5, m6 Call 9), and in its own colours, kept for the picture; and what the canvas shows.
   private fitted: { source: Pixels; key: string; image: HTMLCanvasElement } | undefined;
   private own: { source: Pixels; image: HTMLCanvasElement } | undefined;
   private drawn: { image: HTMLCanvasElement; zoom: number; origin: Cell } | undefined;
@@ -263,7 +266,8 @@ export class ImagePanel {
   // The ring, cheap to draw, is drawn anew at each layout, on a canvas of the picture's size and ringMargin more on every
   // side. After an arrow the selection comes into view, and the marks of the cursor follow what the layout changed under
   // the pointer.
-  private layout(picture: Picture, { state, palette, matching, dpr }: ImagePanelInput): void {
+  private layout(picture: Picture, input: ImagePanelInput): void {
+    const { state, matching, dpr } = input;
     const { source } = picture, anchor = this.anchor, last = this.laidOut, same = picture.id === last?.id;
     const opens = same ? undefined : state.scroll, middle = same && picture.scale !== last.scale ? this.middle(last.scale / picture.scale) : undefined;
     this.anchor = undefined;
@@ -273,7 +277,7 @@ export class ImagePanel {
     const room = this.scroller.room(this.box);
     this.scroller.layout({ zoom: state.zoom, room, size: source, dpr, scroll: state.scroll, most: mostZoom(source) }, scale => {
       this.zoom.show(zoomPercent(this.scroller.zoom, dpr), state.zoom === 'fit');
-      this.draw(source, palette, matching, state);
+      this.draw(source, input);
       this.canvas.style.width = px(source.width * scale);
       this.canvas.style.height = px(source.height * scale);
       this.drawRing(source, state.selection, dpr);
@@ -497,8 +501,9 @@ export class ImagePanel {
   // pixel from the grid's origin, none on the picture's edge, drawn as the sheet's grid where a source pixel has 2 device
   // pixels or more (m5 image Call 8, import fixes brief 1). A layout that changes none of these, as one for a selection,
   // leaves the canvas as it is.
-  private draw(source: Pixels, palette: readonly number[], matching: Matching, { fitted, origin }: ViewState['image']): void {
-    const image = fitted ? this.fittedImage(source, palette, matching) : this.ownImage(source), drawn = this.drawn;
+  private draw(source: Pixels, input: ImagePanelInput): void {
+    const { fitted, origin } = input.state;
+    const image = fitted ? this.fittedImage(source, input) : this.ownImage(source), drawn = this.drawn;
     const canvas = this.canvas, zoom = this.scroller.zoom, width = source.width * zoom, height = source.height * zoom;
     if (drawn?.image === image && drawn.zoom === zoom && drawn.origin.x === origin.x && drawn.origin.y === origin.y) return;
     if (canvas.width !== width || canvas.height !== height) {
@@ -535,14 +540,17 @@ export class ImagePanel {
   }
 
   // The picture as an import gives it: each pixel fitted to the palette by the method shows what its entry shows, opaque,
-  // and a pixel of an alpha under 128, which an import makes colour 0, shows nothing, so that the chequered ground shows
-  // there as it does under the picture in its own colours (m5 design 5.5, m5 image Call 8, import fixes brief 1).
-  private fittedImage(source: Pixels, palette: readonly number[], matching: Matching): HTMLCanvasElement {
-    const key = `${matching}:${palette.join()}`;
+  // and a pixel of an alpha under 128, which an import makes the lowest transparent colour, shows nothing, so that the
+  // chequered ground shows there as it does under the picture in its own colours (m5 design 5.5, m5 image Call 8, import
+  // fixes brief 1, m6 Call 10). With Show Transparency pressed, every pixel whose entry is transparent shows nothing, an
+  // opaque one fitted to a transparent colour among them, as spr() leaves it (m6 Call 9).
+  private fittedImage(source: Pixels, { palette, transparent, matching, showTransparency }: ImagePanelInput): HTMLCanvasElement {
+    const key = `${matching}:${palette.join()}:${transparent.join()}:${showTransparency}`;
     if (this.fitted?.source !== source || this.fitted.key !== key) {
-      const { values } = fitPixels(source, palette, matching), shown = palette.map(paletteIndex), image = new PixelImage(source.width, source.height);
+      const { values, clear } = fitPixels(source, palette, { matching, transparent });
+      const shown = palette.map(paletteIndex), image = new PixelImage(source.width, source.height);
       for (let i = 0; i < values.length; i++) {
-        if (source.data[i * 4 + 3] >= OPAQUE_FROM) image.set(i % source.width, Math.floor(i / source.width), shown[values[i]]);
+        if (showTransparency ? !transparent[values[i]] : clear[i] === 0) image.set(i % source.width, Math.floor(i / source.width), shown[values[i]]);
       }
       this.fitted = { source, key, image: image.done() };
     }

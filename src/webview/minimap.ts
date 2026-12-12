@@ -1,6 +1,6 @@
 import { MAP_ROWS } from '../cart/parts';
 import { clamp, element, px } from './dom';
-import { devicePixels, DIM } from './draw';
+import { chequerPattern, chequerSquare, devicePixels, DIM } from './draw';
 
 // A part of the map, in fractions of its width and height.
 export interface MapPart { left: number; top: number; right: number; bottom: number }
@@ -20,7 +20,8 @@ export class Minimap {
   // The CSS size of the canvas.
   private width = 0;
   private height = 0;
-  private painted: { image: HTMLCanvasElement; dimmed: string } | undefined;
+  // What the canvas was painted from: ground is the side of a square of its chequered ground in device pixels, 0 for none.
+  private painted: { image: HTMLCanvasElement; dimmed: string; ground: number } | undefined;
   private dragging = false;
 
   // centre takes a point of the map in fractions of its width and height.
@@ -52,9 +53,10 @@ export class Minimap {
   }
 
   // dimmed are the runs of rows that are not map, each its first and last row, which the minimap dims as the view does,
-  // without the hatch (m5 Call 13). The canvas is painted again only for another image, other dimmed rows or another
-  // size.
-  paint(image: HTMLCanvasElement, dimmed: readonly [number, number][], { narrow, compact }: MinimapForm, dpr: number): void {
+  // without the hatch (m5 Call 13). chequer lays the image over the chequered ground, which it leaves to show where it is
+  // transparent, with Show Transparency pressed (m6 Call 9). The canvas is painted again only for another image, other
+  // dimmed rows, another ground or another size.
+  paint(image: HTMLCanvasElement, dimmed: readonly [number, number][], { narrow, compact }: MinimapForm, dpr: number, chequer: boolean): void {
     this.element.classList.toggle('narrow', narrow);
     this.element.classList.toggle('compact', compact);
     this.caption.hidden = compact;
@@ -64,7 +66,8 @@ export class Minimap {
     const { width, height } = devicePixels({ width: this.width, height: this.height }, dpr);
     canvas.style.width = px(this.width);
     canvas.style.height = px(this.height);
-    if (this.painted?.image === image && this.painted.dimmed === rows && canvas.width === width && canvas.height === height) return;
+    const ground = chequer ? chequerSquare(dpr) : 0, painted = this.painted;
+    if (painted?.image === image && painted.dimmed === rows && painted.ground === ground && canvas.width === width && canvas.height === height) return;
     canvas.width = width;
     canvas.height = height;
     const context = canvas.getContext('2d')!;
@@ -73,11 +76,15 @@ export class Minimap {
     // averages the pixels there, and Chromium 148 shrinks alike at 'medium' and 'high'.
     context.imageSmoothingEnabled = true;
     context.imageSmoothingQuality = 'medium';
+    if (chequer) {
+      context.fillStyle = chequerPattern(context, dpr);
+      context.fillRect(0, 0, width, height);
+    }
     context.drawImage(image, 0, 0, width, height);
     const row = height / MAP_ROWS;
     context.fillStyle = DIM;
     for (const [first, last] of dimmed) context.fillRect(0, first * row, width, (last + 1 - first) * row);
-    this.painted = { image, dimmed: rows };
+    this.painted = { image, dimmed: rows, ground };
   }
 
   show(view: MapPart, cells: string, size: string): void {

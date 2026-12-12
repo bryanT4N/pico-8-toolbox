@@ -117,7 +117,8 @@ export type Notice = { text: string; line: number };
 // part 0 first, which the view draws the cart under (m5 design 3.1). Like mapFollows, the cart's switch Update the Map
 // When Sprites Move, the view shows them as the host sends them and never keeps them (m4 move Call 6, m5 Call 10), and
 // so it shows the cart's palette and the panels under the sheet that the cart has expanded (m5 palette Calls 1 and 10),
-// and how the colours of an image are matched, which holds for every cart (import fixes brief 1).
+// and how the colours of an image are matched, which holds for every cart (import fixes brief 1), and whether the
+// transparent colours show as a chequered ground, for every cart as well (m6 Call 9).
 export interface ViewData {
   fileName: string;
   format: 'p8' | 'p8png';
@@ -130,6 +131,7 @@ export interface ViewData {
   palette: PaletteData;
   expanded: SheetPanel[];
   matching: Matching;
+  showTransparency: boolean;
 }
 
 // A place where the code sets a colour, as a view shows it: the file's name, and the line counted from 1.
@@ -339,6 +341,7 @@ export type StringKey =
   | 'madeOpaqueIn'
   | 'copyPaltCall'
   | 'transparencyUnreadable'
+  | 'showTransparency'
   | 'importFromImage'
   | 'chooseImage'
   | 'imageFormats'
@@ -359,7 +362,7 @@ export type StringKey =
   | 'coloursReplaced'
   | 'onlyColourReplaced'
   | 'allTransparent'
-  | 'transparentToZero';
+  | 'transparentTo';
 
 export type WebviewStrings = Record<StringKey, string>;
 
@@ -446,7 +449,8 @@ export type HostMessage =
 // Calls 13 and 14, m6 Calls 5 and 7). writePalette writes the palette tried to the code, and names the version of the
 // show as every message that writes does; copyPalCall copies the pal call of the current palette, and copyPaltCall the
 // palt calls of the current transparent colours (m5 palette Calls 17 and 19, m6 Call 6). setMatching sets how the
-// colours of an image are matched, for every cart (import fixes brief 1).
+// colours of an image are matched, and setShowTransparency whether the transparent colours show as a chequered ground,
+// each for every cart (import fixes brief 1, m6 Call 9).
 export type ViewMessage =
   | { type: 'ready' }
   | { type: 'setParts'; parts: number[]; use: PartUse }
@@ -461,6 +465,7 @@ export type ViewMessage =
   | { type: 'tryTransparent'; entry: number; transparent: boolean }
   | { type: 'copyPaltCall' }
   | { type: 'setMatching'; matching: Matching }
+  | { type: 'setShowTransparency'; on: boolean }
   | { type: 'copy'; text: string }
   | { type: 'run' }
   | { type: 'goToLine'; line: number }

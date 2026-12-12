@@ -14,7 +14,7 @@ import {
 } from '../view/viewState';
 import { imageBody, SHEET, sheetLayout, stackLayout, zoomPercent } from '../view/zoom';
 import { clamp, element, MAC, px } from './dom';
-import { DIM, GRID, hatchTile, PixelImage, RING_MIDDLE, scrollBoxIntoView, selectionRing, themeColour } from './draw';
+import { chequerPattern, DIM, GRID, hatchTile, PixelImage, RING_MIDDLE, scrollBoxIntoView, selectionRing, themeColour } from './draw';
 import { ImageEvents, ImagePanel, Picture } from './imagePanel';
 import { PaletteEvents, PalettePanel } from './palettePanel';
 import { PixelScroller } from './pixelScroller';
@@ -27,6 +27,8 @@ import { artTools, ArtTools } from './tools';
 // the image last chosen in the view, once decoded, image its settings (m5 image Call 3) and matching how its colours are
 // matched to the palette (import fixes brief 1); version is that of the show the sheet was drawn from, which a move and
 // a drop from the image name; writable is false for a .p8.png, whose sprites do not move and which takes no drop.
+// showTransparency: the switch of the Palette panel, under which the sheet and the picture in the cart's palette leave
+// the transparent colours to the chequered ground (m6 Call 9).
 export interface SpriteTabInput {
   memory: Uint8Array;
   uses: PartUses;
@@ -41,6 +43,7 @@ export interface SpriteTabInput {
   dpr: number;
   version: number;
   writable: boolean;
+  showTransparency: boolean;
 }
 
 // scroll is in pixels of the sheet. menu opens the menu of the tab at a point of the window, after a right-click has
@@ -98,12 +101,19 @@ const BOUNDARY_ROW = FIRST_SHARED_SPRITE >> 4;
 const BOUNDARY = '#29adff';
 const BOUNDARY_EDGE = '#000000';
 
-// A pixel of value v shows what entry v of the palette shows (m5 palette Call 20).
-function sheetImage(memory: Uint8Array, palette: readonly number[]): HTMLCanvasElement {
+// A pixel of value v shows what entry v of the palette shows (m5 palette Call 20). clear: the transparent colours while
+// Show Transparency is pressed, under which a pixel of one of them is left undrawn, as spr() leaves it, for the ground to
+// show (m6 Call 9).
+function sheetImage(memory: Uint8Array, palette: readonly number[], clear?: readonly boolean[]): HTMLCanvasElement {
   const shown = palette.map(paletteIndex), image = new PixelImage(128, 128);
   for (let sprite = 0; sprite < 256; sprite++) {
     const left = (sprite & 15) * 8, top = (sprite >> 4) * 8;
-    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) image.set(left + x, top + y, shown[spritePixel(memory, sprite, x, y)]);
+    for (let y = 0; y < 8; y++) {
+      for (let x = 0; x < 8; x++) {
+        const value = spritePixel(memory, sprite, x, y);
+        if (!clear?.[value]) image.set(left + x, top + y, shown[value]);
+      }
+    }
   }
   return image.done();
 }
@@ -134,7 +144,8 @@ export class SpriteTab {
   private readonly resize = new ResizeObserver(() => this.layout());
   private readonly onKey = (event: KeyboardEvent) => this.key(event);
   private input: SpriteTabInput | undefined;
-  private image: { memory: Uint8Array; canvas: HTMLCanvasElement } | undefined;
+  // The sheet's image, kept for the memory, the palette and the transparent colours it was built from.
+  private image: { memory: Uint8Array; key: string; canvas: HTMLCanvasElement } | undefined;
   private hatch: HTMLCanvasElement | undefined;
   private corners: Corners | undefined;
   private dragging = false;
@@ -326,10 +337,11 @@ export class SpriteTab {
     };
     const { shown, panels } = stackLayout(pane.height, input.expanded, picture !== undefined);
     const sheet = sheetLayout(pane, panels, padding, state.zoom, dpr);
-    this.palette.show({ palette: input.palette, expanded: shown.includes('palette'), entry: state.entry });
+    this.palette.show({ palette: input.palette, expanded: shown.includes('palette'), entry: state.entry, showTransparency: input.showTransparency });
     this.palette.fit();
     this.imagePanel.show({
-      picture, state: input.image, palette: input.palette.current, matching: input.matching, shows: shown.includes('image'),
+      picture, state: input.image, palette: input.palette.current, transparent: input.palette.transparent, matching: input.matching,
+      showTransparency: input.showTransparency, shows: shown.includes('image'),
       height: imageBody(pane.height, shown, picture !== undefined, sheet), dpr, draggable: input.writable && sheet.shows,
     });
     if (this.shows && !sheet.shows) {
@@ -373,8 +385,8 @@ export class SpriteTab {
   }
 
   // Each row whose part is not sprites is dimmed and hatched, and the flag filter dims only the places for sprites (m5
-  // Call 13).
-  private draw({ memory, uses, palette, state, flag, dpr }: SpriteTabInput): void {
+  // Call 13). With Show Transparency pressed the sheet lies over the chequered ground, laid from its top left (m6 Call 9).
+  private draw({ memory, uses, palette, state, flag, dpr, showTransparency }: SpriteTabInput): void {
     const canvas = this.canvas, size = 128 * this.scroller.zoom, cell = 8 * this.scroller.zoom;
     if (canvas.width !== size) {
       canvas.width = size;
@@ -382,9 +394,12 @@ export class SpriteTab {
     }
     const context = canvas.getContext('2d')!;
     context.imageSmoothingEnabled = false;
-    // The image is kept for the memory it was built from: every show brings a memory of its own with its palette, so a
-    // new palette comes with a new memory (m5 palette Call 20).
-    if (this.image?.memory !== memory) this.image = { memory, canvas: sheetImage(memory, palette.current) };
+    const clear = showTransparency ? palette.transparent : undefined, key = `${palette.current.join()}:${clear?.join() ?? ''}`;
+    if (this.image?.memory !== memory || this.image.key !== key) this.image = { memory, key, canvas: sheetImage(memory, palette.current, clear) };
+    if (clear) {
+      context.fillStyle = chequerPattern(context, dpr);
+      context.fillRect(0, 0, size, size);
+    }
     context.drawImage(this.image.canvas, 0, 0, size, size);
     if (flag !== null) {
       context.fillStyle = DIM;

@@ -202,6 +202,8 @@ export function webviewStrings(): WebviewStrings {
     madeOpaqueIn: vscode.l10n.t('made opaque in {0}, line {1}'),
     copyPaltCall: vscode.l10n.t('Copy palt Call'),
     transparencyUnreadable: vscode.l10n.t('The transparent colours that the code sets cannot be read.'),
+    // The switch of the Palette panel's header row, as its tooltip and its name (m6 Call 9).
+    showTransparency: vscode.l10n.t('Show Transparency'),
     // The panel Import from Image: its title, the button of its header row and the line of its body while no image is
     // chosen (m5 image Call 7).
     importFromImage: vscode.l10n.t('Import from Image'),
@@ -222,8 +224,8 @@ export function webviewStrings(): WebviewStrings {
     matchPico8: vscode.l10n.t('PICO-8 (as PICO-8\'s own import)'),
     matchCiede2000: vscode.l10n.t('CIEDE2000 (by perceived colour difference)'),
     // The info lines of the image: with nothing selected the file's name and size and the size after scaling; with a
-    // selection where it starts and its size in sprites, what the palette replaces of its colours, and that transparent
-    // pixels become colour 0 (m5 image Call 11).
+    // selection where it starts and its size in sprites, what the palette replaces of its colours, and that all its pixels
+    // are transparent, or the colour that its transparent pixels become (m5 image Call 11, m6 Call 14).
     imageSize: vscode.l10n.t('{0}: {1} × {2} pixels'),
     imageScaled: vscode.l10n.t('resampled 1/{0}: {1} × {2} pixels'),
     imageSprite: vscode.l10n.t('{0}: 1 sprite from pixel {1}, {2}'),
@@ -232,7 +234,7 @@ export function webviewStrings(): WebviewStrings {
     coloursReplaced: vscode.l10n.t('{0} of {1} colours replaced by the nearest in the palette'),
     onlyColourReplaced: vscode.l10n.t('its only colour is replaced by the nearest in the palette'),
     allTransparent: vscode.l10n.t('all pixels are transparent'),
-    transparentToZero: vscode.l10n.t('transparent pixels become colour 0'),
+    transparentTo: vscode.l10n.t('transparent pixels become colour {0}'),
   };
 }
 

@@ -83,10 +83,14 @@ const linesOf = (info: Info, words: WebviewStrings = strings) =>
 const lines23 = (info: Info, words: WebviewStrings = strings) => (info.kind === 'item' ? (linesOf(info, words) as string[]).slice(1) : info);
 // tiles-x4.png of the UI check, a file of 256 × 192 pixels at the scale 4, whose source picture is 64 × 48, and a
 // selection in it with a fit of so many colours, of which so many are replaced, and with transparent pixels or none (m5
-// image Call 11); describeImage reads only the counts of the fit.
+// image Call 11), which take the colour given, 0 unless named (m6 Call 10): the last pixel where it has opaque ones,
+// else every pixel. describeImage reads only the counts of the fit and the colour of its transparent pixels.
 const TILES = { name: 'tiles-x4.png', file: { width: 256, height: 192 }, scale: 4, source: { width: 64, height: 48 } };
-const fitOf = (colours: number, replaced: number, transparent: boolean): Fitted =>
-  ({ width: 8, height: 8, values: new Uint8Array(64), colours, replaced, transparent, opaque: colours > 0 });
+const fitOf = (colours: number, replaced: number, transparent: boolean, value = 0): Fitted => {
+  const values = new Uint8Array(64), clear = new Uint8Array(64);
+  if (transparent) for (let at = colours > 0 ? 63 : 0; at < 64; at++) [values[at], clear[at]] = [value, 1];
+  return { width: 8, height: 8, values, clear, colours, replaced, transparent, opaque: colours > 0 };
+};
 const selected = (selection: ImageSelection, fitted: Fitted) => ({ ...TILES, selection, fitted });
 
 describe('the info bar', () => {
@@ -413,12 +417,16 @@ describe('the info bar', () => {
     assert.deepStrictEqual(linesOf(describeImage(selected({ x: 16, y: 0, w: 2, h: 2 }, fitOf(5, 3, false)), strings)),
       ['tiles-x4.png: 2 × 2 sprites from pixel 16, 0', '3 of 5 colours replaced by the nearest in the palette', '']);
     assert.deepStrictEqual(linesOf(describeImage(selected({ x: 19, y: 34, w: 1, h: 1 }, fitOf(3, 1, true)), strings)),
-      ['tiles-x4.png: 1 sprite from pixel 19, 34', '1 of 3 colours replaced by the nearest in the palette', 'transparent pixels become colour 0']);
+      ['tiles-x4.png: 1 sprite from pixel 19, 34', '1 of 3 colours replaced by the nearest in the palette · transparent pixels become colour 0', '']);
+    // Line 2 says the colour that the transparent pixels take, where the selection has them beside opaque ones, and that
+    // all are transparent where it has no opaque one, whatever colour they take; line 3 is empty (m6 Call 14).
     const lines = (fitted: Fitted) => linesOf(describeImage(selected({ x: 0, y: 0, w: 1, h: 1 }, fitted), strings));
-    assert.deepStrictEqual([lines(fitOf(2, 0, false)), lines(fitOf(1, 0, true)), lines(fitOf(1, 1, false)), lines(fitOf(0, 0, true))], [
+    assert.deepStrictEqual([fitOf(2, 0, false), fitOf(1, 0, true), fitOf(1, 0, true, 14), fitOf(1, 1, false), fitOf(0, 0, true), fitOf(0, 0, true, 14)].map(lines), [
       ['tiles-x4.png: 1 sprite from pixel 0, 0', 'all colours are in the current palette', ''],
-      ['tiles-x4.png: 1 sprite from pixel 0, 0', 'all colours are in the current palette', 'transparent pixels become colour 0'],
+      ['tiles-x4.png: 1 sprite from pixel 0, 0', 'all colours are in the current palette · transparent pixels become colour 0', ''],
+      ['tiles-x4.png: 1 sprite from pixel 0, 0', 'all colours are in the current palette · transparent pixels become colour 14', ''],
       ['tiles-x4.png: 1 sprite from pixel 0, 0', 'its only colour is replaced by the nearest in the palette', ''],
+      ['tiles-x4.png: 1 sprite from pixel 0, 0', 'all pixels are transparent', ''],
       ['tiles-x4.png: 1 sprite from pixel 0, 0', 'all pixels are transparent', ''],
     ]);
   });
@@ -486,7 +494,9 @@ describe('the Chinese of the info bar', () => {
       [format('{0}：{1} × {2} 像素', 'tiles-x4.png', 256, 192), format('按 1/{0} 重新采样后为 {1} × {2} 像素', 4, 64, 48), '']);
     assert.deepStrictEqual(zh(describeImage(selected({ x: 16, y: 0, w: 2, h: 2 }, fitOf(5, 3, false)), zhStrings)),
       [format('{0}：自像素 {3}，{4} 起的 {1} × {2} 个精灵', 'tiles-x4.png', 2, 2, 16, 0), format('{1} 种颜色中有 {0} 种以最接近的颜色代替', 3, 5), '']);
-    assert.deepStrictEqual(zh(describeImage(selected({ x: 19, y: 34, w: 1, h: 1 }, fitOf(3, 1, true)), zhStrings)),
-      [format('{0}：自像素 {1}，{2} 起的 1 个精灵', 'tiles-x4.png', 19, 34), format('{1} 种颜色中有 {0} 种以最接近的颜色代替', 1, 3), '透明像素记为颜色 0']);
+    assert.deepStrictEqual(zh(describeImage(selected({ x: 19, y: 34, w: 1, h: 1 }, fitOf(3, 1, true, 14)), zhStrings)),
+      [format('{0}：自像素 {1}，{2} 起的 1 个精灵', 'tiles-x4.png', 19, 34), `${format('{1} 种颜色中有 {0} 种以最接近的颜色代替', 1, 3)} · ${format('透明像素记为颜色 {0}', 14)}`, '']);
+    assert.deepStrictEqual(zh(describeImage(selected({ x: 19, y: 34, w: 1, h: 1 }, fitOf(0, 0, true, 14)), zhStrings)),
+      [format('{0}：自像素 {1}，{2} 起的 1 个精灵', 'tiles-x4.png', 19, 34), '所选像素均为透明', '']);
   });
 });

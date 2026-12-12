@@ -4,6 +4,7 @@ import { format } from '../view/describe';
 import { ARROW_STEPS } from '../view/viewState';
 import { clamp, element, overflows, px } from './dom';
 import { panelFrame, PanelFrame } from './sheetPanel';
+import { iconButton } from './tools';
 
 // toggle asks the host to expand or collapse the panel. select selects a cell of the current palette by its entry, and
 // pick asks to try a standard or a hidden colour in the selected cell; applyAll asks to try colours 0–15, or with hidden
@@ -11,6 +12,7 @@ import { panelFrame, PanelFrame } from './sheetPanel';
 // copyCall to copy the pal call of the current palette; showCode opens the code at its first setting call (m5 palette
 // Calls 8, 12, 14, 15, 17 and 19). menu opens the menu of a cell of the current palette at a point, after a right-click
 // has selected the cell, and copyPalt copies the palt calls of the current transparent colours (m6 Calls 6 and 8).
+// showTransparency asks to press or release Show Transparency (m6 Call 9).
 export interface PaletteEvents {
   toggle(): void;
   select(entry: number): void;
@@ -22,15 +24,18 @@ export interface PaletteEvents {
   showCode(): void;
   menu(entry: number, at: { x: number; y: number }, cell: HTMLButtonElement): void;
   copyPalt(): void;
+  showTransparency(on: boolean): void;
 }
 
 // palette is the cart's palette, of which the panel shows the current one; expanded says that its body shows, where the
 // host shows the panel expanded and the pane has room for the body (m5 palette Call 10, m5 image Call 6); entry is the
-// selected cell of the current palette, if any (m5 palette Call 12).
+// selected cell of the current palette, if any (m5 palette Call 12); showTransparency is the state of the switch (m6
+// Call 9).
 export interface PalettePanelInput {
   palette: PaletteData;
   expanded: boolean;
   entry: number | undefined;
+  showTransparency: boolean;
 }
 
 // The panel's last line (m5 palette Call 14, m6 Call 5): its sentence, a link to the first setting call where it says
@@ -87,16 +92,18 @@ function block(label: HTMLElement, cells: HTMLButtonElement[], ...after: HTMLEle
 }
 
 // The Palette panel under the sprite sheet (m5 design 4.5): the sixteen colours of the current palette in its header
-// row, and in its body the current palette, then the standard and the hidden colours side by side, each with Apply All,
-// and a last line that says where the current palette stands against the code, with the buttons of a try. The cells are
-// made once, and those of the current palette are painted again at each show, so that a show leaves the focus where it
-// is. content is the content of the view, which takes the keys where a show takes away the control that had them.
+// row, with Show Transparency at its right end (m6 Call 9), and in its body the current palette, then the standard and
+// the hidden colours side by side, each with Apply All, and a last line that says where the current palette stands
+// against the code, with the buttons of a try. The cells are made once, and those of the current palette are painted
+// again at each show, so that a show leaves the focus where it is. content is the content of the view, which takes the
+// keys where a show takes away the control that had them.
 export class PalettePanel {
   readonly element: HTMLElement;
   readonly head: HTMLElement;
   readonly body: HTMLElement;
   private readonly frame: PanelFrame;
   private readonly swatches: HTMLElement[];
+  private readonly showSwitch: HTMLButtonElement;
   private readonly current: HTMLButtonElement[];
   private readonly line = element('div', 'pline');
   private readonly tag = element('div', 'htag');
@@ -116,6 +123,10 @@ export class PalettePanel {
     this.element.classList.add('palette');
     this.head = this.frame.head;
     this.body = this.frame.body;
+    // Show Transparency is a switch at the right end of the header row, outside the toggle, so that it works while the
+    // panel is collapsed (m6 Call 9).
+    this.showSwitch = iconButton('chequer', strings.showTransparency, () => events.showTransparency(this.showSwitch.getAttribute('aria-pressed') !== 'true'));
+    this.frame.controls.append(this.showSwitch);
     this.current = Array.from({ length: 16 }, (_, entry) => this.currentCell(entry));
     const own = (colours: readonly number[]) => colours.map(colour => this.paint(this.cell(() => events.pick(colour)), colour, colour));
     const applyAll = (hidden: boolean) => {
@@ -142,8 +153,9 @@ export class PalettePanel {
     );
   }
 
-  show({ palette, expanded, entry }: PalettePanelInput): void {
+  show({ palette, expanded, entry, showTransparency }: PalettePanelInput): void {
     this.frame.show(expanded);
+    this.showSwitch.setAttribute('aria-pressed', String(showTransparency));
     palette.current.forEach((colour, n) => {
       this.swatches[n].style.background = colourHex(colour);
       this.paint(this.current[n], n, colour).setAttribute('aria-pressed', String(n === entry));

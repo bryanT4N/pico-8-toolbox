@@ -35,12 +35,13 @@ function noticesOf(cart: Cart, notice: (unreadable: Unreadable) => string): View
 // This module never imports vscode, so notice, from the host, words the notice of a section in the language of VS Code.
 // uses are those of the parts of the cart's shared memory, which the view draws and the analysis counts under. palette
 // is what the view draws of the cart's palette (paletteData), expanded the panels under the sheet that the cart has
-// expanded, and matching how the colours of an image are matched (import fixes brief 1).
+// expanded, matching how the colours of an image are matched (import fixes brief 1), and showTransparency whether the
+// transparent colours show as a chequered ground (m6 Call 9).
 export function buildViewData(input: {
   fileName: string; cart: Cart; uses: PartUses; mapFollows: boolean; png?: Uint8Array;
-  notice: (unreadable: Unreadable) => string; palette: PaletteData; expanded: readonly SheetPanel[]; matching: Matching;
+  notice: (unreadable: Unreadable) => string; palette: PaletteData; expanded: readonly SheetPanel[]; matching: Matching; showTransparency: boolean;
 }): ViewData {
-  const { fileName, cart, uses, mapFollows, png, notice, palette, expanded, matching } = input;
+  const { fileName, cart, uses, mapFollows, png, notice, palette, expanded, matching, showTransparency } = input;
   return {
     fileName,
     format: cart.format,
@@ -53,6 +54,7 @@ export function buildViewData(input: {
     palette,
     expanded: [...expanded],
     matching,
+    showTransparency,
   };
 }
 

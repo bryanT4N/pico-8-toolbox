@@ -1,9 +1,10 @@
 import { colourRgb } from '../cart/palette';
+import { transparentValue } from '../code/transparency';
 
 // Pixels of 8 bits a channel, red, green, blue and alpha, row by row.
 export interface Pixels { width: number; height: number; data: Uint8Array | Uint8ClampedArray }
 
-// A pixel whose alpha is under it is colour 0 (m5 design 5.5).
+// A pixel whose alpha is under it is transparent (m5 design 5.5).
 export const OPAQUE_FROM = 128;
 
 // How the distance of a colour to the shown colour of an entry is measured (import fixes brief 1): pico8 by the sum of
@@ -123,9 +124,16 @@ export function fitter(palette: readonly number[], matching: Matching): (red: nu
   };
 }
 
-// values: the entry of each pixel, row by row, 0 for a transparent one. colours: the distinct colours of the opaque
-// pixels. replaced: those of them that no entry of the palette shows. transparent, opaque: whether it has such pixels.
-export interface Fitted { width: number; height: number; values: Uint8Array; colours: number; replaced: number; transparent: boolean; opaque: boolean }
+// How a picture is fitted to a cart: by the method, and with the cart's transparent colours, which give the colour of a
+// transparent pixel (m6 Call 10).
+export interface FitOptions { matching: Matching; transparent: readonly boolean[] }
+
+// values: the entry of each pixel, row by row, a transparent one's by the transparent colours. clear: 1 for each pixel
+// that is transparent, else 0. colours: the distinct colours of the opaque pixels. replaced: those of them that no entry
+// of the palette shows. transparent, opaque: whether it has such pixels.
+export interface Fitted {
+  width: number; height: number; values: Uint8Array; clear: Uint8Array; colours: number; replaced: number; transparent: boolean; opaque: boolean;
+}
 
 // Where a fit keeps the entry + 1 of each colour, 0 until it is worked out: slot gives the place of a colour in kept.
 interface Places { kept: Uint8Array; slot(colour: number): number }
@@ -155,17 +163,20 @@ function placesFor(pixels: number): Places {
 
 // Each pixel is fitted by itself, with no dithering, by the method, and a colour is counted by its red, green and blue
 // whatever its alpha, once, when its entry is worked out (m5 design 5.5, m5 image Call 5). A colour that entries show
-// takes the lowest of them, so a colour that no entry shows is one whose entry shows another.
-export function fitPixels(pixels: Pixels, palette: readonly number[], matching: Matching): Fitted {
+// takes the lowest of them, so a colour that no entry shows is one whose entry shows another. A transparent pixel takes the
+// lowest transparent colour, else 0 (m6 Call 10).
+export function fitPixels(pixels: Pixels, palette: readonly number[], options: FitOptions): Fitted {
   const { width, height, data } = pixels;
-  const values = new Uint8Array(width * height);
-  const nearest = nearestBy(palette, matching), shown = palette.map(colourRgb);
+  const values = new Uint8Array(width * height), clear = new Uint8Array(width * height);
+  const nearest = nearestBy(palette, options.matching), shown = palette.map(colourRgb), hidden = transparentValue(options.transparent);
   const { kept, slot } = values.length <= BLOCK_PIXELS ? placesFor(values.length) : everyColour();
   let colours = 0, replaced = 0, transparent = false;
   for (let pixel = 0; pixel < values.length; pixel++) {
     const at = pixel * 4;
     if (data[at + 3] < OPAQUE_FROM) {
       transparent = true;
+      values[pixel] = hidden;
+      clear[pixel] = 1;
       continue;
     }
     const colour = (data[at] << 16) | (data[at + 1] << 8) | data[at + 2];
@@ -178,23 +189,29 @@ export function fitPixels(pixels: Pixels, palette: readonly number[], matching: 
     }
     values[pixel] = kept[place] - 1;
   }
-  return { width, height, values, colours, replaced, transparent, opaque: colours > 0 };
+  return { width, height, values, clear, colours, replaced, transparent, opaque: colours > 0 };
 }
 
-function holdsValue(fitted: Fitted, column: number, row: number): boolean {
+function holdsSprite(fitted: Fitted, column: number, row: number): boolean {
+  let opaque = false, value = false;
   for (let y = row * 8; y < row * 8 + 8; y++) {
-    for (let x = column * 8; x < column * 8 + 8; x++) if (fitted.values[y * fitted.width + x] !== 0) return true;
+    for (let x = column * 8; x < column * 8 + 8; x++) {
+      const pixel = y * fitted.width + x;
+      opaque ||= fitted.clear[pixel] === 0;
+      value ||= fitted.values[pixel] !== 0;
+    }
   }
-  return false;
+  return opaque && value;
 }
 
-// The squares of 8 × 8 of a fitted block that hold a value other than 0, counted from 0 row by row. A square whose values
-// are all 0 is an empty sprite, as between carts (m5 design 5.6, m5 image Call 5).
+// The squares of 8 × 8 of a fitted block that are sprites, counted from 0 row by row: those that hold an opaque pixel and
+// a value other than 0 (m6 Call 10). Any other is an empty sprite, as between carts (m5 design 5.6): a square of
+// transparent pixels alone stays empty whatever colour they take.
 export function filledSquares(fitted: Fitted): number[] {
   const columns = Math.floor(fitted.width / 8), rows = Math.floor(fitted.height / 8);
   const filled: number[] = [];
   for (let row = 0; row < rows; row++) {
-    for (let column = 0; column < columns; column++) if (holdsValue(fitted, column, row)) filled.push(row * columns + column);
+    for (let column = 0; column < columns; column++) if (holdsSprite(fitted, column, row)) filled.push(row * columns + column);
   }
   return filled;
 }

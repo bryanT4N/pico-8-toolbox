@@ -18,7 +18,7 @@ import { wordArtResult } from './artResults';
 import type { ArtWords, ImageColours } from './artResults';
 import type { CartSource, CartViewDeps } from './cartView';
 import { ranges } from './describe';
-import { askClear, codeNote, codeOf, nextId, placeList, sourcePalette, writable } from './operations';
+import { askClear, codeNote, codeOf, nextId, placeList, sourcePalette, sourceTransparency, writable } from './operations';
 import type { FreshAnswer, Operations, Plan } from './operations';
 import { artTarget, isVersion } from './protocol';
 import type { ArtTarget, EditTab, SoundTarget, ViewMessage } from './protocol';
@@ -160,8 +160,8 @@ export class ArtTools {
   }
 
   // A paste from an image, as a paste runs one (m5 image Call 13). When its turn comes the clip is fitted to the current
-  // palette of this cart by the method of matching kept then (import fixes brief 1), and where every square is empty
-  // under it the paste stops. Else the fitted copy is pasted or replaces as one from another cart, with the colours of
+  // palette and transparent colours of this cart by the method of matching kept then (import fixes brief 1, m6 Call 10),
+  // and where every square is empty under them the paste stops. Else the fitted copy is pasted or replaces as one from another cart, with the colours of
   // the fit beside the operation, so that the button of a stop places what this fit gave. exact: a drop, which goes to
   // the sprite of at or stops there (m5 image Call 14). A target that the view cannot select does nothing, whatever the
   // fit (m5 Call 8).
@@ -170,7 +170,7 @@ export class ArtTools {
     const uses = this.uses();
     if (place !== undefined && !inShownRows(place, uses)) return;
     const palette = sourcePalette(this.source, this.deps);
-    const fitted = imageSprites(clip, palette, this.deps.matching.get());
+    const fitted = imageSprites(clip, palette, { matching: this.deps.matching.get(), transparent: sourceTransparency(this.source, this.deps) });
     if (fitted === undefined) {
       const words: ArtWords = { kind: 'stopped', tab, action: replacing ? 'replace' : 'paste', stop: { kind: 'emptySprites' }, options: [] };
       this.operations.show(wordArtResult(nextId(), words, uses, resultStrings()));

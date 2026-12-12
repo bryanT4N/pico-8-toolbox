@@ -9,7 +9,7 @@ import type { ArtWords } from './artResults';
 import type { ArtTools } from './artTools';
 import type { CartSource, CartViewDeps } from './cartView';
 import { isSquares } from './imageSelect';
-import { nextId, sourcePalette, writable } from './operations';
+import { nextId, sourcePalette, sourceTransparency, writable } from './operations';
 import type { Operations } from './operations';
 import { fields, isIndex, isVersion } from './protocol';
 import type { ArtTarget, HostMessage, ViewMessage } from './protocol';
@@ -176,16 +176,18 @@ export class ImageTools {
     return data.length === bytes ? { file: image.name, x, y, w, h, pixels: new Uint8Array(data) } : undefined;
   }
 
-  // The copy of a block, with how many of its squares are not empty under the current palette of this cart and the method
-  // of matching kept. Its uri is the empty string, which is no cart's (m5 image Call 12, import fixes brief 1).
+  // The copy of a block, with how many of its squares are not empty under the current palette and transparent colours of
+  // this cart and the method of matching kept. Its uri is the empty string, which is no cart's (m5 image Call 12, import
+  // fixes brief 1, m6 Call 10).
   private clipOf(block: Block): ImageClip {
     const palette = sourcePalette(this.source, this.deps);
-    const fitted = fitPixels({ width: 8 * block.w, height: 8 * block.h, data: block.pixels }, palette, this.deps.matching.get());
+    const fit = { matching: this.deps.matching.get(), transparent: sourceTransparency(this.source, this.deps) };
+    const fitted = fitPixels({ width: 8 * block.w, height: 8 * block.h, data: block.pixels }, palette, fit);
     return { kind: 'image', uri: '', ...block, sprites: filledSquares(fitted).length };
   }
 
   // A copy that the window's clipboard then holds, with its result; or, where every square is empty under the current
-  // palette of this cart, its refusal, and the clipboard keeps what it held (m5 image Call 12).
+  // palette and transparent colours of this cart, its refusal, and the clipboard keeps what it held (m5 image Call 12).
   private async copy(block: Block): Promise<void> {
     const clip = this.clipOf(block);
     if (clip.sprites === 0) {

@@ -44,6 +44,8 @@ const ICONS = {
     shapes: [path('M7 1.5a5.5 5.5 0 1 0 0 11c1 0 1.3-.8.9-1.5-.4-.8.1-1.5 1-1.5h1.6a2 2 0 0 0 2-2A5.5 5.5 0 0 0 7 1.5z'),
       solid(circle(4.2, 6.2, 1)), solid(circle(6.4, 3.9, 1)), solid(circle(9.4, 4.7, 1))],
   },
+  // The switch Show Transparency of the Palette panel: a square of the chequered ground (m6 Call 9).
+  chequer: { size: 14, box: 14, stroke: 1.2, shapes: [rect(1.5, 1.5, 11, 11), solid(rect(2, 2, 5, 5)), solid(rect(7, 7, 5, 5))] },
   zoomOut: { size: 14, box: 14, stroke: 1.4, shapes: [path('M3 7h8')] },
   zoomIn: { size: 14, box: 14, stroke: 1.4, shapes: [path('M3 7h8M7 3v8')] },
   fit: { size: 14, box: 14, stroke: 1.3, shapes: [path('M1.5 4.5v-3h3M9.5 1.5h3v3M12.5 9.5v3h-3M4.5 12.5h-3v-3'), rect(4.5, 4.5, 5, 5)] },

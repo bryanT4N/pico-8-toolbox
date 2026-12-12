@@ -28,6 +28,7 @@ import { loadCart, loadP8 } from '../src/view/providers';
 import { RecentCarts } from '../src/view/recent';
 import { ReloadNotice } from '../src/view/reloadNotice';
 import { SheetPanelsStore } from '../src/view/sheetPanels';
+import { ShowTransparencyStore } from '../src/view/showTransparency';
 import { TransparencyStore } from '../src/view/transparencyStore';
 import { SPLIT } from './artHelpers';
 import { basicCart, cartText, codeOf, delay, FakePlayer, fixture, lsApi } from './helpers';
@@ -53,7 +54,7 @@ const noLog: CartViewDeps['log'] = { error: (...args: unknown[]) => assert.fail(
 interface OpenOptions {
   panels?: CartPanels; shared?: PartUsesStore; mapFollows?: MapFollowsStore; palette?: PaletteStore; transparency?: TransparencyStore;
   codePalettes?: CodePalettes;
-  sheetPanels?: SheetPanelsStore; matching?: MatchingStore; visible?: boolean; ready?: boolean; actions?: CartViewDeps['actions']; format?: CartSource['format'];
+  sheetPanels?: SheetPanelsStore; matching?: MatchingStore; showTransparency?: ShowTransparencyStore; visible?: boolean; ready?: boolean; actions?: CartViewDeps['actions']; format?: CartSource['format'];
   clipboard?: CartClipboard;
 }
 function open(load: CartSource['load'], state: vscode.Memento, options: OpenOptions = {}) {
@@ -88,6 +89,7 @@ function open(load: CartSource['load'], state: vscode.Memento, options: OpenOpti
     codePalettes: options.codePalettes ?? harness.reader(),
     sheetPanels: options.sheetPanels ?? new SheetPanelsStore(state),
     matching: options.matching ?? new MatchingStore(state),
+    showTransparency: options.showTransparency ?? new ShowTransparencyStore(state),
     imageFolder: new ImageFolderStore(state),
     recent: new RecentCarts(),
     actions: options.actions ?? noActions,
@@ -150,6 +152,7 @@ describe('cart view host', () => {
     const settings = {
       panels: new CartPanels(), shared: new PartUsesStore(state), mapFollows: new MapFollowsStore(state), palette: new PaletteStore(state),
       transparency: new TransparencyStore(state), codePalettes: harness.reader(), sheetPanels: new SheetPanelsStore(state), matching: new MatchingStore(state),
+      showTransparency: new ShowTransparencyStore(state),
     };
     refreshOnSettings(settings);
     const both = [open(cartLoad, state, settings), open(cartLoad, state, settings)];
@@ -264,6 +267,7 @@ describe('cart view host', () => {
     const settings = {
       panels: new CartPanels(), shared: new PartUsesStore(state), mapFollows: new MapFollowsStore(state), palette: new PaletteStore(state),
       transparency: new TransparencyStore(state), codePalettes: harness.reader(), sheetPanels: new SheetPanelsStore(state), matching: new MatchingStore(state),
+      showTransparency: new ShowTransparencyStore(state),
     };
     refreshOnSettings(settings);
     const { posted } = open(cartLoad, state, settings);
@@ -281,6 +285,7 @@ describe('cart view host', () => {
     const settings = {
       panels: new CartPanels(), shared: new PartUsesStore(state), mapFollows: new MapFollowsStore(state), palette: new PaletteStore(state),
       transparency: new TransparencyStore(state), codePalettes: harness.reader(), sheetPanels: new SheetPanelsStore(state), matching: new MatchingStore(state),
+      showTransparency: new ShowTransparencyStore(state),
     };
     refreshOnSettings(settings);
     const { posted } = open(cartLoad, state, settings);
@@ -318,6 +323,7 @@ describe('cart view host', () => {
     const settings = {
       panels: new CartPanels(), shared: new PartUsesStore(state), mapFollows: new MapFollowsStore(state), palette: new PaletteStore(state),
       transparency: new TransparencyStore(state), codePalettes: harness.reader(), sheetPanels: new SheetPanelsStore(state), matching: new MatchingStore(state),
+      showTransparency: new ShowTransparencyStore(state),
     };
     refreshOnSettings(settings);
     const both = [open(cartLoad, state, settings), open(cartLoad, state, settings)];
@@ -713,6 +719,28 @@ describe('the transparent colours of a cart view', () => {
     view.receive.fire({ type: 'tryTransparent', entry: 5, transparent: true });
     await flush();
     assert.deepStrictEqual(harness.palettes(view.posted).map(shown => [shown.transparent, shown.transparencyTried]), [[tried, true]]);
+  });
+
+  // Show Transparency holds for every cart: off until a view presses it, kept in the global state, and every view of every
+  // cart shows again once it is stored; a store that fails sends the kept state again (m6 Call 9).
+  it('keeps Show Transparency that a view sets, and shows every view of every cart again', async () => {
+    const { deps, stored } = harness.world();
+    const views = [...await viewsOfA(deps, 2), harness.open(deps, harness.B, text)];
+    await harness.waitFor(() => shows(views[2].posted) === 1 || undefined);
+    views[2].posted.length = 0;
+    const shown = () => views.map(view => view.posted.flatMap(m => (m.type === 'show' ? [m.data.showTransparency] : [])));
+    for (const on of ['true', 1, undefined]) views[0].receive.fire({ type: 'setShowTransparency', on } as unknown as ViewMessage);
+    await flush();
+    const ignored = [[...stored.keys()], shown()];
+    views[2].receive.fire({ type: 'setShowTransparency', on: true });
+    await harness.waitFor(() => shown().every(states => states.length > 0) || undefined);
+    const pressed = [stored.get('pico-8-toolbox.showTransparency'), shown()];
+    const failing = harness.world({ failGlobal: true }).deps;
+    const [view] = await viewsOfA(failing, 1);
+    view.receive.fire({ type: 'setShowTransparency', on: true });
+    await harness.waitFor(() => shows(view.posted) === 1 || undefined);
+    assert.deepStrictEqual([ignored, pressed, view.posted.flatMap(m => (m.type === 'show' ? [m.data.showTransparency] : []))],
+      [[[], [[], [], []]], [true, [[true], [true], [true]]], [false]]);
   });
 
   it('reverts both the palette and the transparent colours', async () => {

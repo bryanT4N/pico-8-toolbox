@@ -3,6 +3,7 @@ import { ciede2000, filledSquares, fitPixels, fitter } from '../src/art/fit';
 import type { Matching, Pixels } from '../src/art/fit';
 import { PALETTE } from '../src/cart/memory';
 import { paletteIndex } from '../src/cart/palette';
+import { DEFAULT_TRANSPARENT } from '../src/code/transparency';
 import { span } from './helpers';
 import { GARDEN, HIDDEN, pixels, rgb, STANDARD } from './imageHelpers';
 
@@ -24,6 +25,9 @@ const fits = (palette: readonly number[], hexes: string[], matching: Matching) =
 
 // A block of one row, a pixel for each colour given.
 const row = (colours: readonly (readonly number[])[]) => pixels(colours.length, 1, x => colours[x]);
+
+// The transparent colours of a cart: these colours alone.
+const clear = (...colours: number[]) => span(0, 15).map(colour => colours.includes(colour));
 
 // The 34 pairs of colours in CIELAB of the table of Sharma, Wu and Dalal (2005), each with its CIEDE2000 difference to
 // four decimals.
@@ -94,7 +98,7 @@ function byFormulas(palette: readonly number[], matching: Matching): (colour: re
 
 // What fitPixels counts of a block.
 function counts(block: Pixels, palette: readonly number[], matching: Matching) {
-  const { colours, replaced, transparent, opaque } = fitPixels(block, palette, matching);
+  const { colours, replaced, transparent, opaque } = fitPixels(block, palette, { matching, transparent: DEFAULT_TRANSPARENT });
   return { colours, replaced, transparent, opaque };
 }
 
@@ -162,14 +166,19 @@ describe('the fit of a picture to a palette', () => {
     }
   });
 
-  it('makes a pixel of an alpha under 128 colour 0, by either method', () => {
+  // A pixel of an alpha under 128 takes the lowest transparent colour of the cart, colour 0 by default, and 0 where no
+  // colour is transparent (m6 Call 10).
+  it('makes a pixel of an alpha under 128 the lowest transparent colour, else colour 0, by either method', () => {
+    const alphas = row([127, 128, 0, 255].map(alpha => [...rgb('#ff004d'), alpha]));
     for (const matching of METHODS) {
-      const fitted = fitPixels(row([127, 128, 0, 255].map(alpha => [...rgb('#ff004d'), alpha])), STANDARD, matching);
+      const fitted = fitPixels(alphas, STANDARD, { matching, transparent: DEFAULT_TRANSPARENT });
       assert.deepEqual(
-        { ...fitted, values: [...fitted.values] },
-        { width: 4, height: 1, values: [0, 8, 0, 8], colours: 1, replaced: 0, transparent: true, opaque: true },
+        { ...fitted, values: [...fitted.values], clear: [...fitted.clear] },
+        { width: 4, height: 1, values: [0, 8, 0, 8], clear: [1, 0, 1, 0], colours: 1, replaced: 0, transparent: true, opaque: true },
         matching,
       );
+      const values = (transparent: boolean[]) => [...fitPixels(alphas, STANDARD, { matching, transparent }).values];
+      assert.deepEqual([values(clear(14)), values(clear(3, 14)), values(clear())], [[14, 8, 14, 8], [3, 8, 3, 8], [0, 8, 0, 8]], matching);
     }
   });
 
@@ -196,23 +205,35 @@ describe('the fit of a picture to a palette', () => {
     for (const [matching, step] of [['pico8', 4], ['ciede2000', 8]] as const) {
       const levels = 256 / step, width = levels * levels, height = levels;
       const colourAt = (x: number, y: number) => [y * step, Math.floor(x / levels) * step, (x % levels) * step];
-      const picture = fitPixels(pixels(width, height, colourAt), GARDEN, matching);
+      const picture = fitPixels(pixels(width, height, colourAt), GARDEN, { matching, transparent: DEFAULT_TRANSPARENT });
       const entry = byFormulas(GARDEN, matching);
       const wrong = picture.values.findIndex((value, i) => value !== entry(colourAt(i % width, Math.floor(i / width))));
       assert.equal(wrong, -1, `${matching}: the pixel ${wrong} has another entry`);
       const inGarden = GARDEN.map(shown).filter(colour => colour.every(channel => channel % step === 0)).length;
       assert.deepEqual([picture.colours, picture.replaced], [width * height, width * height - inGarden], matching);
-      const block = fitPixels(pixels(16, 16, (x, y) => colourAt(200 + x, 10 + y)), GARDEN, matching);
+      const block = fitPixels(pixels(16, 16, (x, y) => colourAt(200 + x, 10 + y)), GARDEN, { matching, transparent: DEFAULT_TRANSPARENT });
       const there = Array.from({ length: 256 }, (_, i) => picture.values[(10 + Math.floor(i / 16)) * width + 200 + i % 16]);
       assert.deepEqual([...block.values], there, matching);
     }
   });
 
   it('tells the squares that are not empty', () => {
+    const squares = (block: Pixels, transparent: readonly boolean[]) => filledSquares(fitPixels(block, STANDARD, { matching: 'pico8', transparent }));
     // One pixel at the inner corner of the top right square and one at that of the bottom left, the rest transparent.
     const red = rgb('#ff004d');
     const two = pixels(16, 16, (x, y) => ((x === 8 && y === 7) || (x === 7 && y === 8) ? red : [0, 0, 0, 0]));
-    assert.deepEqual(filledSquares(fitPixels(two, STANDARD, 'pico8')), [1, 2]);
-    assert.deepEqual(filledSquares(fitPixels(pixels(16, 16, () => [0, 0, 0]), STANDARD, 'pico8')), []);
+    assert.deepEqual(squares(two, DEFAULT_TRANSPARENT), [1, 2]);
+    assert.deepEqual(squares(pixels(16, 16, () => [0, 0, 0]), DEFAULT_TRANSPARENT), []);
+  });
+
+  // A square counts as a sprite where it holds an opaque pixel and a value other than 0, whatever colour its transparent
+  // pixels take (m6 design 2.7, m6 Call 10). Four squares in a row: only transparent pixels; opaque black, colour 0; a
+  // black outline round transparent pixels; and red, colour 8.
+  it('counts a square that holds an opaque pixel and a value other than 0', () => {
+    const outline = (x: number, y: number) => x === 0 || x === 7 || y === 0 || y === 7;
+    const four = pixels(32, 8, (x, y) => [[0, 0, 0, 0], rgb('#000000'), outline(x % 8, y) ? rgb('#000000') : [0, 0, 0, 0], rgb('#ff004d')][x >> 3]);
+    const squares = (transparent: readonly boolean[]) => filledSquares(fitPixels(four, STANDARD, { matching: 'pico8', transparent }));
+    // With 14 alone transparent the first square is all 14 and still empty; the outline's square holds 0 and 14.
+    assert.deepEqual([squares(clear(14)), squares(DEFAULT_TRANSPARENT), squares(clear())], [[2, 3], [3], [3]]);
   });
 });

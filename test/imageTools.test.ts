@@ -552,6 +552,34 @@ describe('a copy from the image of a cart view, and its paste', () => {
       ['Copied 1 sprite from the image', refusal('Can\'t paste: the selected sprites are empty'), 0, BLANK]);
   });
 
+  // A transparent pixel takes the lowest transparent colour of the cart that a paste or a drop goes into, else colour 0,
+  // and a square of only transparent pixels is empty whatever colour they take (m6 design 2.7, m6 Call 10).
+  it('fits transparent pixels to the lowest transparent colour of the cart pasted into', async function () {
+    this.timeout(6000);
+    const { deps } = world();
+    // B makes colours 3 and 14 transparent and 0 opaque, C no colour, and A keeps the default, colour 0 alone.
+    const clear = (...colours: number[]) => STANDARD.map(colour => colours.includes(colour));
+    await deps.transparency.set(uriOf(B), clear(3, 14));
+    await deps.transparency.set(uriOf(C), clear());
+    const b = await shownView(deps, B, {}, BLANK);
+    const c = await shownView(deps, C, {}, BLANK);
+    const { view: a, id } = await withImage(deps, A);
+    // A square of a red outline, colour 8, round transparent pixels, and the sprite that it gives where those take the
+    // colour given.
+    const edge = (x: number, y: number) => x === 0 || x === 7 || y === 0 || y === 7;
+    const ring = block(1, 1, (x, y) => (edge(x, y) ? rgb('#ff004d') : [0, 0, 0, 0]));
+    const ringOf = (inside: number) => Array.from({ length: 64 }, (_, i) => (edge(i % 8, Math.floor(i / 8)) ? 8 : inside));
+    await a.act({ type: 'copyImage', id, x: 0, y: 0, ...ring });
+    await b.act({ type: 'paste', tab: 'sprites', replace: false });
+    await c.act({ type: 'paste', tab: 'sprites', replace: false });
+    await a.act({ type: 'pasteImage', id, x: 0, y: 0, ...ring, to: 64 });
+    // Under colour 14 alone, a square of only transparent pixels is all 14 and still no sprite to copy.
+    await deps.transparency.set(uriOf(A), clear(14));
+    await a.act({ type: 'copyImage', id, x: 0, y: 0, ...block(1, 1, () => [0, 0, 0, 0]) });
+    assert.deepStrictEqual([pixelsOf(memoryIn(b), 1), pixelsOf(memoryIn(c), 1), pixelsOf(memoryIn(a), 64), said(lastResult(a.posted)!)],
+      [ringOf(3), ringOf(0), ringOf(0), EMPTY_COPY]);
+  });
+
   // The squares of a copy are counted, and a paste or a drop is fitted, by the method of matching kept when each runs
   // (import fixes brief 1). Under the standard palette #00001e is colour 0 by red, green and blue and colour 1 by
   // CIEDE2000, and #6cc24a colour 5 by red, green and blue and colour 11 by CIEDE2000.

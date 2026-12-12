@@ -54,6 +54,34 @@ export function hatchTile(): HTMLCanvasElement {
   return tile;
 }
 
+// The chequered ground of the transparent colours, the one under the picture of an image in media/cart.css: squares of
+// 8 CSS px, round(8·dpr) device pixels, of two greys, the lighter at the top left (m6 Call 9). preview.ts lays the same
+// ground under the hover's picture.
+const CHEQUER_SQUARE = 8;
+const CHEQUER = ['#a0a0a0', '#808080'];
+let chequerTile: HTMLCanvasElement | undefined;
+
+// The side of a square of the ground in device pixels.
+export const chequerSquare = (dpr: number) => Math.max(1, Math.round(CHEQUER_SQUARE * dpr));
+
+// The ground as a pattern of the context, laid from the origin of the context's coordinates, so that it moves with what
+// is drawn from there.
+export function chequerPattern(context: CanvasRenderingContext2D, dpr: number): CanvasPattern {
+  const square = chequerSquare(dpr);
+  if (chequerTile?.width !== 2 * square) {
+    chequerTile = document.createElement('canvas');
+    chequerTile.width = chequerTile.height = 2 * square;
+    const paint = chequerTile.getContext('2d')!;
+    for (let y = 0; y < 2; y++) {
+      for (let x = 0; x < 2; x++) {
+        paint.fillStyle = CHEQUER[(x + y) % 2];
+        paint.fillRect(x * square, y * square, square, square);
+      }
+    }
+  }
+  return context.createPattern(chequerTile, 'repeat')!;
+}
+
 export function themeColour(variable: string, fallback: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(variable).trim() || fallback;
 }

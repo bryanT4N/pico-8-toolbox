@@ -304,17 +304,19 @@ export function coloursReplaced(
   return colours === 1 ? strings.onlyColourReplaced : format(strings.coloursReplaced, replaced, colours);
 }
 
-// Line 2 of a selection of the image, for its opaque pixels under the current palette: that none is replaced, how many
-// of its colours are, its only one, or that it has no opaque pixel (m5 design 5.5, 7.3; m5 image Call 11).
-function coloursOf(fitted: Fitted, strings: WebviewStrings): string {
-  if (!fitted.opaque) return strings.allTransparent;
-  return fitted.replaced === 0 ? strings.coloursAllIn : coloursReplaced(fitted, strings);
+// Line 2 of a selection of the image: that it has no opaque pixel; else, for its opaque pixels under the current palette,
+// that none is replaced, how many of its colours are or its only one, followed by the colour that its transparent pixels
+// take where it has them (m5 design 5.5, 7.3; m5 image Call 11; m6 Call 14).
+function coloursOf(fitted: Fitted, strings: WebviewStrings): string[] {
+  if (!fitted.opaque) return [strings.allTransparent];
+  const colours = fitted.replaced === 0 ? strings.coloursAllIn : coloursReplaced(fitted, strings);
+  return fitted.transparent ? [colours, format(strings.transparentTo, fitted.values[fitted.clear.indexOf(1)])] : [colours];
 }
 
 // The image, an item with no call (m5 image Call 11). With nothing selected, line 1 names the file and its size in
 // pixels, and line 2 the size of the source picture where the scale is not 1. With a selection, line 1 says where it
-// starts and how many sprites it has; line 2 what the palette replaces of its colours, fitted, the selection under the
-// current palette; and line 3 that its transparent pixels become colour 0, where it has them beside opaque ones.
+// starts and how many sprites it has; line 2 what the palette replaces of its colours and the colour that its transparent
+// pixels take, by fitted, the selection under the current palette and transparent colours; and line 3 is empty.
 export function describeImage(
   image: { name: string; file: Size; scale: number; source: Size; selection?: ImageSelection; fitted?: Fitted }, strings: WebviewStrings,
 ): Info {
@@ -326,8 +328,8 @@ export function describeImage(
   return {
     kind: 'item',
     title: imageSelectionTitle(name, selection, strings),
-    properties: fitted ? [text(coloursOf(fitted, strings))] : [],
-    relations: fitted?.transparent && fitted.opaque ? [text(strings.transparentToZero)] : [],
+    properties: fitted ? coloursOf(fitted, strings).map(text) : [],
+    relations: [],
   };
 }
 

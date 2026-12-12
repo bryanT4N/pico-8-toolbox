@@ -25,6 +25,7 @@ import { HostMessage, isIndex, partList, sheetPanelList, ViewMessage, WebviewStr
 import { RecentCarts } from './recent';
 import type { ReloadNotice } from './reloadNotice';
 import type { SheetPanelsStore } from './sheetPanels';
+import type { ShowTransparencyStore } from './showTransparency';
 import { readErrorMessage, unreadableNotice, webviewStrings } from './strings';
 import type { TransparencyStore } from './transparencyStore';
 import { buildViewData, paletteData } from './viewData';
@@ -61,8 +62,9 @@ export interface CartViewDeps {
   // The panels under the sheet that each cart has expanded (m5 palette Call 10).
   sheetPanels: SheetPanelsStore;
   // How the colours of an image are matched, and the folder of the image chosen last, for every cart (import fixes brief
-  // 1).
+  // 1), and whether the transparent colours show as a chequered ground (m6 Call 9).
   matching: MatchingStore;
+  showTransparency: ShowTransparencyStore;
   imageFolder: ImageFolderStore;
   recent: RecentCarts;
   actions: Pick<Pico8Actions, 'run' | 'locate'>;
@@ -77,10 +79,10 @@ export interface CartViewDeps {
 // 17), and a change of the reading of its code. A tried palette, and tried transparent colours, that a new reading makes
 // equal to what shows without them are dropped, each on its own, under every kind of reading, and the cart shows again
 // once each store has dropped its try or has failed to (m5 palette Call 7, m6 Call 4). A change of how the colours of an
-// image are matched shows every view again, of every cart (import fixes brief 1).
+// image are matched, or of Show Transparency, shows every view again, of every cart (import fixes brief 1, m6 Call 9).
 export function refreshOnSettings(
-  { panels, shared, mapFollows, palette, transparency, codePalettes, sheetPanels, matching }:
-    Pick<CartViewDeps, 'panels' | 'shared' | 'mapFollows' | 'palette' | 'transparency' | 'codePalettes' | 'sheetPanels' | 'matching'>,
+  { panels, shared, mapFollows, palette, transparency, codePalettes, sheetPanels, matching, showTransparency }: Pick<CartViewDeps,
+    'panels' | 'shared' | 'mapFollows' | 'palette' | 'transparency' | 'codePalettes' | 'sheetPanels' | 'matching' | 'showTransparency'>,
 ): vscode.Disposable {
   const refresh = (uri: vscode.Uri) => panels.refresh(uri.toString());
   const readingChanged = (uri: vscode.Uri) => {
@@ -96,6 +98,7 @@ export function refreshOnSettings(
   const subscriptions = [
     shared.onDidChange(refresh), mapFollows.onDidChange(refresh), palette.onDidChange(refresh), transparency.onDidChange(refresh),
     codePalettes.onDidChange(readingChanged), sheetPanels.onDidChange(refresh), matching.onDidChange(() => panels.refreshAll()),
+    showTransparency.onDidChange(() => panels.refreshAll()),
   ];
   return new vscode.Disposable(() => subscriptions.forEach(s => s.dispose()));
 }
@@ -173,6 +176,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
       palette: paletteData(deps.palette.get(source.uri), reading(), writable(source), deps.transparency.get(source.uri), transparencyRead()),
       expanded: deps.sheetPanels.get(source.uri),
       matching: deps.matching.get(),
+      showTransparency: deps.showTransparency.get(),
     });
     const memory = firstUnreadable(loaded.cart, SOUND_SECTIONS) === undefined ? loaded.cart.memory : undefined;
     return { message: { type: 'show', data, strings, version }, memory };
@@ -301,10 +305,14 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
           void deps.sheetPanels.set(source.uri, sheetPanelList(message.expanded ? [...others, panel] : others)).then(undefined, () => send());
           break;
         }
-        // The method holds for every cart, and every view shows again once it is stored (refreshOnSettings); a store that
-        // fails sends the stored method again, as for a panel (import fixes brief 1).
+        // The method and Show Transparency hold for every cart, and every view shows again once one is stored
+        // (refreshOnSettings); a store that fails sends the stored setting again, as for a panel (import fixes brief 1, m6
+        // Call 9).
         case 'setMatching':
           if (isMatching(message.matching)) void deps.matching.set(message.matching).then(undefined, () => send());
+          break;
+        case 'setShowTransparency':
+          if (typeof message.on === 'boolean') void deps.showTransparency.set(message.on).then(undefined, () => send());
           break;
         case 'tryColour':
           if (isIndex(message.entry, 16) && isPaletteValue(message.colour)) {

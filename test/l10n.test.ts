@@ -71,11 +71,12 @@ describe('runtime strings', () => {
       ['resampled 1/{0}: {1} × {2} pixels', '按 1/{0} 重新采样后为 {1} × {2} 像素'],
       ['all colours are in the current palette', '所有颜色均在当前调色板中'],
       ['all pixels are transparent', '所选像素均为透明'],
-      ['transparent pixels become colour 0', '透明像素记为颜色 0'],
       // The strings of Colour Matching (import fixes brief 1).
       ['Colour Matching: {0}', '换色方法：{0}'],
       ['PICO-8 (as PICO-8\'s own import)', 'PICO-8（与 PICO-8 自带的导入相同）'],
       ['CIEDE2000 (by perceived colour difference)', 'CIEDE2000（按人眼感知的色差）'],
+      // The colour that the transparent pixels of a selection take (m6 Call 14).
+      ['transparent pixels become colour {0}', '透明像素记为颜色 {0}'],
     ];
     assert.deepStrictEqual(rows.map(([english]) => bundleZh[english]), rows.map(([, chinese]) => chinese));
   });
@@ -120,6 +121,7 @@ describe('runtime strings', () => {
       ['made opaque in {0}, line {1}', '在 {0} 第 {1} 行设为不透明'],
       ['Copy palt Call', '复制 palt 调用'],
       ['The transparent colours that the code sets cannot be read.', '无法读取代码设置的透明色。'],
+      ['Show Transparency', '显示透明色'],
       ['Wrote the palette to {0}, line {1}', '已将调色板写入 {0} 第 {1} 行'],
       ['Copied the call', '已复制调用'],
       ['the code to replace in {0}, from line {1}, holds a section header line', '{0} 第 {1} 行起待替换的代码中包含段标题行'],

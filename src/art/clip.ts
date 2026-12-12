@@ -1,7 +1,7 @@
 import { blankMemory, mapTile, spriteRowAddress } from '../cart/memory';
 import type { PartUses } from '../cart/parts';
 import { filledSquares, fitPixels } from './fit';
-import type { Matching } from './fit';
+import type { FitOptions } from './fit';
 import { isEmptySprite, partsOf, spritesOfRect } from './sheet';
 import { otherUse } from './stops';
 import type { ArtTarget, Rect } from './target';
@@ -45,18 +45,18 @@ export function makeArtClip(uri: string, file: string, memory: Uint8Array, uses:
 
 // A copy of a selection of an image (m5 image Call 12): the block of w × h squares from the source pixel x, y, its pixels
 // as the source picture has them, 8w × 8h of red, green, blue and alpha, row by row, and file the name of the image's
-// file. sprites: how many of its squares are not empty under the palette of the cart it was copied in. uri is no cart's:
-// an image is no cart.
+// file. sprites: how many of its squares are not empty under the palette and transparent colours of the cart it was copied
+// in (m6 Call 10). uri is no cart's: an image is no cart.
 export interface ImageClip { kind: 'image'; uri: string; file: string; x: number; y: number; w: number; h: number; pixels: Uint8Array; sprites: number }
 
-// The block fitted to a palette by the method, as a copy of sprites in a blank memory: each square that is not empty is
+// The block fitted to a palette by the options, as a copy of sprites in a blank memory: each square that is not empty is
 // the sprite of its column and row in the rectangle of w × h sprites from sprite 0, with flags 0, and an empty one is no
 // sprite of the copy, as between carts; colours and replaced are those of the fit. undefined where every square is empty
 // (m5 image Call 13).
-export function imageSprites(clip: ImageClip, palette: readonly number[], matching: Matching):
+export function imageSprites(clip: ImageClip, palette: readonly number[], fit: FitOptions):
   { clip: SpriteClip; colours: number; replaced: number } | undefined {
   const { w, h } = clip, width = 8 * w;
-  const fitted = fitPixels({ width, height: 8 * h, data: clip.pixels }, palette, matching);
+  const fitted = fitPixels({ width, height: 8 * h, data: clip.pixels }, palette, fit);
   const squares = filledSquares(fitted);
   if (squares.length === 0) return undefined;
   const memory = blankMemory();

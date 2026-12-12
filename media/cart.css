@@ -1301,6 +1301,14 @@ canvas {
   margin-right: 6px;
 }
 
+/* Show Transparency stands at the right end of the Palette panel's header row, in both states of the panel, a switch as
+   those of the tools, low enough for the row (m6 Call 9). */
+.pcontrols .ibtn {
+  width: 22px;
+  height: 20px;
+  margin-right: 6px;
+}
+
 /* The body of Import from Image, as high as sprites.ts makes it: with no image one line of 24 px in the colour of a
    description; with an image a row of 30 px for the tools, and under it the viewport, the scroller of the picture, on
    the ground of the sheet (m5 image Calls 6 and 7). */

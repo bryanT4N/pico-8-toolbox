@@ -20,6 +20,7 @@ import { loadP8 } from '../src/view/providers';
 import { RecentCarts } from '../src/view/recent';
 import { ReloadNotice } from '../src/view/reloadNotice';
 import { SheetPanelsStore } from '../src/view/sheetPanels';
+import { ShowTransparencyStore } from '../src/view/showTransparency';
 import { TransparencyStore } from '../src/view/transparencyStore';
 import { resultStrings } from '../src/view/strings';
 import { delay, FakePlayer } from './helpers';
@@ -204,6 +205,7 @@ export function world(options: { failGlobal?: boolean } = {}) {
     codePalettes,
     sheetPanels: new SheetPanelsStore(workspace.state),
     matching: new MatchingStore(state),
+    showTransparency: new ShowTransparencyStore(state),
     imageFolder: new ImageFolderStore(state),
     recent: new RecentCarts(),
     actions: { run: async () => undefined, locate: async () => undefined },

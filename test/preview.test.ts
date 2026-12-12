@@ -41,6 +41,32 @@ describe('hover previews', () => {
     assert.deepEqual([colours(GARDEN), colours(STANDARD_PALETTE), colours(HIDDEN_COLOURS)[2]],
       [['#00b543', '#125359', '#000000'], ['#00e436', '#008751', '#000000'], '#291814']);
   });
+  // With Show Transparency pressed, the picture of 64 × 64 lies over the chequered ground of the image panel in squares
+  // of 8 of its pixels, #a0a0a0 at the top left and #808080 beside it, which a pixel of a transparent value leaves to show
+  // (m6 Call 9). A pixel of the sprite covers one square.
+  it('draws a transparent colour as the chequered ground of its square, with Show Transparency pressed', () => {
+    // Sprite 0, whose top row starts with pixels of 11, 3, 0 and 0, and whose other pixels are 0.
+    const m = memoryOf([['__gfx__', ['b30' + '0'.repeat(125)]]]);
+    // The colours of each square of the picture, as #rrggbb, where every pixel of the square has one colour.
+    const squares = (clear?: readonly boolean[]) => {
+      const image = PNG.sync.read(spritePng(m, 0, STANDARD_PALETTE, clear));
+      const hex = (x: number, y: number) => {
+        const o = (y * 64 + x) * 4;
+        return '#' + [...image.data.subarray(o, o + 3)].map(v => v.toString(16).padStart(2, '0')).join('') + (image.data[o + 3] === 255 ? '' : ' translucent');
+      };
+      return [[0, 0], [1, 0], [2, 0], [3, 0], [0, 1], [7, 7]].map(([sx, sy]) => {
+        const seen = new Set<string>();
+        for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) seen.add(hex(sx * 8 + x, sy * 8 + y));
+        return [...seen].join(' ');
+      });
+    };
+    const zeroAndThree = STANDARD_PALETTE.map(value => value === 0 || value === 3);
+    assert.deepStrictEqual([squares(), squares(zeroAndThree), squares(STANDARD_PALETTE.map(() => false))], [
+      ['#00e436', '#008751', '#000000', '#000000', '#000000', '#000000'],
+      ['#00e436', '#808080', '#a0a0a0', '#808080', '#808080', '#a0a0a0'],
+      ['#00e436', '#008751', '#000000', '#000000', '#000000', '#000000'],
+    ]);
+  });
   it('draws the pitch and volume of each note in the colours of the sfx cards of the cart view', () => {
     const m = memoryOf([['__sfx__', sfxRows({ 5: sfxLine('00100000', ['3f070', '00000', '0a930', '20550']) })]]);
     const image = PNG.sync.read(sfxPng(m, 5)); const px = (x: number, y: number) => {
