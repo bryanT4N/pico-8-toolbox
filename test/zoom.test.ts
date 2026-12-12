@@ -77,7 +77,7 @@ describe('the sheet in the room the panels leave', () => {
 // The panes of windows of 380 × 1000, 380 × 820 or 760 × 820, and 360 × 400, which the header and the info bar leave
 // 154 px lower, and panes at the edge of the room that two bodies need: the two header rows, the row of the sheet and
 // what each body keeps, 174 for Palette, and for the image its line of 24 or, with an image, max(200, 30 % of the pane)
-// (m5 image Call 6).
+// and the 37 of the strips of its colours (m5 image Call 6, m6 design 3.2).
 describe('the stack of the two panels under the sheet', () => {
   const PALETTE_LAST: SheetPanel[] = ['image', 'palette'], IMAGE_LAST: SheetPanel[] = ['palette', 'image'];
   // The bodies that show and what the panels keep from the sheet, to a millionth.
@@ -88,19 +88,19 @@ describe('the stack of the two panels under the sheet', () => {
   };
 
   it('gives the bodies that show and what they keep from the sheet', () => {
-    stack(846, ['image'], true, ['image'], 297.8);
-    stack(846, IMAGE_LAST, true, IMAGE_LAST, 471.8);
-    stack(666, IMAGE_LAST, true, IMAGE_LAST, 418);
+    stack(846, ['image'], true, ['image'], 334.8);
+    stack(846, IMAGE_LAST, true, IMAGE_LAST, 508.8);
+    stack(666, IMAGE_LAST, true, IMAGE_LAST, 455);
     stack(666, ['image'], false, ['image'], 68);
-    stack(246, IMAGE_LAST, true, ['image'], 244);
+    stack(246, IMAGE_LAST, true, ['image'], 281);
     stack(246, PALETTE_LAST, true, ['palette'], 218);
     stack(246, IMAGE_LAST, false, ['image'], 68);
     stack(266, IMAGE_LAST, false, IMAGE_LAST, 242);
     stack(265, IMAGE_LAST, false, ['image'], 68);
     stack(265, PALETTE_LAST, false, ['palette'], 218);
-    stack(442, PALETTE_LAST, true, IMAGE_LAST, 418);
-    stack(441, IMAGE_LAST, true, ['image'], 244);
-    stack(441, PALETTE_LAST, true, ['palette'], 218);
+    stack(479, PALETTE_LAST, true, IMAGE_LAST, 455);
+    stack(478, IMAGE_LAST, true, ['image'], 281);
+    stack(478, PALETTE_LAST, true, ['palette'], 218);
     for (const image of [false, true]) stack(846, [], image, [], 44);
   });
 

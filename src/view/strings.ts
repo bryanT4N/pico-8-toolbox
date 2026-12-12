@@ -226,6 +226,10 @@ export function webviewStrings(): WebviewStrings {
     matchCiede2000: vscode.l10n.t('CIEDE2000 (by perceived colour difference)'),
     matchCustom: vscode.l10n.t('Custom'),
     matchCustomItem: vscode.l10n.t('Custom (set one by one)'),
+    // The labels of the two strips under the tools of an image: the colours of the picture over the colours that they map
+    // to (m6 design 3.2).
+    stripImage: vscode.l10n.t('Image'),
+    stripMapped: vscode.l10n.t('Mapped'),
     // The info lines of the image: with nothing selected the file's name and size and the size after scaling; with a
     // selection where it starts and its size in sprites, and that all its pixels are transparent, or the colour that its
     // transparent pixels become (m5 image Call 11, m6 Call 14).

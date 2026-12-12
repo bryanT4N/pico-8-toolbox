@@ -358,6 +358,8 @@ export type StringKey =
   | 'matchCiede2000'
   | 'matchCustom'
   | 'matchCustomItem'
+  | 'stripImage'
+  | 'stripMapped'
   | 'imageSize'
   | 'imageScaled'
   | 'imageSprite'

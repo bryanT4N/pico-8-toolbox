@@ -68,8 +68,9 @@ function lastLine(palette: PaletteData, strings: WebviewStrings): LastLine {
 
 // A grid of 8 × 2 cells is one stop of the Tab key: the cell of it that last had the focus, at first its first. The
 // arrows without a modifier move the focus inside it and stop at its edges; every other key goes on to the document,
-// Alt with an arrow among them, which acts on what the info bar shows (m5 palette Calls 12 and 16).
-function grid(cells: HTMLButtonElement[]): HTMLElement {
+// Alt with an arrow among them, which acts on what the info bar shows (m5 palette Calls 12 and 16). The popup of
+// Colour Mapping's Custom is such a grid (m6 Call 17).
+export function grid(cells: HTMLButtonElement[]): HTMLElement {
   const node = element('div', 'pgrid', ...cells);
   cells.forEach((cell, at) => { cell.tabIndex = at === 0 ? 0 : -1; });
   node.addEventListener('focusin', event => {
@@ -84,6 +85,22 @@ function grid(cells: HTMLButtonElement[]): HTMLElement {
     if (x >= 0 && x < 8 && y >= 0 && y < 2) cells[y * 8 + x].focus();
   });
   return node;
+}
+
+// The tag of a cell of number n that shows colour, which names the colour shown as well where it is another (m5 palette
+// Call 16); the lower strip of an image names the entry of a segment by it (m6 design 3.2).
+export function cellTag(n: number, colour: number): string {
+  const hex = colourHex(colour);
+  return n === colour ? `${n} ${hex}` : `${n}: ${colour} ${hex}`;
+}
+
+// A cell of number n that shows colour, labelled for a screen reader by line 1 of its info (m5 palette Call 16); the
+// cells of the popup of Custom are painted so as well (m6 design 3.4).
+export function paintCell(cell: HTMLButtonElement, n: number, colour: number, strings: WebviewStrings): HTMLButtonElement {
+  const hex = colourHex(colour);
+  cell.style.background = hex;
+  cell.setAttribute('aria-label', n === colour ? format(strings.colour, n, hex) : format(strings.colourShown, n, colour, hex));
+  return cell;
 }
 
 // A grid under its label row, which holds the label and what follows it at its right (m5 palette Call 11).
@@ -205,11 +222,8 @@ export class PalettePanel {
 
   // The cell of number n shows colour, which its label and its tag name as well where it is another.
   private paint(cell: HTMLButtonElement, n: number, colour: number): HTMLButtonElement {
-    const hex = colourHex(colour);
-    cell.style.background = hex;
-    cell.setAttribute('aria-label', n === colour ? format(this.strings.colour, n, hex) : format(this.strings.colourShown, n, colour, hex));
-    cell.dataset.tag = n === colour ? `${n} ${hex}` : `${n}: ${colour} ${hex}`;
-    return cell;
+    cell.dataset.tag = cellTag(n, colour);
+    return paintCell(cell, n, colour, this.strings);
   }
 
   // The last line is built again only when it changes, so that a show leaves the focus on its link or on a button. A

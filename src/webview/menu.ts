@@ -94,7 +94,9 @@ export class PopupMenu {
 // with choice one of a group of choices, of which the checked one is in force (import fixes brief 1).
 export interface MenuAction { label: string; keys?: string; enabled: boolean; checked?: boolean; choice?: boolean; run(): void }
 
-const MARGIN = 4;
+// The room in CSS px that a menu keeps from the window's edges, and the popup of Custom from them and from the strips of
+// an image (m6 design 3.4).
+export const MARGIN = 4;
 
 // The menu of the operations of a tab, which the More button of the info bar and a right-click on a tile, the sprite
 // sheet or the map open, drawn in the page in the look of the menus above; the button Colour Matching of the image opens

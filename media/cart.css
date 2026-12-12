@@ -1311,8 +1311,10 @@ canvas {
 }
 
 /* The body of Import from Image, as high as sprites.ts makes it: with no image one line of 24 px in the colour of a
-   description; with an image a row of 30 px for the tools, and under it the viewport, the scroller of the picture, on
-   the ground of the sheet (m5 image Calls 6 and 7). */
+   description; with an image a row of 30 px for the tools, the two strips of the image's colours, 37 px, which
+   IMAGE_STRIPS of src/view/zoom.ts must equal, and under them the viewport, the scroller of the picture, on the ground of
+   the sheet (m5 image Calls 6 and 7, m6 design 3.2). The tag of a segment of the strips lies in it, where imagePanel.ts
+   puts it. */
 .image .pbody {
   position: relative;
 }
@@ -1407,6 +1409,69 @@ canvas {
   visibility: hidden;
 }
 
+/* The two strips of the image's colours under the row of tools, across the body inside the padding of the tools: the
+   colours of the picture over the colours that they map to, each strip 14 px high and 3 px from the other, labelled at
+   its left in 11 px of the colour of a description, each colour a segment of one width over its counterpart, and 6 px
+   under them (m6 design 3.2). In Custom a lower segment is a button, which keeps the arrow, as a cell of the current
+   palette does, and has the ring of a selected cell while its popup is open (m6 design 3.4). */
+.istrips {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 3px 8px;
+  height: 37px;
+  padding: 0 6px 6px 8px;
+}
+
+.slabel {
+  color: var(--fg2);
+  font-size: 11px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+
+.istrip {
+  display: flex;
+  height: 14px;
+}
+
+.sseg {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  cursor: default;
+}
+
+.sseg[aria-expanded="true"] {
+  z-index: 1;
+  box-shadow: 0 0 0 1px #000000, 0 0 0 3px #ffffff, 0 0 0 4px #000000;
+}
+
+/* A segment of the lower strip whose entry is transparent has the triangle of a transparent cell in its bottom right
+   corner, scaled to the strip: its legs are 8 px, or as long as the segment is wide where it is narrower, and its
+   squares 2 px (m6 design 3.2). Its greys must equal CHEQUER of src/cart/palette.ts. */
+.sseg.clear::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: min(8px, 100%);
+  aspect-ratio: 1;
+  background: conic-gradient(#808080 25%, #a0a0a0 0 50%, #808080 0 75%, #a0a0a0 0) 0 0 / 4px 4px;
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
+
+/* The popup of Custom lies over the view, where imagePanel.ts places it, as the menus do, and holds the 16 colours of the
+   current palette in a grid of the Palette panel (m6 design 3.4, m6 Call 17). */
+.menu.spick {
+  position: fixed;
+  right: auto;
+  bottom: auto;
+  z-index: 40;
+  width: max-content;
+  padding: 6px;
+}
+
 /* The viewport of the picture, a stop of the Tab key, where a drag selects squares, or carries the selection onto the
    sheet, and no text. The cursor says what a press would do (m5 design 2.2, m5 image Calls 9 and 14): the crosshair over
    a square that can be selected, the arrow by the mark locked wherever a press does nothing, and the open hand by the
@@ -1415,7 +1480,7 @@ canvas {
    hands of Space held and of a pan, by the marks space and panning that pan.ts gives it, come after them, so that they
    win, as on the map. */
 .image .scroller {
-  top: 30px;
+  top: 67px;
   background: var(--well);
   cursor: crosshair;
   user-select: none;

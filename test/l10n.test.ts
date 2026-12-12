@@ -73,6 +73,9 @@ describe('runtime strings', () => {
       ['CIEDE2000 (by perceived colour difference)', 'CIEDE2000（按人眼感知的色差）'],
       ['Custom', '自定义'],
       ['Custom (set one by one)', '自定义（逐个指定）'],
+      // The labels of the two strips of an image's colours (m6 design 3.2).
+      ['Image', '原图'],
+      ['Mapped', '映射后'],
       // The colour that the transparent pixels of a selection take (m6 Call 14).
       ['transparent pixels become colour {0}', '透明像素记为颜色 {0}'],
     ];

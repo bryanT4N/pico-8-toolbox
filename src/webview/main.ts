@@ -677,6 +677,9 @@ function buildUi(strings: WebviewStrings): Ui {
       snap: on => change(() => { state.image.snap = on; }),
       fitted: on => change(() => { state.image.fitted = on; }),
       matching: openMatchingMenu,
+      // An entry of Custom holds for the cart and closes no result, as the mode does; the host shows every view of the
+      // cart again once it is recorded (m6 Call 13).
+      map: (rgb, entry) => vscode.postMessage({ type: 'setMapping', rgb, entry }),
       zoom: zoom => change(() => { state.image.zoom = zoom; }),
       // A scroll changes nothing to draw.
       scroll: scroll => {

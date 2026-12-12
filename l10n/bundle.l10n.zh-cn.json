@@ -379,6 +379,8 @@
   "CIEDE2000 (by perceived colour difference)": "CIEDE2000（按人眼感知的色差）",
   "Custom": "自定义",
   "Custom (set one by one)": "自定义（逐个指定）",
+  "Image": "原图",
+  "Mapped": "映射后",
   "{0}: {1} × {2} pixels": "{0}：{1} × {2} 像素",
   "resampled 1/{0}: {1} × {2} pixels": "按 1/{0} 重新采样后为 {1} × {2} 像素",
   "all pixels are transparent": "所选像素均为透明",
