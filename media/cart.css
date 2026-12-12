@@ -1328,7 +1328,7 @@ canvas {
   white-space: nowrap;
 }
 
-/* The row of tools of the image: the group Scale, the two switches, Colour Matching and, at the right end, the zoom. It
+/* The row of tools of the image: the group Scale, the two switches, Colour Mapping and, at the right end, the zoom. It
    has a class of its own, apart from the shell's tools, which Shell.fit makes smaller step by step. The value keeps the
    room of 1/16, and auto its own room where it does not show, so that the buttons of the stepper stay under the pointer
    through its steps. Fit shows its icon alone, as the shell's tools show it under their mark f-fit (m5 image Calls 4 and

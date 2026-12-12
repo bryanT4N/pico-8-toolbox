@@ -99,8 +99,8 @@ export interface MenuAction { label: string; keys?: string; enabled: boolean; ch
 export const MARGIN = 4;
 
 // The menu of the operations of a tab, which the More button of the info bar and a right-click on a tile, the sprite
-// sheet or the map open, drawn in the page in the look of the menus above; the button Colour Matching of the image opens
-// it with the methods of matching (import fixes brief 1). From the button it opens upward, its right edge at the
+// sheet or the map open, drawn in the page in the look of the menus above; the button Colour Mapping of the image opens
+// it with the three modes (import fixes brief 1, m6 Call 13). From the button it opens upward, its right edge at the
 // button's; from a point it opens down and to the right, and upward or to the left where the window has no room that
 // way; either way it stays MARGIN px inside the window. Opening gives the focus to the choice in force, as the menus
 // above give it to their checked item, or else to its first item that can be picked: a switch that is on does not take

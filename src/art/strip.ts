@@ -16,15 +16,15 @@ const SEED = 1;
 const MOST_POINTS = 32768;
 
 // The points of the reduction: the pixels of each, and the sums of their red, green and blue, 3 to a point, from which
-// a point lies at the mean of its pixels and a centre is the exact mean of the pixels of its points. colours holds the
-// colours of the points where each point is one colour.
-interface Points { colours: Int32Array | undefined; pixels: Float64Array; sums: Float64Array }
+// a point lies at the mean of its pixels and a centre is the exact mean of the pixels of its points.
+export interface Points { pixels: Float64Array; sums: Float64Array }
 
 // The opaque pixels of a picture as points, so that the strip depends on the colours and their pixels alone and not on
-// where the pixels lie: each colour, ascending, for a picture of MOST_POINTS colours or fewer; else each group of the
-// colours whose red, green and blue agree in their top 5 bits, in the order of the groups (m6 design 3.3, Ruling 3).
-// The colours stop being counted once past MOST_POINTS, so that a picture of millions of colours never holds them all.
-function pointsOf({ data }: Pixels): Points {
+// where the pixels lie: each colour, ascending, for a picture of MOST_POINTS colours or fewer, with the colours as
+// colours; else each group of the colours whose red, green and blue agree in their top 5 bits, in the order of the
+// groups (m6 design 3.3, Ruling 3). The colours stop being counted once past MOST_POINTS, so that a picture of millions
+// of colours never holds them all.
+function pointsOf({ data }: Pixels): Points & { colours: Int32Array | undefined } {
   const counts = new Map<number, number>(), groupPixels = new Float64Array(MOST_POINTS), groupSums = new Float64Array(3 * MOST_POINTS);
   let grouped = false;
   for (let at = 0; at < data.length; at += 4) {
@@ -82,31 +82,39 @@ function draw(random: () => number, weights: Float64Array): number {
   return last;
 }
 
-// The points reduced to STRIP_COLOURS colours at most (m6 design 3.3, m6 Call 11, probe m6-pixelover-order, Ruling 3):
-// k-means in RGB, each point weighted by its pixels. The first centre is drawn by weight and each next by weight times
-// the squared distance to the nearest centre so far, as k-means++ starts, so that no point is drawn twice. In each round
-// each point goes to its nearest centre by the sum of the squared differences of red, green and blue, the lower centre
-// on a tie; a centre that no point is nearest to is dropped; each other becomes the mean of the pixels of its points,
-// rounded to whole values, so that once no point moves each centre is the rounded mean of the pixels nearest to it; and
-// a centre that rounds to one before it merges into that one. The rounds stop once no point moves, or after MOST_ROUNDS.
-function reduce({ pixels, sums: pointSums }: Points): number[] {
-  const n = pixels.length, k = STRIP_COLOURS;
-  const red = Float64Array.from(pixels, (count, i) => pointSums[3 * i] / count);
-  const green = Float64Array.from(pixels, (count, i) => pointSums[3 * i + 1] / count);
-  const blue = Float64Array.from(pixels, (count, i) => pointSums[3 * i + 2] / count);
-  const cr = new Float64Array(k), cg = new Float64Array(k), cb = new Float64Array(k), alive = new Uint8Array(k).fill(1);
-  const random = randomFrom(SEED), least = new Float64Array(n).fill(Infinity), weights = new Float64Array(n);
-  for (let centre = 0, at = draw(random, pixels); ; at = draw(random, weights)) {
-    cr[centre] = red[at];
-    cg[centre] = green[at];
-    cb[centre] = blue[at];
-    if (++centre === k) break;
+// Where the points lie, at the mean of the pixels of each: their red, their green and their blue.
+function placesOf({ pixels, sums }: Points): [Float64Array, Float64Array, Float64Array] {
+  const channel = (c: number) => Float64Array.from(pixels, (count, i) => sums[3 * i + c] / count);
+  return [channel(0), channel(1), channel(2)];
+}
+
+// The STRIP_COLOURS centres, each [red, green, blue], from which the reduction of the points starts, as k-means++
+// draws them (m6 Call 11): the first point by weight and each next by weight times the squared distance to the nearest
+// centre so far, so that no point is drawn twice.
+function kmeansStart(points: Points): number[][] {
+  const { pixels } = points, [red, green, blue] = placesOf(points), n = pixels.length;
+  const random = randomFrom(SEED), least = new Float64Array(n).fill(Infinity), weights = new Float64Array(n), start: number[][] = [];
+  for (let at = draw(random, pixels); ; at = draw(random, weights)) {
+    start.push([red[at], green[at], blue[at]]);
+    if (start.length === STRIP_COLOURS) return start;
     for (let i = 0; i < n; i++) {
       least[i] = Math.min(least[i], (red[i] - red[at]) ** 2 + (green[i] - green[at]) ** 2 + (blue[i] - blue[at]) ** 2);
       weights[i] = pixels[i] * least[i];
     }
   }
-  const nearest = new Int32Array(n).fill(-1), members = new Float64Array(k), sums = new Float64Array(3 * k);
+}
+
+// The colours that k-means in RGB leaves of the centres of start, each point weighted by its pixels (m6 design 3.3,
+// m6 Call 11, probe m6-pixelover-order, Ruling 3); stripOf starts it from kmeansStart. In each round each point goes to
+// its nearest centre by the sum of the squared differences of red, green and blue, the lower centre on a tie; a centre
+// that no point is nearest to is dropped; each other becomes the mean of the pixels of its points, rounded to whole
+// values, so that once no point moves each centre is the rounded mean of the pixels nearest to it. Centres equal after
+// rounding merge by these two rules: the tie gives every point to the earlier, and the later is dropped in the next
+// round. The rounds stop once no point moves, or after MOST_ROUNDS.
+export function reduceFrom(points: Points, start: readonly (readonly number[])[]): number[] {
+  const { pixels, sums: pointSums } = points, n = pixels.length, k = start.length, [red, green, blue] = placesOf(points);
+  const cr = Float64Array.from(start, ([r]) => r), cg = Float64Array.from(start, ([, g]) => g), cb = Float64Array.from(start, ([, , b]) => b);
+  const alive = new Uint8Array(k).fill(1), nearest = new Int32Array(n).fill(-1), members = new Float64Array(k), sums = new Float64Array(3 * k);
   for (let round = 0; ; round++) {
     let moved = false;
     members.fill(0);
@@ -138,9 +146,6 @@ function reduce({ pixels, sums: pointSums }: Points): number[] {
       cr[j] = Math.round(sums[3 * j] / members[j]);
       cg[j] = Math.round(sums[3 * j + 1] / members[j]);
       cb[j] = Math.round(sums[3 * j + 2] / members[j]);
-      for (let earlier = 0; earlier < j; earlier++) {
-        if (alive[earlier] && cr[earlier] === cr[j] && cg[earlier] === cg[j] && cb[earlier] === cb[j]) alive[j] = 0;
-      }
     }
   }
   const reduced: number[] = [];
@@ -180,7 +185,7 @@ export function chain(points: readonly LabPoint[]): number[] {
 // opaque pixel.
 export function stripOf(pixels: Pixels): number[] {
   const points = pointsOf(pixels);
-  const colours = points.colours !== undefined && points.colours.length <= STRIP_COLOURS ? [...points.colours] : reduce(points);
+  const colours = points.colours !== undefined && points.colours.length <= STRIP_COLOURS ? [...points.colours] : reduceFrom(points, kmeansStart(points));
   const lab = new Float64Array(3);
   return chain(colours.map(colour => {
     cielab(colour, lab, 0);

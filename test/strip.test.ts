@@ -1,6 +1,7 @@
 import * as assert from 'assert';
 import type { Pixels } from '../src/art/fit';
-import { chain, isStripOf, stripColourOf, stripOf } from '../src/art/strip';
+import { chain, isStripOf, reduceFrom, stripColourOf, stripOf } from '../src/art/strip';
+import type { Points } from '../src/art/strip';
 import { pixels } from './imageHelpers';
 
 const hex = (colour: number) => '#' + colour.toString(16).padStart(6, '0');
@@ -12,6 +13,13 @@ function row(colours: readonly (readonly [number, number, number?])[]): Pixels {
   const run = colours.flatMap(([colour, count, alpha = 255]) => Array<number[]>(count).fill([...channels(colour), alpha]));
   return pixels(run.length, 1, x => run[x]);
 }
+
+// The points of the reduction for colours, each [colour, its pixels], as stripOf makes them for a picture of 32,768
+// colours or fewer.
+const pointsOf = (colours: readonly (readonly [number, number])[]): Points => ({
+  pixels: Float64Array.from(colours, ([, count]) => count),
+  sums: Float64Array.from(colours.flatMap(([colour, count]) => channels(colour).map(channel => channel * count))),
+});
 
 // The CIELAB of a colour in sRGB under the white point D65, written out here apart from the module.
 function cielab(colour: number): [number, number, number] {
@@ -65,6 +73,18 @@ describe('the strip of a picture', () => {
     // Two points at a ΔE76 of 5 from the first.
     const three = [point(0x000300, 3, 4, 0), point(0x000000, 0, 0, 0), point(0x000200, 3, -4, 0)];
     assert.deepStrictEqual([chain(three), chain([...three].reverse())], [[0x000000, 0x000200, 0x000300], [0x000000, 0x000200, 0x000300]]);
+  });
+
+  // The start of k-means++ leaves no centre without a colour and no two centres alike on the pictures of these tests, so
+  // the rounds are given a start here (m6 Call 11). #ffffff is far from both colours, which the centre at black takes.
+  it('drops a centre that no colour is nearest to', () => {
+    assert.deepStrictEqual(reduceFrom(pointsOf([[0x000000, 1], [0x0a0a0a, 1]]), [[0, 0, 0], [255, 255, 255]]).map(hex), ['#050505']);
+  });
+
+  // #010000 and #000100 are as near to both centres and go to the first, whose mean, 0.5, 0.5, 0, rounds to #010100, the
+  // second centre (m6 Call 11).
+  it('merges centres that round to the same colour', () => {
+    assert.deepStrictEqual(reduceFrom(pointsOf([[0x010000, 1], [0x000100, 1], [0x010100, 1]]), [[0, 0, 0], [1, 1, 0]]).map(hex), ['#010100']);
   });
 
   // 300 colours of a gradient, red across and green down, each of 1 to 4 pixels, and transparent pixels of other colours

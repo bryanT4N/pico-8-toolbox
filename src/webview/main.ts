@@ -6,7 +6,7 @@ import type { FitOptions, Fitted, Mapping, Matching, Pixels } from '../art/fit';
 import type { Info, InfoTarget } from '../view/describe';
 import type { ImageSelection } from '../view/imageSelect';
 import type { Playable } from '../sound/playable';
-import { entryOf, fitPixels } from '../art/fit';
+import { fitPixels, stripEntries } from '../art/fit';
 import { blockOf, detectScale, mostScale, sourcePicture } from '../art/picture';
 import { mapTile } from '../cart/memory';
 import { commonUse, mapRowRunsOf, PART_COUNT, spriteRunsOf } from '../cart/parts';
@@ -566,8 +566,9 @@ function openColourMenu(entry: number, at: { x: number; y: number }, cell: HTMLB
 // The menu of Colour Mapping opens from its button with the three modes, the one in force checked and with the focus,
 // and a pick posts the mode, which the host stores and every view then shows (import fixes briefs 1 and 2). A switch to
 // Custom posts with it the entry that each strip colour of the image shows before it, which the host records for the
-// colours that the cart has no entry for, so that the switch changes no colour shown (m6 Call 13). A click on the button
-// closes the menu that it opened, as one on More does; the menu gives the focus back to the button.
+// colours that the cart has no entry for, so that those keep the entry they showed; a colour with an entry takes it,
+// which may differ from what it showed (m6 design 3.4, m6 Call 13). A click on the button closes the menu that it
+// opened, as one on More does; the menu gives the focus back to the button.
 function openMatchingMenu(button: HTMLButtonElement): void {
   if (!ui || !shown) return;
   if (ui.menu.open) {
@@ -575,8 +576,11 @@ function openMatchingMenu(button: HTMLButtonElement): void {
     return;
   }
   const { strings, data, mapping } = shown;
-  const start = (): [number, number][] | undefined =>
-    picture && pictureStrip(picture.source).map(colour => [colour, entryOf(colour, data.palette.current, mapping)]);
+  const start = (): [number, number][] | undefined => {
+    if (!picture) return undefined;
+    const strip = pictureStrip(picture.source), entries = stripEntries(strip, data.palette.current, mapping);
+    return strip.map((colour, at) => [colour, entries[at]]);
+  };
   const post = (matching: Matching): ViewMessage =>
     (matching === 'custom' && data.matching !== 'custom' ? { type: 'setMatching', matching, start: start() } : { type: 'setMatching', matching });
   const item = (matching: Matching, label: string): MenuAction =>
@@ -817,7 +821,7 @@ function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: 
 // The selection in the image fitted to the current palette and transparent colours through the picture's strip by the
 // mapping: its block of the source picture, which holds it.
 function fittedSelection(source: Pixels, { x, y, w, h }: ImageSelection, palette: readonly number[], fit: FitOptions): Fitted {
-  const entries = fit.strip.map(colour => entryOf(colour, palette, fit.mapping));
+  const entries = stripEntries(fit.strip, palette, fit.mapping);
   const key = `${x},${y},${w},${h}:${entries.join()}:${fit.transparent.join()}`;
   if (selectionFit?.source !== source || selectionFit.key !== key) {
     selectionFit = { source, key, fitted: fitPixels(blockOf(source, x, y, 8 * w, 8 * h), palette, fit) };
@@ -837,8 +841,10 @@ function infoOf({ data, memory, strings, mapping }: Shown): Info | undefined {
       if (entry !== undefined && shows === 'entry') return describeColour(entry, data.palette, input);
       if (picture && shows === 'image') {
         const { name, file, scale, source } = picture, selection = state.image.selection;
-        const fit = { mapping, strip: pictureStrip(source), transparent: data.palette.transparent };
-        const fitted = selection && fittedSelection(source, selection, data.palette.current, fit);
+        // Only a selection takes the strip here, so that a picture with nothing selected costs the bar no reduction.
+        const fitted = selection && fittedSelection(source, selection, data.palette.current, {
+          mapping, strip: pictureStrip(source), transparent: data.palette.transparent,
+        });
         return describeImage({ name, file, scale, source, selection, fitted }, strings);
       }
       return describeSprites(state.sprites.selection, input);

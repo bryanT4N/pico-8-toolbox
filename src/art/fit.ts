@@ -128,6 +128,12 @@ function entryFor(palette: readonly number[], { matching, custom }: Mapping): (c
 // The entry, 0–15, that a colour of 24 bits takes under the palette by the mapping (m6 Call 12).
 export const entryOf = (rgb: number, palette: readonly number[], mapping: Mapping): number => entryFor(palette, mapping)(rgb);
 
+// The entry of each colour of a strip under the palette by the mapping, with one measure for them all (m6 Call 12):
+// what the view shows, keys its caches on and records at a switch to Custom, and what a fit gives each pixel.
+export function stripEntries(strip: readonly number[], palette: readonly number[], mapping: Mapping): number[] {
+  return strip.map(entryFor(palette, mapping));
+}
+
 // The colours of 24 bits: a table with a place for each has a fixed size, and nothing in it grows with the colours of a
 // picture (m5 image Call 5).
 const EVERY_COLOUR = 1 << 24;
@@ -174,9 +180,9 @@ function placesFor(pixels: number): Places {
 export function fitPixels(pixels: Pixels, palette: readonly number[], options: FitOptions): Fitted {
   const { width, height, data } = pixels;
   const values = new Uint8Array(width * height), clear = new Uint8Array(width * height);
-  const { strip } = options, entry = entryFor(palette, options.mapping), hidden = transparentValue(options.transparent);
-  const stripEntries = strip.map(entry), inStrip = nearestByRgb(strip);
-  const entryOfColour = strip.length === 0 ? entry : (colour: number) => stripEntries[inStrip(colour)];
+  const { strip, mapping } = options, hidden = transparentValue(options.transparent);
+  const entries = stripEntries(strip, palette, mapping), inStrip = nearestByRgb(strip);
+  const entryOfColour = strip.length === 0 ? entryFor(palette, mapping) : (colour: number) => entries[inStrip(colour)];
   const { kept, slot } = values.length <= BLOCK_PIXELS ? placesFor(values.length) : everyColour();
   let opaque = false, transparent = false;
   for (let pixel = 0; pixel < values.length; pixel++) {

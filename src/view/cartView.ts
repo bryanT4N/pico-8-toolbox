@@ -344,7 +344,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
           break;
         }
         case 'setMapping':
-          if (Number.isInteger(message.rgb) && message.rgb >= 0 && message.rgb <= 0xffffff && isIndex(message.entry, 16)) recordEntry(message.rgb, message.entry);
+          if (isMappingPair([message.rgb, message.entry])) recordEntry(message.rgb, message.entry);
           break;
         case 'setShowTransparency':
           if (typeof message.on === 'boolean') void deps.showTransparency.set(message.on).then(undefined, () => send());

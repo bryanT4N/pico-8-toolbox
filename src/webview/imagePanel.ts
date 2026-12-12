@@ -2,7 +2,7 @@ import type { Mapping, Matching, Pixels } from '../art/fit';
 import type { ImageGrid, ImageSelection } from '../view/imageSelect';
 import type { WebviewStrings } from '../view/protocol';
 import type { Cell, ViewState, ZoomSetting } from '../view/viewState';
-import { entryOf, fitPixels, OPAQUE_FROM } from '../art/fit';
+import { fitPixels, OPAQUE_FROM, stripEntries } from '../art/fit';
 import { mostScale } from '../art/picture';
 import { stripOf } from '../art/strip';
 import { colourHex, paletteIndex } from '../cart/palette';
@@ -92,9 +92,6 @@ export function pictureStrip(source: Pixels): number[] {
   }
   return strip;
 }
-
-// The entry of each colour of a picture's strip, under the palette by the mapping (m6 Call 12).
-const stripEntries = (strip: readonly number[], palette: readonly number[], mapping: Mapping) => strip.map(colour => entryOf(colour, palette, mapping));
 
 const hexOf = (colour: number) => '#' + colour.toString(16).padStart(6, '0');
 
