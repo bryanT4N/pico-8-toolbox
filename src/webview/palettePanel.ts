@@ -176,7 +176,6 @@ export class PalettePanel {
     this.showSwitch = iconButton('chequer', strings.showTransparency, () => events.showTransparency(this.showSwitch.getAttribute('aria-pressed') !== 'true'));
     this.frame.controls.append(this.showSwitch);
     this.current = Array.from({ length: 16 }, (_, entry) => this.currentCell(entry));
-    const own = (colours: readonly number[]) => colours.map(colour => this.paint(this.cell(() => events.pick(colour)), colour, colour));
     const applyAll = (hidden: boolean) => {
       const button = element('button', 'lbtn', strings.applyAll);
       button.title = hidden ? strings.applyHidden : strings.applyStandard;
@@ -195,8 +194,8 @@ export class PalettePanel {
     const groups = element('div', 'pgroups',
       block([label(strings.currentPalette)], this.current),
       element('div', 'prow',
-        block([label(strings.standardColours), this.standardTick], own(STANDARD_PALETTE), applyAll(false)),
-        block([label(strings.hiddenColours), this.hiddenTick], own(HIDDEN_COLOURS), applyAll(true))),
+        block([label(strings.standardColours), this.standardTick], this.picks(STANDARD_PALETTE), applyAll(false)),
+        block([label(strings.hiddenColours), this.hiddenTick], this.picks(HIDDEN_COLOURS), applyAll(true))),
       ...this.presetRows);
     this.body.append(groups, this.line, this.tag);
   }
@@ -223,12 +222,27 @@ export class PalettePanel {
   // The sentence of the last line, and a label that a font leaves no room beside Apply All, end in an ellipsis where they
   // are wider than their boxes, and have their words as their tooltips only then, as a line of the info bar (m5 palette
   // Call 14, m5 palette Ruling 15). The tab measures them each time it lays itself out, which it does at each render,
-  // among them those of a show and of a new font, and at each new width.
+  // among them those of a show, of a new font and of a new ratio, and at each new width; the presets that the body clips
+  // are worked out then as well.
   fit(): void {
     const presets = this.presetSlots.flatMap(slot => (slot.name ? [slot.name] : []));
     for (const part of [...this.labels, ...presets, ...(this.sentence ? [this.sentence] : [])]) {
       if (overflows(part)) part.title = part.dataset.text ?? '';
       else part.removeAttribute('title');
+    }
+    this.clipPresets();
+  }
+
+  // A group of the presets wholly past the right edge of the body, which clips it, cannot be seen, so it leaves the
+  // order of the Tab key, and one cut part way stays (m6 Ruling 4). A group that leaves it with the focus gives the keys
+  // to the content, as a slot built again does.
+  private clipPresets(): void {
+    if (this.body.hidden) return;
+    const edge = this.body.getBoundingClientRect().right;
+    for (const { node } of this.presetSlots) {
+      const past = node.getBoundingClientRect().left >= edge;
+      if (past && node.contains(document.activeElement)) this.content.focus({ preventScroll: true });
+      node.inert = past;
     }
   }
 
@@ -240,13 +254,16 @@ export class PalettePanel {
   }
 
   // A slot is built again only when what it holds changes, so that a show leaves the focus where it is, and one built
-  // again that had the focus gives the keys to the content, as the last line does.
+  // again that had the focus gives the keys to the content, as the last line does. One that held the cell under the
+  // pointer takes away its tag, as that cell is gone; the cell that takes its place shows its own when the pointer
+  // enters it.
   private showPresets(presets: PalettePanelInput['presets']): void {
     presets.forEach((colours, slot) => {
       const key = JSON.stringify(colours), held = this.presetSlots[slot];
       if (held?.key === key) return;
       const made = this.presetSlot(slot, colours, key);
       const focused = held?.node.contains(document.activeElement) === true;
+      if (this.hovered && held?.node.contains(this.hovered)) this.hideTag();
       if (held) held.node.replaceWith(made.node);
       else this.presetRows[slot < 2 ? 0 : 1].append(made.node);
       this.presetSlots[slot] = made;
@@ -268,10 +285,15 @@ export class PalettePanel {
     const clear = iconButton('trash', this.strings.clear, () => this.events.clearPreset(slot));
     const apply = element('button', 'lbtn', this.strings.applyAll);
     apply.addEventListener('click', () => this.events.tryPreset(slot));
-    const cells = colours.map(colour => this.paint(this.cell(() => this.events.pick(colour)), colour, colour));
-    const node = block([name, own], cells, replace, clear, apply);
+    const node = block([name, own], this.picks(colours), replace, clear, apply);
     node.classList.add('ppreset');
     return { key, node, name, tick: own };
+  }
+
+  // The cells of a group whose colours a click tries in the selected cell of the current palette: Standard and Hidden
+  // Colours and every saved preset, which behave alike (m5 palette Call 15, m6 Call 15).
+  private picks(colours: readonly number[]): HTMLButtonElement[] {
+    return colours.map(colour => this.paint(this.cell(() => this.events.pick(colour)), colour, colour));
   }
 
   // A cell is a button, labelled for a screen reader by line 1 of its info, with a tag while the pointer is over it

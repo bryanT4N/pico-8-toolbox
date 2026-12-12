@@ -1154,7 +1154,8 @@ canvas {
    Call 11, m6 Call 17). It clips what it holds at its right edge, the presets where the view is narrow and the groups
    as well where it is narrower than they are, as at 360 px at ratios a little above 1; a clip, unlike a hidden
    overflow, makes no box that scrolls, so that a control past the edge that takes the focus scrolls nothing across (m6
-   design 4). The tag of a cell lies in it, where palettePanel.ts puts it. */
+   design 4), and palettePanel.ts takes a group of the presets wholly past the edge out of the order of the Tab key (m6
+   Ruling 4). The tag of a cell lies in it, where palettePanel.ts puts it. */
 .palette .pbody {
   position: relative;
   display: flex;
