@@ -76,25 +76,35 @@ function lastLine(palette: PaletteData, strings: WebviewStrings): LastLine {
   return setByCode ? says(strings.setByCode, true) : says(strings.codeSetsNone);
 }
 
-// A grid of 8 × 2 cells is one stop of the Tab key: the cell of it that last had the focus, at first its first. The
-// arrows without a modifier move the focus inside it and stop at its edges; every other key goes on to the document,
-// Alt with an arrow among them, which acts on what the info bar shows (m5 palette Calls 12 and 16). The popup of
-// Colour Mapping's Custom is such a grid (m6 Call 17).
-export function grid(cells: HTMLButtonElement[]): HTMLElement {
-  const node = element('div', 'pgrid', ...cells);
-  cells.forEach((cell, at) => { cell.tabIndex = at === 0 ? 0 : -1; });
+// The cells of a group, the children of node in rows of columns, are one stop of the Tab key: the cell that last had the
+// focus, at first the first, which firstStop makes so. The arrows without a modifier move the focus among them and stop
+// at the edges; every other key goes on to the document, Alt with an arrow among them, which acts on what the info bar
+// shows (m5 palette Calls 12 and 16). The cells are read at each event, so that node may be given others. A grid of
+// colours is such a group, and so is the lower strip of an image in Custom, in one row (m6 design 3.4).
+export function roving(node: HTMLElement, columns: number): HTMLElement {
+  const cells = () => Array.from(node.children) as HTMLElement[];
   node.addEventListener('focusin', event => {
-    for (const cell of cells) cell.tabIndex = cell === event.target ? 0 : -1;
+    for (const cell of cells()) cell.tabIndex = cell === event.target ? 0 : -1;
   });
   node.addEventListener('keydown', event => {
-    const step = ARROW_STEPS[event.key], at = cells.indexOf(event.target as HTMLButtonElement);
+    const all = cells(), step = ARROW_STEPS[event.key], at = all.indexOf(event.target as HTMLElement);
     if (!step || at < 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     event.preventDefault();
     event.stopPropagation();
-    const x = (at % 8) + step.x, y = Math.floor(at / 8) + step.y;
-    if (x >= 0 && x < 8 && y >= 0 && y < 2) cells[y * 8 + x].focus();
+    const across = Math.min(columns, all.length), x = (at % across) + step.x, y = Math.floor(at / across) + step.y;
+    if (x >= 0 && x < across && y >= 0 && y < Math.ceil(all.length / across)) all[y * across + x]?.focus();
   });
   return node;
+}
+
+export function firstStop(cells: readonly HTMLElement[]): void {
+  cells.forEach((cell, at) => { cell.tabIndex = at === 0 ? 0 : -1; });
+}
+
+// A grid of 8 × 2 cells, as the Palette panel's groups and the popup of Colour Mapping's Custom hold (m6 Call 17).
+export function grid(cells: HTMLButtonElement[]): HTMLElement {
+  firstStop(cells);
+  return roving(element('div', 'pgrid', ...cells), 8);
 }
 
 // The tag of a cell of number n that shows colour, which names the colour shown as well where it is another (m5 palette

@@ -2,19 +2,18 @@ import type { Mapping, Matching, Pixels } from '../art/fit';
 import type { ImageGrid, ImageSelection } from '../view/imageSelect';
 import type { WebviewStrings } from '../view/protocol';
 import type { Cell, ViewState, ZoomSetting } from '../view/viewState';
-import { fitPixels, OPAQUE_FROM, stripEntries } from '../art/fit';
+import { fitPixels, stripEntries } from '../art/fit';
 import { mostScale } from '../art/picture';
 import { stripOf } from '../art/strip';
-import { colourHex, paletteIndex } from '../cart/palette';
+import { paletteIndex } from '../cart/palette';
 import { format } from '../view/describe';
 import { dragImage, firstSquare, originOf, sameSelection, stepImage } from '../view/imageSelect';
 import { ringBands, ringMargin } from '../view/ring';
 import { ARROW_STEPS } from '../view/viewState';
 import { mostZoom, zoomPercent } from '../view/zoom';
-import { clamp, element, MAC, overflows, px } from './dom';
+import { element, MAC, overflows, px } from './dom';
 import { GRID, PixelImage, RING_MIDDLE, scrollBoxIntoView, scrollToOffset, selectionRing } from './draw';
-import { MARGIN } from './menu';
-import { cellTag, grid, paintCell } from './palettePanel';
+import { ImageStrips } from './imageStrips';
 import { Pan, wheelSteps } from './pan';
 import { PixelScroller } from './pixelScroller';
 import { panelFrame, PanelFrame } from './sheetPanel';
@@ -74,7 +73,7 @@ const PADDING = 6;
 // top left.
 interface Anchor { x: number; y: number; at: { x: number; y: number } }
 
-let scaleGroups = 0, stripLabels = 0;
+let scaleGroups = 0;
 
 // The names of the modes of Colour Mapping: those of the two rules are the same in every language (import fixes brief 1,
 // m6 Call 13).
@@ -82,18 +81,16 @@ const matchingNames = (strings: WebviewStrings): Record<Matching, string> => ({ 
 
 // The strip of each source picture, worked out once for it: a step of the scale gives another source picture, with a
 // strip of its own (m6 Call 11).
-const strips = new WeakMap<Pixels, number[]>();
+const sourceStrips = new WeakMap<Pixels, number[]>();
 
 export function pictureStrip(source: Pixels): number[] {
-  let strip = strips.get(source);
+  let strip = sourceStrips.get(source);
   if (!strip) {
     strip = stripOf(source);
-    strips.set(source, strip);
+    sourceStrips.set(source, strip);
   }
   return strip;
 }
-
-const hexOf = (colour: number) => '#' + colour.toString(16).padStart(6, '0');
 
 // The steps that make the row of tools narrower, in this order, while it overflows, as Shell.fit makes the tools of a
 // tab narrower: the label of the scale goes, which stays the name of its group, then the separator, and last the level
@@ -113,10 +110,11 @@ const covers = ({ x, y, w, h }: ImageSelection, pixel: Cell) => pixel.x >= x && 
 
 // The panel Import from Image under the Palette panel (m5 design 5.1, 7.1): a header row with the title, the file's name
 // once its picture shows and Choose Image… while the body shows, and a body that holds a line while no image is chosen,
-// and with one the row of tools over the viewport, a PixelScroller of the source picture, which pans and zooms as the
-// map does, and in which the pointer and the arrows select squares of the picture (m5 image Calls 7 to 9). grab takes
-// each press of the main button inside a selection that can be dragged, with the source pixel pressed: the Sprites tab
-// holds the drag of the selection onto the sheet from that press on (m5 image Call 14).
+// and with one the row of tools, the strips of the picture's colours (m6 design 3.2) and the viewport, a PixelScroller
+// of the source picture, which pans and zooms as the map does, and in which the pointer and the arrows select squares
+// of the picture (m5 image Calls 7 to 9). grab takes each press of the main button inside a selection that can be
+// dragged, with the source pixel pressed: the Sprites tab holds the drag of the selection onto the sheet from that press
+// on (m5 image Call 14).
 export class ImagePanel {
   readonly element: HTMLElement;
   readonly head: HTMLElement;
@@ -141,26 +139,7 @@ export class ImagePanel {
   // 2).
   private readonly names: Record<Matching, string>;
   private readonly modeNames: Map<Matching, HTMLElement>;
-  // The two strips under the tools, each labelled at its left: a segment of one width for each strip colour, the colours
-  // of the picture over the colours that they map to, and the tag of the segment under the pointer (m6 design 3.2). In
-  // Custom the lower segments are buttons, each of which opens the popup of the 16 current colours, with the segment and
-  // the index of its colour while it is open (m6 design 3.4). The strips as last shown: their colours and the entries of
-  // those, whether the lower segments are buttons, and what the segments show, so that they are painted again only when
-  // that changes, and made again only when the buttons or the count of colours change.
-  private readonly strips = element('div', 'istrips');
-  private readonly upper = element('div', 'istrip');
-  private readonly lower = element('div', 'istrip');
-  private readonly stripTag = element('div', 'htag');
-  private hovered: HTMLElement | undefined;
-  private stripsShown: { colours: readonly number[]; entries: readonly number[]; custom: boolean; look: string } | undefined;
-  private readonly popup = element('div', 'menu spick');
-  private picking: { segment: HTMLButtonElement; at: number } | undefined;
-  // A press anywhere but in the popup and on its segment closes the popup and changes nothing; one on the segment is left
-  // to its click, which closes the popup too (m6 design 3.4).
-  private readonly outside = (event: PointerEvent) => {
-    const target = event.target as Node | null;
-    if (!this.popup.contains(target) && !this.picking?.segment.contains(target)) this.closePick(false);
-  };
+  private readonly strips: ImageStrips;
   private readonly zoom: ZoomTools;
   private readonly scroller: PixelScroller;
   private readonly box = element('div', 'ibox');
@@ -237,34 +216,8 @@ export class ImagePanel {
     this.ring.setAttribute('aria-hidden', 'true');
     this.box.append(this.ring, this.canvas);
     this.scroller.element.append(this.box);
-    const stripLabel = (words: string, strip: HTMLElement) => {
-      const label = element('span', 'slabel', words);
-      label.id = `image-strip-${++stripLabels}`;
-      strip.setAttribute('role', 'group');
-      strip.setAttribute('aria-labelledby', label.id);
-      return label;
-    };
-    this.strips.append(stripLabel(strings.stripImage, this.upper), this.upper, stripLabel(strings.stripMapped, this.lower), this.lower);
-    this.stripTag.hidden = true;
-    this.stripTag.setAttribute('aria-hidden', 'true');
-    this.body.append(this.empty, this.tools, this.strips, this.scroller.element, this.stripTag);
-    // The popup lies over the view, as the menus do. It takes the focus from a click on its padding, so that the click
-    // keeps it open, and closes unchanged on Escape, which goes no further, and when the focus leaves it but for its
-    // segment (m6 design 3.4).
-    this.popup.hidden = true;
-    this.popup.tabIndex = -1;
-    this.popup.setAttribute('role', 'dialog');
-    this.popup.addEventListener('keydown', event => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      event.stopPropagation();
-      this.closePick(true);
-    });
-    this.popup.addEventListener('focusout', event => {
-      const next = event.relatedTarget as Node | null;
-      if (!this.popup.contains(next) && !this.picking?.segment.contains(next)) this.closePick(false);
-    });
-    document.body.append(this.popup);
+    this.strips = new ImageStrips(strings, this.body, (rgb, entry) => events.map(rgb, entry));
+    this.body.append(this.empty, this.tools, this.strips.element, this.scroller.element, this.strips.tag);
 
     const viewport = this.scroller.element;
     // The viewport is a stop of the Tab key, where Space would page it down, and, being focusable, takes the focus at a
@@ -290,8 +243,8 @@ export class ImagePanel {
   }
 
   // The name keeps its words in data-text, and is measured after each show, which the tab makes each time it lays itself
-  // out, as at a new width or a new font. Without an image there are no strips (m6 design 3.2), and a body that does not
-  // show closes the popup. An open popup follows its segment, which a new size of the view moves.
+  // out, as at a new width or a new font. Without an image there are no strips (m6 design 3.2). An open popup of Custom
+  // follows its segment, which a new size of the view moves.
   show(input: ImagePanelInput): void {
     this.input = input;
     const { picture, shows, height } = input;
@@ -303,22 +256,17 @@ export class ImagePanel {
     this.body.style.height = px(height);
     this.empty.hidden = picture !== undefined;
     this.tools.hidden = picture === undefined;
-    this.strips.hidden = picture === undefined;
+    this.strips.element.hidden = picture === undefined;
     this.scroller.element.hidden = picture === undefined;
     if (shows && picture) this.layout(picture, input);
-    else {
-      this.closePick(false);
-      this.hideStripTag();
-    }
+    else this.strips.hide();
     this.fit();
-    this.placePick();
+    this.strips.place();
   }
 
-  // The listeners of the scroller, of the pan and of an open popup outlive the panel's elements, and the popup lies
-  // outside them.
+  // The listeners of the scroller, of the pan and of the strips' popup outlive the panel's elements.
   dispose(): void {
-    this.closePick(false);
-    this.popup.remove();
+    this.strips.dispose();
     this.scroller.dispose();
     this.pan.dispose();
   }
@@ -347,13 +295,13 @@ export class ImagePanel {
   // side. After an arrow the selection comes into view, and the marks of the cursor follow what the layout changed under
   // the pointer.
   private layout(picture: Picture, input: ImagePanelInput): void {
-    const { state, mapping, dpr } = input;
+    const { state, palette, transparent, mapping, dpr } = input;
     const { source } = picture, anchor = this.anchor, last = this.laidOut, same = picture.id === last?.id;
     const opens = same ? undefined : state.scroll, middle = same && picture.scale !== last.scale ? this.middle(last.scale / picture.scale) : undefined;
     this.anchor = undefined;
     this.laidOut = { id: picture.id, scale: picture.scale };
     this.showTools(picture, state, mapping.matching);
-    this.showStrips(source, input);
+    this.strips.show({ colours: pictureStrip(source), palette, transparent, mapping });
     this.box.style.padding = px(Math.max(PADDING, ringMargin(dpr) / dpr));
     const room = this.scroller.room(this.box);
     this.scroller.layout({ zoom: state.zoom, room, size: source, dpr, scroll: state.scroll, most: mostZoom(source) }, scale => {
@@ -405,121 +353,6 @@ export class ImagePanel {
     for (const [mode, name] of this.modeNames) name.classList.toggle('off', mode !== matching);
     this.matchingButton.title = format(strings.colourMapping, this.names[matching]);
     this.matchingButton.setAttribute('aria-label', this.matchingButton.title);
-  }
-
-  // The strips of the whole source picture (m6 design 3.2, 3.3): the upper one its strip colours, in their order, each
-  // tagged #rrggbb, and under each the colour of the entry that the mapping gives it, tagged as a cell of the Palette
-  // panel is, with the chequered triangle of a cell where that entry is transparent now, tried or by the code, whether
-  // Show Transparency is pressed or not. In Custom a lower segment is a button that opens the popup; in the other modes
-  // the strip is for looking only (m6 design 3.4). A change of what they show closes the popup, whose colours were
-  // those before it, and gives the focus back to the segment where the popup had it.
-  private showStrips(source: Pixels, { palette, transparent, mapping }: ImagePanelInput): void {
-    const colours = pictureStrip(source), entries = stripEntries(colours, palette, mapping), custom = mapping.matching === 'custom';
-    const look = JSON.stringify([colours, entries, palette, transparent, custom]), made = this.stripsShown;
-    if (look === made?.look) return;
-    this.closePick(true);
-    if (made?.colours.length !== colours.length || made.custom !== custom) {
-      this.upper.replaceChildren(...colours.map(() => this.segment(element('span', 'sseg'))));
-      this.lower.replaceChildren(...colours.map((_, at) => (custom ? this.pickable(at) : this.segment(element('span', 'sseg')))));
-    }
-    colours.forEach((colour, at) => {
-      const upper = this.upper.children[at] as HTMLElement, lower = this.lower.children[at] as HTMLElement, entry = entries[at], value = palette[entry];
-      paintSegment(upper, hexOf(colour), hexOf(colour));
-      paintSegment(lower, colourHex(value), cellTag(entry, value));
-      lower.classList.toggle('clear', transparent[entry]);
-    });
-    this.stripsShown = { colours, entries, custom, look };
-    // The tag names what the segment under the pointer shows now.
-    if (this.hovered?.isConnected) this.showStripTag(this.hovered);
-    else this.hideStripTag();
-  }
-
-  // A segment shows its tag while the pointer is over it. One that is not a button is an image for a screen reader,
-  // named by its tag.
-  private segment<T extends HTMLElement>(segment: T): T {
-    if (!(segment instanceof HTMLButtonElement)) segment.setAttribute('role', 'img');
-    segment.addEventListener('pointerenter', () => this.showStripTag(segment));
-    segment.addEventListener('pointerleave', () => this.hideStripTag());
-    return segment;
-  }
-
-  // A segment of the lower strip in Custom: a click opens the popup for the strip colour at, and a second click closes
-  // it (m6 design 3.4).
-  private pickable(at: number): HTMLButtonElement {
-    const segment = this.segment(element('button', 'sseg'));
-    segment.setAttribute('aria-haspopup', 'dialog');
-    segment.setAttribute('aria-expanded', 'false');
-    segment.addEventListener('click', () => (this.picking?.segment === segment ? this.closePick(true) : this.openPick(segment, at)));
-    return segment;
-  }
-
-  // The tag lies above a segment of the upper strip and under one of the lower strip, so that it covers neither strip,
-  // and inside the body at the sides, as the tag of a cell of the Palette panel lies (m5 palette Call 16).
-  private showStripTag(segment: HTMLElement): void {
-    const tag = this.stripTag, under = segment.parentElement === this.lower;
-    this.hovered = segment;
-    tag.textContent = segment.dataset.tag ?? '';
-    tag.hidden = false;
-    const body = this.body.getBoundingClientRect(), box = segment.getBoundingClientRect();
-    tag.classList.toggle('under', under);
-    tag.style.top = px((under ? box.bottom : box.top) - body.top);
-    tag.style.left = px(clamp(box.left - body.left, 0, body.width - tag.getBoundingClientRect().width));
-  }
-
-  private hideStripTag(): void {
-    this.hovered = undefined;
-    this.stripTag.hidden = true;
-  }
-
-  // The popup of the 16 current colours, 8 × 2 as the grids of the Palette panel, each transparent one with its triangle,
-  // for the strip colour at; its segment has the ring of a selected cell while it is open, and the focus goes to the
-  // entry in force. A pick records that entry for the strip colour and closes the popup (m6 design 3.4, m6 Call 13).
-  private openPick(segment: HTMLButtonElement, at: number): void {
-    const input = this.input, shown = this.stripsShown;
-    if (!input || !shown) return;
-    this.closePick(false);
-    this.picking = { segment, at };
-    segment.setAttribute('aria-expanded', 'true');
-    const rgb = shown.colours[at];
-    const cells = input.palette.map((value, entry) => {
-      const cell = paintCell(element('button', input.transparent[entry] ? 'pcell clear' : 'pcell'), entry, value, this.strings);
-      cell.addEventListener('click', () => {
-        this.closePick(true);
-        this.events.map(rgb, entry);
-      });
-      return cell;
-    });
-    this.popup.setAttribute('aria-label', segment.dataset.tag ?? '');
-    this.popup.replaceChildren(grid(cells));
-    this.popup.hidden = false;
-    this.placePick();
-    document.addEventListener('pointerdown', this.outside, true);
-    cells[shown.entries[at]].focus({ preventScroll: true });
-  }
-
-  // The popup lies under its segment, their left edges together, or over the strips where the window has no room under
-  // it, and MARGIN px inside the window either way (m6 design 3.4).
-  private placePick(): void {
-    const picking = this.picking;
-    if (!picking) return;
-    const style = this.popup.style;
-    style.left = style.top = '0px';
-    const { width, height } = this.popup.getBoundingClientRect(), from = picking.segment.getBoundingClientRect(), strips = this.strips.getBoundingClientRect();
-    const top = from.bottom + MARGIN + height + MARGIN <= innerHeight ? from.bottom + MARGIN : strips.top - MARGIN - height;
-    style.left = px(Math.round(clamp(from.left, MARGIN, innerWidth - width - MARGIN)));
-    style.top = px(Math.round(clamp(top, MARGIN, innerHeight - height - MARGIN)));
-  }
-
-  // Closes the popup, if open, unchanged; back gives the focus to its segment where the popup had it.
-  private closePick(back: boolean): void {
-    const picking = this.picking;
-    if (!picking) return;
-    this.picking = undefined;
-    const focused = this.popup.contains(document.activeElement);
-    this.popup.hidden = true;
-    picking.segment.setAttribute('aria-expanded', 'false');
-    document.removeEventListener('pointerdown', this.outside, true);
-    if (back && focused && picking.segment.isConnected) picking.segment.focus({ preventScroll: true });
   }
 
   // A plain wheel and the trackpad scroll the viewport natively, and Ctrl+wheel steps the zoom around the pointer, as on
@@ -767,13 +600,6 @@ export class ImagePanel {
     }
     return this.own.image;
   }
-}
-
-// A segment of a strip shows a colour and keeps its tag, which names it for a screen reader as well.
-function paintSegment(segment: HTMLElement, background: string, tag: string): void {
-  segment.style.background = background;
-  segment.dataset.tag = tag;
-  segment.setAttribute('aria-label', tag);
 }
 
 // A button of the stepper is labelled with the value that a press gives; where it has none it is disabled, has no
