@@ -1550,18 +1550,14 @@ canvas {
   clip-path: polygon(100% 0, 100% 100%, 0 100%);
 }
 
-/* A segment whose entry is set by hand has a white dot of 6 px with a black edge in its middle (m6 brief 9). */
+/* A segment whose entry is set by hand has a white dot of 6 px with a black edge of 1 px in its middle (m6 brief 9). It
+   is a gradient over the whole segment, since a box of its own is rounded to device pixels on each side apart, and is
+   then no circle at a pixel ratio such as 1.25. */
 .sseg.picked::before {
   content: "";
   position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 6px;
-  height: 6px;
-  margin: -3px 0 0 -3px;
-  border-radius: 50%;
-  background: #ffffff;
-  box-shadow: 0 0 0 1px #000000;
+  inset: 0;
+  background: radial-gradient(circle, #ffffff 2.75px, #000000 3.25px 3.75px, transparent 4.25px);
 }
 
 /* The popup of a segment of the lower strip lies over the view, where imageStrips.ts places it, as the menus do, and
