@@ -35,7 +35,7 @@ export function textSettingOf(stored: unknown): TextSetting | undefined {
   return { fonts: sorted.map(font => (font.code === defaultCode ? { code: font.code, file: font.file } : font)), default: defaultCode };
 }
 
-// The fonts of each cart, kept as its other settings are (m7 Call 8).
+// The fonts of each cart, by its uri; extension.ts gives it the global state (m7 Call 8, Ruling 22).
 export class TextSettingStore extends CartSetting<TextSetting | undefined> {
   constructor(state: vscode.Memento) {
     super(state, 'pico-8-toolbox.text:', textSettingOf);

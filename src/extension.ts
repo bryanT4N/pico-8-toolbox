@@ -45,7 +45,10 @@ export function activate(context: vscode.ExtensionContext): void {
   // of the product and is not translated.
   const log = vscode.window.createOutputChannel('PICO-8 Toolbox', { log: true });
   const cartFiles = new CartFiles();
-  const textSettings = new TextSettingStore(context.workspaceState);
+  // The fonts of each cart are kept in the global state, the same in every window, as the state of a workspace does not
+  // outlive a window without a folder, which would lose the path of every font outside the folder of a cart opened
+  // alone (m7 Call 8, Ruling 22).
+  const textSettings = new TextSettingStore(context.globalState);
   const text = new TextService(textSettings, new FontFiles(), cartFiles, log);
   // The text of the carts, which is written back after a save by PICO-8, is remembered in the global storage, the same
   // in every window, as a window without a folder has no storage of a workspace; the keeping in step waits for the

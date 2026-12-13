@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 
-// A setting that each cart keeps in the workspace state, under the key followed by the cart's uri. read gives the
+// A setting that each cart keeps in the state given, under the key followed by the cart's uri. read gives the
 // setting's value for what is stored there, which may be nothing or a value that the setting does not take.
 export class CartSetting<T> implements vscode.Disposable {
   private readonly changed = new vscode.EventEmitter<vscode.Uri>();

@@ -1,5 +1,5 @@
 // The stub goes first, so that the glue below finds it in place of the vscode module.
-import { disk, EventEmitter, Hover, host, installLs, ProgressLocation, resetHost, stubUri, TabInputCustom, tabGroup, uninstallLs } from './vscodeStub';
+import { disk, EventEmitter, Hover, host, installLs, memento as stateOf, ProgressLocation, resetHost, stubUri, TabInputCustom, tabGroup, uninstallLs } from './vscodeStub';
 import * as assert from 'assert';
 import * as fs from 'fs';
 import { PNG } from 'pngjs';
@@ -571,5 +571,25 @@ describe('activation', () => {
     assert.equal(restore !== undefined && deps.text.settled === restore.settled, true);
     for (const subscription of context.subscriptions) subscription.dispose();
     await deactivate();
+  });
+
+  it('keeps the fonts of a cart in the global state, which a window without a folder shares with every other (Ruling 22)', async () => {
+    const global = stateOf(), uri = stubUri('/carts/alone.p8') as unknown as vscode.Uri, setting = { fonts: [{ code: 1, file: '/fonts/a.bdf' }], default: 1 };
+    // Two windows, each with a workspace state of its own, one after the other.
+    const fontsIn = async (store: (deps: CartViewDeps) => Promise<void>) => {
+      const workspace = stateOf();
+      const context = { subscriptions: [] as { dispose(): void }[], workspaceState: workspace.state, globalState: global.state, extensionUri: stubUri('/extension'), globalStorageUri: stubUri('/storage') };
+      activate(context as unknown as vscode.ExtensionContext);
+      const { deps } = host.customEditorProviders[0] as { deps: CartViewDeps };
+      await store(deps);
+      const shown = deps.text.setting(uri);
+      for (const subscription of context.subscriptions) subscription.dispose();
+      await deactivate();
+      resetHost();
+      return { shown, workspace: [...workspace.stored.keys()] };
+    };
+    const first = await fontsIn(deps => Promise.resolve(deps.text.settings.set(uri, setting)));
+    const second = await fontsIn(async () => undefined);
+    assert.deepStrictEqual([first.workspace, global.stored.get('pico-8-toolbox.text:file:///carts/alone.p8'), second.shown], [[], setting, setting]);
   });
 });
