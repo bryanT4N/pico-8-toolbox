@@ -15,7 +15,7 @@ import { fileText, generatedName, recordLine } from '../src/text/generated';
 import type { TextRecord } from '../src/text/generated';
 import { CartFiles } from '../src/view/cartFiles';
 import type { FontState } from '../src/view/fontFiles';
-import { Follow, followedText } from '../src/view/textService';
+import { Follow, Followed, followedText, writeOrLeave } from '../src/view/textService';
 import type { TextReading } from '../src/view/textService';
 import { generatedFile, recordOf } from '../src/view/textSettings';
 import type { TextSetting } from '../src/view/textSettings';
@@ -71,8 +71,8 @@ describe('what the keeping in step writes into a generated file', () => {
     assert.deepStrictEqual([text, text?.split('\n')[1]], [inStep(LITERALS, ONE, line), line]);
   });
 
-  it('writes nothing where the file holds the text already', () => {
-    assert.equal(followedText(follow({ generated: inStep(LITERALS) })), undefined);
+  it('works out the same text where the file holds it already', () => {
+    assert.equal(followedText(follow({ generated: inStep(LITERALS) })), inStep(LITERALS));
   });
 
   it('follows the record and not a setting changed and not generated: its fonts, codes, default and restrictions', () => {
@@ -105,6 +105,54 @@ describe('what the keeping in step writes into a generated file', () => {
       ['no reading yet', { reading: undefined }],
     ];
     assert.deepStrictEqual(cases.map(([name, over]) => [name, followedText(follow(over))]), cases.map(([name]) => [name, undefined]));
+  });
+});
+
+describe('what a step of the keeping in step does with the text it works out and the file\'s text', () => {
+  // The steps of one cart in turn, each with the text it works out and the file's text, from nothing kept; each gives
+  // [write, log], and what is kept after a step that writes is kept as a write would leave it.
+  function steps(...turns: [string, string][]): [boolean, boolean][] {
+    let kept: Followed | undefined;
+    return turns.map(([text, file]) => {
+      const next = writeOrLeave(kept, text, file);
+      kept = next.followed;
+      return [next.write, next.log];
+    });
+  }
+
+  it('replaces a text of the file that is not its own last write once, and its own last write each time', () => {
+    // The first step has no last write; then the code changes twice, the file holding the follow's own write each time.
+    assert.deepStrictEqual(steps(['T1', 'S'], ['T1', 'T1'], ['T2', 'T1'], ['T3', 'T2']), [[true, false], [false, false], [true, false], [true, false]]);
+  });
+
+  it('leaves the file where a text that it replaced comes back, logs that once, and again only after it found the file in step', () => {
+    assert.deepStrictEqual(steps(['T', 'S'], ['T', 'X'], ['T', 'S'], ['T', 'X'], ['T', 'S']),
+      [[true, false], [true, false], [false, true], [false, false], [false, false]]);
+    assert.deepStrictEqual(steps(['T', 'S'], ['T', 'S'], ['T', 'T'], ['T', 'S']), [[true, false], [false, true], [false, false], [false, true]]);
+  });
+
+  it('forgets the texts it replaced once the text it works out changes, and does not log again before it finds the file in step', () => {
+    assert.deepStrictEqual(steps(['T', 'S'], ['T', 'S'], ['U', 'S'], ['U', 'S']), [[true, false], [false, true], [true, false], [false, false]]);
+  });
+
+  it('ends two writers of two texts after four writes at most, in every order of their steps', () => {
+    // Each writer takes a step at each turn where the order says so; a write puts its text into the one file.
+    for (const order of ['ababab', 'aabbab', 'abbaab', 'baabab', 'abaabb', 'bbaaab']) {
+      let file = 'S', writes = 0, logs = 0;
+      const kept: Record<string, Followed | undefined> = {};
+      for (let round = 0; round < 10; round++) {
+        for (const writer of order) {
+          const next = writeOrLeave(kept[writer], writer.toUpperCase(), file);
+          kept[writer] = next.followed;
+          if (next.write) {
+            file = writer.toUpperCase();
+            writes++;
+          }
+          if (next.log) logs++;
+        }
+      }
+      assert.ok(writes <= 4 && logs === 1, `${order}: ${writes} writes, ${logs} lines`);
+    }
   });
 });
 
@@ -369,7 +417,7 @@ describe('keeping the generated file in step', () => {
     assert.deepStrictEqual([generating, writes(), decode(disk.get(OWN.toString())!)], [false, [], generated]);
   });
 
-  it('writes one text into the file three times within ten seconds at most where something else puts another there at once each time, and writes again once the code changes', async () => {
+  it('brings a file put back once to another text in step, leaves it put back to that text again with one line logged, and writes it again once the code changes', async () => {
     const text = lua('print("你好")');
     onDisk(A, text, STALE);
     answering();
@@ -377,40 +425,51 @@ describe('keeping the generated file in step', () => {
     cartFiles.start();
     await clock.tick(0);
     const counts: number[] = [];
-    for (let k = 0; k < 4; k++) {
-      changeOnDisk(OWN, STALE);
+    // Another text than the stale one that the first step replaced, put back by hand once, then a second time.
+    const OTHER = `${MARK}\n${RECORD}\nprint("other")\n`;
+    for (let k = 0; k < 3; k++) {
+      changeOnDisk(OWN, OTHER);
       await clock.tick(300);
       counts.push(writes().length);
     }
-    // Once left, the file stays left while the text worked out for it is the same, however late it is put back.
-    await clock.tick(20000);
-    changeOnDisk(OWN, STALE);
-    await clock.tick(300);
-    counts.push(writes().length);
     const left = logged.splice(0).map(args => args.map(String).join(' '));
     const later = lua('print("世界")');
     changeOnDisk(A, later);
     await clock.tick(300);
-    assert.deepStrictEqual(counts, [2, 3, 3, 3, 3]);
-    assert.deepStrictEqual(left, [`${generatedFile(A.fsPath, process.platform)} was changed by something else after each of the last three writes `
-      + 'within ten seconds; it is left as it is until the cart\'s code or its fonts change.']);
-    assert.deepStrictEqual(writes(), [...Array(3).fill(inStep(literalsIn(A, text))), inStep(literalsIn(A, later))]);
+    assert.deepStrictEqual(counts, [2, 2, 2]);
+    assert.deepStrictEqual(left, [`${generatedFile(A.fsPath, process.platform)} holds a text again that was already replaced once; it is left as it is `
+      + 'until the cart\'s code or its fonts change.']);
+    assert.deepStrictEqual(writes(), [inStep(literalsIn(A, text)), inStep(literalsIn(A, text)), inStep(literalsIn(A, later))]);
   });
 
-  it('brings a file put back four times, twenty seconds apart, in step each time', async () => {
-    const text = lua('print("你好")');
-    onDisk(A, text, STALE);
-    answering();
-    const { cartFiles } = await following();
-    cartFiles.start();
-    await clock.tick(0);
-    for (let k = 0; k < 4; k++) {
-      await clock.tick(20000);
-      changeOnDisk(OWN, STALE);
-      await clock.tick(300);
-    }
-    assert.deepStrictEqual(writes(), Array(5).fill(inStep(literalsIn(A, text))));
-  });
+  for (const delay of [0, 4000, 9000]) {
+    it(`brings two windows whose settings hold two versions of a font to rest after four writes at most and one line logged, and again after a change of the code with no second line, PICO-8-LS answering after ${delay} ms`, async () => {
+      // Each window has its own service and CartFiles, and its setting names a file sample-12.bdf of its own.
+      answering(() => new Promise(resolve => setTimeout(resolve, delay)));
+      disk.set('file:///fonts2/sample-12.bdf', fontBytes('sample-10.bdf'));
+      const { cartFiles } = await following();
+      const second = new CartFiles();
+      await texts(memento().state, second).settings.set(a, { fonts: [{ code: 1, file: '/fonts2/sample-12.bdf' }], default: 1 });
+      onDisk(A, lua('print("你好")'), STALE);
+      cartFiles.start();
+      second.start();
+      const written = async () => {
+        const before = writes().length;
+        for (let s = 0; s < 180; s++) await clock.tick(1000);
+        const mid = writes().length;
+        for (let s = 0; s < 180; s++) await clock.tick(1000);
+        return [mid - before, writes().length - mid];
+      };
+      const first = await written();
+      const firstLines = logged.splice(0).map(args => String(args[0]));
+      changeOnDisk(A, lua('print("世界")'));
+      const afterChange = await written();
+      const secondLines = logged.splice(0).map(args => String(args[0]));
+      assert.ok(first[0] <= 4 && afterChange[0] <= 4, `${first[0]} and ${afterChange[0]} writes`);
+      assert.deepStrictEqual([first[1], afterChange[1]], [0, 0]);
+      assert.deepStrictEqual([firstLines.length, firstLines[0]?.includes('holds a text again'), secondLines], [1, true, []]);
+    });
+  }
 
   it('follows a cart outside the workspace folders by a change of its document and on the disk while its document is open', async () => {
     const D = stubUri('/out/d.p8'), D_OWN = stubUri('/out/d.text.lua'), E_OWN = stubUri('/out/e.text.lua');

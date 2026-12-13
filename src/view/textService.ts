@@ -45,19 +45,20 @@ export interface TextState {
   generate: boolean;
 }
 
+// What the keeping in step keeps of a cart between its steps (m7 Call 11). worked: the text that it worked out for the
+// cart's generated file at its last step; wrote: its own last write into that file; replaced: the texts of the file
+// that it has replaced since worked last changed; logged: whether it has logged a leaving since it last found the file
+// in step.
+export interface Followed { worked: string; wrote: string | undefined; replaced: readonly string[]; logged: boolean }
+
 // What the service keeps of a cart besides its reading. generated: what generate last gave the cart, with what it was
 // given, which the state of a cart whose reading, fonts and included files have not changed gives again without
-// building the stream again. written: the text that the keeping in step last wrote into the cart's generated file, the
-// times of its last writes of that text, by performance.now and at most MAX_WRITES of them, and whether it leaves the
-// file, as something else put another text there after each of them (m7 Call 11).
+// building the stream again. followed: what the keeping in step keeps of it.
 interface Kept {
   generated: { reading: TextReading; left: string | undefined; fonts: FontInput[]; result: Generated };
-  written: { text: string; at: number[]; left: boolean };
+  followed: Followed;
 }
 type CartText = CartEntry<TextReading, Kept>;
-
-// The keeping in step writes one text into one file MAX_WRITES times within WRITES_MS at most (m7 Call 11).
-const MAX_WRITES = 3, WRITES_MS = 10_000;
 
 const uriKey = (uri: string) => keyOf(vscode.Uri.parse(uri).fsPath);
 
@@ -151,12 +152,12 @@ export interface Follow {
   reading: TextReading | undefined;
 }
 
-// What the keeping in step writes into a cart's generated file, or undefined where it writes nothing (m7 Call 11). It
-// follows a cart whose text includes the file, whose file has a record, each of whose record's fonts is a font of the
-// setting with the same code and base name whose file reads, and whose reading is read. The record decides, not the
-// setting: its line as written, its fonts and their codes, its default and its restrictions, so that a setting changed
-// and not yet generated does not reach the file by itself. The text has the line break that the file has after its
-// first line, and is undefined too where the file holds it already.
+// The text that the keeping in step works out for a cart's generated file, or undefined where it follows nothing (m7
+// Call 11). It follows a cart whose text includes the file, whose file has a record, each of whose record's fonts is a
+// font of the setting with the same code and base name whose file reads, and whose reading is read. The record decides,
+// not the setting: its line as written, its fonts and their codes, its default and its restrictions, so that a setting
+// changed and not yet generated does not reach the file by itself. The text has the line break that the file has after
+// its first line.
 export function followedText(follow: Follow): string | undefined {
   const { generated, reading } = follow, platform = process.platform;
   if (generated === undefined || reading?.kind !== 'read' || ownInclude(follow.cart, follow.cartText, platform) === undefined) return undefined;
@@ -173,8 +174,21 @@ export function followedText(follow: Follow): string | undefined {
     inputs.push({ code: font.code, font: state, only: font.only === true });
   }
   const eol = /\r\n|\r|\n/.exec(generated)![0];
-  const text = fileText(line, generate(inputs, literalsOf(reading, follow.other === undefined ? undefined : keyOf(follow.other))).code, eol);
-  return text === generated ? undefined : text;
+  return fileText(line, generate(inputs, literalsOf(reading, follow.other === undefined ? undefined : keyOf(follow.other))).code, eol);
+}
+
+// What a step of the keeping in step does with the text that it works out and the file's text, and what it keeps of the
+// cart then, from what it kept before, last (m7 Call 11). While the text that it works out stands, it replaces a text of
+// the file that is not its own last write once and not a second time: where a text that it has replaced comes back, it
+// leaves the file, and logs that once until it finds the file in step again. What tells a second writer, as a second
+// window with another version of a font, from a change of the code is that the same text comes back, whatever the time
+// between. write: the step writes text, and keeps followed only once it has; log: the step logs the leaving.
+export function writeOrLeave(last: Followed | undefined, text: string, file: string): { followed: Followed; write: boolean; log: boolean } {
+  const kept: Followed = { worked: text, wrote: last?.wrote, replaced: last?.worked === text ? last.replaced : [], logged: last?.logged ?? false };
+  if (file === text) return { followed: { ...kept, logged: false }, write: false, log: false };
+  if (file === kept.wrote) return { followed: { ...kept, wrote: text }, write: true, log: false };
+  if (kept.replaced.includes(file)) return { followed: { ...kept, logged: true }, write: false, log: !kept.logged };
+  return { followed: { ...kept, wrote: text, replaced: [...kept.replaced, file] }, write: true, log: false };
 }
 
 // The state of the text of every cart that a view shows (m7 Calls 8 and 9): the latest reading of the strings of each
@@ -299,9 +313,9 @@ export class TextService extends CodeReads<TextReading, Kept> {
 
   // One step of the keeping in step of a cart (m7 Call 11): where CartFiles knows the cart and its generated file lies
   // beside it, and the restoration of its text would change nothing, the file gets the text that followedText works out
-  // from the cart's text, the file's text on the disk, the setting and the reading. A cart whose setting is not stored
-  // has the one that its generated file records, as its view would take it, which is not stored here. reading: the read
-  // that the wait made for a view, else the step asks PICO-8-LS itself.
+  // from the cart's text, the file's text on the disk, the setting and the reading, where writeOrLeave writes it. A cart
+  // whose setting is not stored has the one that its generated file records, as its view would take it, which is not
+  // stored here. reading: the read that the wait made for a view, else the step asks PICO-8-LS itself.
   private async step(cart: vscode.Uri, reading: Promise<TextReading> | undefined): Promise<void> {
     const platform = process.platform, file = generatedFile(cart.fsPath, platform);
     if (this.disposed || !this.cartFiles.knows(cart) || !await isFile(file)) return;
@@ -316,28 +330,18 @@ export class TextService extends CodeReads<TextReading, Kept> {
     const setting = this.settings.get(cart) ?? recordSetting(cart, includes) ?? { fonts: [] };
     const fonts = new Map(await Promise.all(setting.fonts.map(async font => [font.file, await this.files.state(font.file)] as const)));
     const text = followedText({ cart: cart.fsPath, cartText, generated, other: includes.other?.path, setting, fonts, reading: read });
-    if (text === undefined || this.disposed || !this.mayWrite(entry, file, text)) return;
+    if (text === undefined || generated === undefined || this.disposed) return;
+    const next = writeOrLeave(entry.followed, text, generated);
+    if (!next.write) {
+      entry.followed = next.followed;
+      if (next.log) this.log.warn(`${file} holds a text again that was already replaced once; it is left as it is until the cart's code or its `
+        + 'fonts change.');
+      return;
+    }
     // A file written meanwhile, as by Generate, is left to the step that its change starts.
     if (await diskText(file) !== generated || this.disposed) return;
     await vscode.workspace.fs.writeFile(vscode.Uri.file(file), new TextEncoder().encode(text));
-    const at = entry.written?.text === text ? entry.written.at : [];
-    entry.written = { text, at: [...at, performance.now()].slice(-MAX_WRITES), left: false };
-  }
-
-  // One text goes into one file MAX_WRITES times within WRITES_MS at most. Where something else puts another text there
-  // after each of them, as a second window with another version of a font would, the file is left, with one line in the
-  // log, until the text worked out for it changes; a file put back more slowly, as by hand or by a checkout, is brought
-  // in step each time. A step that finds the file in step starts nothing again, since a write's own change on disk
-  // brings one after each write (m7 Call 11).
-  private mayWrite(entry: CartText, file: string, text: string): boolean {
-    const written = entry.written;
-    if (written === undefined || written.text !== text) return true;
-    if (written.left) return false;
-    if (written.at.length < MAX_WRITES || performance.now() - written.at[0] >= WRITES_MS) return true;
-    written.left = true;
-    this.log.warn(`${file} was changed by something else after each of the last three writes within ten seconds; it is left as it `
-      + 'is until the cart\'s code or its fonts change.');
-    return false;
+    entry.followed = next.followed;
   }
 
   // What Generate would give: the default font first, then the others by code, from the literals of the reading without

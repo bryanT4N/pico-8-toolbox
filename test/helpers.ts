@@ -73,9 +73,9 @@ export async function settle(): Promise<void> {
   for (let turn = 0; turn < 10; turn++) await new Promise(resolve => setImmediate(resolve));
 }
 
-// A clock that stands in for setTimeout, clearTimeout and performance.now from install to uninstall; mocha keeps the
-// real timers for its own time limits. tick moves the time on by ms, running each timer that falls due in the order of
-// its time, with what it starts settled before the next.
+// A clock that stands in for setTimeout and clearTimeout from install to uninstall; mocha keeps the real ones for its
+// own time limits. tick moves the time on by ms, running each timer that falls due in the order of its time, with what
+// it starts settled before the next.
 export function fakeClock() {
   const real = { setTimeout: global.setTimeout, clearTimeout: global.clearTimeout };
   const timers = new Map<number, { at: number; run: () => void }>();
@@ -89,13 +89,10 @@ export function fakeClock() {
     install: () => {
       global.setTimeout = fakeSet as unknown as typeof setTimeout;
       global.clearTimeout = fakeClear as unknown as typeof clearTimeout;
-      performance.now = () => now;
     },
-    // performance.now is the prototype's again once the own one is deleted.
     uninstall: () => {
       global.setTimeout = real.setTimeout;
       global.clearTimeout = real.clearTimeout;
-      delete (performance as { now?: unknown }).now;
       timers.clear();
     },
     tick: async (ms: number) => {
