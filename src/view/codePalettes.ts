@@ -6,17 +6,16 @@ import type { CodePalette } from '../code/palette';
 import { decideTransparency } from '../code/transparency';
 import type { CodeTransparency } from '../code/transparency';
 import { CodeReads, filesOf } from './codeReads';
-import type { CartReads } from './codeReads';
 
 // What the service keeps of a cart besides its reading of the palette: that of the transparent colours, from the same
 // answer, none while the palette's needs PICO-8-LS (m6 Call 2).
-interface CartReadings extends CartReads<CodePalette> {
-  transparency?: CodeTransparency;
+interface Transparency {
+  transparency: CodeTransparency | undefined;
 }
 
 // The latest reading of the palette that each cart's code sets (m5 palette Calls 5 and 6), and of its transparent
 // colours (m6 Call 2).
-export class CodePalettes extends CodeReads<CodePalette, CartReadings> {
+export class CodePalettes extends CodeReads<CodePalette, Transparency> {
   // undefined before the first reading of the cart, and while no PICO-8-LS gives version 3 of the interface.
   lastTransparency(cart: vscode.Uri): CodeTransparency | undefined {
     return this.find(cart)?.transparency;

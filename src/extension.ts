@@ -6,6 +6,7 @@ import { CartHoverProvider, HOVER_SELECTOR } from './hover/hoverProvider';
 import { Pico8Actions } from './pico8/actions';
 import { Player } from './pico8/player';
 import { CartClipboard } from './view/cartClipboard';
+import { CartFiles } from './view/cartFiles';
 import { CartViewDeps, refreshOnSettings } from './view/cartView';
 import { CodePalettes } from './view/codePalettes';
 import { FontFiles } from './view/fontFiles';
@@ -39,8 +40,12 @@ export function activate(context: vscode.ExtensionContext): void {
   const codePalettes = new CodePalettes();
   const sheetPanels = new SheetPanelsStore(context.workspaceState);
   const picks = new PicksStore(context.workspaceState);
+  // The lines that a person may look for go to a channel of the Output panel, which the README names. The name is that
+  // of the product and is not translated.
+  const log = vscode.window.createOutputChannel('PICO-8 Toolbox', { log: true });
+  const cartFiles = new CartFiles();
   const textSettings = new TextSettingStore(context.workspaceState);
-  const text = new TextService(textSettings, new FontFiles());
+  const text = new TextService(textSettings, new FontFiles(), cartFiles, log);
   // How the colours of an image are mapped, the folder of the image chosen last, Show Transparency, the palette presets
   // and the folder of the font file given last hold for every workspace (import fixes brief 1, m6 Calls 9 and 15, m7
   // Call 8).
@@ -54,9 +59,6 @@ export function activate(context: vscode.ExtensionContext): void {
   const clipboard = new CartClipboard();
   // The notice's Don't Show Again holds for every workspace (design 6.2).
   const notice = new ReloadNotice(context.globalState);
-  // The lines that a person may look for go to a channel of the Output panel, which the README names. The name is that
-  // of the product and is not translated.
-  const log = vscode.window.createOutputChannel('PICO-8 Toolbox', { log: true });
   player = new Player({
     helper: vscode.Uri.joinPath(context.extensionUri, 'media', 'hidden-desktop.ps1').fsPath,
     // The reason can be that the desktop could not be made or that the program could not be started on it, so the line
@@ -81,6 +83,7 @@ export function activate(context: vscode.ExtensionContext): void {
     showTransparency,
     presets,
     imageFolder,
+    cartFiles,
     textSettings,
     text,
     fontFolder,
@@ -100,6 +103,8 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('pico-8-toolbox.selectPico8', () => actions.selectPico8()),
     vscode.languages.registerHoverProvider(HOVER_SELECTOR, new CartHoverProvider({ shared, palette, transparency, showTransparency, codePalettes, recent })),
   );
+  // The carts are found once the services that act on them listen (m7 Call 11); activation does not wait for it.
+  cartFiles.start();
   // Open Cart View and Run on a .lua file wait for this key, so that Lua projects without carts, which do not activate
   // the extension, do not get the buttons.
   void vscode.commands.executeCommand('setContext', 'pico-8-toolbox.active', true);

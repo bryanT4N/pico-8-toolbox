@@ -67,6 +67,49 @@ export function lsApi(overrides: object = {}) {
 
 export const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
+// Every promise that can settle has settled: what the stub of VS Code and the glue await settles in microtasks, which
+// run before an immediate.
+export async function settle(): Promise<void> {
+  for (let turn = 0; turn < 10; turn++) await new Promise(resolve => setImmediate(resolve));
+}
+
+// A clock that stands in for setTimeout and clearTimeout from install to uninstall; mocha keeps the real ones for its
+// own time limits. tick moves the time on by ms, running each timer that falls due in the order of its time, with what
+// it starts settled before the next.
+export function fakeClock() {
+  const real = { setTimeout: global.setTimeout, clearTimeout: global.clearTimeout };
+  const timers = new Map<number, { at: number; run: () => void }>();
+  let now = 0, last = 0;
+  const fakeSet = (run: (...args: unknown[]) => void, ms = 0, ...args: unknown[]) => {
+    timers.set(++last, { at: now + ms, run: () => run(...args) });
+    return last;
+  };
+  const fakeClear = (id: unknown) => { if (typeof id === 'number') timers.delete(id); };
+  return {
+    install: () => {
+      global.setTimeout = fakeSet as unknown as typeof setTimeout;
+      global.clearTimeout = fakeClear as unknown as typeof clearTimeout;
+    },
+    uninstall: () => {
+      global.setTimeout = real.setTimeout;
+      global.clearTimeout = real.clearTimeout;
+      timers.clear();
+    },
+    tick: async (ms: number) => {
+      const end = now + ms;
+      for (;;) {
+        await settle();
+        const [id, due] = [...timers].filter(([, timer]) => timer.at <= end).sort(([a, x], [b, y]) => x.at - y.at || a - b)[0] ?? [];
+        if (due === undefined) break;
+        timers.delete(id!);
+        now = due.at;
+        due.run();
+      }
+      now = end;
+    },
+  };
+}
+
 // The whole numbers from first to last.
 export const span = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, i) => first + i);
 

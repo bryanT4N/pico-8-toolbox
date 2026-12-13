@@ -1,18 +1,22 @@
 import * as path from 'path';
 import { isDeepStrictEqual } from 'util';
 import * as vscode from 'vscode';
+import { cartFormat } from '../cart/cart';
+import { readP8, sectionLines } from '../cart/p8';
 import { includedFile } from '../code/includes';
 import { lsApiVersion, lsCartStrings, lsPresent } from '../code/ls';
 import type { CartStrings } from '../code/ls';
+import type { Literal } from '../text/characters';
 import { generate } from '../text/generate';
 import type { FontInput, Generated } from '../text/generate';
-import { recordLine } from '../text/generated';
+import { fileText, generatedName, readRecord, recordLine } from '../text/generated';
 import type { TextRecord } from '../text/generated';
+import type { CartFiles } from './cartFiles';
 import { CodeReads, filesOf, keyOf } from './codeReads';
-import type { CartReads } from './codeReads';
+import type { CartEntry } from './codeReads';
 import type { FontFiles, FontState } from './fontFiles';
 import type { TextFontShown, TextShown } from './protocol';
-import { generatedFile, generatedIncludes, MAX_FONTS, recordOf, settingOf } from './textSettings';
+import { generatedFile, generatedIncludes, MAX_FONTS, ownInclude, recordOf, settingOf } from './textSettings';
 import type { GeneratedIncludes, TextFont, TextSetting, TextSettingStore } from './textSettings';
 
 // A string literal of the cart's code: file, the uri of the file it starts in, as PICO-8-LS gives it; raw and value, as
@@ -44,11 +48,17 @@ export interface TextState {
 // What the service keeps of a cart besides its reading: what generate last gave the cart, with what it was given, which
 // the state of a cart whose reading, fonts and included files have not changed gives again without building the stream
 // again.
-interface CartText extends CartReads<TextReading> {
-  generated?: { reading: TextReading; left: string | undefined; fonts: FontInput[]; result: Generated };
+interface Kept {
+  generated: { reading: TextReading; left: string | undefined; fonts: FontInput[]; result: Generated };
 }
+type CartText = CartEntry<TextReading, Kept>;
 
 const uriKey = (uri: string) => keyOf(vscode.Uri.parse(uri).fsPath);
+
+// The literals of a reading that generate is given, without those of the file of the path key left, the first included
+// generated file of another name: they are that file's stream and code, which no text of the cart writes (m7 Call 9).
+const literalsOf = (reading: { strings: TextString[] }, left: string | undefined): Literal[] =>
+  reading.strings.filter(s => left === undefined || uriKey(s.file) !== left).map(({ raw, value }) => ({ raw, value }));
 
 const UNREADABLE: TextReading = { kind: 'unreadable' };
 
@@ -67,9 +77,9 @@ function readingOf(cart: vscode.Uri, answer: CartStrings | undefined, last: Text
   return { kind: 'read', strings };
 }
 
-// The text of a generated file on the disk, for its record; undefined where it cannot be read. Generate, its Undo, the
-// keeping in step and PICO-8 read and write the file on the disk, and a document of it may hold an older text, or
-// outlive its deleted file (m7 Call 9).
+// The text of a file on the disk; undefined where it cannot be read. A generated file is read from the disk alone, for
+// its record too: Generate, its Undo, the keeping in step and PICO-8 read and write the file on the disk, and a document
+// of it may hold an older text, or outlive its deleted file (m7 Call 9).
 async function diskText(file: string): Promise<string | undefined> {
   try {
     return new TextDecoder().decode(await vscode.workspace.fs.readFile(vscode.Uri.file(file)));
@@ -78,16 +88,115 @@ async function diskText(file: string): Promise<string | undefined> {
   }
 }
 
+// The setting that a cart whose setting is not stored takes from a record (m7 Call 8): that of its own generated file
+// where its text includes it, else that of the first other generated file that it includes.
+function recordSetting(cart: vscode.Uri, includes: GeneratedIncludes): TextSetting | undefined {
+  const found = includes.own?.record ?? includes.other?.record;
+  return found === undefined ? undefined : settingOf(found.record, cart.fsPath, process.platform);
+}
+
+async function isFile(file: string): Promise<boolean> {
+  try {
+    return (await vscode.workspace.fs.stat(vscode.Uri.file(file))).type === vscode.FileType.File;
+  } catch {
+    return false;
+  }
+}
+
+// The text of a cart: that of its open document, else of its file; undefined where neither can be read (m7 Call 11).
+async function cartTextOf(cart: vscode.Uri): Promise<string | undefined> {
+  const key = cart.toString();
+  return vscode.workspace.textDocuments.find(document => document.uri.toString() === key)?.getText() ?? diskText(cart.fsPath);
+}
+
+// The code of a cart's text: its __lua__ lines joined by a line feed; undefined for a text that is no cart.
+function codeOf(cartText: string): string | undefined {
+  const read = readP8(cartText);
+  return read.kind === 'cart' && read.cart.layout !== undefined ? sectionLines(cartText, read.cart.layout, 'lua').join('\n') : undefined;
+}
+
+// The carts of the folder of a file whose name is that of their generated file. A name may stand for several carts, as
+// a stem of hex digits does for the characters it writes (m7 Call 7); a folder that cannot be listed has none.
+async function cartsNamed(file: vscode.Uri): Promise<vscode.Uri[]> {
+  const folder = vscode.Uri.joinPath(file, '..'), name = keyOf(path.posix.basename(file.path));
+  try {
+    return (await vscode.workspace.fs.readDirectory(folder))
+      .filter(([entry]) => cartFormat(entry) === 'p8' && keyOf(generatedName(entry)) === name)
+      .map(([entry]) => vscode.Uri.joinPath(folder, entry));
+  } catch {
+    return [];
+  }
+}
+
 const sameInputs = (a: readonly FontInput[], b: readonly FontInput[]) =>
   a.length === b.length && a.every((input, k) => input.code === b[k].code && input.font === b[k].font && input.only === b[k].only);
 
+// What the keeping in step works from for one cart (m7 Call 11). cart: its path; cartText: its text; generated: the text
+// of its generated file on the disk, undefined where there is none; other: the path of the first generated file of
+// another name with a record that it includes (m7 Call 9); setting: its fonts; fonts: the state of each font file of the
+// setting by its path; reading: the latest reading of its strings.
+export interface Follow {
+  cart: string;
+  cartText: string;
+  generated: string | undefined;
+  other: string | undefined;
+  setting: TextSetting;
+  fonts: ReadonlyMap<string, FontState>;
+  reading: TextReading | undefined;
+}
+
+// What the keeping in step writes into a cart's generated file, or undefined where it writes nothing (m7 Call 11). It
+// follows a cart whose text includes the file, whose file has a record, each of whose record's fonts is a font of the
+// setting with the same code and base name whose file reads, and whose reading is read. The record decides, not the
+// setting: its line as written, its fonts and their codes, its default and its restrictions, so that a setting changed
+// and not yet generated does not reach the file by itself. The text has the line break that the file has after its
+// first line, and is undefined too where the file holds it already.
+export function followedText(follow: Follow): string | undefined {
+  const { generated, reading } = follow, platform = process.platform;
+  if (generated === undefined || reading?.kind !== 'read' || ownInclude(follow.cart, follow.cartText, platform) === undefined) return undefined;
+  const found = readRecord(generated);
+  if (found === undefined) return undefined;
+  const { record, line } = found;
+  const name = (file: string) => keyOf(path.basename(file));
+  const byCode = [...record.fonts].sort((a, b) => a.code - b.code);
+  const inputs: FontInput[] = [];
+  for (const font of [...byCode.filter(f => f.code === record.default), ...byCode.filter(f => f.code !== record.default)]) {
+    const own = follow.setting.fonts.find(f => f.code === font.code && name(f.file) === name(font.file));
+    const state = own === undefined ? undefined : follow.fonts.get(own.file);
+    if (state === undefined || typeof state === 'string') return undefined;
+    inputs.push({ code: font.code, font: state, only: font.only === true });
+  }
+  const eol = /\r\n|\r|\n/.exec(generated)![0];
+  const text = fileText(line, generate(inputs, literalsOf(reading, follow.other === undefined ? undefined : keyOf(follow.other))).code, eol);
+  return text === generated ? undefined : text;
+}
+
 // The state of the text of every cart that a view shows (m7 Calls 8 and 9): the latest reading of the strings of each
 // cart's code, read and awaited as the palette is, its fonts, and what Generate would give. onDidChange also tells that
-// the fonts of a cart changed, or its generated file as Generate wrote it.
-export class TextService extends CodeReads<TextReading, CartText> {
-  constructor(readonly settings: TextSettingStore, readonly files: FontFiles) {
+// the fonts of a cart changed, or its generated file as Generate wrote it. The service also keeps the generated file
+// of every cart that cartFiles knows in step with the cart's code (m7 Call 11).
+export class TextService extends CodeReads<TextReading, Kept> {
+  // Whether the restoration of the cart's text after a save by PICO-8 would leave its code as it is (m7 Calls 11 and
+  // 14); the keeping in step leaves a cart alone until then. code: the cart's __lua__ lines joined by a line feed.
+  settled: (cart: vscode.Uri, code: string) => Promise<boolean> = async () => true;
+  // The steps of the keeping in step, one at a time, so that the carts found at activation are worked one after the
+  // other and no two steps of one cart overlap.
+  private steps: Promise<void> = Promise.resolve();
+  private disposed = false;
+
+  constructor(readonly settings: TextSettingStore, readonly files: FontFiles, private readonly cartFiles: CartFiles,
+    private readonly log: Pick<vscode.LogOutputChannel, 'error'>) {
     super();
-    this.subscriptions.push(settings.onDidChange(uri => this.changed.fire(uri)));
+    this.subscriptions.push(
+      settings.onDidChange(uri => this.changed.fire(uri)),
+      cartFiles.onDidFind(cart => this.queue(cart)),
+      cartFiles.onDidChangeFile(file => void this.fileChanged(file)),
+    );
+  }
+
+  override dispose(): void {
+    this.disposed = true;
+    super.dispose();
   }
 
   // The fonts of the cart as stored, or none.
@@ -146,11 +255,61 @@ export class TextService extends CodeReads<TextReading, CartText> {
   }
 
   private async fromRecord(cart: vscode.Uri, includes: GeneratedIncludes): Promise<TextSetting | undefined> {
-    const found = includes.own?.record ?? includes.other?.record;
-    if (found === undefined) return undefined;
-    const setting = settingOf(found.record, cart.fsPath, process.platform);
-    await Promise.resolve(this.settings.set(cart, setting)).then(undefined, () => undefined);
+    const setting = recordSetting(cart, includes);
+    if (setting !== undefined) await Promise.resolve(this.settings.set(cart, setting)).then(undefined, () => undefined);
     return setting;
+  }
+
+  // A cart that CartFiles knows waits for a change of the text of its code whether a view watches it or not, as its
+  // generated file follows that code (m7 Call 11), so the closing of its last view ends no wait.
+  protected override waits(entry: CartText): boolean {
+    return super.waits(entry) || this.cartFiles.knows(entry.uri);
+  }
+
+  // A cart that is watched is read at once, as the palette's service reads it, and its step of the follow takes that
+  // reading, so that one change asks PICO-8-LS once (m7 Call 11).
+  protected override waited(entry: CartText): void {
+    this.queue(entry.uri, entry.watches > 0 ? this.read(entry.uri) : undefined);
+  }
+
+  // A step that fails, as a write of the file, is logged, and the next change tries again.
+  private queue(cart: vscode.Uri, reading?: Promise<TextReading>): void {
+    this.steps = this.steps.then(() => this.step(cart, reading)).then(undefined, error => {
+      this.log.error(`The generated file of ${cart.fsPath} could not be kept in step:`, error);
+    });
+  }
+
+  // A file changed, appeared or went on the disk: each cart of which it is the cart itself, a file of its code or its
+  // generated file waits anew, as for a change of a document (m7 Call 11).
+  private async fileChanged(file: vscode.Uri): Promise<void> {
+    const key = keyOf(file.fsPath), carts = this.cartsOfFile(key);
+    if (this.cartFiles.knows(file) && !carts.some(entry => entry.key === key)) carts.push(this.entryOf(file));
+    if (/\.text\.lua$/i.test(file.path)) {
+      for (const cart of await cartsNamed(file)) if (this.cartFiles.knows(cart)) carts.push(this.entryOf(cart));
+    }
+    if (!this.disposed) new Set(carts).forEach(entry => this.wait(entry));
+  }
+
+  // One step of the keeping in step of a cart (m7 Call 11): where CartFiles knows the cart and its generated file lies
+  // beside it, and the restoration of its text would change nothing, the file gets the text that followedText works out
+  // from the cart's text, the file's text on the disk, the setting and the reading. A cart whose setting is not stored
+  // has the one that its generated file records, as its view would take it, which is not stored here. reading: the read
+  // that the wait made for a view, else the step asks PICO-8-LS itself.
+  private async step(cart: vscode.Uri, reading: Promise<TextReading> | undefined): Promise<void> {
+    const platform = process.platform, file = generatedFile(cart.fsPath, platform);
+    if (this.disposed || !this.cartFiles.knows(cart) || !await isFile(file)) return;
+    this.entryOf(cart);
+    const cartText = await cartTextOf(cart);
+    const code = cartText === undefined ? undefined : codeOf(cartText);
+    if (cartText === undefined || code === undefined || !await this.settled(cart, code)) return;
+    const read = await (reading ?? this.read(cart));
+    const generated = await diskText(file);
+    const own = keyOf(file);
+    const includes = await generatedIncludes(cart.fsPath, cartText, platform, async named => (keyOf(named) === own ? generated : diskText(named)));
+    const setting = this.settings.get(cart) ?? recordSetting(cart, includes) ?? { fonts: [] };
+    const fonts = new Map(await Promise.all(setting.fonts.map(async font => [font.file, await this.files.state(font.file)] as const)));
+    const text = followedText({ cart: cart.fsPath, cartText, generated, other: includes.other?.path, setting, fonts, reading: read });
+    if (text !== undefined && !this.disposed) await vscode.workspace.fs.writeFile(vscode.Uri.file(file), new TextEncoder().encode(text));
   }
 
   // What Generate would give: the default font first, then the others by code, from the literals of the reading without
@@ -168,8 +327,7 @@ export class TextService extends CodeReads<TextReading, CartText> {
     const left = includes.other === undefined ? undefined : keyOf(includes.other.path);
     const kept = entry.generated;
     if (kept !== undefined && kept.reading === reading && kept.left === left && sameInputs(kept.fonts, inputs)) return kept.result;
-    const literals = reading.strings.filter(s => left === undefined || uriKey(s.file) !== left).map(({ raw, value }) => ({ raw, value }));
-    const result = generate(inputs, literals);
+    const result = generate(inputs, literalsOf(reading, left));
     entry.generated = { reading, left, fonts: inputs, result };
     return result;
   }

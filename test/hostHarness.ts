@@ -7,6 +7,7 @@ import { readP8 } from '../src/cart/p8';
 import type { Arg, Call, CallName, CartCode, CartString, CartStrings, Incomplete } from '../src/code/ls';
 import { bytesOf, textOf as p8Text } from '../src/text/p8scii';
 import { CartClipboard } from '../src/view/cartClipboard';
+import { CartFiles } from '../src/view/cartFiles';
 import { CartSource, CartViewDeps, refreshOnSettings, showCartView } from '../src/view/cartView';
 import { CodePalettes } from '../src/view/codePalettes';
 import { partText } from '../src/view/describe';
@@ -185,8 +186,9 @@ export async function waitFor<T>(find: () => T | undefined, ms = 3000): Promise<
   }
 }
 
-// What the views wrote to the log channel as errors since the test began, each with its arguments.
+// What the views and the text service wrote to the log channel as errors since the test began, each with its arguments.
 export const logged: unknown[][] = [];
+const log = { error: (...args: unknown[]) => { logged.push(args); } };
 
 // A service that reads the code of carts, which disposeReaders disposes with every other that a test made. A suite whose
 // tests make them has disposeReaders as a hook after each test, so that a wait that one test starts asks nothing of the
@@ -198,10 +200,12 @@ export function reader(): CodePalettes {
   return made;
 }
 // The service of the text of carts, whose fonts are kept by the store on state, the workspace state of a window, and
-// which disposeReaders disposes as it disposes the readers of the palette.
-export function texts(state: vscode.Memento = memento().state): TextService {
-  const made = new TextService(new TextSettingStore(state), new FontFiles());
-  readers.push(made);
+// which disposeReaders disposes as it disposes the readers of the palette. It keeps in step the generated files of the
+// carts that cartFiles knows; the one made by default is never started, so it finds no cart and knows only those of the
+// workspace folders, which the tests of the views do not set.
+export function texts(state: vscode.Memento = memento().state, cartFiles = new CartFiles()): TextService {
+  const made = new TextService(new TextSettingStore(state), new FontFiles(), cartFiles, log);
+  readers.push(made, cartFiles);
   return made;
 }
 export const disposeReaders = () => { readers.splice(0).forEach(made => made.dispose()); };
@@ -249,7 +253,7 @@ export function world(options: { failGlobal?: boolean } = {}) {
     clipboard: new CartClipboard(),
     notice: new ReloadNotice(state),
     player: new FakePlayer(),
-    log: { error: (...args: unknown[]) => { logged.push(args); } },
+    log,
   };
   refreshOnSettings(deps);
   return { deps, stored, state, settings: workspace.stored, failing };

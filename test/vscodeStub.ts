@@ -76,6 +76,125 @@ export const ProgressLocation = { SourceControl: 1, Window: 10, Notification: 15
 // As in VS Code, an item of kind Separator titles the items after it in a quick pick.
 export const QuickPickItemKind = { Separator: -1, Default: 0 };
 
+// A glob pattern as VS Code reads one, as a regular expression of a path with slashes: * and ? within one segment, **
+// for any number of segments, {a,b} for either, [...] and [!...] for a character of a set or not.
+export function globRegExp(glob: string): RegExp {
+  let source = '', braces = 0;
+  for (let i = 0; i < glob.length; i++) {
+    const c = glob[i];
+    if (c === '*' && glob[i + 1] === '*') {
+      i++;
+      if (glob[i + 1] === '/') {
+        i++;
+        source += '(?:[^/]*/)*';
+      } else source += '.*';
+    } else if (c === '*') source += '[^/]*';
+    else if (c === '?') source += '[^/]';
+    else if (c === '{') { braces++; source += '(?:'; }
+    else if (c === '}' && braces > 0) { braces--; source += ')'; }
+    else if (c === ',' && braces > 0) source += '|';
+    else if (c === '[') {
+      // A ] right after [ or [! is one of the set, and a [ that no ] closes is itself.
+      const negated = glob[i + 1] === '!', first = i + (negated ? 2 : 1), end = glob.indexOf(']', first + 1);
+      if (end < 0) {
+        source += '\\[';
+        continue;
+      }
+      source += `[${negated ? '^' : ''}${glob.slice(first, end).replace(/[\\\]^]/g, '\\$&')}]`;
+      i = end;
+    } else source += c.replace(/[.+^$()|\]{}\\/]/g, '\\$&');
+  }
+  return new RegExp(`^${source}$`);
+}
+
+// A workspace folder as VS Code gives one, of the path given.
+export function workspaceFolder(folder: string, index: number) {
+  return { uri: stubUri(folder), name: folder.slice(folder.lastIndexOf('/') + 1), index };
+}
+
+export class RelativePattern {
+  readonly baseUri: StubUri;
+  readonly base: string;
+  constructor(base: StubUri | { uri: StubUri } | string, readonly pattern: string) {
+    this.baseUri = typeof base === 'string' ? stubUri(base.replace(/\\/g, '/'), base) : 'uri' in base ? base.uri : base;
+    this.base = this.baseUri.fsPath;
+  }
+}
+
+// Whether a watcher or a search of the pattern takes the file, as VS Code's do: a string pattern matches the path of the
+// file in a workspace folder, and nothing outside them; a relative pattern the path of the file under its base.
+function matches(pattern: string | RelativePattern, file: StubUri): boolean {
+  const glob = globRegExp(typeof pattern === 'string' ? pattern : pattern.pattern);
+  const bases = typeof pattern === 'string' ? host.workspaceFolders : [pattern.baseUri.path];
+  return bases.some(base => file.path.startsWith(base + '/') && glob.test(file.path.slice(base.length + 1)));
+}
+
+type FileEvent = 'create' | 'change' | 'delete';
+
+// A file system watcher that workspace.createFileSystemWatcher made, with the pattern it was made of; report gives it an
+// event of the disk, which it reports where the event is one it does not ignore and its pattern takes the file.
+export interface StubWatcher { pattern: string | RelativePattern; disposed: boolean; report(event: FileEvent, file: StubUri): void }
+
+function createFileSystemWatcher(pattern: string | RelativePattern, ignoreCreate = false, ignoreChange = false, ignoreDelete = false) {
+  const emitters = { create: new EventEmitter<StubUri>(), change: new EventEmitter<StubUri>(), delete: new EventEmitter<StubUri>() };
+  const ignored = { create: ignoreCreate, change: ignoreChange, delete: ignoreDelete };
+  const made: StubWatcher = {
+    pattern,
+    disposed: false,
+    report: (event, file) => { if (!made.disposed && !ignored[event] && matches(pattern, file)) emitters[event].fire(file); },
+  };
+  host.watchers.push(made);
+  return {
+    onDidCreate: emitters.create.event,
+    onDidChange: emitters.change.event,
+    onDidDelete: emitters.delete.event,
+    dispose: () => { made.disposed = true; },
+  };
+}
+
+// Every watcher that the file concerns reports the event, at once.
+function report(event: FileEvent, file: StubUri): void {
+  [...host.watchers].forEach(watcher => watcher.report(event, file));
+}
+
+// A file changed, created or deleted on the disk by another program, as by PICO-8 or a checkout: the disk holds the
+// bytes, or a text as UTF-8, or no file where contents is undefined, and every watcher that the file concerns reports
+// it. A write or a delete of workspace.fs is reported as well.
+export function changeOnDisk(file: StubUri, contents: Uint8Array | string | undefined): void {
+  const key = file.toString(), had = disk.has(key);
+  if (contents === undefined) {
+    if (disk.delete(key)) report('delete', file);
+    return;
+  }
+  disk.set(key, typeof contents === 'string' ? new TextEncoder().encode(contents) : contents);
+  report(had ? 'change' : 'create', file);
+}
+
+// A document that the editor opens, which workspace.onDidOpenTextDocument reports.
+export function openDocument(uri: StubUri, text: string) {
+  const document = textDocument(uri, text);
+  host.documents.push(document);
+  host.opened.fire(document);
+  return document;
+}
+
+// A document that the editor closes, which workspace.onDidCloseTextDocument reports.
+export function closeDocument(document: StubDocument): void {
+  host.documents = host.documents.filter(open => open !== document);
+  host.closed.fire(document);
+}
+
+// The workspace folders become those of the paths, and workspace.onDidChangeWorkspaceFolders reports the folders added
+// and removed.
+export function changeWorkspaceFolders(folders: string[]): void {
+  const before = host.workspaceFolders;
+  host.workspaceFolders = folders;
+  host.foldersChanged.fire({
+    added: folders.flatMap((folder, index) => (before.includes(folder) ? [] : [workspaceFolder(folder, index)])),
+    removed: before.flatMap((folder, index) => (folders.includes(folder) ? [] : [workspaceFolder(folder, index)])),
+  });
+}
+
 export class TabInputText {
   constructor(readonly uri: StubUri) {}
 }
@@ -232,8 +351,11 @@ export const host = {
   // The texts written to the system clipboard, and the text it holds, which a test can set as another program would.
   clipboard: [] as string[],
   clipboardText: '',
-  // The files that workspace.findFiles gives.
+  // The files that workspace.findFiles gives for a string pattern, and of which it gives those that a relative pattern
+  // takes.
   files: [] as StubUri[],
+  // Every file system watcher made, disposed or not.
+  watchers: [] as StubWatcher[],
   // The uris that workspace.fs.readFile was asked for, and what happens while it reads one, before it gives the bytes.
   fileReads: [] as StubUri[],
   reading: (uri: StubUri): void => undefined,
@@ -251,6 +373,12 @@ export const host = {
   workspaceEdits: [] as WorkspaceEdit[],
   // workspace.onDidChangeTextDocument, which workspace.applyEdit fires.
   changed: new EventEmitter<{ document: StubDocument; contentChanges: unknown[] }>(),
+  // workspace.onDidOpenTextDocument and onDidCloseTextDocument, which openDocument and closeDocument fire, and the first
+  // also a document that workspace.openTextDocument or applyEdit opens from the disk.
+  opened: new EventEmitter<StubDocument>(),
+  closed: new EventEmitter<StubDocument>(),
+  // workspace.onDidChangeWorkspaceFolders, which changeWorkspaceFolders fires.
+  foldersChanged: new EventEmitter<{ added: ReturnType<typeof workspaceFolder>[]; removed: ReturnType<typeof workspaceFolder>[] }>(),
   // extensions.onDidChange, which a test fires where VS Code's set of extensions would change.
   extensionsChanged: new EventEmitter<void>(),
 };
@@ -289,6 +417,7 @@ export function resetHost(): void {
   host.clipboard = [];
   host.clipboardText = '';
   host.files = [];
+  host.watchers = [];
   host.fileReads = [];
   host.reading = () => undefined;
   host.fileWrites = [];
@@ -299,6 +428,9 @@ export function resetHost(): void {
   host.applyResult = true;
   host.workspaceEdits = [];
   host.changed.dispose();
+  host.opened.dispose();
+  host.closed.dispose();
+  host.foldersChanged.dispose();
   host.extensionsChanged.dispose();
 }
 
@@ -362,6 +494,7 @@ function documentOf(uri: StubUri): StubDocument {
   const eol = breaks.filter(b => b.includes('\r')).length > breaks.length / 2 ? '\r\n' : '\n';
   const document = textDocument(uri, text.replace(/\r\n|\r|\n/g, eol));
   host.documents.push(document);
+  host.opened.fire(document);
   return document;
 }
 
@@ -392,6 +525,7 @@ const vscode = {
   MarkdownString,
   Position,
   Range,
+  RelativePattern,
   WorkspaceEdit,
   TabInputCustom,
   TabInputText,
@@ -436,13 +570,15 @@ const vscode = {
   workspace: {
     get textDocuments() { return host.documents; },
     onDidChangeTextDocument: host.changed.event,
+    onDidOpenTextDocument: host.opened.event,
+    onDidCloseTextDocument: host.closed.event,
+    onDidChangeWorkspaceFolders: host.foldersChanged.event,
     applyEdit,
-    findFiles: async () => [...host.files],
+    findFiles: async (include: string | RelativePattern) => host.files.filter(file => typeof include === 'string' || matches(include, file)),
+    createFileSystemWatcher,
     getWorkspaceFolder: (uri: StubUri) => {
       const index = host.workspaceFolders.findIndex(folder => uri.path === folder || uri.path.startsWith(folder + '/'));
-      if (index < 0) return undefined;
-      const folder = host.workspaceFolders[index];
-      return { uri: stubUri(folder), name: folder.slice(folder.lastIndexOf('/') + 1), index };
+      return index < 0 ? undefined : workspaceFolder(host.workspaceFolders[index], index);
     },
     // As VS Code gives it for a single folder: the path in the workspace folder that holds it, with forward slashes,
     // or else the path as it is, which it also gives for a workspace folder itself.
@@ -487,16 +623,18 @@ const vscode = {
         if ([...disk.keys()].some(file => file.startsWith(key + '/'))) return { type: DIRECTORY, ctime: 0, mtime: 0, size: 0 };
         throw new Error('no file ' + key);
       },
+      // As in VS Code, the watchers report a write and a delete as they report any change on the disk.
       writeFile: async (uri: StubUri, bytes: Uint8Array) => {
         await host.writing(uri);
-        disk.set(uri.toString(), bytes);
         host.fileWrites.push({ uri: uri.toString(), bytes });
+        changeOnDisk(uri, bytes);
       },
       // As in VS Code, a file that is not there cannot be deleted.
       delete: async (uri: StubUri) => {
         const key = uri.toString();
-        if (!disk.delete(key)) throw new Error('no file ' + key);
+        if (!disk.has(key)) throw new Error('no file ' + key);
         host.fileDeletes.push(key);
+        changeOnDisk(uri, undefined);
       },
     },
   },
