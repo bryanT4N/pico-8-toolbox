@@ -107,7 +107,7 @@ function insertBefore(layout: P8Layout, index: number, lines: string[]): TextRep
 }
 
 // New lines after a line, with a break first when that line is the last one and has none.
-function insertAfter(layout: P8Layout, index: number, lines: string[]): TextReplace {
+export function insertAfter(layout: P8Layout, index: number, lines: string[]): TextReplace {
   const line = layout.lines[index];
   const text = line.next > line.end ? lines.map(l => l + layout.eol).join('') : layout.eol + lines.join(layout.eol);
   return { start: line.next, end: line.next, text };

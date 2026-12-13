@@ -108,12 +108,17 @@ function isIncomplete(value: unknown): value is Incomplete {
 const isCodeFile = (value: unknown): value is CodeFile => isObject(value) && isString(value.uri)
   && (value.version === null || isNumber(value.version)) && isArrayOf(value.carts, isString);
 
+// What both answers give alike for the same reading of the cart (m7 Call 1).
+type Reading = Pick<CartCode, 'complete' | 'incomplete' | 'files'>;
+
+const isReading = (value: unknown): value is Reading & Record<string, unknown> => isObject(value)
+  && typeof value.complete === 'boolean' && isArrayOf(value.incomplete, isIncomplete) && isArrayOf(value.files, isCodeFile);
+
 // The answer without the calls whose name is not a CallName; undefined for an answer of another shape. A later version of
 // the interface may give calls of a name that CallName does not hold, as version 2 added pal and version 3 palt: such a
 // call is left out unread, so that the known calls keep serving.
 export function cartCodeOf(value: unknown): CartCode | undefined {
-  if (!isObject(value) || typeof value.complete !== 'boolean' || !isArrayOf(value.incomplete, isIncomplete)
-    || !isArrayOf(value.files, isCodeFile) || !isArrayOf(value.calls, isNamed)) return undefined;
+  if (!isReading(value) || !isArrayOf(value.calls, isNamed)) return undefined;
   const calls = value.calls.filter(call => CALL_NAMES.has(call.name));
   return isArrayOf(calls, isCall) ? { complete: value.complete, incomplete: value.incomplete, files: value.files, calls } : undefined;
 }
@@ -123,8 +128,7 @@ const isCartString = (value: unknown): value is CartString => isObject(value) &&
 
 // The answer as it is; undefined for an answer of another shape.
 export function cartStringsOf(value: unknown): CartStrings | undefined {
-  if (!isObject(value) || typeof value.complete !== 'boolean' || !isArrayOf(value.incomplete, isIncomplete)
-    || !isArrayOf(value.files, isCodeFile) || !isArrayOf(value.strings, isCartString)) return undefined;
+  if (!isReading(value) || !isArrayOf(value.strings, isCartString)) return undefined;
   return { complete: value.complete, incomplete: value.incomplete, files: value.files, strings: value.strings };
 }
 
@@ -140,7 +144,7 @@ function isFileUri(value: string): boolean {
 
 // The files that an answer names: those it reads, their carts, the file of each of its calls or strings, and those of
 // what keeps it from being complete.
-const filesOf = (answer: { files: CodeFile[]; incomplete: Incomplete[] }, items: readonly { file: string }[]): string[] => [
+const filesOf = (answer: Reading, items: readonly { file: string }[]): string[] => [
   ...answer.files.map(file => file.uri),
   ...answer.files.flatMap(file => file.carts),
   ...items.map(item => item.file),

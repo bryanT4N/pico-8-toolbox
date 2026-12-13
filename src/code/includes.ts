@@ -1,6 +1,7 @@
 import * as path from 'path';
-import { cartFormat, P8Layout } from '../cart/cart';
+import { cartFormat } from '../cart/cart';
 import { readP8, sectionLines } from '../cart/p8';
+import { insertAfter } from '../cart/write';
 
 // PICO-8 0.2.7 reads #include lines in the code of the __lua__ sections, joined in file order, before Lua reads that
 // code: a line that starts with optional spaces or tabs, then "#include " in lower case with its space, outside the
@@ -107,22 +108,14 @@ export function includeNames(cartText: string): string[] {
   return includeLines(cartText).map(include => include.name);
 }
 
-// New lines after a line, with a break first where that line is the last one and has none, as the writers of the
-// sections add them.
-function insertAfter(layout: P8Layout, index: number, lines: string[]): { start: number; end: number; text: string } {
-  const line = layout.lines[index];
-  const text = line.next > line.end ? lines.map(l => l + layout.eol).join('') : layout.eol + lines.join(layout.eol);
-  return { start: line.next, end: line.next, text };
-}
-
 const INCLUDE_AT = /^[ \t]*#include /;
 const OPENS_LONG_COMMENT = /^--\[=*\[/;
 
 // The one replacement that puts #include and the name into the cart, and the index of the line that it then stands on
 // (m7 Call 7). replace: the index of an #include line, whose name is replaced. Else the line goes after the leading
-// lines of the code that are line comments, since PICO-8 reads the title and the author from the first two; and into
-// a cart without code with a __lua__ line, before its first section, where PICO-8 saves the code, else at its end, so
-// that a line that no section holds stays outside the code.
+// lines of the code that are line comments, since PICO-8 reads the title and the author from the first two. In a cart
+// without code, the line goes with a new __lua__ line before the cart's first section, where PICO-8 saves the code, or
+// at the cart's end, so that a line that no section holds stays outside the code.
 export function includeEdit(cartText: string, name: string, replace?: number): { start: number; end: number; text: string; line: number } {
   const read = readP8(cartText);
   if (read.kind !== 'cart') throw new Error('The text is not a .p8 cart.');

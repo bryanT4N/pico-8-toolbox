@@ -48,9 +48,9 @@ describe('the generated file', () => {
     const font = '{"code":1,"file":"a.bdf"}';
     const lines = [
       `{"fonts":[${font}],"default":1}`, `-- pico-8 toolbox text:{"fonts":[${font}],"default":1}`, `${PREFIX}{"fonts":[${font}],"default":1`,
-      `${PREFIX}{"fonts":[{"code":0,"file":"a.bdf"}],"default":0}`, `${PREFIX}{"fonts":[${font},{"code":1,"file":"b.bdf"}],"default":1}`,
-      `${PREFIX}{"fonts":[${font}],"default":2}`, `${PREFIX}{"fonts":[{"code":10,"file":"a.bdf"}],"default":10}`,
-      `${PREFIX}{"fonts":[{"code":1.5,"file":"a.bdf"}],"default":1.5}`, `${PREFIX}{"fonts":[{"code":"1","file":"a.bdf"}],"default":"1"}`,
+      `${PREFIX}{"fonts":[${font},{"code":0,"file":"b.bdf"}],"default":1}`, `${PREFIX}{"fonts":[${font},{"code":1,"file":"b.bdf"}],"default":1}`,
+      `${PREFIX}{"fonts":[${font}],"default":2}`, `${PREFIX}{"fonts":[${font},{"code":10,"file":"b.bdf"}],"default":1}`,
+      `${PREFIX}{"fonts":[${font},{"code":1.5,"file":"b.bdf"}],"default":1}`, `${PREFIX}{"fonts":[${font},{"code":"2","file":"b.bdf"}],"default":1}`,
       `${PREFIX}{"fonts":[{"code":1,"file":""}],"default":1}`, `${PREFIX}{"fonts":[{"code":1}],"default":1}`,
       `${PREFIX}{"fonts":[{"code":1,"file":"a.bdf","only":false}],"default":1}`, `${PREFIX}{"fonts":[],"default":1}`,
       `${PREFIX}{"fonts":{"1":"a.bdf"},"default":1}`, `${PREFIX}{"fonts":[${font}]}`, `${PREFIX}[]`, `${PREFIX}null`,

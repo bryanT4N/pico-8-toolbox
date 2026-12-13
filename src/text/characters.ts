@@ -35,10 +35,10 @@ function characterOf(item: Item): { text: string; kind: Kind } | undefined {
   return { text: TEXT[byte], kind: byte >= 154 && byte <= 253 ? 'kana' : 'own' };
 }
 
-// The text between the quotes or the long brackets of a literal, to its end where the closing one is missing, as in a
-// literal that a file pasted in leaves open.
 const isQuoted = (raw: string) => raw.startsWith('"') || raw.startsWith('\'');
 
+// The text between the quotes or the long brackets of a literal, to its end where the closing one is missing, as in a
+// literal that a file pasted in leaves open.
 function bodyOf(raw: string): string {
   if (isQuoted(raw)) return raw.length > 1 && raw.endsWith(raw[0]) ? raw.slice(1, -1) : raw.slice(1);
   const open = /^\[(=*)\[/.exec(raw);
