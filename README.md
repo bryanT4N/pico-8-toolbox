@@ -4,7 +4,7 @@ English | [简体中文](README.zh-CN.md)
 
 PICO-8 Toolbox is a Visual Studio Code extension for PICO-8 carts and the companion of [PICO-8 Lua Language Server](https://marketplace.visualstudio.com/items?itemName=bryanT4N.pico-8-ls) (PICO-8-LS). It shows the sprites, map, sound effects, music, label and palette of a cart, and gives a call for the selected item to copy into code, such as `spr(3, x, y)` or `music(8)`. Where the first argument of a call to `spr`, `sfx` or `music` is a literal number, it previews the sprite, sound effect, song or pattern that the number names. It reads `.p8` and `.p8.png` files itself, so viewing a cart does not need PICO-8. It calls PICO-8 to play sounds and to run, export and convert carts.
 
-Version 0.1.0 edits the sound effects, the music, the sprites with their flags, and the map of a `.p8` cart. Its sound tools copy songs and sound effects between carts, replace them and arrange them inside a cart (see [Sound tools](#sound-tools)). Its sprite and map tools copy sprites and map regions between carts, replace them and clear them, and move sprites inside a cart (see [Sprite and map tools](#sprite-and-map-tools)). With PICO-8-LS 0.8.2 or later, an edit that moves sound effects, songs or sprites also changes the literal numbers of the calls in code that use them. The cart view draws the sprites and the map in the cart's palette and lets other colours and other transparent colours be tried without a change of the code; with PICO-8-LS 0.8.4 or later, that palette and its transparent colours are read from the code's `pal` and `palt` calls, and a tried palette can be written back into the code (see [Palette](#palette)). Sprites can also be brought in from a PNG, GIF or BMP image, mapped to the cart's palette (see [Import from an image](#import-from-an-image)). The files of an export or a conversion are made by PICO-8, and open documents are saved before a run or an export only when the user agrees.
+Version 0.1.0 edits the sound effects, the music, the sprites with their flags, and the map of a `.p8` cart. Its sound tools copy songs and sound effects between carts, replace them and arrange them inside a cart (see [Sound tools](#sound-tools)). Its sprite and map tools copy sprites and map regions between carts, replace them and clear them, and move sprites inside a cart (see [Sprite and map tools](#sprite-and-map-tools)). With PICO-8-LS 0.8.2 or later, an edit that moves sound effects, songs or sprites also changes the literal numbers of the calls in code that use them. The cart view draws the sprites and the map in the cart's palette and lets other colours and other transparent colours be tried without a change of the code; with PICO-8-LS 0.8.4 or later, that palette and its transparent colours are read from the code's `pal` and `palt` calls, and a tried palette can be written back into the code (see [Palette](#palette)). Sprites can also be brought in from a PNG, GIF or BMP image, mapped to the cart's palette (see [Import from an image](#import-from-an-image)). The Text tab gives a `.p8` cart Chinese, or any other text outside PICO-8's character set, drawn from pixel fonts by a file that it generates and keeps in step with the code; this needs PICO-8-LS 0.8.5 or later (see [Text](#text)). The files of an export or a conversion are made by PICO-8, and open documents are saved before a run or an export only when the user agrees.
 
 PICO-8 Toolbox needs VS Code 1.90 or later. Its interface is in English, and in Simplified Chinese when that is the display language of VS Code.
 
@@ -26,7 +26,7 @@ The editor title bar of a cart view holds Run in PICO-8, the Export menu and, fo
 
 The cart view has three parts: the header, the content and the info bar.
 
-- The header has two rows at every width. The first holds the tabs Sprites, Map, SFX, Music and Label, and the second the tools of the shown tab, from the left. Sprites counts the sprites that have a flag or a pixel other than colour 0, SFX the sound effects that are not empty, and Music the songs.
+- The header has two rows at every width. The first holds the tabs Sprites, Map, SFX, Music and Label, and for a `.p8` also Text (see [Text](#text)), and the second the tools of the shown tab, from the left. Sprites counts the sprites that have a flag or a pixel other than colour 0, SFX the sound effects that are not empty, and Music the songs.
 - Each row of the header is a single line. When the tools do not fit their row, they get smaller in this order:
   1. The state chips of SFX show only their dot and count.
   2. The label Flags goes.
@@ -34,11 +34,11 @@ The cart view has three parts: the header, the content and the info bar.
   4. The song chips of Music that do not fit go into a menu (see [Music](#music)).
   5. The gaps between groups of tools narrow, their separators go and the flag buttons get narrower.
 
-  The state chips and Fit keep their names as tooltips, and the flag buttons keep their own, Flag 0 to Flag 7. When the tabs do not fit their row, they leave out their icons, then take less padding, and in the narrowest views keep their counts only in their tooltips.
+  The state chips and Fit keep their names as tooltips, and the flag buttons keep their own, Flag 0 to Flag 7. When the tabs do not fit their row, they leave out their icons, then take less padding, and in the narrowest views keep their counts only in their tooltips. Once they have left out their icons, the list of tabs spans its row and the tabs share its width.
 - When the shown tab has nothing for its tools to act on, as with a notice, the row of tools stays empty and keeps its height.
 - Under the header, the content of the shown tab starts at the top of the content area. The sprite sheet, the label and the grids of SFX and Music are centred across the area, and the map fills it. A notice stands in the middle of the area. Pixel art is drawn without blur at any display scale. No part of the view shows a scrollbar.
 - On the Sprites tab, two panels stand under the sprite sheet: Palette (see [Palette](#palette)) and Import from Image (see [Import from an image](#import-from-an-image)). Each header row is one line that always shows, and a click on it expands its panel or collapses it. The sheet takes the room that the panels leave. Where that room does not hold the sheet at its smallest zoom, as in a view of 360 × 400 pixels with Palette expanded or with an image shown, one row takes the place of the sheet and reads Sprite sheet: no room to show it, and the tools of the tab are hidden until the sheet shows again. Where the view is too low for the bodies of both panels, the body of the panel expanded last shows, and the other panel shows its header row alone; both show again in a higher view.
-- The info bar at the bottom describes the selection in three lines (see [Info bar](#info-bar)). On the Sprites, Map, SFX and Music tabs it also shows the result of each operation of the tools (see [Results](#results)).
+- The info bar at the bottom describes the selection in three lines (see [Info bar](#info-bar)). On the Sprites, Map, SFX, Music and Text tabs it also shows the result of each operation of the tools (see [Results](#results)).
 
 The header and the info bar keep one height on every tab, for every selection and result and at every width. Switching tabs or selecting an item therefore leaves the size of the content unchanged, and the height of the content depends on the height of the view alone. Each tab works in a view of 360 × 400 pixels, so a cart view can sit beside code or beside a second cart. The view keeps its tab, selections, filters, zoom and scroll position while it is hidden.
 
@@ -48,11 +48,11 @@ A selection has the same ring on every tab: a white band between two black edges
 
 The info bar has three lines of fixed height:
 
-1. The title of the selection and its call to copy. The right end holds the same buttons on the Sprites, Map, SFX and Music tabs: Undo, while a result can be undone; Play, on the SFX and Music tabs, which plays the selection (see [Listening](#listening)); and More Actions… (⋯), which opens the menu of the tab. On the Sprites and Map tabs, More Actions… shows unless the tab shows a notice. On the SFX and Music tabs, Play and More Actions… show while something is selected, while a result shows, while the view plays, or while there is something to paste into a `.p8`.
+1. The title of the selection and its call to copy. The right end holds the same buttons on the Sprites, Map, SFX, Music and Text tabs: Undo, while a result can be undone; Play, on the SFX and Music tabs, which plays the selection (see [Listening](#listening)); and More Actions… (⋯), which opens the menu of the tab. On the Sprites and Map tabs, More Actions… shows unless the tab shows a notice, and on the Text tab unless the tab asks for PICO-8-LS. On the SFX and Music tabs, Play and More Actions… show while something is selected, while a result shows, while the view plays, or while there is something to paste into a `.p8`.
 2. The properties of the item itself.
 3. Its relations to other items, and the actions that apply to it.
 
-Facts on one line are separated by middle dots. No line wraps: a line too long for the view ends in an ellipsis, and pointing at it shows the whole line as a tooltip. With nothing selected, line 1 says No selection in a muted colour, and lines 2 and 3 are empty. While a tab shows a notice, all three lines are empty. The result of an operation takes the place of the three lines for a while (see [Results](#results)).
+Facts on one line are separated by middle dots. No line wraps: a line too long for the view ends in an ellipsis, and pointing at it shows the whole line as a tooltip. With nothing selected, line 1 says No selection in a muted colour, and lines 2 and 3 are empty; the Text tab then shows the generated file instead (see the table). While a tab shows a notice, all three lines are empty. The result of an operation takes the place of the three lines for a while (see [Results](#results)).
 
 | Selection | Line 1 | Line 2 | Line 3 |
 | --- | --- | --- | --- |
@@ -68,6 +68,8 @@ Facts on one line are separated by middle dots. No line wraps: a line too long f
 | Several songs | The number of songs, as in 2 songs | Their patterns | Their instruments and their sound effects |
 | A pattern | Pattern n, `music(n)` | Its song and its flags | Its sound effects, and the sound effects that its channels that are off hold muted, with those channels |
 | The Label tab | Label 128 × 128, or Cart image 160 × 205 for a `.p8.png` | Nothing | Nothing |
+| A font | The name of its file | Its bytes of the glyph data, and only the characters written after its code where it is set so; or that its file cannot be found or read | The characters of the code that it lacks, as in not in the font: 鲸, 鱼 |
+| The Text tab with no font selected | The generated file, or Not generated yet in a muted colour | The bytes of the glyph data and the tokens of the code, as in Glyph data 1,092 bytes · 895 tokens, or The text in the code can't be read | The line of the cart that includes the file, as a link |
 
 Some items differ from the table:
 
@@ -77,6 +79,7 @@ Some items differ from the table:
 - A cell of sprite 0: line 2 says sprite 0, drawn as empty, and line 3 is empty.
 - An empty pattern: it has no call, and its line 2 says empty.
 - The Label tab of a `.p8` without a label: line 1 says No label in a muted colour.
+- The Text tab of a cart without a font: line 1 says No font in a muted colour.
 
 On the Sprites tab the info bar describes the selection made last: the selected sprites, the selected colour of the current palette (see [Palette](#palette)), or the image (see [Import from an image](#import-from-an-image)). Each selection keeps its ring. Where the bar shows the selected sprites or colour, Escape clears that selection, and the bar then shows another. Where it shows the image, Escape clears the image's selection, if there is one, and the bar goes back to the selected sprites, else the colour. For a colour:
 
@@ -90,7 +93,7 @@ A fact in the colour of a link opens what it names. On line 3, each number or ra
 
 ### Results
 
-Every operation of the [sound tools](#sound-tools) and of the [sprite and map tools](#sprite-and-map-tools), a copy and a refusal included, shows its result in place of the three lines of the info bar until the next selection, a click on a tile, a sprite, a cell or the picture of an image, a new image, Escape or the next operation. The result of a copy also closes once something else is copied. A refusal shows on the tab where it was asked, and any other result on the tab of what was placed, moved or changed, so that a song pasted on the SFX tab shows on Music. Write to Code, Copy pal Call and Copy palt Call of the Palette panel, and a save, a replace or a clear of a palette preset, show their results in the same way (see [Palette](#palette)).
+Every operation of the [sound tools](#sound-tools) and of the [sprite and map tools](#sprite-and-map-tools), a copy and a refusal included, shows its result in place of the three lines of the info bar until the next selection, a click on a tile, a sprite, a cell or the picture of an image, a new image, Escape or the next operation. The result of a copy also closes once something else is copied. A refusal shows on the tab where it was asked, and any other result on the tab of what was placed, moved or changed, so that a song pasted on the SFX tab shows on Music. Write to Code, Copy pal Call and Copy palt Call of the Palette panel, and a save, a replace or a clear of a palette preset, show their results in the same way (see [Palette](#palette)). So do Generate and Restore Text Rewritten by PICO-8 of the Text tab, and a font file that Add Font… refuses (see [Text](#text)).
 
 1. ✓ and what was done, or ⚠ and why nothing was done. What was done comes with a call to copy where one song or one sound effect was placed or moved, and where a group of sprites or a map region was placed as a whole. Undo stands at the right end, left of the other buttons.
 2. What else changed, removals first, so that a narrow view still shows them; for a refusal, the numbers involved. The numbers in the colour of a link select what they name.
@@ -538,6 +541,35 @@ While a line of `__gfx__`, `__gff__` or `__map__` cannot be read (see [Lines tha
 - Dragging sprites or map regions between two cart views. Copy and paste take its place.
 - Moving a map region inside a cart. A copy pasted into the same cart gives a second region.
 - PICO-8's own clipboard format.
+
+## Text
+
+PICO-8 draws its own character set and nothing else. The Text tab of a `.p8` cart gives the cart Chinese, or any other text outside that set, drawn from pixel fonts that you add. A `.p8.png` has no Text tab. Reading the text of the code needs PICO-8-LS 0.8.5 or later. Without it the tab is a notice that says so, with the button Install PICO-8-LS where VS Code does not have it.
+
+### Fonts
+
+Add Font… takes a BDF file, or a TTF or WOFF file whose outlines lie on a pixel grid or that holds bitmap strikes. The size comes from the file. An OTF file with CFF outlines, a WOFF 2 file and a PCF file are refused, and so is a font whose line is higher than 16 pixels. A cart has up to nine fonts. Each has a code, from `\^f1` to `\^f9`: it takes the lowest free one when it is added and keeps it. The first font is the default. Each font is a tile with its size and its code, which a click copies; the last tile is PICO-8's own font, `\^f0`. A tile with a warning mark has a file that cannot be found or read, or lacks characters that the code uses; the info bar names them. A click selects a font, Up and Down move the selection, and a click on the empty room of the tab or Escape clears it.
+
+The menu of a selected font, on More Actions… or a right-click, sets it as the default, makes it hold only the characters written after its code, or removes it. Every font holds all the characters of the cart unless it is set so.
+
+### Generate
+
+Generate writes `<cart>.text.lua` beside the cart and adds one `#include` line to the cart's code, after its leading comment lines. The file holds the glyphs of the characters that the string literals of the cart's code and of its included files use, and the code that draws them; the info bar gives its bytes and tokens. The code takes 692 tokens with one font, and 895 once a string of the cart uses a delay, invert, a background, an underline, an outline or a width; a second font adds about a hundred. Undo takes the file and the line back. In the file's name, a character of the cart's name that an `#include` line cannot write is its code point between two `~`.
+
+After Generate the file follows the code by itself. When the strings of the code change, in an editor or on disk, PICO-8 Toolbox writes the file again with the fonts it was generated with, so text added later needs no further step. It does so for the carts of the workspace folders and for the carts open in VS Code. Generate shows again only when a font or its setting has changed. A font file in the cart's folder is recorded in the file by its path from that folder, and any other by its name alone, with its path kept in the workspace.
+
+### In the code
+
+`print` and `?` are called as before. A text that holds a character outside PICO-8's set is drawn in the default font, with every character that the font has; `\^f2` in the text chooses the font of that code from there on, and `\^f0` PICO-8's own for letters, digits and symbols. A text of letters, digits and PICO-8's symbols alone is drawn by PICO-8 exactly as before. The six button characters are always PICO-8's. Colours, the cursor, `\n`, the wrap, the delay, invert, the background, the underline and the outline hold for font text.
+
+- A character is drawn only if a string literal of the code holds it. One that is built at run time, as with `chr`, has to be written into some string.
+- `#` and `sub` count bytes, three for a Chinese character.
+- Wide, tall, pinball and stripey (`\^w`, `\^t`, `\^p`, `\^=`) do not apply to font characters, and `\*` does not repeat one.
+- `menuitem` labels, and whatever else PICO-8 draws itself, are in PICO-8's font.
+
+### After a save by PICO-8
+
+When PICO-8 saves a cart, it rewrites every character outside its set in the cart's own code as two to four of its own. PICO-8 Toolbox remembers the code of the carts of the workspace folders and of the open carts, and writes those characters back when the file changes on disk; the bytes that PICO-8 holds stay the same. A cart with unsaved changes in an editor is left until they are saved or discarded. Restore Text Rewritten by PICO-8, in the menu of the Text tab, does the same by the bytes alone, as one edit, for text that was rewritten before PICO-8 Toolbox knew the cart. Included `.lua` files are never rewritten by PICO-8.
 
 ## Previews in code
 
