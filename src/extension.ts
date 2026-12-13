@@ -23,6 +23,7 @@ import { RecentCarts } from './view/recent';
 import { ReloadNotice } from './view/reloadNotice';
 import { SheetPanelsStore } from './view/sheetPanels';
 import { ShowTransparencyStore } from './view/showTransparency';
+import { TextRestore } from './view/textRestore';
 import { TextService } from './view/textService';
 import { FontFolderStore, TextSettingStore } from './view/textSettings';
 import { TransparencyStore } from './view/transparencyStore';
@@ -46,6 +47,11 @@ export function activate(context: vscode.ExtensionContext): void {
   const cartFiles = new CartFiles();
   const textSettings = new TextSettingStore(context.workspaceState);
   const text = new TextService(textSettings, new FontFiles(), cartFiles, log);
+  // The text of the carts, which is written back after a save by PICO-8, is remembered in the global storage, the same
+  // in every window, as a window without a folder has no storage of a workspace; the keeping in step waits for the
+  // restoration (m7 Calls 11 and 14).
+  const restore = new TextRestore(cartFiles, context.globalStorageUri, log);
+  text.settled = restore.settled;
   // How the colours of an image are mapped, the folder of the image chosen last, Show Transparency, the palette presets
   // and the folder of the font file given last hold for every workspace (import fixes brief 1, m6 Calls 9 and 15, m7
   // Call 8).
@@ -86,6 +92,7 @@ export function activate(context: vscode.ExtensionContext): void {
     cartFiles,
     textSettings,
     text,
+    restore,
     fontFolder,
     clipboard,
     refreshOnSettings(deps),
@@ -103,7 +110,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('pico-8-toolbox.selectPico8', () => actions.selectPico8()),
     vscode.languages.registerHoverProvider(HOVER_SELECTOR, new CartHoverProvider({ shared, palette, transparency, showTransparency, codePalettes, recent })),
   );
-  // The carts are found once the services that act on them listen (m7 Call 11); activation does not wait for it.
+  // The carts are found once the services that act on them listen (m7 Calls 11 and 14); activation does not wait for it.
   cartFiles.start();
   // Open Cart View and Run on a .lua file wait for this key, so that Lua projects without carts, which do not activate
   // the extension, do not get the buttons.

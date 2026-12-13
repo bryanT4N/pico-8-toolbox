@@ -1,0 +1,359 @@
+// The stub goes first, so that the glue below finds it in place of the vscode module.
+import { changeOnDisk, closeDocument, disk, host, installLs, memento, openDocument, StubUri, stubUri, textDocument } from './vscodeStub';
+import * as assert from 'assert';
+import { createHash } from 'crypto';
+import * as fs from 'fs';
+import * as path from 'path';
+import type * as vscode from 'vscode';
+import * as zlib from 'zlib';
+import { readP8, sectionLines } from '../src/cart/p8';
+import { includeLines } from '../src/code/includes';
+import { readFont } from '../src/text/font';
+import { generate } from '../src/text/generate';
+import { fileText, recordLine } from '../src/text/generated';
+import { read, textOf } from '../src/text/p8scii';
+import { CartFiles } from '../src/view/cartFiles';
+import { keyOf } from '../src/view/codeReads';
+import { TextRestore } from '../src/view/textRestore';
+import { recordOf } from '../src/view/textSettings';
+import type { TextSetting } from '../src/view/textSettings';
+import { cartText, fakeClock, fixture, lsApi } from './helpers';
+import { hostHooks, logged, stringsAnswer, stringsIn, texts } from './hostHarness';
+
+const A = stubUri('/ws/a.p8'), B = stubUri('/ws/b.p8'), STORAGE = stubUri('/storage');
+const encode = (text: string) => new TextEncoder().encode(text);
+const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+const uriOf = (file: StubUri) => file as unknown as vscode.Uri;
+// A cart before and after PICO-8 0.2.7 saved it.
+const BEFORE = decode(fs.readFileSync(fixture('text/saved-before.p8'))), AFTER = decode(fs.readFileSync(fixture('text/saved-after.p8')));
+// What PICO-8 writes for a text: every character by its bytes, each byte from 0x80 up as PICO-8's own character.
+const asSaved = (text: string) => read(text).map(item => (item.bytes.length > 1 ? textOf(item.bytes) : item.text)).join('');
+// A cart of these lines of code.
+const cart = (...lines: string[]) => cartText([['__lua__', lines]]);
+// The lines of __lua__ of a cart's text, joined by a line feed, as the service remembers them.
+function codeOf(text: string): string {
+  const read = readP8(text);
+  if (read.kind !== 'cart') assert.fail('not a cart');
+  return sectionLines(text, read.cart.layout!, 'lua').join('\n');
+}
+// The file in the storage of the cart's remembered text, and that text, or undefined where there is none.
+const storedFile = (file: StubUri) => `file:///storage/text/${createHash('sha1').update(keyOf(file.fsPath)).digest('hex')}.lua`;
+const stored = (file: StubUri) => {
+  const bytes = disk.get(storedFile(file));
+  return bytes === undefined ? undefined : decode(bytes);
+};
+// The texts written into a file, in order.
+const writes = (file: StubUri | string) => host.fileWrites.filter(write => write.uri === file.toString()).map(write => decode(write.bytes));
+const log = { error: (...args: unknown[]) => { logged.push(args); }, warn: (...args: unknown[]) => { logged.push(args); } };
+
+describe('the text after a save by PICO-8, written back', () => {
+  hostHooks();
+  const clock = fakeClock();
+  const made: vscode.Disposable[] = [];
+  beforeEach(() => clock.install());
+  afterEach(() => {
+    made.splice(0).forEach(disposable => disposable.dispose());
+    clock.uninstall();
+  });
+
+  // The service and the CartFiles it listens to, made as the extension makes them and not started.
+  function restoring() {
+    const cartFiles = new CartFiles();
+    const restore = new TextRestore(cartFiles, uriOf(STORAGE), log);
+    made.push(restore, cartFiles);
+    return { restore, cartFiles };
+  }
+
+  // A cart of the workspace folder /ws on the disk.
+  function onDisk(file: StubUri, contents: string | Uint8Array): void {
+    host.workspaceFolders = ['/ws'];
+    host.files.push(file);
+    disk.set(file.toString(), typeof contents === 'string' ? encode(contents) : contents);
+  }
+
+  const edit = (document: ReturnType<typeof textDocument>, text: string) => {
+    document.setText(text);
+    host.changed.fire({ document, contentChanges: [] });
+  };
+
+  it('remembers the code of a cart found at activation and writes back once the text that PICO-8 saved, whose change on disk writes nothing', async () => {
+    onDisk(A, BEFORE);
+    const { cartFiles } = restoring();
+    cartFiles.start();
+    await clock.tick(0);
+    const remembered = stored(A);
+    changeOnDisk(A, AFTER);
+    await clock.tick(299);
+    const waiting = writes(A).length;
+    await clock.tick(1);
+    await clock.tick(1000);
+    assert.deepStrictEqual([remembered, waiting], [codeOf(BEFORE), 0]);
+    assert.deepStrictEqual([writes(A), writes(storedFile(A)).length], [[BEFORE], 1]);
+    assert.deepStrictEqual(disk.get(A.toString()), new Uint8Array(fs.readFileSync(fixture('text/saved-before.p8'))));
+  });
+
+  it('makes the storage folder that does not exist yet, works the carts found at activation one after the other, and nothing waits for them at activation', async () => {
+    const carts = [A, B, stubUri('/ws/c.p8')];
+    for (const file of carts) onDisk(file, BEFORE);
+    let reading = 0, most = 0;
+    host.reading = async uri => {
+      if (!uri.path.endsWith('.p8')) return;
+      most = Math.max(most, ++reading);
+      await new Promise(resolve => setImmediate(resolve));
+      reading--;
+    };
+    const { cartFiles } = restoring();
+    cartFiles.start();
+    const atStart = host.fileReads.length;
+    for (let turn = 0; turn < 20 && carts.some(file => stored(file) === undefined); turn++) await clock.tick(0);
+    assert.deepStrictEqual([atStart, most, [...host.directories]], [0, 1, ['file:///storage/text']]);
+    assert.deepStrictEqual(carts.map(stored), carts.map(() => codeOf(BEFORE)));
+  });
+
+  it('remembers nothing for a cart without a character outside PICO-8\'s set, and forgets a cart that no longer has one', async () => {
+    onDisk(A, cart('print("♥ hello ⬅️")', asSaved('-- 你好')));
+    const { cartFiles } = restoring();
+    cartFiles.start();
+    await clock.tick(0);
+    const none = [stored(A), host.fileWrites.length];
+    changeOnDisk(A, cart('print("你好")'));
+    await clock.tick(300);
+    const one = stored(A);
+    changeOnDisk(A, cart('print("hello")'));
+    await clock.tick(300);
+    assert.deepStrictEqual([none, one, stored(A), host.fileDeletes, writes(A)], [[undefined, 0], 'print("你好")', undefined, [storedFile(A)], []]);
+  });
+
+  it('reads no .p8 over 1,048,576 bytes', async () => {
+    onDisk(A, BEFORE);
+    onDisk(B, BEFORE);
+    host.sizes.set(A.toString(), 1_048_577);
+    host.sizes.set(B.toString(), 1_048_576);
+    const { cartFiles } = restoring();
+    cartFiles.start();
+    await clock.tick(0);
+    changeOnDisk(A, AFTER);
+    await clock.tick(300);
+    assert.deepStrictEqual([host.fileReads.some(uri => uri.toString() === A.toString()), stored(A), writes(A)], [false, undefined, []]);
+    assert.equal(stored(B), codeOf(BEFORE));
+  });
+
+  it('leaves a cart that is not UTF-8 or that has no __lua__, and remembers it as before', async () => {
+    onDisk(A, BEFORE);
+    const { cartFiles } = restoring();
+    cartFiles.start();
+    await clock.tick(0);
+    // A comment written as Latin-1 by another editor.
+    const latin1 = new Uint8Array([...encode(`${AFTER}-- caf`), 0xe9, 0x0a]);
+    changeOnDisk(A, latin1);
+    await clock.tick(300);
+    changeOnDisk(A, 'pico-8 cartridge // http://www.pico-8.com\nversion 43\n__gfx__\n');
+    await clock.tick(300);
+    const left = [writes(A), stored(A)];
+    changeOnDisk(A, AFTER);
+    await clock.tick(300);
+    assert.deepStrictEqual(left, [[], codeOf(BEFORE)]);
+    assert.deepStrictEqual(writes(A), [BEFORE]);
+  });
+
+  it('writes back only the lines of __lua__, with every line break and a BOM as they were', async () => {
+    const bom = (text: string) => new Uint8Array([0xef, 0xbb, 0xbf, ...encode(text)]);
+    const crlf = (text: string) => text.replace(/\n/g, '\r\n');
+    onDisk(A, bom(crlf(BEFORE)));
+    const { cartFiles } = restoring();
+    cartFiles.start();
+    await clock.tick(0);
+    changeOnDisk(A, bom(crlf(AFTER)));
+    await clock.tick(300);
+    assert.deepStrictEqual([stored(A), host.fileWrites.filter(write => write.uri === A.toString()).map(write => write.bytes)], [codeOf(BEFORE), [bom(crlf(BEFORE))]]);
+  });
+
+  it('leaves a cart saved by PICO-8 while its document has unsaved changes as PICO-8 wrote it, remembered as before, and writes it back once the document is reverted to the file', async () => {
+    onDisk(A, BEFORE);
+    const document = openDocument(A, BEFORE);
+    const { cartFiles } = restoring();
+    cartFiles.start();
+    await clock.tick(0);
+    edit(document, `${BEFORE}-- typed in VS Code\n`);
+    changeOnDisk(A, AFTER);
+    await clock.tick(300);
+    // A change of the document that leaves unsaved changes, and one of another cart's document, try nothing again.
+    edit(document, `${BEFORE}-- typed in VS Code, more\n`);
+    edit(openDocument(B, BEFORE), `${BEFORE}--\n`);
+    await clock.tick(300);
+    const left = [writes(A), stored(A)];
+    // VS Code reverts the document to the file: its text is the file's, and it has no unsaved changes.
+    document.setText(AFTER);
+    document.isDirty = false;
+    host.changed.fire({ document, contentChanges: [] });
+    await clock.tick(299);
+    const waiting = writes(A).length;
+    await clock.tick(1);
+    await clock.tick(1000);
+    assert.deepStrictEqual([left, waiting], [[[], codeOf(BEFORE)], 0]);
+    assert.deepStrictEqual(writes(A), [BEFORE]);
+  });
+
+  it('reads the cart once more before it writes, writes nothing where it changed meanwhile, and the step of that change writes it', async () => {
+    onDisk(A, BEFORE);
+    const { cartFiles } = restoring();
+    cartFiles.start();
+    await clock.tick(0);
+    const again = `${AFTER}?"again"\n`;
+    let reads = 0;
+    host.reading = uri => {
+      if (uri.toString() === A.toString() && ++reads === 2) changeOnDisk(A, again);
+    };
+    changeOnDisk(A, AFTER);
+    await clock.tick(300);
+    const meanwhile = writes(A).length;
+    await clock.tick(300);
+    assert.deepStrictEqual([meanwhile, writes(A)], [0, [`${BEFORE}?"again"\n`]]);
+  });
+
+  it('says whether the restoration would leave a code as it is: false for the code PICO-8 saved, true for the code remembered, with a line changed, and where nothing is remembered', async () => {
+    onDisk(A, BEFORE);
+    const { restore, cartFiles } = restoring();
+    cartFiles.start();
+    await clock.tick(0);
+    const changed = codeOf(BEFORE).replace('s="你好，', 's="你们好，');
+    assert.deepStrictEqual(await Promise.all([codeOf(AFTER), codeOf(BEFORE), changed].map(code => restore.settled(uriOf(A), code))), [false, true, true]);
+    assert.equal(await restore.settled(uriOf(B), codeOf(AFTER)), true);
+  });
+
+  it('remembers and restores a cart outside the workspace folders while its document is open, in a window without a folder', async () => {
+    const D = stubUri('/out/d.p8');
+    disk.set(D.toString(), encode(BEFORE));
+    const document = openDocument(D, BEFORE);
+    const { cartFiles } = restoring();
+    cartFiles.start();
+    await clock.tick(0);
+    changeOnDisk(D, AFTER);
+    await clock.tick(300);
+    const whileOpen = writes(D);
+    closeDocument(document);
+    changeOnDisk(D, AFTER);
+    await clock.tick(300);
+    assert.deepStrictEqual([whileOpen, writes(D), disk.get(D.toString()) && decode(disk.get(D.toString())!)], [[BEFORE], [BEFORE], AFTER]);
+  });
+
+  it('keeps a line of 30,000 bytes that PICO-8 changed as PICO-8 wrote it and brings the other lines back, in one write', async () => {
+    const long = `s="${'字'.repeat(10000)}"`, text = cart('-- 标题', long, 'print("你好")');
+    onDisk(A, text);
+    const { cartFiles } = restoring();
+    cartFiles.start();
+    await clock.tick(0);
+    const changed = asSaved(long).replace('ハ', 'ノ');
+    changeOnDisk(A, cart(asSaved('-- 标题'), changed, asSaved('print("你好")')));
+    await clock.tick(1000);
+    const expected = cart('-- 标题', changed, 'print("你好")');
+    // The texts are compared as a whole, so that a failure does not print them.
+    assert.deepStrictEqual([writes(A).length, writes(A)[0] === expected, stored(A) === codeOf(expected)], [1, true, true]);
+  });
+
+  it('does not turn a text restored by hand back, and brings back a line that PICO-8 rewrote since', async () => {
+    // A cart that PICO-8 saved before it was known, and a cart whose second line PICO-8 had rewritten: neither is restored
+    // as they are found.
+    onDisk(A, cart(asSaved('-- 标题'), asSaved('print("你好")')));
+    onDisk(B, cart('-- 标题', asSaved('print("你好")')));
+    const { cartFiles } = restoring();
+    cartFiles.start();
+    await clock.tick(0);
+    const found = [stored(A), stored(B)];
+    // A restored by hand and saved, then saved by PICO-8; in B the first line was rewritten by PICO-8 since, and the second
+    // restored by hand.
+    changeOnDisk(A, cart('-- 标题', 'print("你好")'));
+    await clock.tick(300);
+    const byHand = writes(A).length;
+    changeOnDisk(A, cart(asSaved('-- 标题'), asSaved('print("你好")')));
+    changeOnDisk(B, cart(asSaved('-- 标题'), 'print("你好")'));
+    await clock.tick(300);
+    assert.deepStrictEqual([found, byHand], [[undefined, `-- 标题\n${asSaved('print("你好")')}`], 0]);
+    assert.deepStrictEqual([writes(A), writes(B)], [[cart('-- 标题', 'print("你好")')], [cart('-- 标题', 'print("你好")')]]);
+  });
+
+  it('keeps the 512 texts changed last at activation and deletes the others', async () => {
+    const files = Array.from({ length: 515 }, (_, k) => `file:///storage/text/${k.toString(16).padStart(40, '0')}.lua`);
+    files.forEach((file, k) => {
+      disk.set(file, encode('print("你")'));
+      // Changed in an order other than that of their names.
+      host.mtimes.set(file, (k * 7) % 515);
+    });
+    restoring();
+    await clock.tick(0);
+    const oldest = files.filter((_, k) => (k * 7) % 515 < 3);
+    assert.deepStrictEqual([[...host.directories], [...host.fileDeletes].sort()], [['file:///storage/text'], oldest.sort()]);
+  });
+
+  it('logs a failed write, and the next change tries again', async () => {
+    onDisk(A, BEFORE);
+    const { cartFiles } = restoring();
+    cartFiles.start();
+    await clock.tick(0);
+    host.writing = uri => {
+      if (uri.toString() === A.toString()) throw new Error('disk full');
+    };
+    changeOnDisk(A, AFTER);
+    await clock.tick(300);
+    const failed = logged.splice(0).map(([message, error]) => [message, String(error)]);
+    host.writing = () => undefined;
+    changeOnDisk(A, AFTER);
+    await clock.tick(300);
+    assert.deepStrictEqual(failed, [['The text of /ws/a.p8 could not be restored after a save by PICO-8:', 'Error: disk full']]);
+    assert.deepStrictEqual(writes(A), [BEFORE]);
+  });
+
+  describe('with the keeping in step of the generated file', () => {
+    const FONT12 = '/fonts/sample-12.bdf', OWN = stubUri('/ws/a.text.lua');
+    const SETTING: TextSetting = { fonts: [{ code: 1, file: FONT12 }], default: 1 };
+    const MARK = '-- generated by pico-8 toolbox. changes made to this file are lost.';
+    const F12 = readFont(new Uint8Array(fs.readFileSync(fixture('text/sample-12.bdf'))), zlib.inflateSync);
+    // The text of the generated file in step with the cart's text.
+    function inStep(text: string): string {
+      if ('refusal' in F12) assert.fail('sample-12.bdf does not read');
+      const literals = stringsIn(A, text).map(({ raw, value }) => ({ raw, value }));
+      return fileText(recordLine(recordOf(SETTING, A.fsPath, process.platform)!), generate([{ code: 1, font: F12, only: false }], literals).code, '\n');
+    }
+
+    // PICO-8-LS of version 4, which answers for a cart with the strings of the cart and of the files that its #include
+    // lines name, each as the disk holds it.
+    function answering() {
+      const ls = { asked: 0 };
+      installLs(lsApi({
+        apiVersion: 4,
+        cartStrings: async (uri: string) => {
+          ls.asked++;
+          const file = stubUri(decodeURI(uri.slice('file://'.length)));
+          const textOf = (of: StubUri) => decode(disk.get(of.toString()) ?? new Uint8Array());
+          const included = includeLines(textOf(file)).map(({ name }) => stubUri(path.posix.join(path.posix.dirname(file.path), name)));
+          const files = [file, ...included];
+          return stringsAnswer(files, files.flatMap(of => stringsIn(of, textOf(of))));
+        },
+      }));
+      return ls;
+    }
+
+    it('restores the cart that PICO-8 saved and leaves its generated file unwritten, also while the file is open in an editor', async () => {
+      const text = cart('-- 标题', '#include a.text.lua', 'print("你好，世界")');
+      onDisk(A, text);
+      disk.set(OWN.toString(), encode(inStep(text)));
+      disk.set(`file://${FONT12}`, new Uint8Array(fs.readFileSync(fixture('text/sample-12.bdf'))));
+      const ls = answering();
+      const cartFiles = new CartFiles();
+      const service = texts(memento().state, cartFiles);
+      await service.settings.set(uriOf(A), SETTING);
+      const restore = new TextRestore(cartFiles, uriOf(STORAGE), log);
+      made.push(restore);
+      service.settled = restore.settled;
+      const generated = openDocument(OWN, `${MARK}\n-- by hand\n`);
+      generated.isDirty = true;
+      cartFiles.start();
+      await clock.tick(0);
+      const atStart = ls.asked;
+      changeOnDisk(A, asSaved(text));
+      await clock.tick(2000);
+      // The keeping in step asks nothing for the text that PICO-8 saved, and once for the text restored.
+      assert.deepStrictEqual([atStart, ls.asked, writes(A), writes(OWN), decode(disk.get(OWN.toString())!) === inStep(text)], [1, 2, [text], [], true]);
+    });
+  });
+});

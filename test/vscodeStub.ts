@@ -370,6 +370,8 @@ export const host = {
   fileWrites: [] as { uri: string; bytes: Uint8Array }[],
   fileDeletes: [] as string[],
   writing: (uri: StubUri): void => undefined,
+  // The folders that workspace.fs.createDirectory made, by uri, which stat gives as folders while they hold no file.
+  directories: new Set<string>(),
   // The size and the modification time that workspace.fs.stat gives for a file by its uri, where a test sets them:
   // else the length of its bytes, and 0.
   sizes: new Map<string, number>(),
@@ -429,6 +431,7 @@ export function resetHost(): void {
   host.fileWrites = [];
   host.fileDeletes = [];
   host.writing = () => undefined;
+  host.directories.clear();
   host.sizes.clear();
   host.mtimes.clear();
   host.applyResult = true;
@@ -627,8 +630,12 @@ const vscode = {
       stat: async (uri: StubUri) => {
         const key = uri.toString(), bytes = disk.get(key);
         if (bytes) return { type: FILE, ctime: 0, mtime: host.mtimes.get(key) ?? 0, size: host.sizes.get(key) ?? bytes.length };
-        if ([...disk.keys()].some(file => file.startsWith(key + '/'))) return { type: DIRECTORY, ctime: 0, mtime: 0, size: 0 };
+        if (host.directories.has(key) || [...disk.keys()].some(file => file.startsWith(key + '/'))) return { type: DIRECTORY, ctime: 0, mtime: 0, size: 0 };
         throw new Error('no file ' + key);
+      },
+      // As in VS Code, the folders that are missing are made, and a folder that is there already is no error.
+      createDirectory: async (uri: StubUri) => {
+        host.directories.add(uri.toString());
       },
       // As in VS Code, the watchers report a write and a delete as they report any change on the disk. Here they report it
       // before the promise of the write settles, where VS Code reports it later, so no test rests on that order.

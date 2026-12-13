@@ -22,6 +22,7 @@ import { ALL_MAP } from '../src/cart/parts';
 import { PartUsesStore } from '../src/view/partUses';
 import { RecentCarts } from '../src/view/recent';
 import { ShowTransparencyStore } from '../src/view/showTransparency';
+import { TextRestore } from '../src/view/textRestore';
 import { TransparencyStore } from '../src/view/transparencyStore';
 import { SPLIT } from './artHelpers';
 import { basicCart, cartText, codeOf, delay, fixture, lsApi, repoFile, sfxLine, sfxRows } from './helpers';
@@ -525,7 +526,7 @@ describe('activation', () => {
   afterEach(resetHost);
 
   it('registers the hover once for the documents of PICO-8-LS and for .p8 and .lua files, and the commands that the manifest contributes', async () => {
-    const context = { subscriptions: [] as { dispose(): void }[], workspaceState: memento(), extensionUri: stubUri('/extension') };
+    const context = { subscriptions: [] as { dispose(): void }[], workspaceState: memento(), extensionUri: stubUri('/extension'), globalStorageUri: stubUri('/storage') };
     activate(context as unknown as vscode.ExtensionContext);
     // The context key shows Open Cart View and Run on .lua files only where the extension is active.
     assert.deepEqual(host.executed, [['setContext', 'pico-8-toolbox.active', true]]);
@@ -544,7 +545,7 @@ describe('activation', () => {
   });
 
   it('writes why PICO-8 is started directly, and why a sound operation failed, to the log channel PICO-8 Toolbox, disposed with the extension', async () => {
-    const context = { subscriptions: [] as { dispose(): void }[], workspaceState: memento(), extensionUri: stubUri('/extension') };
+    const context = { subscriptions: [] as { dispose(): void }[], workspaceState: memento(), extensionUri: stubUri('/extension'), globalStorageUri: stubUri('/storage') };
     activate(context as unknown as vscode.ExtensionContext);
     assert.deepEqual(host.outputChannels.map(channel => [channel.name, channel.options]), [['PICO-8 Toolbox', { log: true }]]);
     const [channel] = host.outputChannels;
@@ -559,6 +560,16 @@ describe('activation', () => {
       ['error', 'A sound operation failed:', failure]]);
     for (const subscription of context.subscriptions) subscription.dispose();
     assert.equal(channel.disposed, true);
+    await deactivate();
+  });
+
+  it('gives the keeping in step of generated files the restoration of the text after a save by PICO-8, which is disposed with the extension (m7 Call 14)', async () => {
+    const context = { subscriptions: [] as { dispose(): void }[], workspaceState: memento(), extensionUri: stubUri('/extension'), globalStorageUri: stubUri('/storage') };
+    activate(context as unknown as vscode.ExtensionContext);
+    const { deps } = host.customEditorProviders[0] as { deps: CartViewDeps };
+    const restore = context.subscriptions.find((subscription): subscription is TextRestore => subscription instanceof TextRestore);
+    assert.equal(restore !== undefined && deps.text.settled === restore.settled, true);
+    for (const subscription of context.subscriptions) subscription.dispose();
     await deactivate();
   });
 });
