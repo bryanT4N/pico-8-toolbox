@@ -260,8 +260,9 @@ describe('pixel fonts', () => {
 
   it('finds the grid of a font of 65,535 glyphs and 2.6 million points, reading every glyph', function () {
     this.timeout(10000);
-    // 4 coordinates in each of the first 13,000 glyphs lie off the grid: 52,000 of 80 a glyph are under 1% only once
-    // 65,000 glyphs of 41 parts are read, so a bound of work under 2.66 million parts refuses the font.
+    // 4 coordinates in each of the first 13,000 glyphs lie off the grid: these 52,000, at 80 coordinates a glyph, are
+    // at most 1% only once 65,000 glyphs of 41 parts are read, so a bound of work under 2.66 million parts refuses the
+    // font.
     const on = onGrid(40), off = onGrid(40);
     for (let k = 0; k < 4; k++) off[k * 2] += 37;
     assert.equal(fontOf(outlineFile(Array.from({ length: 65534 }, (_, g) => (g < 13000 ? off : on)))).size, 10);
