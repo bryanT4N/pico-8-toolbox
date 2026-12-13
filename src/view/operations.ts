@@ -90,7 +90,7 @@ export async function askClear(message: string, detail: readonly string[]): Prom
 
 const RETRY_MS = 100;
 const STALE_AFTER_MS = 1000;
-const MAX_RESTARTS = 3;
+export const MAX_RESTARTS = 3;
 
 // The file of the answer whose text PICO-8-LS read is not the text open now: a document open in another version, or one
 // with unsaved changes where PICO-8-LS read the file from the disk, or one closed since PICO-8-LS read it open (Call 18).

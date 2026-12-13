@@ -1,5 +1,5 @@
 // The stub goes first, so that the glue below finds it in place of the vscode module.
-import { disk, host, installLs, StubUri, stubUri } from './vscodeStub';
+import { disk, host, installLs, StubUri, stubUri, textDocument } from './vscodeStub';
 import * as assert from 'assert';
 import * as fs from 'fs';
 import type * as vscode from 'vscode';
@@ -11,7 +11,7 @@ import { fileText, recordLine, TextRecord } from '../src/text/generated';
 import type { CartViewDeps } from '../src/view/cartView';
 import type { HostMessage, TextShown } from '../src/view/protocol';
 import type { TextSetting } from '../src/view/textSettings';
-import { fixture, lsApi } from './helpers';
+import { delay, fixture, lsApi } from './helpers';
 import {
   A, B, hostHooks, lastResult, lines, NOTICE, open, results, stringsAnswer, stringsIn, textOf, undoables, View, ViewOptions, waitFor, world,
 } from './hostHarness';
@@ -57,6 +57,14 @@ function answering(options: { files?: StubUri[]; during?: () => void } = {}) {
 // The text state of each show.
 const texts = (posted: HostMessage[]) => posted.flatMap(m => (m.type === 'show' && m.data.text !== undefined ? [m.data.text] : []));
 const fontsOf = (shown: TextShown | undefined) => (shown?.kind === 'fonts' ? shown.fonts : undefined);
+// Whether the text state of the last show, once the view has shown the state after its last result, offers Generate.
+async function generateAfterResult(view: View): Promise<boolean | undefined> {
+  const after = () => texts(view.posted.slice(view.posted.map(m => m.type).lastIndexOf('result') + 1));
+  await waitFor(() => after().length > 0 || undefined);
+  await delay(50);
+  const shown = after().at(-1);
+  return shown?.kind === 'fonts' ? shown.generate : undefined;
+}
 
 // The setting of these fonts, by path, the first the default.
 const fonts = (...files: string[]): TextSetting => ({ fonts: files.map((file, k) => ({ code: k + 1, file })), default: 1 });
@@ -215,6 +223,20 @@ describe('the text tools in the host', () => {
       [['Can\'t change the cart: VS Code did not apply the edit', '', ''], 'text', false, null]);
   });
 
+  it('refuses the Undo of Generate where VS Code does not apply its edit, and keeps Undo and the file as Generate wrote it', async () => {
+    answering();
+    const { deps } = world();
+    const view = await viewOf(deps, A, cart(LARK));
+    await view.act({ type: 'generateText' });
+    const result = lastResult(view.posted)!;
+    const included = view.document.getText(), written = disk.get(OWN.toString());
+    host.applyResult = false;
+    await view.act({ type: 'undo', id: result.id });
+    const refused = lastResult(view.posted)!;
+    assert.deepStrictEqual([lines(refused), refused.tab, refused.outcome, undoables(view.posted).at(-1), view.document.getText(), disk.get(OWN.toString())],
+      [['Can\'t change the cart: VS Code did not apply the edit', '', ''], 'text', 'refused', result.id, included, written]);
+  });
+
   it('undoes nothing once the cart has changed after Generate', async () => {
     answering();
     const { deps } = world();
@@ -265,6 +287,42 @@ describe('the text tools in the host', () => {
     await view.act({ type: 'showInclude' });
     const [shown] = host.shownDocuments;
     assert.deepStrictEqual([shown.target, (shown.options as { selection: { startLine: number } }).selection.startLine], [view.document, 5]);
+  });
+
+  // VS Code reloads the document of a file that Generate or its Undo wrote after the write, and keeps the document of a
+  // file deleted by hand: the record that the page and Generate compare is that of the file on the disk.
+  describe('with the generated file open in an editor', () => {
+    it('shows Generate as done after Generate again for other fonts, and as due after its Undo', async () => {
+      answering();
+      const { deps } = world();
+      const view = await viewOf(deps, A, cart(LARK));
+      await view.act({ type: 'generateText' });
+      const document = textDocument(OWN, decode(disk.get(OWN.toString()))!);
+      host.documents.push(document);
+      await deps.text.settings.set(uriOf(A), fonts(FONT12, FONT10));
+      await view.act({ type: 'generateText' });
+      const result = lastResult(view.posted)!;
+      const afterGenerate = await generateAfterResult(view);
+      // VS Code reloads the document, then Undo puts back the file of the first Generate.
+      document.setText(decode(disk.get(OWN.toString()))!);
+      await view.act({ type: 'undo', id: result.id });
+      const afterUndo = await generateAfterResult(view);
+      assert.deepStrictEqual([results(view.posted).map(shown => lines(shown)[0]), afterGenerate, afterUndo],
+        [['Generated a.text.lua', 'Generated a.text.lua', 'Undid the change'], false, true]);
+    });
+
+    it('writes the generated file again where it was deleted while its document stays open', async () => {
+      answering();
+      const { deps } = world();
+      const view = await viewOf(deps, A, cart(LARK));
+      await view.act({ type: 'generateText' });
+      const written = decode(disk.get(OWN.toString()));
+      host.documents.push(textDocument(OWN, written!));
+      disk.delete(OWN.toString());
+      await view.act({ type: 'generateText' });
+      assert.deepStrictEqual([decode(disk.get(OWN.toString())), results(view.posted).map(shown => lines(shown)[0])],
+        [written, ['Generated a.text.lua', 'Generated a.text.lua']]);
+    });
   });
 
   describe('Add Font', () => {
@@ -335,7 +393,7 @@ describe('the text tools in the host', () => {
     });
   });
 
-  it('removes a font, sets the default and only, each shown by the page with no result, and ignores a code of no font', async () => {
+  it('removes a font, sets the default and only, each shown by the page with no result and no file written, and ignores a code of no font', async () => {
     answering();
     const { deps, settings } = world();
     const view = await viewOf(deps, A, cart(LARK), { fonts: [{ code: 1, file: FONT12 }, { code: 2, file: FONT10 }, { code: 3, file: '/fonts/c.bdf' }], default: 1 });
@@ -349,11 +407,13 @@ describe('the text tools in the host', () => {
     await view.act({ type: 'setDefaultFont', code: 2 });
     const second = stored();
     await view.act({ type: 'removeFont', code: 2 });
-    assert.deepStrictEqual([untouched, only, second, stored(), results(view.posted)], [
+    assert.deepStrictEqual([untouched, only, second, stored(), results(view.posted), host.fileWrites, host.fileDeletes], [
       { fonts: [{ code: 1, file: FONT12 }, { code: 2, file: FONT10 }, { code: 3, file: '/fonts/c.bdf' }], default: 1 },
       { fonts: [{ code: 1, file: FONT12 }, { code: 2, file: FONT10, only: true }, { code: 3, file: '/fonts/c.bdf' }], default: 1 },
       { fonts: [{ code: 1, file: FONT12 }, { code: 2, file: FONT10 }, { code: 3, file: '/fonts/c.bdf' }], default: 2 },
       { fonts: [{ code: 1, file: FONT12 }, { code: 3, file: '/fonts/c.bdf' }], default: 1 },
+      [],
+      [],
       [],
     ]);
     const shown = await waitFor(() => (fontsOf(texts(view.posted).at(-1))?.length === 2 ? texts(view.posted).at(-1) : undefined));

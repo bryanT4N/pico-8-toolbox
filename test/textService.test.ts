@@ -59,14 +59,15 @@ describe('the state of a cart\'s text', () => {
     const older = await service.read(a);
     answering(() => stringsAnswer([A], LITERALS));
     const reading = await service.read(a);
-    assert.deepStrictEqual([none, older, asked], [{ kind: 'needsLs' }, { kind: 'needsLs' }, 0]);
+    assert.deepStrictEqual([none, older, asked], [{ kind: 'needsLs', install: true }, { kind: 'needsLs', install: false }, 0]);
     assert.deepStrictEqual([reading, service.last(a)], [{ kind: 'read', strings: LITERALS.map(({ file, raw, value }) => ({ file, raw, value })) }, reading]);
   });
 
-  it('reads no text where PICO-8-LS gives no answer or has not read the cart', async () => {
+  it('reads no text where PICO-8-LS gives no answer or has not read the cart, after a reading too', async () => {
     const service = texts();
     const readings = [];
-    installLs(lsApi({ apiVersion: 4, cartStrings: async () => { throw new Error('the server is restarting'); } }));
+    const failing = () => installLs(lsApi({ apiVersion: 4, cartStrings: async () => { throw new Error('the server is restarting'); } }));
+    failing();
     readings.push(await service.read(a));
     installLs(lsApi({ apiVersion: 4, cartStrings: async () => ({ strings: 'none' }) }));
     readings.push(await service.read(a));
@@ -74,7 +75,11 @@ describe('the state of a cart\'s text', () => {
     await service.read(a);
     answering(() => stringsAnswer([A], [], { incomplete: [{ kind: 'not-read', message: 'not a cart' }] }));
     readings.push(await service.read(a));
-    assert.deepStrictEqual(readings, [{ kind: 'unreadable' }, { kind: 'unreadable' }, { kind: 'unreadable' }]);
+    answering(() => stringsAnswer([A], LITERALS));
+    await service.read(a);
+    failing();
+    readings.push(await service.read(a));
+    assert.deepStrictEqual(readings, [{ kind: 'unreadable' }, { kind: 'unreadable' }, { kind: 'unreadable' }, { kind: 'unreadable' }]);
   });
 
   it('keeps the last reading through a syntax error and a missing include, and has none before a reading', async () => {
@@ -121,6 +126,22 @@ describe('the state of a cart\'s text', () => {
     const literals = stringsIn(A, text).map(({ raw, value }) => ({ raw, value }));
     assert.deepStrictEqual(state.generated, generate([{ code: 1, font: F12, only: false }], literals));
     assert.equal(state.generate, true);
+  });
+
+  it('leaves out the strings of another generated file that the cart includes beside its own, which Generate keeps', async () => {
+    const service = texts();
+    fontsOnDisk('sample-12.bdf');
+    const fonts = setting([[1, 'sample-12.bdf']]);
+    await service.settings.set(a, fonts);
+    disk.set(OWN.toString(), new TextEncoder().encode(generatedText(fonts)));
+    disk.set(OLD.toString(), new TextEncoder().encode(`${MARK}\n${recordLine({ fonts: [{ code: 1, file: 'b.bdf' }], default: 1 })}\nlocal d="游戏"\n`));
+    const text = lua('#include old.text.lua', '#include a.text.lua', 'print("你好")');
+    answering(() => stringsAnswer([A, OLD, OWN], [...stringsIn(A, text), ...stringsIn(OLD, 'local d="游戏"'), ...stringsIn(OWN, 'print("x")')]));
+    await service.read(a);
+    const state = await service.state(a, text);
+    const literals = stringsIn(A, text).map(({ raw, value }) => ({ raw, value }));
+    assert.deepStrictEqual([state.includes.own?.line, state.includes.other?.line], [5, 4]);
+    assert.deepStrictEqual(state.generated, generate([{ code: 1, font: F12, only: false }], literals));
   });
 
   describe('as a view shows it', () => {
@@ -238,6 +259,22 @@ describe('the state of a cart\'s text', () => {
     assert.deepStrictEqual(told, ['/carts/a.p8', '/carts/a.p8', '/carts/a.p8']);
   });
 
+  it('tells when PICO-8-LS comes or goes while it is needed, and nothing when the extensions change nothing', async () => {
+    const service = texts();
+    service.watch(a);
+    await service.read(a);
+    const told: string[] = [];
+    service.onDidChange(cart => told.push(cart.path));
+    host.extensionsChanged.fire();
+    await delay(50);
+    const same = told.length;
+    installLs(lsApi({ apiVersion: 3 }));
+    host.extensionsChanged.fire();
+    await waitFor(() => told.length > 0 || undefined);
+    await delay(50);
+    assert.deepStrictEqual([same, told, service.last(a)], [0, ['/carts/a.p8'], { kind: 'needsLs', install: false }]);
+  });
+
   it('reads a watched cart once the text of its code has stood still for 300 ms, and at once when the extensions change', async function () {
     this.timeout(5000);
     const service = texts();
@@ -262,5 +299,26 @@ describe('the state of a cart\'s text', () => {
     change(A);
     await delay(400);
     assert.equal(ls.asked, 4);
+  });
+
+  it('ends a wait that runs at the last disposal of the cart\'s watches, and at its own disposal', async function () {
+    this.timeout(5000);
+    const service = texts();
+    const ls = answering(() => stringsAnswer([A], LITERALS));
+    const change = () => host.changed.fire({ document: textDocument(A, ''), contentChanges: [] });
+    const first = service.watch(a), second = service.watch(a);
+    // One watch is left, and the wait runs on.
+    change();
+    first.dispose();
+    await waitFor(() => ls.asked === 1 || undefined);
+    change();
+    second.dispose();
+    await delay(400);
+    const afterLast = ls.asked;
+    service.watch(a);
+    change();
+    service.dispose();
+    await delay(400);
+    assert.deepStrictEqual([afterLast, ls.asked], [1, 1]);
   });
 });

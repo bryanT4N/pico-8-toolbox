@@ -5,9 +5,10 @@ import { includeEdit } from '../code/includes';
 import { fileText, recordLine } from '../text/generated';
 import { showCode } from './cartView';
 import type { CartSource, CartViewDeps } from './cartView';
+import { dialogFolder } from './dialogFolder';
 import { applyReplacements } from './edits';
 import type { AppliedEdit } from './edits';
-import { nextId, writable } from './operations';
+import { MAX_RESTARTS, nextId, writable } from './operations';
 import type { Operations } from './operations';
 import { fields, isVersion } from './protocol';
 import type { ViewMessage } from './protocol';
@@ -19,9 +20,6 @@ import type { TextSetting } from './textSettings';
 // The extensions of the font files that the dialog of Add Font… offers, those that are read and those that are refused
 // with a sentence that names the format (m7 Call 8).
 const FONT_EXTENSIONS = ['bdf', 'ttf', 'otf', 'otb', 'woff', 'woff2', 'pcf', 'ttc'];
-
-// As Operations.edit starts again (Calls 17-21).
-const MAX_RESTARTS = 3;
 
 const TEXT_MESSAGES: ReadonlySet<ViewMessage['type']> = new Set<ViewMessage['type']>([
   'addFont', 'removeFont', 'setDefaultFont', 'setFontOnly', 'generateText', 'showInclude',
@@ -57,9 +55,10 @@ export class TextTools {
   constructor(private readonly source: CartSource, private readonly deps: CartViewDeps, private readonly operations: Operations) {}
 
   // false: the message is not one of the Text page. Only a .p8 open as a document has a Text page, and a message of it
-  // from a view of another cart changes nothing. Add Font runs outside the queue of the operations, as Choose Image…
-  // does: it writes no cart, and a dialog left open must not hold up an edit. A change of the fonts shows no result, as
-  // the page shows the change (m7 Call 8), and Generate names the version of the show it was sent from.
+  // from a view that cannot be written, which is a .p8.png, changes nothing. Add Font runs outside the queue of the
+  // operations, as Choose Image… does: it writes no cart, and a dialog left open must not hold up an edit. A change of
+  // the fonts shows no result, as the page shows the change (m7 Call 8), and Generate names the version of the show it
+  // was sent from.
   async handle(message: ViewMessage): Promise<boolean> {
     if (!TEXT_MESSAGES.has(message.type)) return false;
     if (!writable(this.source)) return true;
@@ -102,7 +101,7 @@ export class TextTools {
     if (this.deps.text.setting(cart).fonts.length >= MAX_FONTS) return;
     const uri = (await vscode.window.showOpenDialog({
       canSelectMany: false,
-      defaultUri: await this.dialogFolder(),
+      defaultUri: await dialogFolder(cart, this.deps.fontFolder.get()),
       filters: { [vscode.l10n.t('Fonts')]: FONT_EXTENSIONS },
       openLabel: vscode.l10n.t('Add Font'),
     }))?.[0];
@@ -120,19 +119,6 @@ export class TextTools {
     for (const font of fonts) if (await this.deps.text.files.state(font.file) === 'notFound') notFound.add(font.code);
     const next = withFont(this.deps.text.setting(cart), file, notFound, platform);
     if (next !== undefined) await this.deps.text.settings.set(cart, next);
-  }
-
-  // The folder of the font file given last, from any cart, where it is still a folder, and else the cart's folder. A
-  // stored value that is no uri counts as a folder that is gone.
-  private async dialogFolder(): Promise<vscode.Uri> {
-    const cart = vscode.Uri.joinPath(this.source.uri, '..'), stored = this.deps.fontFolder.get();
-    if (stored === undefined) return cart;
-    try {
-      const folder = vscode.Uri.parse(stored);
-      return ((await vscode.workspace.fs.stat(folder)).type & vscode.FileType.Directory) !== 0 ? folder : cart;
-    } catch {
-      return cart;
-    }
   }
 
   // Generate (m7 Call 10), which reads the state anew and does nothing where it would change nothing. It writes the

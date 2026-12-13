@@ -181,10 +181,13 @@ describe('the fonts of a cart', () => {
       await service.settings.set(c, { fonts: [] });
       disk.set('file:///carts/c.text.lua', new TextEncoder().encode(generatedText(own)));
       assert.deepStrictEqual((await service.state(c, lua('#include c.text.lua'))).setting, { fonts: [] });
-      // The text of an open document is read, unsaved changes and all.
-      const d = stubUri('/carts/d.p8') as unknown as vscode.Uri;
-      host.documents.push(textDocument(stubUri('/carts/d.text.lua'), generatedText(other)));
-      assert.deepStrictEqual((await service.state(d, lua('#include d.text.lua'))).setting, settingOf(other, '/carts/d.p8', process.platform));
+      // The record is that of the file on the disk, not of an open document of it with another text, or of a file that
+      // is no longer there.
+      const d = stubUri('/carts/d.p8') as unknown as vscode.Uri, e = stubUri('/carts/e.p8') as unknown as vscode.Uri;
+      disk.set('file:///carts/d.text.lua', new TextEncoder().encode(generatedText(own)));
+      host.documents.push(textDocument(stubUri('/carts/d.text.lua'), generatedText(other)), textDocument(stubUri('/carts/e.text.lua'), generatedText(other)));
+      assert.deepStrictEqual((await service.state(d, lua('#include d.text.lua'))).setting, settingOf(own, '/carts/d.p8', process.platform));
+      assert.deepStrictEqual((await service.state(e, lua('#include e.text.lua'))).setting, { fonts: [] });
     });
   });
 });
