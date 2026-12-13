@@ -22,7 +22,7 @@ import type { AppliedEdit } from './edits';
 import { samePreset, withPreset } from './presets';
 import type { Preset } from './presets';
 import type { EditTab, HostMessage, OperationResult, ResultTab } from './protocol';
-import { fileName, wordEditRefusal, wordPresetResult, wordResult } from './results';
+import { fileName, wordEditRefusal, wordNotGenerated, wordPresetResult, wordResult } from './results';
 import type { CodeNote } from './results';
 import { resultStrings } from './strings';
 
@@ -186,11 +186,15 @@ interface CartItem extends vscode.QuickPickItem { uri?: vscode.Uri }
 // The last change that Undo can undo, with the id of its result: an edit of the cart, with the tab of its result; a
 // change of a palette preset, with its slot and what the slot held before and after it (m6 Call 16); or Generate of the
 // Text page, with the edit that put the #include line into the cart, whose inverse is empty where it made none and whose
-// versions then hold the cart's at Generate, and what puts the generated file back as it was before (m7 Call 10).
+// versions then hold the cart's at Generate, and its generated file (m7 Call 10).
 type LastChange =
   | { kind: 'edit'; id: number; tab: ResultTab; edit: AppliedEdit }
   | { kind: 'preset'; id: number; slot: number; before: Preset; after: Preset }
-  | { kind: 'generate'; id: number; edit: AppliedEdit; putBack: () => Promise<void> };
+  | { kind: 'generate'; id: number; edit: AppliedEdit; file: GeneratedFile };
+
+// The generated file of a Generate, for its Undo (m7 Call 10). name: its name; byHand: whether it is there and the
+// developer wrote it, which Generate never writes over or deletes; putBack: puts it back as it was before Generate.
+export interface GeneratedFile { name: string; byHand: () => Promise<boolean>; putBack: () => Promise<void> }
 
 // What the operations of every tab of one cart view share (m4 Call 21): each reads the cart's text when its message
 // arrives (Call 17), and one that writes makes one WorkspaceEdit of the rows that change and of the arguments of calls
@@ -463,8 +467,8 @@ export class Operations implements vscode.Disposable {
   }
 
   // Generate of the Text page, whose result has the id, made the last change, which Undo can undo (m7 Call 10).
-  generated(id: number, edit: AppliedEdit, putBack: () => Promise<void>): void {
-    this.last = { kind: 'generate', id, edit, putBack };
+  generated(id: number, edit: AppliedEdit, file: GeneratedFile): void {
+    this.last = { kind: 'generate', id, edit, file };
     this.post({ type: 'undoable', id: this.undoable() });
   }
 
@@ -525,24 +529,34 @@ export class Operations implements vscode.Disposable {
 
   // The Undo of Generate applies the inverse of its edit of the cart, where it made one, while the cart is as Generate
   // left it, then puts the generated file back as it was before Generate, and its result shows on the Text tab (m7
-  // Call 10). An inverse that VS Code does not apply leaves Undo as it was.
+  // Call 10). An inverse that VS Code does not apply leaves Undo as it was. So does a file of the generated file's name
+  // that the developer wrote after Generate, which is read before anything changes: Undo leaves it and the cart and
+  // shows the refusal of Generate, and undoes once the file is gone or generated again.
   private async undoGenerate(last: Extract<LastChange, { kind: 'generate' }>): Promise<void> {
-    if (!stillApplied(last.edit)) {
+    const stale = () => {
+      if (stillApplied(last.edit)) return false;
       this.post({ type: 'undoable', id: this.undoable() });
+      return true;
+    };
+    if (stale()) return;
+    if (await last.file.byHand()) {
+      this.show(wordNotGenerated(nextId(), last.file.name, resultStrings()));
       return;
     }
-    this.last = undefined;
+    // The cart may have changed while the file was read. Undo stays the last change until its edit is applied, so that a
+    // show of the view meanwhile offers it as long as it can be undone.
+    if (stale()) return;
     if (last.edit.inverse.length > 0) {
       const undone = await applyReplacements(last.edit.inverse, last.edit.versions);
       if (undone === undefined || 'changed' in undone) {
-        this.last = last;
         if (undone === undefined) this.refuse('text', 'change', { kind: 'notApplied' });
         else this.post({ type: 'undoable', id: this.undoable() });
         return;
       }
       this.deps.notice.afterWrite();
     }
-    await last.putBack();
+    this.last = undefined;
+    await last.file.putBack();
     this.deps.text.refresh(this.source.uri);
     this.show(wordResult(nextId(), { kind: 'undone', tab: 'text' }, resultStrings()));
     this.post({ type: 'undoable', id: this.undoable() });

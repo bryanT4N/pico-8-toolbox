@@ -36,8 +36,14 @@ async function bytesBefore(uri: vscode.Uri): Promise<Uint8Array | undefined> {
   return await vscode.workspace.fs.readFile(uri);
 }
 
-// Puts a file back as it was: its bytes, or no file where there was none, which a file already deleted is.
+// Whether the bytes are those of a file of the generated file's name that PICO-8 Toolbox did not generate: the
+// developer's, which nothing of Generate writes over or deletes (m7 Call 10).
+const byHand = (bytes: Uint8Array | undefined) => bytes !== undefined && !isGenerated(new TextDecoder().decode(bytes));
+
+// Puts the generated file back as it was: its bytes, or no file where there was none, which a file already deleted is.
+// A file that the developer wrote there meanwhile is left as it is (m7 Call 10).
 async function putBack(uri: vscode.Uri, before: Uint8Array | undefined): Promise<void> {
+  if (byHand(await bytesBefore(uri))) return;
   if (before !== undefined) {
     await vscode.workspace.fs.writeFile(uri, before);
     return;
@@ -151,7 +157,7 @@ export class TextTools {
       const before = await bytesBefore(file);
       if (this.operations.closed) return;
       // The one click never replaces a file of that name that the developer wrote (m7 Call 10).
-      if (before !== undefined && !isGenerated(new TextDecoder().decode(before))) {
+      if (byHand(before)) {
         this.operations.show(wordNotGenerated(nextId(), includes.name, resultStrings()));
         return;
       }
@@ -186,7 +192,7 @@ export class TextTools {
         this.deps.notice.afterWrite();
       }
       const id = nextId();
-      this.operations.generated(id, applied, undoFile);
+      this.operations.generated(id, applied, { name: includes.name, byHand: async () => byHand(await bytesBefore(file)), putBack: undoFile });
       this.deps.text.refresh(cart);
       const include = edit === undefined ? undefined
         : { kind: replaced === undefined ? 'added' as const : 'changed' as const, cart: fileName(cartKey), line: edit.line + 1 };
