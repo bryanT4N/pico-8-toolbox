@@ -9,7 +9,7 @@ import { PopupMenu } from './menu';
 // shared is a pick of a use in the options of the shared memory. play is a press of the Play button of the sound tabs,
 // which plays or stops; a press of a grey Play is not passed on. more opens the menu of the tab from its button, with
 // back, which takes the focus when the menu closes: the content after a click with the mouse, and the button after a
-// press from the keyboard (Call 12).
+// press from the keyboard (Call 12); a press of a grey More is not passed on either.
 export interface ShellEvents {
   tab(tab: TabId): void;
   shared(use: PartUse): void;
@@ -36,15 +36,17 @@ export interface InfoEvents {
 // The buttons at the right of line 1: Play on the SFX and Music tabs, and More, and Undo left of them while a result
 // that can be undone shows, grey once its operation can no longer be undone (design 6.2, 7.1, Call 29; m4 design 7.1).
 // undo.id names that operation. Play shows the play icon, the stop icon, or the spinner while PICO-8 starts, and title
-// is its tooltip; a Play that cannot be pressed is grey, and its title says why (Calls 9, 10).
+// is its tooltip; a Play that cannot be pressed is grey, and its title says why (Calls 9, 10). More is grey where its
+// menu would have nothing, as on the Text page with no font selected (m7 Call 12).
 export interface Line1Buttons {
   play?: { shows: 'play' | 'stop' | 'starting'; enabled: boolean; title: string };
   undo?: { id: number; enabled: boolean };
+  more: boolean;
 }
 
 // What cannot be shown, why, and the button that helps, if any.
 export interface NoticeView {
-  glyph: 'warning' | 'fileX';
+  glyph: 'warning' | 'fileX' | 'letter';
   title: string;
   text: string;
   button?: { text: string; secondary?: boolean; press(): void };
@@ -63,6 +65,8 @@ export interface Shell {
   // Fits the tabs, the tools and the info bar to the width of the window; tabStep, if given, is the shown tab's own step
   // in fitting the tools.
   fit(tabStep?: () => void): void;
+  // A button that copies code as the call of line 1 does, for the codes of the fonts on the Text page (m7 Call 12).
+  codeButton(code: string): HTMLButtonElement;
 }
 
 const COPIED_MS = 1200;
@@ -133,9 +137,11 @@ function around(template: string, ...nodes: (Node | string)[]): (Node | string)[
   return [before, ...nodes, after].filter(node => node !== '');
 }
 
-export function createShell(strings: WebviewStrings, events: ShellEvents): Shell {
+// text: the view has a Text page, which a .p8.png has not (m7 Call 12).
+export function createShell(strings: WebviewStrings, events: ShellEvents, text: boolean): Shell {
   const names: [TabId, string][] = [
     ['sprites', strings.tabSprites], ['map', strings.tabMap], ['sfx', strings.tabSfx], ['music', strings.tabMusic], ['label', strings.tabLabel],
+    ...(text ? [['text', strings.tabText] as [TabId, string]] : []),
   ];
   const tabList = element('div', 'tabs');
   tabList.setAttribute('role', 'tablist');
@@ -181,6 +187,7 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
   buttons.hidden = true;
   let undoId: number | undefined;
   let playEnabled = false;
+  let moreEnabled = false;
   let playShows: NonNullable<Line1Buttons['play']>['shows'] | undefined;
   undo.addEventListener('click', () => {
     if (undoId !== undefined && !undo.disabled) infoEvents?.undo(undoId);
@@ -192,7 +199,9 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
     if (playEnabled) events.play();
     if (event.detail > 0) content.focus({ preventScroll: true });
   });
-  more.addEventListener('click', event => events.more(more, event.detail > 0 ? content : more));
+  more.addEventListener('click', event => {
+    if (moreEnabled) events.more(more, event.detail > 0 ? content : more);
+  });
   // More shows pressed while the options of the shared memory that its menu opened are open.
   buttons.append(shared.menu.element);
   shared.menu.closed = () => more.setAttribute('aria-expanded', 'false');
@@ -214,16 +223,17 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
   let infoEvents: InfoEvents | undefined;
   let shownInfo: string | undefined;
   let shownNotice = '';
-  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 
   // A click with the mouse on a call's copy button, or on a link that lists places in code, that opens the code where it
   // sets a colour or that opens the page of PICO-8-LS, leaves the keys with the content, as a click on Play does (Call
   // 12). A click copies the whole call, however much of it the button shows; while line 1 is cut, the button's tooltip
-  // is the whole line, which fitInfo keeps in data-title.
+  // is the whole line, which fitInfo keeps in data-title. Each button shows Copied for its own time, as the fonts of the
+  // Text page each have one (m7 Call 12).
   const codeButton = (code: string) => {
     const mark = element('span', 'cp', icon('copy'));
     const button = element('button', 'codebtn', element('span', 'ctext', code), mark);
     button.title = button.dataset.title = strings.copy;
+    let copiedTimer: ReturnType<typeof setTimeout> | undefined;
     button.addEventListener('click', event => {
       infoEvents?.copy(code);
       if (event.detail > 0) content.focus({ preventScroll: true });
@@ -372,7 +382,7 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
     setTabs(active, counts) {
       for (const { id, name, button, count } of tabs) {
         button.setAttribute('aria-selected', String(id === active));
-        const n = id === 'map' || id === 'label' ? undefined : counts[id];
+        const n = id === 'sprites' || id === 'sfx' || id === 'music' ? counts[id] : undefined;
         count.hidden = n === undefined;
         count.textContent = n === undefined ? '' : String(n);
         if (n === undefined) {
@@ -399,7 +409,6 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
       const key = JSON.stringify(value) ?? '';
       if (key === shownInfo) return;
       shownInfo = key;
-      clearTimeout(copiedTimer);
       if (value?.kind === 'item') {
         const { title, code } = value;
         if (code === undefined) fill(left, title, element('span', 'what', title));
@@ -417,8 +426,8 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
       } else {
         if (value === undefined) fill(left, '');
         else fill(left, value.text, element('span', 'none', value.text));
-        fill(line2, '');
-        fill(line3, '');
+        fillParts(line2, value?.properties ?? []);
+        fillParts(line3, value?.relations ?? []);
       }
       fitInfo();
     },
@@ -437,6 +446,10 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
       undoId = value?.undo?.id;
       undo.hidden = value?.undo === undefined;
       undo.disabled = value?.undo?.enabled !== true;
+      // More is grey by aria-disabled, as Play is, and keeps the focus and its tooltip.
+      moreEnabled = value?.more === true;
+      if (moreEnabled) more.removeAttribute('aria-disabled');
+      else more.setAttribute('aria-disabled', 'true');
       play.hidden = value?.play === undefined;
       if (value?.play) {
         const { shows, enabled, title } = value.play;
@@ -457,5 +470,6 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
       fitTools(tabStep);
       fitInfo();
     },
+    codeButton,
   };
 }

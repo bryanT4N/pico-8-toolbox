@@ -9,7 +9,8 @@ import type { InfoPart } from './describe';
 export type { ArtTarget, Rect } from '../art/target';
 export type { MusicSelection, SoundTarget } from '../sound/target';
 
-export type TabId = 'sprites' | 'map' | 'sfx' | 'music' | 'label';
+// The Text page is a sixth tab, which a view of a .p8.png has not (m7 Call 12).
+export type TabId = 'sprites' | 'map' | 'sfx' | 'music' | 'label' | 'text';
 
 // The tabs whose content the operations copy, paste, replace and clear.
 export type EditTab = 'sprites' | 'map' | 'sfx' | 'music';
@@ -164,6 +165,9 @@ export type TextShown =
     file?: { name: string; line: number }; bytes?: number; tokens?: number;
   };
 
+// The state of a cart's text where PICO-8-LS reads it, which the Text page draws as fonts (m7 Call 12).
+export type TextFonts = Extract<TextShown, { kind: 'fonts' }>;
+
 // A place where the code sets a colour, as a view shows it: the file's name, and the line counted from 1.
 export interface CodePlaceShown { file: string; line: number }
 
@@ -207,6 +211,7 @@ export type StringKey =
   | 'tabSfx'
   | 'tabMusic'
   | 'tabLabel'
+  | 'tabText'
   | 'zoom'
   | 'flags'
   | 'sprite'
@@ -396,7 +401,29 @@ export type StringKey =
   | 'imageSprite'
   | 'imageSprites'
   | 'allTransparent'
-  | 'transparentTo';
+  | 'transparentTo'
+  | 'addFont'
+  | 'generate'
+  | 'noFont'
+  | 'noFontText'
+  | 'fontDefault'
+  | 'fontPixels'
+  | 'pico8Font'
+  | 'notGenerated'
+  | 'glyphData'
+  | 'tokenCount'
+  | 'includedIn'
+  | 'byteCount'
+  | 'onlyAfter'
+  | 'onlyAfterItem'
+  | 'notInFont'
+  | 'fontNotFound'
+  | 'fontUnreadable'
+  | 'setDefaultFont'
+  | 'removeFont'
+  | 'textUnreadable'
+  | 'textNeedsLs'
+  | 'installLs';
 
 export type WebviewStrings = Record<StringKey, string>;
 

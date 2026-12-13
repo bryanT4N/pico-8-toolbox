@@ -148,6 +148,18 @@ svg {
   display: none;
 }
 
+/* Once the tabs have left out their icons, the list spans its row and the tabs share what is left over, each centred, so
+   that its right edge is the content's; a view wide enough for the icons keeps the list as wide as its tabs (m7 Call
+   13). */
+.tabs-compact .tabs {
+  width: 100%;
+}
+
+.tabs-compact .tab {
+  flex: 1 1 auto;
+  justify-content: center;
+}
+
 .tab[aria-selected="true"] {
   background: var(--bg);
   color: var(--fg);
@@ -907,6 +919,13 @@ body.vscode-reduce-motion .abtn.starting svg {
 
 .btn.secondary:hover {
   background: var(--button2-hover);
+}
+
+/* Add Font… at nine fonts, when the cart has no code left for another (m7 Call 12). */
+.btn.secondary:disabled, .btn.secondary:disabled:hover {
+  background: var(--button2);
+  color: var(--fg3);
+  cursor: default;
 }
 
 /* A ring of the focus colour would not show on a button of nearly that colour, so it goes outside, as in VS Code. */
@@ -2247,4 +2266,106 @@ body[data-drag="no"], body[data-drag="no"] * {
 /* The zoom of a label whose image has not loaded keeps its room in the header; label.ts says why. */
 .group.waiting {
   visibility: hidden;
+}
+
+/* The Text page (m7 Call 12): its two tools, Add Font… and Generate while it has something to write, and a tile for each
+   font, which spans the content from 10 px at its left to 10 px at its right, as the tabs above it do. */
+.tx-tools {
+  display: flex;
+  gap: 8px;
+}
+
+.tx-tools .btn {
+  min-height: 26px;
+  padding: 4px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.tx {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 8px 10px;
+  overflow: hidden;
+}
+
+.tx-fonts {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* In a content too low for them the tiles give way from 30 px to 20 px and the gaps between them from 6 px to 3 px,
+   each in proportion to its size until it reaches its least, so that nine fonts and PICO-8's show whole at 360 × 400
+   (m7 Call 12). A gap is an element of its own, which a gap of the list could not be. */
+.tx-gap {
+  flex: 0 1 6px;
+  min-height: 3px;
+}
+
+/* A font is a tile: its frame, and the ring of a selected tile outside it, that of a selected tile of the SFX tab.
+   text.ts gives the sizes the width of the widest, so that the codes after them share their left edge. The words of a
+   tile and its code stand on one baseline, in one line in the middle of the tile, which the name, of no width of its
+   own, never wraps; a line of 16 px keeps that line inside a tile of 20 px. */
+.tx-font {
+  container: font / size;
+  position: relative;
+  display: flex;
+  flex: 0 1 30px;
+  flex-wrap: wrap;
+  align-content: center;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 20px;
+  line-height: 16px;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--panel);
+  cursor: default;
+}
+
+.tx-font:hover {
+  border-color: color-mix(in srgb, var(--fg) 25%, transparent);
+}
+
+.tx-font[aria-selected="true"] {
+  z-index: 1;
+  box-shadow: 0 0 0 1px #000000, 0 0 0 3px #ffffff, 0 0 0 4px #000000;
+}
+
+.tx-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tx-mark {
+  display: inline-flex;
+  flex: none;
+  align-self: center;
+  color: var(--warn);
+}
+
+.tx-tag, .tx-size {
+  flex: none;
+  color: var(--fg2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.tx-size {
+  text-align: right;
+}
+
+/* A tile with less than 20 px inside its frame gives its code a button of 18 px, which the tile of 20 px holds whole. */
+@container font (height < 20px) {
+  .tx-font .codebtn {
+    height: 18px;
+  }
 }

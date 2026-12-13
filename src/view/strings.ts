@@ -11,6 +11,7 @@ export function webviewStrings(): WebviewStrings {
     tabSfx: vscode.l10n.t('SFX'),
     tabMusic: vscode.l10n.t('Music'),
     tabLabel: vscode.l10n.t('Label'),
+    tabText: vscode.l10n.t('Text'),
     zoom: vscode.l10n.t('Zoom'),
     flags: vscode.l10n.t('Flags'),
     sprite: vscode.l10n.t('Sprite {0}'),
@@ -247,6 +248,32 @@ export function webviewStrings(): WebviewStrings {
     imageSprites: vscode.l10n.t('{0}: {1} × {2} sprites from pixel {3}, {4}'),
     allTransparent: vscode.l10n.t('all pixels are transparent'),
     transparentTo: vscode.l10n.t('transparent pixels become colour {0}'),
+    // The Text page (m7 Call 12): its tools and the notice of a cart without a font; a font's tile, with its size and
+    // PICO-8's own font last; the info lines, with nothing selected and of a font, whose numbers {0} the page groups by
+    // thousands; the menu of a font; and the notice without PICO-8-LS 0.8.5, whose button installs it as the link of a
+    // result does.
+    addFont: vscode.l10n.t('Add Font…'),
+    generate: vscode.l10n.t('Generate'),
+    noFont: vscode.l10n.t('No font'),
+    noFontText: vscode.l10n.t('With a pixel font added, print draws Chinese and other text outside PICO-8\'s character set.'),
+    fontDefault: vscode.l10n.t('Default'),
+    fontPixels: vscode.l10n.t('{0} px'),
+    pico8Font: vscode.l10n.t('PICO-8\'s font'),
+    notGenerated: vscode.l10n.t('Not generated yet'),
+    glyphData: vscode.l10n.t('Glyph data {0} bytes'),
+    tokenCount: vscode.l10n.t('{0} tokens'),
+    includedIn: vscode.l10n.t('included in {0}, line {1}'),
+    byteCount: vscode.l10n.t('{0} bytes'),
+    onlyAfter: vscode.l10n.t('only the characters written after {0}'),
+    onlyAfterItem: vscode.l10n.t('Only the Characters Written After {0}'),
+    notInFont: vscode.l10n.t('not in the font: {0}'),
+    fontNotFound: vscode.l10n.t('The font file cannot be found'),
+    fontUnreadable: vscode.l10n.t('The font file cannot be read'),
+    setDefaultFont: vscode.l10n.t('Set as Default Font'),
+    removeFont: vscode.l10n.t('Remove Font'),
+    textUnreadable: vscode.l10n.t('The text in the code can\'t be read'),
+    textNeedsLs: vscode.l10n.t('Reading text from the code needs PICO-8-LS 0.8.5 or later.'),
+    installLs: vscode.l10n.t('Install PICO-8-LS'),
   };
 }
 

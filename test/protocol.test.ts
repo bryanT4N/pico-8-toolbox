@@ -17,7 +17,7 @@ describe('reveal targets', () => {
       { tab: 'sfx', sfx: 1.5 }, { tab: 'sfx', sfx: '3' }, { tab: 'sfx', sfx: NaN }, { tab: 'music', sfx: 3 }, { tab: 'sfx' },
       { tab: 'music', pattern: 3 }, { tab: 'music', selection: { kind: 'song', pattern: 3 } }, { tab: 'music', selection: { kind: 'chorus', song: 1 } },
       { tab: 'music', selection: null }, { tab: 'music', selection: 'song' },
-      { tab: 'map', sprite: 1 }, { tab: 'label' }, { tab: 'toString', toString: 1 }, { sfx: 3 }, null, undefined, 3, 'sfx', [],
+      { tab: 'map', sprite: 1 }, { tab: 'label' }, { tab: 'text' }, { tab: 'text', font: 1 }, { tab: 'toString', toString: 1 }, { sfx: 3 }, null, undefined, 3, 'sfx', [],
     ];
     assert.deepEqual(bad.map(isRevealTarget), bad.map(() => false));
   });

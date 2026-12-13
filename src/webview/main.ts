@@ -1,6 +1,6 @@
 import type {
-  ArtTarget, Clip, EditTab, HostMessage, Notice, OperationResult, Playback, Rect, RevealTarget, ResultTab, SharedSettingShown, SheetPanel, SoundTarget,
-  TabId, ViewData, ViewMessage, WebviewStrings,
+  ArtTarget, Clip, HostMessage, Notice, OperationResult, Playback, Rect, RevealTarget, ResultTab, SharedSettingShown, SheetPanel, SoundTarget,
+  TabId, TextFonts, TextFontShown, ViewData, ViewMessage, WebviewStrings,
 } from '../view/protocol';
 import type { FitOptions, Fitted, Mapping, Matching, Pixels } from '../art/fit';
 import type { Info, InfoTarget } from '../view/describe';
@@ -13,7 +13,8 @@ import { commonUse, mapRowRunsOf, PART_COUNT, spriteRunsOf } from '../cart/parts
 import { songIndexOf } from '../analysis/music';
 import { playable, sameTarget } from '../sound/playable';
 import {
-  describeCells, describeColour, describeImage, describeLabel, describeMusic, describeSfxSet, describeSprites, format, runText, sfxTitle,
+  describeCells, describeColour, describeImage, describeLabel, describeMusic, describeSfxSet, describeSprites, describeText, fontCode, format, runText,
+  sfxTitle,
 } from '../view/describe';
 import { holdsSelection } from '../view/imageSelect';
 import {
@@ -33,6 +34,7 @@ import { MusicTab } from './music';
 import { SfxTab } from './sfx';
 import { createShell, InfoEvents, Line1Buttons, noticePanel, NoticeView, Shell } from './shell';
 import { SpriteTab } from './sprites';
+import { TextTab } from './text';
 
 interface VsCodeApi {
   postMessage(message: ViewMessage): void;
@@ -50,6 +52,7 @@ interface Ui {
   sfx: SfxTab;
   music: MusicTab;
   label: LabelTab;
+  text: TextTab;
 }
 
 // version is that of the cart's document that the data was read from, which every message that writes names but undo.
@@ -81,7 +84,7 @@ let undoable: number | null = null;
 // before the edit with its selection. A selection made in the view in the meantime takes its place; a cell of the
 // palette and a selection in the image, which no result selects, and Escape, which clears what the view shows now, do
 // not (m5 palette Call 12, m5 image Call 10).
-let pending: { tab: EditTab; select: SoundTarget | ArtTarget | null; version: number } | undefined;
+let pending: { tab: ResultTab; select: SoundTarget | ArtTarget | null; version: number } | undefined;
 // What takes the focus when the options of the shared memory, which the menu opens, close.
 let menuBack: HTMLElement | undefined;
 // The parts that the options of the shared memory act on, worked out when the menu of Sprites or Map opens and kept until
@@ -146,7 +149,7 @@ function select(update: () => void): void {
 // A selection of sprites scrolls into view, and one of map cells comes to the middle of the map, or its top left where it
 // is larger than the view. A block of sprites is selected in its run of rows, as every selection is (m5 Call 12), and is
 // the latest selection of its tab (m5 palette Call 12).
-function applySelect(tab: EditTab, target: SoundTarget | ArtTarget | null): void {
+function applySelect(tab: ResultTab, target: SoundTarget | ArtTarget | null): void {
   if (target === null) clearSelection(tab);
   else if (target.tab === 'sfx') selectSfx(state.sfx, target.sfx);
   else if (target.tab === 'music') state.music.selection = target.selection;
@@ -177,6 +180,16 @@ function artTarget(): ArtTarget | undefined {
 function soundTab(): 'sfx' | 'music' | undefined {
   if (!shown || (state.tab !== 'sfx' && state.tab !== 'music')) return undefined;
   return shown.data.notices.sound || !shown.data.analysis.sound ? undefined : state.tab;
+}
+
+// The Text page shown, where PICO-8-LS reads the cart's text, and the font selected there (m7 Call 12).
+function textPage(): TextFonts | undefined {
+  const text = shown?.data.text;
+  return state.tab === 'text' && text?.kind === 'fonts' ? text : undefined;
+}
+
+function selectedFont(): TextFontShown | undefined {
+  return textPage()?.fonts.find(font => font.code === state.text.font);
 }
 
 // What the operations of the shown sound tab act on: the selected sfx, in order, or the selected song, songs or pattern.
@@ -456,6 +469,21 @@ function artActions(tab: 'sprites' | 'map', strings: WebviewStrings, png: boolea
   return groups.map(group => group.filter(item => !png || !item.writes)).filter(group => group.length > 0);
 }
 
+// The menu of the Text page, for the selected font (m7 Call 12): Set as Default Font and the check Only the Characters
+// Written After its code, both grey on the default font, and Remove Font; with no font selected it has nothing. Each
+// changes the cart's fonts, which the page then shows, and closes no result, as the switch of Sprites does.
+function textActions(strings: WebviewStrings): TabAction[][] {
+  const font = selectedFont();
+  if (!font) return [];
+  const { code, only } = font, isDefault = code === textPage()?.default;
+  const onlyAfter = menuItem(format(strings.onlyAfterItem, fontCode(code)), !isDefault, () => vscode.postMessage({ type: 'setFontOnly', code, only: !only }));
+  return [[
+    menuItem(strings.setDefaultFont, !isDefault, () => vscode.postMessage({ type: 'setDefaultFont', code })),
+    { ...onlyAfter, checked: only },
+    menuItem(strings.removeFont, true, () => vscode.postMessage({ type: 'removeFont', code })),
+  ]];
+}
+
 // Alt with an arrow and no other modifier: on Sprites a move of the block by a column or a row (m4 move Call 10), on
 // SFX a move by a place or a row of the grid, on Music a swap with the song before or after (design 4.1, 4.3).
 function altArrow(event: KeyboardEvent, tab: 'sprites' | 'sfx' | 'music'): boolean {
@@ -499,9 +527,10 @@ function sfxMove(event: KeyboardEvent, columns: number, version: number): ViewMe
 
 // Play and More show on a sound tab while something is selected, a result shows or this view starts or plays, or while
 // the clipboard holds something to paste into a cart that can be written (design 7.1, Call 10). More shows on Sprites and
-// Map whenever they can be read (m4 design 7.1).
+// Map whenever they can be read (m4 design 7.1), and on the Text page where PICO-8-LS reads the text, grey while its menu
+// has nothing (m7 Call 12).
 function buttonsShown(): boolean {
-  if (artTab() !== undefined) return true;
+  if (artTab() !== undefined || textPage() !== undefined) return true;
   if (!shown || soundTab() === undefined) return false;
   return soundTarget() !== undefined || result?.tab === state.tab || playback.state !== 'stopped' || (clipboard !== null && shown.data.format === 'p8');
 }
@@ -521,7 +550,8 @@ function openMenu(at: HTMLButtonElement | { x: number; y: number }, back?: HTMLE
   menuBack = focus;
   const art = artTab(), png = shown.data.format === 'p8png';
   if (art) sharedScope = settingScope(art, artTarget()?.rect, part, shown.data.uses);
-  ui.menu.show(art ? artActions(art, shown.strings, png) : soundActions(soundTarget(), shown.strings, png), at, focus);
+  const groups = art ? artActions(art, shown.strings, png) : textPage() ? textActions(shown.strings) : soundActions(soundTarget(), shown.strings, png);
+  ui.menu.show(groups, at, focus);
 }
 
 // A right-click on the sheet is a turn to the sprites, as a click is: the sprites selected after it are the latest
@@ -583,7 +613,8 @@ function openMatchingMenu(button: HTMLButtonElement): void {
 // A menu of the view that is open takes the keys: the menu of a tab, the options of the shared memory, or that of +N.
 const menuOpen = () => document.querySelector('.menu:not([hidden])') !== null;
 
-function buildUi(strings: WebviewStrings): Ui {
+// text: the view has a Text page, as a view of a .p8 has (m7 Call 12).
+function buildUi(strings: WebviewStrings, text: boolean): Ui {
   const shell = createShell(strings, {
     tab: tab => change(() => { state.tab = tab; }),
     // A pick sets the use of the parts that the options act on and closes no result itself, as the switch does; the
@@ -591,7 +622,7 @@ function buildUi(strings: WebviewStrings): Ui {
     shared: use => vscode.postMessage({ type: 'setParts', parts: [...sharedScope], use }),
     play: pressPlay,
     more: openMenu,
-  });
+  }, text);
   const menu = new ActionMenu(strings.moreActions);
   document.body.append(menu.element);
   const sprites = new SpriteTab(strings, shell.content, {
@@ -747,9 +778,20 @@ function buildUi(strings: WebviewStrings): Ui {
     },
     run: () => vscode.postMessage({ type: 'run' }),
   });
+  // A click on a font, the arrows and a click on the page's empty room select as on the SFX tab, and a right-click on a
+  // font opens the menu at the pointer as there. Add Font… asks the host for its dialog and closes no result, which the
+  // host's answer does, as Choose Image… does; Generate writes, and names the version of the show (m7 Calls 8, 10 and
+  // 12).
+  const textTab = new TextTab(strings, shell.content, {
+    select: font => select(() => { state.text = font === undefined ? {} : { font }; }),
+    menu: openMenu,
+    addFont: () => vscode.postMessage({ type: 'addFont' }),
+    generate: () => operate({ type: 'generateText', version: shown?.version ?? 0 }),
+    codeButton: code => shell.codeButton(code),
+  });
   // The tabs stay in the page while hidden, since an element taken out of the page loses its scroll position.
-  shell.content.append(sprites.element, map.element, sfx.element, music.element, label.element);
-  return { shell, menu, sprites, map, sfx, music, label };
+  shell.content.append(sprites.element, map.element, sfx.element, music.element, label.element, textTab.element);
+  return { shell, menu, sprites, map, sfx, music, label, text: textTab };
 }
 
 // The notice of a section that cannot be read; the button shows its line in the text of a .p8, which a .p8.png lacks.
@@ -812,6 +854,19 @@ function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: 
         ui.label.render({ label, state: state.label, dpr: devicePixelRatio });
       };
     }
+    // Without PICO-8-LS 0.8.5 the page is the notice alone, whose button installs it where VS Code does not give it at
+    // all (m7 Call 12). A view without the state of a text has no Text tab, and its show takes it to another.
+    case 'text': {
+      const text = data.text;
+      if (text?.kind !== 'fonts') {
+        const button = text?.install ? { text: strings.installLs, press: () => vscode.postMessage({ type: 'installLs' }) } : undefined;
+        return { glyph: 'letter', title: strings.textUnreadable, text: strings.textNeedsLs, button };
+      }
+      return () => {
+        ui.text.element.hidden = false;
+        ui.text.render({ text, font: state.text.font });
+      };
+    }
   }
 }
 
@@ -851,6 +906,10 @@ function infoOf({ data, memory, strings, mapping }: Shown): Info | undefined {
     case 'music': return describeMusic(state.music.selection, input);
     // A label that cannot be read shows a notice, and a notice leaves the info bar empty.
     case 'label': return data.label.kind === 'unreadable' ? undefined : describeLabel(data.label.kind, strings);
+    case 'text': {
+      const text = textPage();
+      return text && describeText(text, state.text.font, data.fileName, strings);
+    }
   }
 }
 
@@ -864,18 +923,19 @@ function render(): void {
     toolsOf = state.tab;
     shell.tools.replaceChildren(...ui[state.tab].tools());
   }
-  for (const pane of [ui.sprites.element, ui.map.element, ui.sfx.element, ui.music.element, ui.label.element]) pane.hidden = true;
+  for (const pane of [ui.sprites.element, ui.map.element, ui.sfx.element, ui.music.element, ui.label.element, ui.text.element]) pane.hidden = true;
   const scroll = { selection: scrollToSelection, highlight: scrollToHighlight, region: regionToShow };
   scrollToSelection = scrollToHighlight = false;
   regionToShow = undefined;
   const view = tabView(ui, shown, scroll);
   const notice = typeof view === 'function' ? undefined : view;
   shell.showNotice(notice);
-  // A tab whose section cannot be read, the Label tab of a cart without a label, and the Sprites tab where the sheet has
-  // no room (m5 palette Call 11) have nothing for the tools to act on; the tools keep their row, so that the content keeps
-  // its size. The Sprites tab tells through room when its sheet starts or stops showing.
+  // A tab whose section cannot be read, the Label tab of a cart without a label, the Sprites tab where the sheet has no
+  // room (m5 palette Call 11) and the Text page of a cart without a font, whose notice adds one (m7 Call 12), have
+  // nothing for the tools to act on; the tools keep their row, so that the content keeps its size. The Sprites tab tells
+  // through room when its sheet starts or stops showing.
   shell.tools.classList.toggle('idle', notice !== undefined || (state.tab === 'label' && shown.data.label.kind === 'none')
-    || (state.tab === 'sprites' && !sheetShows));
+    || (state.tab === 'sprites' && !sheetShows) || textPage()?.fonts.length === 0);
   shell.showInfo(notice === undefined ? infoOf(shown) : undefined, infoEvents);
   shell.showShared(sharedShown(shown));
   // Undo shows with a result that can be undone, grey once the host no longer offers to undo its operation.
@@ -883,6 +943,7 @@ function render(): void {
   shell.showButtons(buttonsShown() ? {
     play: soundTab() ? playButton(shown.strings) : undefined,
     undo: shownResult?.undo ? { id: shownResult.id, enabled: shownResult.id === undoable } : undefined,
+    more: !textPage() || textActions(shown.strings).length > 0,
   } : undefined);
   if (typeof view === 'function') view();
   if (ui.sprites.element.hidden) ui.sprites.hide();
@@ -923,7 +984,7 @@ function open(target: InfoTarget | RevealTarget): void {
     const region = target.tab === 'map' && 'region' in target ? target.region : undefined;
     scrollToHighlight = target.tab === 'map' && region === undefined;
     regionToShow = region;
-    if (shown) dropStaleSelections(state, shown.data.analysis, shown.data.uses, shown.data.expanded);
+    if (shown) dropStaleSelections(state, shown.data.analysis, shown.data.uses, shown.data.expanded, shown.data.text);
   });
 }
 
@@ -945,10 +1006,6 @@ const infoEvents: InfoEvents = {
   place: (colour, palt) => vscode.postMessage(palt ? { type: 'showPaletteCode', colour, palt } : { type: 'showPaletteCode', colour }),
 };
 
-// The pages whose results the view has no tab to show on.
-const TABLESS: readonly Exclude<ResultTab, TabId>[] = ['text'];
-const isTabless = (tab: ResultTab): tab is Exclude<ResultTab, TabId> => (TABLESS as readonly ResultTab[]).includes(tab);
-
 // Whether a tab other than Sprites has a selection, which Escape would clear.
 function hasSelection(tab: Exclude<TabId, 'sprites'>): boolean {
   switch (tab) {
@@ -956,6 +1013,7 @@ function hasSelection(tab: Exclude<TabId, 'sprites'>): boolean {
     case 'sfx': return state.sfx.selection !== undefined;
     case 'music': return state.music.selection !== undefined;
     case 'label': return false;
+    case 'text': return state.text.font !== undefined;
   }
 }
 
@@ -976,6 +1034,9 @@ function clearSelection(tab: TabId): void {
     case 'music':
       state.music.selection = undefined;
       break;
+    case 'text':
+      state.text = {};
+      break;
   }
 }
 
@@ -992,8 +1053,8 @@ function escape(): boolean {
   return true;
 }
 
-function disposeUi({ sprites, map, sfx, music, label }: Ui): void {
-  for (const tab of [sprites, map, sfx, music, label]) tab.dispose();
+function disposeUi({ sprites, map, sfx, music, label, text }: Ui): void {
+  for (const tab of [sprites, map, sfx, music, label, text]) tab.dispose();
 }
 
 // A file that is not a cart, or cannot be read, has no tabs to show: its notice takes the whole view.
@@ -1127,7 +1188,7 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
   const message = event.data;
   switch (message.type) {
     case 'show': {
-      ui ??= buildUi(message.strings);
+      ui ??= buildUi(message.strings, message.data.text !== undefined);
       const { data, strings } = message;
       const memory = fromBase64(data.memory);
       // A drop names the version of the show that its drag started on, which the host ignores once the cart has another,
@@ -1161,7 +1222,9 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
           applySelect(pending.tab, pending.select);
           pending = undefined;
         }
-        dropStaleSelections(state, data.analysis, data.uses, data.expanded);
+        // A state saved with the Text tab shows Sprites in a view without a Text page (m7 Call 12).
+        if (state.tab === 'text' && data.text === undefined) state.tab = 'sprites';
+        dropStaleSelections(state, data.analysis, data.uses, data.expanded, data.text);
       });
       break;
     }
@@ -1185,10 +1248,9 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
     // pasted on the SFX tab shows on Music; null selects nothing, as after Delete Song, and none keeps the selection
     // (design 7.6, Call 27). The selection waits for the show of the version that the result names, unless the view
     // shows it already, as after a slow edit whose show came first or one that changed only an included file. A result of
-    // a page that the view has no tab for shows nowhere.
+    // the Text page shows on it, as on the other tabs (m7 Call 12).
     case 'result': {
       const { tab, select: selection, version } = message.result;
-      if (isTabless(tab)) break;
       change(() => {
         result = message.result;
         resultIsCopy = clipboard?.id === result.id;

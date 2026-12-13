@@ -5,7 +5,7 @@ import { analyzeCart } from '../src/analysis/usage';
 import { ALL_MAP, ALL_SPRITES, withUse } from '../src/cart/parts';
 import type { PartUses } from '../src/cart/parts';
 import type { InfoTarget } from '../src/view/describe';
-import type { Rect, RevealTarget, SheetPanel } from '../src/view/protocol';
+import type { Rect, RevealTarget, SheetPanel, TextShown } from '../src/view/protocol';
 import {
   blockInRun, Cell, clampCell, clearShown, clickSfx, cornersRect, defaultViewState, dropStaleSelections, growSelection, imageLanding, mapRun, moveSelection,
   openTarget, operand, parseViewState, rectCorners, rectHolds, selectedSfx, selectedSongs, selectionCorners, selectSfx, settingScope, shownSelection,
@@ -39,6 +39,7 @@ describe('saved view state', () => {
       music: { selection: { kind: 'song', song: 1 } },
       label: { zoom: 1, scroll: { x: 6, y: 20.5 } },
       image: { id: 7, scale: 3, snap: false, fitted: true, zoom: 5, scroll: { x: 2.5, y: 0 }, origin: { x: 1, y: 2 }, selection: { x: 8, y: 0, w: 1, h: 2 } },
+      text: { font: 9 },
     };
     assert.deepStrictEqual(parseViewState(JSON.parse(JSON.stringify(valid))), valid);
     const damaged = {
@@ -88,6 +89,21 @@ describe('saved view state', () => {
       assert.equal(parsed.latest, 'entry', `entry ${entry}`);
     }
     for (const latest of ['sprites', 'x', 1, undefined]) assert.equal(sprites({ entry: 4, latest }).latest, 'sprites', `latest ${latest}`);
+  });
+
+  it('keeps the Text tab and the font selected there by its code, 1 to 9, and selects none for anything else', () => {
+    assert.equal(parseViewState({ tab: 'text' }).tab, 'text');
+    assert.deepStrictEqual([1, 9].map(font => parseViewState({ text: { font } }).text), [{ font: 1 }, { font: 9 }]);
+    for (const font of [0, 10, 1.5, '2', null, -1]) assert.deepStrictEqual(parseViewState({ text: { font } }).text, {}, JSON.stringify(font));
+    for (const text of [undefined, null, 3, 'text', []]) assert.deepStrictEqual(parseViewState({ text }).text, {}, JSON.stringify(text));
+  });
+
+  // A state saved before the Text page has no text, and reads with no font selected.
+  it('reads a state saved before the Text page with no font selected', () => {
+    const saved = { tab: 'label', sprites: { zoom: 4, grid: true, latest: 'sprites', scroll: { x: 0, y: 0 } }, sfx: { filter: 'all', selection: 3 } };
+    const parsed = parseViewState(saved);
+    assert.deepStrictEqual([parsed.tab, parsed.text, parsed.sfx.selection], ['label', {}, 3]);
+    assert.deepStrictEqual(defaultViewState().text, {});
   });
 
   it('keeps image as the latest', () => {
@@ -300,7 +316,7 @@ describe('a selection of sfx', () => {
   it('keeps the picked sfx and the run that the analysis has, and drops the numbers past it', () => {
     const kept = (sfx: ViewState['sfx']) => {
       const state = stateWith(s => { s.sfx = sfx; });
-      dropStaleSelections(state, analyzeCart(designCart(), ALL_SPRITES), ALL_SPRITES, ['palette']);
+      dropStaleSelections(state, analyzeCart(designCart(), ALL_SPRITES), ALL_SPRITES, ['palette'], undefined);
       return state.sfx;
     };
     assert.deepStrictEqual(kept({ filter: 'all', selection: 9, picked: [3, 9, 40] }), { filter: 'all', selection: 9, picked: [3, 9, 40] });
@@ -388,11 +404,20 @@ describe('a rectangle of sprites or cells', () => {
 
 describe('selections the cart no longer has', () => {
   // designCart has three songs.
-  const after = (uses: PartUses, change: (state: ViewState) => void, cart: Cart = designCart(), expanded: SheetPanel[] = ['palette']) => {
+  const after = (uses: PartUses, change: (state: ViewState) => void, cart: Cart = designCart(), expanded: SheetPanel[] = ['palette'], text?: TextShown) => {
     const state = stateWith(change);
-    dropStaleSelections(state, analyzeCart(cart, uses), uses, expanded);
+    dropStaleSelections(state, analyzeCart(cart, uses), uses, expanded, text);
     return state;
   };
+
+  // A font is selected while the text that the cart shows has it, as after Remove Font it no longer does.
+  it('drops a selected font that the text of the cart does not show', () => {
+    const font = (code: number) => ({ code, name: `font-${code}.bdf`, size: 12, only: false, missing: [] });
+    const fonts = (...codes: number[]): TextShown => ({ kind: 'fonts', fonts: codes.map(font), canAdd: true, code: 'read', generate: false });
+    const selected = (text: TextShown | undefined) => after(ALL_SPRITES, s => { s.text.font = 3; }, designCart(), ['palette'], text).text;
+    assert.deepStrictEqual([selected(fonts(1, 3)), selected(fonts(1, 2)), selected(fonts()), selected({ kind: 'needsLs', install: false }), selected(undefined)],
+      [{ font: 3 }, {}, {}, {}, {}]);
+  });
 
   it('drops a song past the last song of the cart, and keeps the songs and patterns it has', () => {
     const music = (selection: ViewState['music']['selection']) => after(ALL_SPRITES, s => { s.music.selection = selection; }).music.selection;
