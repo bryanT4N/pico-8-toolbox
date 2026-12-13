@@ -123,14 +123,14 @@ describe('the text after a save by PICO-8, written back', () => {
     // The files of the storage that workspace.fs.readFile read.
     const storageReads = () => host.fileReads.filter(uri => uri.path.startsWith('/storage/')).map(String);
 
-    it('forgets a cart of plain ASCII: nothing remembered or written, the storage not read, and the missing text not logged', async () => {
+    it('forgets a cart of plain ASCII without a remembered text: nothing remembered or written, the storage not read, no delete, and nothing logged', async () => {
       onDisk(A, cart('print("hello")'));
       const deleting: string[] = [];
       host.deleting = uri => { deleting.push(uri.toString()); };
       const { cartFiles } = restoring();
       cartFiles.start();
       await clock.tick(0);
-      assert.deepStrictEqual([stored(A), host.fileWrites, storageReads(), deleting, host.fileDeletes], [undefined, [], [], [storedFile(A)], []]);
+      assert.deepStrictEqual([stored(A), host.fileWrites, storageReads(), deleting, host.fileDeletes, logged], [undefined, [], [], [], [], []]);
     });
 
     it('forgets a cart that lost its last character outside PICO-8\'s set, the storage not read', async () => {
@@ -145,17 +145,20 @@ describe('the text after a save by PICO-8, written back', () => {
       assert.deepStrictEqual([remembered, stored(A), host.fileDeletes, storageReads(), writes(A)], ['print("你好")', undefined, [storedFile(A)], [], []]);
     });
 
-    it('logs nothing for a cart with no remembered text whose delete fails with an error of any kind', async () => {
-      onDisk(A, cart('print("hello")'));
-      const deleting: string[] = [];
-      host.deleting = uri => {
-        deleting.push(uri.toString());
-        throw new Error('no such file');
-      };
+    it('logs nothing where another window deleted the remembered text between the question and the delete, whatever error the delete gives', async () => {
+      onDisk(A, cart('print("你好")'));
       const { cartFiles } = restoring();
       cartFiles.start();
       await clock.tick(0);
-      assert.deepStrictEqual([deleting, logged, stored(A)], [[storedFile(A)], [], undefined]);
+      const remembered = stored(A), deleting: string[] = [];
+      host.deleting = uri => {
+        deleting.push(uri.toString());
+        disk.delete(uri.toString());
+        throw new Error('no such file');
+      };
+      changeOnDisk(A, cart('print("hello")'));
+      await clock.tick(300);
+      assert.deepStrictEqual([remembered, deleting, logged, stored(A)], ['print("你好")', [storedFile(A)], [], undefined]);
     });
 
     it('logs once a failure to forget a cart whose remembered text is still there, in the words of the storage', async () => {

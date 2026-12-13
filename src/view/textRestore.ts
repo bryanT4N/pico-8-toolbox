@@ -205,16 +205,18 @@ export class TextRestore implements vscode.Disposable {
     }
   }
 
-  // The cart's remembered code is deleted, without a read of the storage. A cart that has none is no failure: a delete
-  // that fails is logged only where the file is still there, whatever the error, as which error a missing file gives is
-  // VS Code's to choose.
+  // The cart's remembered code is deleted, without a read of the storage. Whether the file is there is asked first, so
+  // that a cart that has none, as most carts of a workspace, costs that one question and no delete. A delete that fails
+  // is logged only where the file is still there afterwards, whatever the error, as which error a missing file gives is
+  // VS Code's to choose, and another window may delete the file between the question and the delete.
   private async forget(cart: vscode.Uri): Promise<void> {
     if (this.disposed) return;
-    const file = this.fileOf(cart);
+    const file = this.fileOf(cart), there = () => vscode.workspace.fs.stat(file).then(() => true, () => false);
+    if (!await there()) return;
     try {
       await vscode.workspace.fs.delete(file);
     } catch (error) {
-      if (await vscode.workspace.fs.stat(file).then(() => true, () => false)) this.log.error(`The text of ${cart.fsPath} could not be remembered:`, error);
+      if (await there()) this.log.error(`The text of ${cart.fsPath} could not be remembered:`, error);
     }
   }
 
