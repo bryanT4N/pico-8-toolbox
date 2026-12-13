@@ -103,7 +103,10 @@ describe('the sound tools in the host', () => {
 
     await b.act({ type: 'undo', id: pasted.id });
     assert.equal(b.document.getText(), GUARDED);
-    const [undone, after] = b.posted.slice(-2);
+    // The show of the text that Undo put back comes before its result or after it, by how long its data takes, and so
+    // does the undoable that follows each show.
+    const at = b.posted.map(m => m.type).lastIndexOf('result');
+    const [undone, after] = b.posted.slice(at, at + 2);
     assert.deepStrictEqual(undone.type === 'result' && [lines(undone.result), undone.result.tab, undone.result.undo, 'select' in undone.result],
       [['Undid the change', '', ''], 'music', false, false]);
     assert.deepStrictEqual(after, { type: 'undoable', id: null });

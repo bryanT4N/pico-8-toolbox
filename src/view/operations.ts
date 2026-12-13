@@ -21,7 +21,7 @@ import { applyReplacements, stillApplied } from './edits';
 import type { AppliedEdit } from './edits';
 import { samePreset, withPreset } from './presets';
 import type { Preset } from './presets';
-import type { EditTab, HostMessage, OperationResult } from './protocol';
+import type { EditTab, HostMessage, OperationResult, ResultTab } from './protocol';
 import { fileName, wordEditRefusal, wordPresetResult, wordResult } from './results';
 import type { CodeNote } from './results';
 import { resultStrings } from './strings';
@@ -183,24 +183,27 @@ function sectionInRange(edits: readonly CodeEdit[], documentOf: (file: string) =
 
 interface CartItem extends vscode.QuickPickItem { uri?: vscode.Uri }
 
-// The last change that Undo can undo, with the id of its result: an edit of the cart, with the tab of its result, or a
-// change of a palette preset, with its slot and what the slot held before and after it (m6 Call 16).
+// The last change that Undo can undo, with the id of its result: an edit of the cart, with the tab of its result; a
+// change of a palette preset, with its slot and what the slot held before and after it (m6 Call 16); or Generate of the
+// Text page, with the edit that put the #include line into the cart, whose inverse is empty where it made none and whose
+// versions then hold the cart's at Generate, and what puts the generated file back as it was before (m7 Call 10).
 type LastChange =
-  | { kind: 'edit'; id: number; tab: EditTab; edit: AppliedEdit }
-  | { kind: 'preset'; id: number; slot: number; before: Preset; after: Preset };
+  | { kind: 'edit'; id: number; tab: ResultTab; edit: AppliedEdit }
+  | { kind: 'preset'; id: number; slot: number; before: Preset; after: Preset }
+  | { kind: 'generate'; id: number; edit: AppliedEdit; putBack: () => Promise<void> };
 
 // What the operations of every tab of one cart view share (m4 Call 21): each reads the cart's text when its message
 // arrives (Call 17), and one that writes makes one WorkspaceEdit of the rows that change and of the arguments of calls
 // in code that it rewrites, which its result can undo (design 6). The operations run one at a time, so that each reads
 // what the one before wrote, and Undo undoes the last edit, whichever tab its operation came from, or the last change of
-// a palette preset, whichever came later (m6 Call 16).
+// a palette preset, whichever came later (m6 Call 16), or the last Generate of the Text page (m7 Call 10).
 export class Operations implements vscode.Disposable {
   private readonly key: string;
   private queue: Promise<unknown> = Promise.resolve();
   private last: LastChange | undefined;
   // The lists of places of each result that the view can still show, the last of each tab, by id.
   private readonly places = new Map<number, PlaceList[]>();
-  private readonly latest = new Map<EditTab, number>();
+  private readonly latest = new Map<ResultTab, number>();
   private disposed = false;
   private readonly subscription: vscode.Disposable;
 
@@ -218,12 +221,12 @@ export class Operations implements vscode.Disposable {
     return this.disposed;
   }
 
-  // An edit can be undone while the documents are as it left them, and a change of a preset while its slot holds what the
-  // change stored, which a change of the slot in another view ends (m6 Call 16).
+  // An edit and Generate can be undone while the documents are as they left them, and a change of a preset while its
+  // slot holds what the change stored, which a change of the slot in another view ends (m6 Call 16, m7 Call 10).
   undoable(): number | null {
     const last = this.last;
     if (last === undefined) return null;
-    const holds = last.kind === 'edit' ? stillApplied(last.edit) : samePreset(this.deps.presets.get()[last.slot], last.after);
+    const holds = last.kind === 'preset' ? samePreset(this.deps.presets.get()[last.slot], last.after) : stillApplied(last.edit);
     return holds ? last.id : null;
   }
 
@@ -239,7 +242,7 @@ export class Operations implements vscode.Disposable {
   }
 
   // tab: where the failure of the operation shows, and action: what it was, a copy or a change of the cart.
-  queued(run: () => Promise<void>, tab?: EditTab, action: 'copy' | 'change' = 'change'): Promise<void> {
+  queued(run: () => Promise<void>, tab?: ResultTab, action: 'copy' | 'change' = 'change'): Promise<void> {
     const done = this.queue.then(run).then(undefined, error => {
       this.report(error);
       if (tab !== undefined && !this.closed) this.refuse(tab, action, { kind: 'unexpected' });
@@ -251,7 +254,7 @@ export class Operations implements vscode.Disposable {
   // A message that writes names what it acts on as the view showed it at version. When its turn comes, an edit since,
   // such as that of an earlier move sent before the view showed it, has moved what it names, and the message does
   // nothing, with no result; an operation that ended without an edit leaves the version, and the next message acts.
-  written(version: number | undefined, tab: EditTab | undefined, run: () => Promise<void>): Promise<void> {
+  written(version: number | undefined, tab: ResultTab | undefined, run: () => Promise<void>): Promise<void> {
     return this.queued(async () => {
       if (version !== undefined && this.source.document?.version === version) await run();
     }, tab);
@@ -269,11 +272,11 @@ export class Operations implements vscode.Disposable {
   }
 
   // The tab whose last result has this id, where an operation started from a button of that result shows its failure.
-  resultTab(id: number): EditTab | undefined {
+  resultTab(id: number): ResultTab | undefined {
     return [...this.latest].find(([, latest]) => latest === id)?.[0];
   }
 
-  refuse(tab: EditTab, action: Action, refusal: EditRefusal): number {
+  refuse(tab: ResultTab, action: Action, refusal: EditRefusal): number {
     const id = nextId();
     this.show(wordEditRefusal(id, tab, action, refusal, resultStrings()));
     return id;
@@ -433,11 +436,19 @@ export class Operations implements vscode.Disposable {
     this.show(wordPresetResult(id, { kind, slot }, resultStrings(), changes));
   }
 
-  // Undo waits for the operations before it, and where an Undo of an edit fails unexpectedly, says so where the result
-  // of the edit showed; one of a preset that fails is written to the log, as its change is (m6 Call 16).
+  // Generate of the Text page, whose result has the id, made the last change, which Undo can undo (m7 Call 10).
+  generated(id: number, edit: AppliedEdit, putBack: () => Promise<void>): void {
+    this.last = { kind: 'generate', id, edit, putBack };
+    this.post({ type: 'undoable', id: this.undoable() });
+  }
+
+  // Undo waits for the operations before it, and where an Undo of an edit or of Generate fails unexpectedly, says so
+  // where the result of the operation showed; one of a preset that fails is written to the log, as its change is (m6
+  // Call 16).
   undo(id: number): Promise<void> {
     const last = this.last;
-    return this.queued(() => this.undoLast(id), last?.kind === 'edit' && last.id === id ? last.tab : undefined);
+    const tab = last?.id !== id ? undefined : last.kind === 'edit' ? last.tab : last.kind === 'generate' ? 'text' : undefined;
+    return this.queued(() => this.undoLast(id), tab);
   }
 
   // Undo applies only while the documents are as the edit left them (Call 21): applyReplacements checks each against
@@ -452,6 +463,10 @@ export class Operations implements vscode.Disposable {
     }
     if (last.kind === 'preset') {
       await this.undoPreset(last);
+      return;
+    }
+    if (last.kind === 'generate') {
+      await this.undoGenerate(last);
       return;
     }
     this.last = undefined;
@@ -479,6 +494,31 @@ export class Operations implements vscode.Disposable {
     await this.deps.presets.set(withPreset(presets, last.slot, last.before));
     this.last = undefined;
     this.show(wordResult(nextId(), { kind: 'undone', tab: 'sprites' }, resultStrings()));
+    this.post({ type: 'undoable', id: this.undoable() });
+  }
+
+  // The Undo of Generate applies the inverse of its edit of the cart, where it made one, while the cart is as Generate
+  // left it, then puts the generated file back as it was before Generate, and its result shows on the Text tab (m7
+  // Call 10). An inverse that VS Code does not apply leaves Undo as it was.
+  private async undoGenerate(last: Extract<LastChange, { kind: 'generate' }>): Promise<void> {
+    if (!stillApplied(last.edit)) {
+      this.post({ type: 'undoable', id: this.undoable() });
+      return;
+    }
+    this.last = undefined;
+    if (last.edit.inverse.length > 0) {
+      const undone = await applyReplacements(last.edit.inverse, last.edit.versions);
+      if (undone === undefined || 'changed' in undone) {
+        this.last = last;
+        if (undone === undefined) this.refuse('text', 'change', { kind: 'notApplied' });
+        else this.post({ type: 'undoable', id: this.undoable() });
+        return;
+      }
+      this.deps.notice.afterWrite();
+    }
+    await last.putBack();
+    this.deps.text.refresh(this.source.uri);
+    this.show(wordResult(nextId(), { kind: 'undone', tab: 'text' }, resultStrings()));
     this.post({ type: 'undoable', id: this.undoable() });
   }
 

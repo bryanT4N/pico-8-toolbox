@@ -13,14 +13,15 @@ import type { ArtTarget, EditTab, HostMessage, SoundTarget, ViewMessage } from '
 import { CART_VIEW } from './providers';
 import { tabOf } from './results';
 import { SoundTools } from './soundTools';
+import { TextTools } from './textTools';
 
 // A copy of either family, which a paste and Copy to Another Cart… place, or a copy from an image, which a paste places as
 // sprites (m5 image Call 13).
 export type CartClip = SoundClip | ArtClip | ImageClip;
 
 // The tools of one cart view: the operations that every tab's tools share, with their one order and their one Undo
-// (m4 Call 21), the tools of each family and those of the Palette panel, and what goes through them by the family of a
-// copy or of a result.
+// (m4 Call 21), the tools of each family, those of the Palette panel and those of the Text page, and what goes through
+// them by the family of a copy or of a result.
 export class CartTools implements vscode.Disposable {
   private readonly key: string;
   private readonly operations: Operations;
@@ -28,6 +29,7 @@ export class CartTools implements vscode.Disposable {
   private readonly art: ArtTools;
   private readonly palette: PaletteTools;
   private readonly image: ImageTools;
+  private readonly text: TextTools;
 
   constructor(private readonly source: CartSource, private readonly deps: CartViewDeps, private readonly post: (message: HostMessage) => void) {
     this.key = source.uri.toString();
@@ -36,16 +38,17 @@ export class CartTools implements vscode.Disposable {
     this.art = new ArtTools(source, deps, this.operations);
     this.palette = new PaletteTools(source, deps, this.operations);
     this.image = new ImageTools(source, deps, this.operations, this.art, post);
+    this.text = new TextTools(source, deps, this.operations);
   }
 
   // false: the message is not one of the tools. A paste takes the family of what the clipboard holds, whichever tab it
   // was asked on (m4 Call 22), and the button of a result that of the result. Undo, Show Places and the link that
   // installs PICO-8-LS act on the results of every tab, and Copy to Another Cart… takes a target of either family; the
-  // rest go to the tools of the Palette panel or to those of their family. Undo names no version, as the versions that
-  // its own edit left are checked (Call 21), and it is taken in a view that cannot be written as well, as only a view that
-  // can be written makes an edit, and any view changes a preset (m6 Call 16). A copy to another cart that fails says so
-  // as a copy does, on the tab it was asked on. A change of a preset names no tab, as its failure is a store that fails,
-  // which is written to the log as that of any setting is.
+  // rest go to the tools of the Text page, of the Palette panel or of their family. Undo names no version, as the
+  // versions that its own edit left are checked (Call 21), and it is taken in a view that cannot be written as well, as
+  // only a view that can be written makes an edit, and any view changes a preset (m6 Call 16). A copy to another cart
+  // that fails says so as a copy does, on the tab it was asked on. A change of a preset names no tab, as its failure is a
+  // store that fails, which is written to the log as that of any setting is.
   async handle(message: ViewMessage): Promise<boolean> {
     const value = fields(message);
     const version = isVersion(value.version) ? value.version : undefined;
@@ -89,8 +92,8 @@ export class CartTools implements vscode.Disposable {
         await this.operations.installLs().then(undefined, error => this.operations.report(error));
         return true;
       default:
-        return await this.palette.handle(message) || await this.image.handle(message) || await this.art.handle(message)
-          || this.sound.handle(message);
+        return await this.text.handle(message) || await this.palette.handle(message) || await this.image.handle(message)
+          || await this.art.handle(message) || this.sound.handle(message);
     }
   }
 

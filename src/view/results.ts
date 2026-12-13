@@ -10,9 +10,10 @@ import { mappingRuns } from '../sound/moves';
 import type { Pasted, SoundClip } from '../sound/paste';
 import type { Refusal } from '../sound/refusal';
 import { ascending, span } from '../sound/slots';
+import type { FontRefusal } from '../text/font';
 import { format, imageSelectionTitle, list, listItems, ranges, runText, songsTarget, text } from './describe';
 import type { InfoPart, InfoTarget, ListItem } from './describe';
-import type { Clip, EditTab, OperationResult, SoundTarget } from './protocol';
+import type { Clip, EditTab, OperationResult, ResultTab, SoundTarget } from './protocol';
 import type { resultStrings } from './strings';
 
 export type ResultStrings = ReturnType<typeof resultStrings>;
@@ -40,7 +41,7 @@ export type Outcome =
   | { kind: 'movedSong' | 'swappedSongs'; songs: number[]; arranged: Arranged; code: CodeNote }
   | { kind: 'cleared'; sfx: number[]; selected: number[]; code: CodeNote }
   | { kind: 'deletedSong'; song: number; cleared: number[]; silenced: Call[]; code: CodeNote }
-  | { kind: 'undone'; tab: EditTab }
+  | { kind: 'undone'; tab: ResultTab }
   | { kind: 'refused'; tab: EditTab; action: Action; refusal: Refusal };
 
 export interface Affected { songs: number[]; sfx: number[]; calls: number }
@@ -329,7 +330,7 @@ export function refusalSummary(action: Action, reason: string, strings: ResultSt
 // refused the new rows, PICO-8-LS has not read the text, the code to replace runs across a line that starts a section,
 // the edit could not be made, or the operation threw. A copy, which makes no edit, gets these words where a section it
 // reads cannot be read or where it throws.
-export function wordEditRefusal(id: number, tab: EditTab, action: Action, refusal: EditRefusal, strings: ResultStrings): OperationResult {
+export function wordEditRefusal(id: number, tab: ResultTab, action: Action, refusal: EditRefusal, strings: ResultStrings): OperationResult {
   const cant = (reason: string) => refusalSummary(action, reason, strings);
   const only = (summary: string): OperationResult => ({ id, tab, outcome: 'refused', summary, changed: [], notes: [], undo: false });
   switch (refusal.kind) {
@@ -453,6 +454,30 @@ export function wordPresetResult(id: number, outcome: PresetOutcome, strings: Re
   return { id, tab: 'sprites', outcome: 'done', summary: format(template, outcome.slot + 1), changed: [], notes: [], undo };
 }
 
+// Why Add Font refuses a file: a refusal of the font's reader, or a file over the size that is read (m7 Call 8).
+export type FontFileRefusal = FontRefusal | 'tooLarge';
+
+// A refused font is a result of the Text tab with its sentence as line 1 and nothing else (m7 Call 8).
+export function wordFontRefusal(id: number, why: FontFileRefusal, strings: ResultStrings): OperationResult {
+  const summary = {
+    format: strings.fontFormat, notPixel: strings.fontNotPixel, tooTall: strings.fontTooTall, unreadable: strings.fontUnreadable,
+    tooLarge: strings.fontTooLarge,
+  }[why];
+  return { id, tab: 'text', outcome: 'refused', summary, changed: [], notes: [], undo: false };
+}
+
+// What Generate did to the cart: the #include line that it added, or the line of another generated file whose name it
+// changed, with the cart's name and the line, counted from 1; none where the cart included its own generated file.
+export interface IncludeOutcome { kind: 'added' | 'changed'; cart: string; line: number }
+
+// The result of Generate, on the Text tab (m7 Call 10): line 1 names the generated file, and line 2 says what Generate
+// did to the cart around the link to the line that includes the file. It can be undone.
+export function wordGenerated(id: number, file: string, include: IncludeOutcome | undefined, strings: ResultStrings): OperationResult {
+  const template = include?.kind === 'added' ? strings.addedInclude : strings.changedInclude;
+  const changed: InfoPart[] = include === undefined ? [] : [{ kind: 'include', text: format(strings.fileLine, include.cart, include.line), template }];
+  return { id, tab: 'text', outcome: 'done', summary: format(strings.generatedText, file), changed, notes: [], undo: true };
+}
+
 // The song that starts at first after the operation, as the view selects it.
 function songTarget(memory: Uint8Array, first: number): SoundTarget {
   return { tab: 'music', selection: { kind: 'song', song: songIndexOf(detectSongs(memory), first) } };
@@ -461,7 +486,7 @@ function songTarget(memory: Uint8Array, first: number): SoundTarget {
 // The three lines of the info bar after an operation (design 7.6, Call 25). Every operation that is done can be undone
 // but a copy, which changes nothing, and an Undo; the selection follows what an operation placed or moved (Call 27).
 export function wordResult(id: number, outcome: Outcome, strings: ResultStrings): OperationResult {
-  const done = (tab: EditTab, words: Words, select: SoundTarget | null | undefined, undo = true): OperationResult =>
+  const done = (tab: ResultTab, words: Words, select: SoundTarget | null | undefined, undo = true): OperationResult =>
     ({ id, tab, outcome: 'done', ...words, undo, ...(select === undefined ? {} : { select }) });
   switch (outcome.kind) {
     case 'copied':

@@ -237,6 +237,15 @@ export const host = {
   // The uris that workspace.fs.readFile was asked for, and what happens while it reads one, before it gives the bytes.
   fileReads: [] as StubUri[],
   reading: (uri: StubUri): void => undefined,
+  // The files that workspace.fs.writeFile wrote and workspace.fs.delete deleted, in order, and what happens while it
+  // writes one, before the disk holds the bytes.
+  fileWrites: [] as { uri: string; bytes: Uint8Array }[],
+  fileDeletes: [] as string[],
+  writing: (uri: StubUri): void => undefined,
+  // The size and the modification time that workspace.fs.stat gives for a file by its uri, where a test sets them:
+  // else the length of its bytes, and 0.
+  sizes: new Map<string, number>(),
+  mtimes: new Map<string, number>(),
   // What workspace.applyEdit answers, and every edit it was given.
   applyResult: true,
   workspaceEdits: [] as WorkspaceEdit[],
@@ -282,6 +291,11 @@ export function resetHost(): void {
   host.files = [];
   host.fileReads = [];
   host.reading = () => undefined;
+  host.fileWrites = [];
+  host.fileDeletes = [];
+  host.writing = () => undefined;
+  host.sizes.clear();
+  host.mtimes.clear();
   host.applyResult = true;
   host.workspaceEdits = [];
   host.changed.dispose();
@@ -469,9 +483,20 @@ const vscode = {
       // files under it, and else cannot be read, as by readFile.
       stat: async (uri: StubUri) => {
         const key = uri.toString(), bytes = disk.get(key);
-        if (bytes) return { type: FILE, ctime: 0, mtime: 0, size: bytes.length };
+        if (bytes) return { type: FILE, ctime: 0, mtime: host.mtimes.get(key) ?? 0, size: host.sizes.get(key) ?? bytes.length };
         if ([...disk.keys()].some(file => file.startsWith(key + '/'))) return { type: DIRECTORY, ctime: 0, mtime: 0, size: 0 };
         throw new Error('no file ' + key);
+      },
+      writeFile: async (uri: StubUri, bytes: Uint8Array) => {
+        await host.writing(uri);
+        disk.set(uri.toString(), bytes);
+        host.fileWrites.push({ uri: uri.toString(), bytes });
+      },
+      // As in VS Code, a file that is not there cannot be deleted.
+      delete: async (uri: StubUri) => {
+        const key = uri.toString();
+        if (!disk.delete(key)) throw new Error('no file ' + key);
+        host.fileDeletes.push(key);
       },
     },
   },

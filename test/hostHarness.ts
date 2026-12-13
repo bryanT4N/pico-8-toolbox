@@ -4,11 +4,13 @@ import * as assert from 'assert';
 import type * as vscode from 'vscode';
 import type { SectionName } from '../src/cart/cart';
 import { readP8 } from '../src/cart/p8';
-import type { Arg, Call, CallName, CartCode, Incomplete } from '../src/code/ls';
+import type { Arg, Call, CallName, CartCode, CartString, CartStrings, Incomplete } from '../src/code/ls';
+import { bytesOf, textOf as p8Text } from '../src/text/p8scii';
 import { CartClipboard } from '../src/view/cartClipboard';
 import { CartSource, CartViewDeps, refreshOnSettings, showCartView } from '../src/view/cartView';
 import { CodePalettes } from '../src/view/codePalettes';
 import { partText } from '../src/view/describe';
+import { FontFiles } from '../src/view/fontFiles';
 import { ImageFolderStore } from '../src/view/imageFolder';
 import { MapFollowsStore } from '../src/view/mapFollows';
 import { MatchingStore } from '../src/view/matching';
@@ -25,6 +27,8 @@ import { SheetPanelsStore } from '../src/view/sheetPanels';
 import { ShowTransparencyStore } from '../src/view/showTransparency';
 import { TransparencyStore } from '../src/view/transparencyStore';
 import { resultStrings } from '../src/view/strings';
+import { TextService } from '../src/view/textService';
+import { FontFolderStore, TextSettingStore } from '../src/view/textSettings';
 import { delay, FakePlayer } from './helpers';
 
 export const A = stubUri('/carts/a.p8'), B = stubUri('/carts/b.p8'), C = stubUri('/carts/c.p8'), D = stubUri('/carts/d.p8');
@@ -136,6 +140,24 @@ export function answer(files: StubUri[], calls: Call[], options: { incomplete?: 
   };
 }
 
+// The string literals of a text that are written in double quotes on one line, as PICO-8-LS gives them: raw the literal,
+// and value the text of the bytes that PICO-8 holds, where \^ is the one escape that a test writes.
+export function stringsIn(file: StubUri, text: string): CartString[] {
+  return [...text.matchAll(/"[^"\r\n]*"/g)].map(m => ({
+    file: file.toString(),
+    range: { start: positionIn(text, m.index!), end: positionIn(text, m.index! + m[0].length) },
+    raw: m[0],
+    value: p8Text(bytesOf(m[0].slice(1, -1).replace(/\\\^/g, '⁶'))),
+  }));
+}
+
+// An answer of PICO-8-LS with version 4 of the interface for the strings of the cart, the first file, as answer gives
+// one for its calls.
+export function stringsAnswer(files: StubUri[], strings: CartString[], options: { incomplete?: Incomplete[] } = {}): CartStrings {
+  const { complete, incomplete, files: read } = answer(files, [], options);
+  return { complete, incomplete, files: read, strings };
+}
+
 // The notice after the first write of a window.
 export const NOTICE = 'If this cart is open in PICO-8, load it there again. Saving it from PICO-8 would overwrite this change.';
 
@@ -169,9 +191,16 @@ export const logged: unknown[][] = [];
 // A service that reads the code of carts, which disposeReaders disposes with every other that a test made. A suite whose
 // tests make them has disposeReaders as a hook after each test, so that a wait that one test starts asks nothing of the
 // PICO-8-LS of the next.
-const readers: CodePalettes[] = [];
+const readers: vscode.Disposable[] = [];
 export function reader(): CodePalettes {
   const made = new CodePalettes();
+  readers.push(made);
+  return made;
+}
+// The service of the text of carts, whose fonts are kept by the store on state, the workspace state of a window, and
+// which disposeReaders disposes as it disposes the readers of the palette.
+export function texts(state: vscode.Memento = memento().state): TextService {
+  const made = new TextService(new TextSettingStore(state), new FontFiles());
   readers.push(made);
   return made;
 }
@@ -188,12 +217,12 @@ export function hostHooks(): void {
 }
 
 // The views of one window, which share the panels, the clipboard, the reload notice, the settings of the carts, among
-// them the palette tried and the panels expanded, and the readings of their code. As in the extension, a change of a
-// cart's setting or of the reading of its code shows every view of the cart again, and a change of the mode of Colour
-// Mapping, of Show Transparency and of the presets every view. stored is what the global state holds, where the notice
-// keeps its answer and the stores of the whole extension their values, and settings what the workspace state holds,
-// where the stores keep the settings of the carts under their keys. failGlobal makes every store in the global state
-// fail, and so does failing.failUpdate from when a test sets it.
+// them the palette tried, the panels expanded and the fonts, and the readings of their code. As in the extension, a
+// change of a cart's setting, of the reading of its code or of the state of its text shows every view of the cart again,
+// and a change of the mode of Colour Mapping, of Show Transparency and of the presets every view. stored is what the
+// global state holds, where the notice keeps its answer and the stores of the whole extension their values, and settings
+// what the workspace state holds, where the stores keep the settings of the carts under their keys. failGlobal makes
+// every store in the global state fail, and so does failing.failUpdate from when a test sets it.
 export function world(options: { failGlobal?: boolean } = {}) {
   const failing = { failUpdate: options.failGlobal };
   const { stored, state } = memento({}, failing);
@@ -213,6 +242,8 @@ export function world(options: { failGlobal?: boolean } = {}) {
     showTransparency: new ShowTransparencyStore(state),
     presets: new PresetStore(state),
     imageFolder: new ImageFolderStore(state),
+    text: texts(workspace.state),
+    fontFolder: new FontFolderStore(state),
     recent: new RecentCarts(),
     actions: { run: async () => undefined, locate: async () => undefined },
     clipboard: new CartClipboard(),
@@ -228,7 +259,7 @@ export type View = ReturnType<typeof open>;
 
 // The messages that write, which name the version of the show they were sent from.
 const WRITING: ReadonlySet<ViewMessage['type']> = new Set<ViewMessage['type']>([
-  'paste', 'clearArt', 'moveSprites', 'moveSfx', 'moveSong', 'swapSong', 'clearSfx', 'deleteSong', 'fix', 'writePalette', 'pasteImage',
+  'paste', 'clearArt', 'moveSprites', 'moveSfx', 'moveSong', 'swapSong', 'clearSfx', 'deleteSong', 'fix', 'writePalette', 'pasteImage', 'generateText',
 ]);
 
 // A message as a test sends it: one that writes may leave out its version, and then has that of the document, as from a

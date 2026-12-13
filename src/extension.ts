@@ -8,6 +8,7 @@ import { Player } from './pico8/player';
 import { CartClipboard } from './view/cartClipboard';
 import { CartViewDeps, refreshOnSettings } from './view/cartView';
 import { CodePalettes } from './view/codePalettes';
+import { FontFiles } from './view/fontFiles';
 import { ImageFolderStore } from './view/imageFolder';
 import { MapFollowsStore } from './view/mapFollows';
 import { MatchingStore } from './view/matching';
@@ -21,6 +22,8 @@ import { RecentCarts } from './view/recent';
 import { ReloadNotice } from './view/reloadNotice';
 import { SheetPanelsStore } from './view/sheetPanels';
 import { ShowTransparencyStore } from './view/showTransparency';
+import { TextService } from './view/textService';
+import { FontFolderStore, TextSettingStore } from './view/textSettings';
 import { TransparencyStore } from './view/transparencyStore';
 
 // The one player of the window (Call 15). It is not among the subscriptions: VS Code disposes those without waiting,
@@ -36,12 +39,16 @@ export function activate(context: vscode.ExtensionContext): void {
   const codePalettes = new CodePalettes();
   const sheetPanels = new SheetPanelsStore(context.workspaceState);
   const picks = new PicksStore(context.workspaceState);
-  // How the colours of an image are mapped, the folder of the image chosen last, Show Transparency and the palette presets
-  // hold for every workspace (import fixes brief 1, m6 Calls 9 and 15).
+  const textSettings = new TextSettingStore(context.workspaceState);
+  const text = new TextService(textSettings, new FontFiles());
+  // How the colours of an image are mapped, the folder of the image chosen last, Show Transparency, the palette presets
+  // and the folder of the font file given last hold for every workspace (import fixes brief 1, m6 Calls 9 and 15, m7
+  // Call 8).
   const matching = new MatchingStore(context.globalState);
   const showTransparency = new ShowTransparencyStore(context.globalState);
   const presets = new PresetStore(context.globalState);
   const imageFolder = new ImageFolderStore(context.globalState);
+  const fontFolder = new FontFolderStore(context.globalState);
   const recent = new RecentCarts();
   const actions = new Pico8Actions();
   const clipboard = new CartClipboard();
@@ -58,7 +65,7 @@ export function activate(context: vscode.ExtensionContext): void {
   });
   const deps: CartViewDeps = {
     extensionUri: context.extensionUri, panels, shared, mapFollows, palette, transparency, codePalettes, sheetPanels, matching, picks,
-    showTransparency, presets, imageFolder, recent, actions, clipboard, notice, player, log,
+    showTransparency, presets, imageFolder, text, fontFolder, recent, actions, clipboard, notice, player, log,
   };
   context.subscriptions.push(
     log,
@@ -74,6 +81,9 @@ export function activate(context: vscode.ExtensionContext): void {
     showTransparency,
     presets,
     imageFolder,
+    textSettings,
+    text,
+    fontFolder,
     clipboard,
     refreshOnSettings(deps),
     vscode.window.registerCustomEditorProvider(CART_VIEW, new CartTextEditorProvider(deps)),

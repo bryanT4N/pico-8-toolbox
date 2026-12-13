@@ -490,6 +490,18 @@ export function resultStrings() {
     savedPreset: vscode.l10n.t('Saved the current palette to Preset {0}'),
     replacedPreset: vscode.l10n.t('Replaced Preset {0} with the current palette'),
     clearedPreset: vscode.l10n.t('Cleared Preset {0}'),
+    // Generate of the Text page: line 1 with the generated file's name, and line 2 with the link to the line of the cart
+    // that includes it at {0}, which is the cart's name and the line (m7 Call 10).
+    generatedText: vscode.l10n.t('Generated {0}'),
+    fileLine: vscode.l10n.t('{0}, line {1}'),
+    addedInclude: vscode.l10n.t('added #include to {0}'),
+    changedInclude: vscode.l10n.t('changed the #include in {0}'),
+    // Why Add Font refuses a file (m7 Call 8).
+    fontFormat: vscode.l10n.t('This font format cannot be read; use a TTF or BDF file of the font'),
+    fontNotPixel: vscode.l10n.t('The font is not a pixel font'),
+    fontTooTall: vscode.l10n.t('The font\'s line is higher than 16 pixels'),
+    fontTooLarge: vscode.l10n.t('The font file is larger than 64 MB'),
+    fontUnreadable: vscode.l10n.t('The font file cannot be read'),
   };
 }
 

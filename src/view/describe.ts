@@ -32,7 +32,9 @@ export interface ListItem { text: string; target?: InfoTarget; template?: string
 // inside a sentence (m5 Call 17); a fix part of a refused result the one button that answers the refusal and then does
 // operation id (design 2.7), and an install part the link that installs PICO-8-LS (design 5). A place part is a link to
 // where the code sets colour, an entry of the palette, which the host finds, as the view names no file (m5 palette
-// Call 13), and with palt to where it makes the entry transparent or opaque (m6 Call 7).
+// Call 13), and with palt to where it makes the entry transparent or opaque (m6 Call 7). An include part is a link to
+// the line of the cart that includes its generated file, which the host finds, with the words of its template around
+// it at {0} (m7 Call 10).
 export type InfoPart =
   | { kind: 'text'; text: string }
   | { kind: 'flags'; text: string; flags: number[] }
@@ -43,7 +45,8 @@ export type InfoPart =
   | { kind: 'code'; text: string; id: number; template?: string }
   | { kind: 'fix'; text: string; id: number }
   | { kind: 'install'; text: string }
-  | { kind: 'place'; text: string; colour: number; palt?: true };
+  | { kind: 'place'; text: string; colour: number; palt?: true }
+  | { kind: 'include'; text: string; template?: string };
 
 // An item fills the three lines of the info bar: its title and call, its properties, and its relations with the actions
 // that apply to it. A none fills only the first line. A result of an operation fills them until it is dismissed.
@@ -104,6 +107,7 @@ export function partText(part: InfoPart, strings: Pick<WebviewStrings, 'listSepa
     case 'place':
       return part.text;
     case 'code':
+    case 'include':
       return format(part.template ?? '{0}', part.text);
     case 'flags':
       return `${part.text} ${part.flags.join(strings.listSeparator)}`;

@@ -18,9 +18,9 @@ export interface ShellEvents {
 }
 
 // places lists the places in code of a result's code part, undo undoes the operation of a result, fix answers the
-// refusal of a result with its button and does the operation it refused, install installs PICO-8-LS, and place opens
-// the code where it sets a colour of the palette, or with palt where it makes it transparent or opaque (m5 palette Call
-// 13, m6 Call 7).
+// refusal of a result with its button and does the operation it refused, install installs PICO-8-LS, place opens the
+// code where it sets a colour of the palette, or with palt where it makes it transparent or opaque (m5 palette Call 13,
+// m6 Call 7), and include opens the cart at the line that includes its generated file (m7 Call 10).
 export interface InfoEvents {
   link(target: InfoTarget): void;
   highlight(): void;
@@ -30,6 +30,7 @@ export interface InfoEvents {
   fix(id: number): void;
   install(): void;
   place(colour: number, palt: boolean): void;
+  include(): void;
 }
 
 // The buttons at the right of line 1: Play on the SFX and Music tabs, and More, and Undo left of them while a result
@@ -299,6 +300,8 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
         return element('span', 'part', actionLink(part.text, () => infoEvents?.install()));
       case 'place':
         return element('span', 'part', actionLink(part.text, () => infoEvents?.place(part.colour, part.palt === true)));
+      case 'include':
+        return element('span', 'part', ...around(part.template ?? '{0}', actionLink(part.text, () => infoEvents?.include())));
     }
   };
 

@@ -1,6 +1,6 @@
 import type {
-  ArtTarget, Clip, EditTab, HostMessage, Notice, OperationResult, Playback, Rect, RevealTarget, SharedSettingShown, SheetPanel, SoundTarget, TabId,
-  ViewData, ViewMessage, WebviewStrings,
+  ArtTarget, Clip, EditTab, HostMessage, Notice, OperationResult, Playback, Rect, RevealTarget, ResultTab, SharedSettingShown, SheetPanel, SoundTarget,
+  TabId, ViewData, ViewMessage, WebviewStrings,
 } from '../view/protocol';
 import type { FitOptions, Fitted, Mapping, Matching, Pixels } from '../art/fit';
 import type { Info, InfoTarget } from '../view/describe';
@@ -940,9 +940,14 @@ const infoEvents: InfoEvents = {
   undo: id => operate({ type: 'undo', id }),
   fix: id => operate({ type: 'fix', id, version: shown?.version ?? 0 }),
   install: () => vscode.postMessage({ type: 'installLs' }),
+  include: () => vscode.postMessage({ type: 'showInclude' }),
   // The host finds the place, and the cell stays selected (m5 palette Call 13, m6 Call 7).
   place: (colour, palt) => vscode.postMessage(palt ? { type: 'showPaletteCode', colour, palt } : { type: 'showPaletteCode', colour }),
 };
+
+// The pages whose results the view has no tab to show on.
+const TABLESS: readonly Exclude<ResultTab, TabId>[] = ['text'];
+const isTabless = (tab: ResultTab): tab is Exclude<ResultTab, TabId> => (TABLESS as readonly ResultTab[]).includes(tab);
 
 // Whether a tab other than Sprites has a selection, which Escape would clear.
 function hasSelection(tab: Exclude<TabId, 'sprites'>): boolean {
@@ -1179,10 +1184,12 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
     // The view shows the tab of the result, and the selection follows what the operation moved or placed, so that a song
     // pasted on the SFX tab shows on Music; null selects nothing, as after Delete Song, and none keeps the selection
     // (design 7.6, Call 27). The selection waits for the show of the version that the result names, unless the view
-    // shows it already, as after a slow edit whose show came first or one that changed only an included file.
-    case 'result':
+    // shows it already, as after a slow edit whose show came first or one that changed only an included file. A result of
+    // a page that the view has no tab for shows nowhere.
+    case 'result': {
+      const { tab, select: selection, version } = message.result;
+      if (isTabless(tab)) break;
       change(() => {
-        const { tab, select: selection, version } = message.result;
         result = message.result;
         resultIsCopy = clipboard?.id === result.id;
         state.tab = tab;
@@ -1192,6 +1199,7 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
         else applySelect(tab, selection);
       });
       break;
+    }
     // The clipboard names the copy it holds by the id of its result. Once it holds another copy, made here or in another
     // view, or nothing, the result of the copy no longer says what a paste would place, and closes (design 7.6).
     case 'clipboard':

@@ -141,6 +141,21 @@ describe('runtime strings', () => {
     assert.equal(webviewStrings().setByCode, 'Set by the code');
     assert.equal(bundleZh['Set by the code: {0}, line {1}'], undefined);
   });
+  it('gives the Chinese of the strings of Add Font and Generate as the String table has them (m7)', () => {
+    const rows: [string, string][] = [
+      ['Generated {0}', '已生成 {0}'],
+      ['added #include to {0}', '已在 {0} 加入 #include'],
+      ['changed the #include in {0}', '已改写 {0} 的 #include'],
+      ['Fonts', '字体'],
+      ['Add Font', '添加字体'],
+      ['This font format cannot be read; use a TTF or BDF file of the font', '无法读取这种格式的字体，请使用该字体的 TTF 或 BDF 文件'],
+      ['The font is not a pixel font', '该字体不是像素字体'],
+      ['The font\'s line is higher than 16 pixels', '字体的行高超过 16 像素'],
+      ['The font file is larger than 64 MB', '字体文件超过 64 MB'],
+      ['The font file cannot be read', '无法读取字体文件'],
+    ];
+    assert.deepStrictEqual(rows.map(([english]) => bundleZh[english]), rows.map(([, chinese]) => chinese));
+  });
   it('gives formal Chinese for the words the user named', () => {
     assert.equal(bundleZh['Song at pattern {0}'], '起始于模式 {0} 的歌曲');
     assert.equal(bundleZh['Songs'], '歌曲');

@@ -31,6 +31,8 @@ import type { ReloadNotice } from './reloadNotice';
 import type { SheetPanelsStore } from './sheetPanels';
 import type { ShowTransparencyStore } from './showTransparency';
 import { readErrorMessage, unreadableNotice, webviewStrings } from './strings';
+import type { TextService } from './textService';
+import type { FontFolderStore } from './textSettings';
 import type { TransparencyStore } from './transparencyStore';
 import { buildViewData, paletteData } from './viewData';
 
@@ -73,6 +75,10 @@ export interface CartViewDeps {
   showTransparency: ShowTransparencyStore;
   presets: PresetStore;
   imageFolder: ImageFolderStore;
+  // The state of the text of each cart, with its fonts, and the folder of the font file given last, for every cart (m7
+  // Calls 8 and 9).
+  text: TextService;
+  fontFolder: FontFolderStore;
   recent: RecentCarts;
   actions: Pick<Pico8Actions, 'run' | 'locate'>;
   clipboard: CartClipboard;
@@ -87,11 +93,11 @@ export interface CartViewDeps {
 // equal to what shows without them are dropped, each on its own, under every kind of reading, and the cart shows again
 // once each store has dropped its try or has failed to (m5 palette Call 7, m6 Call 4). A change of how the colours of an
 // image are mapped, of Show Transparency or of the palette presets shows every view again, of every cart (import fixes
-// brief 1, m6 Calls 9 and 15).
+// brief 1, m6 Calls 9 and 15), and so does a change of the state of a cart's text the views of that cart (m7 Call 9).
 export function refreshOnSettings(
-  { panels, shared, mapFollows, palette, transparency, codePalettes, sheetPanels, matching, picks, showTransparency, presets }: Pick<CartViewDeps,
+  { panels, shared, mapFollows, palette, transparency, codePalettes, sheetPanels, matching, picks, showTransparency, presets, text }: Pick<CartViewDeps,
     'panels' | 'shared' | 'mapFollows' | 'palette' | 'transparency' | 'codePalettes' | 'sheetPanels' | 'matching' | 'picks' | 'showTransparency'
-    | 'presets'>,
+    | 'presets' | 'text'>,
 ): vscode.Disposable {
   const refresh = (uri: vscode.Uri) => panels.refresh(uri.toString());
   const readingChanged = (uri: vscode.Uri) => {
@@ -108,6 +114,7 @@ export function refreshOnSettings(
     shared.onDidChange(refresh), mapFollows.onDidChange(refresh), palette.onDidChange(refresh), transparency.onDidChange(refresh),
     codePalettes.onDidChange(readingChanged), sheetPanels.onDidChange(refresh), matching.onDidChange(() => panels.refreshAll()),
     picks.onDidChange(refresh), showTransparency.onDidChange(() => panels.refreshAll()), presets.onDidChange(() => panels.refreshAll()),
+    text.onDidChange(refresh),
   ];
   return new vscode.Disposable(() => subscriptions.forEach(s => s.dispose()));
 }
@@ -172,6 +179,8 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
   // text the data comes from. memory is that of the cart the reply shows, where its sound can be read.
   const hostMessage = async (strings: WebviewStrings): Promise<Reply> => {
     const version = source.document?.version ?? 0;
+    // The text of the cart that the state of its text is worked out for, read with the version.
+    const cartText = source.document?.getText();
     const loaded = await source.load();
     if (loaded.kind === 'notCart') return { message: { type: 'notCart', message: loaded.message, format: source.format, strings } };
     if (loaded.kind === 'readError') return { message: { type: 'readError', message: loaded.message, strings } };
@@ -188,6 +197,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
       picks: deps.picks.get(source.uri) ?? [],
       showTransparency: deps.showTransparency.get(),
       presets: deps.presets.get(),
+      text: readsCode && cartText !== undefined ? await deps.text.shown(source.uri, cartText) : undefined,
     });
     const memory = firstUnreadable(loaded.cart, SOUND_SECTIONS) === undefined ? loaded.cart.memory : undefined;
     return { message: { type: 'show', data, strings, version }, memory };
@@ -233,11 +243,12 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
     if (clip) void tools.pasteClip(clip);
   };
 
-  // The first show of a view waits for the reading of the cart's code, 300 ms at most, and a reading that comes later
-  // shows the cart again (m5 palette Call 6). A change or a setting meanwhile shows nothing before it.
+  // The first show of a view waits for the readings of the cart's code and of its strings, 300 ms at most, and a reading
+  // that comes later shows the cart again (m5 palette Call 6, m7 Call 9). A change or a setting meanwhile shows nothing
+  // before it.
   const firstShow = async () => {
     ready = false;
-    if (readsCode) await deps.codePalettes.soon(source.uri);
+    if (readsCode) await Promise.all([deps.codePalettes.soon(source.uri), deps.text.soon(source.uri)]);
     ready = true;
     await send();
   };
@@ -292,7 +303,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
     // A change of the text shows the cart at once, with the reading that the host has then; the reading of the code
     // follows the change after its wait, while the view lives (m5 palette Call 6).
     source.onDidChange(() => void send()),
-    ...(readsCode ? [deps.codePalettes.watch(source.uri)] : []),
+    ...(readsCode ? [deps.codePalettes.watch(source.uri), deps.text.watch(source.uri)] : []),
     webview.onDidReceiveMessage((message: ViewMessage) => {
       switch (message.type) {
         case 'ready':

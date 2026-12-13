@@ -23,9 +23,10 @@ import { RecentCarts } from '../src/view/recent';
 import { ReloadNotice } from '../src/view/reloadNotice';
 import { SheetPanelsStore } from '../src/view/sheetPanels';
 import { ShowTransparencyStore } from '../src/view/showTransparency';
+import { FontFolderStore } from '../src/view/textSettings';
 import { TransparencyStore } from '../src/view/transparencyStore';
 import { cartText, FakePlayer, hex, musicRows, sfxLine, sfxRows, until } from './helpers';
-import { disposeReaders, reader } from './hostHarness';
+import { disposeReaders, reader, texts } from './hostHarness';
 
 const SETTING = 'pico-8-toolbox.pico8Path';
 // The PICO-8 of the setting, the only file that isFile accepts, and the one that the person selects where none is found.
@@ -86,6 +87,8 @@ function world() {
     showTransparency: new ShowTransparencyStore(memento().state),
     presets: new PresetStore(memento().state),
     imageFolder: new ImageFolderStore(memento().state),
+    text: texts(),
+    fontFolder: new FontFolderStore(memento().state),
     recent: new RecentCarts(),
     actions: new Pico8Actions({ isFile: file => file === PICO8 }),
     clipboard: new CartClipboard(),
