@@ -203,9 +203,10 @@ export function reader(): CodePalettes {
 // The service of the text of carts, whose fonts are kept by the store on state, the workspace state of a window, and
 // which disposeReaders disposes as it disposes the readers of the palette. It keeps in step the generated files of the
 // carts that cartFiles knows; the one made by default is never started, so it finds no cart and knows only those of the
-// workspace folders, which the tests of the views do not set.
-export function texts(state: vscode.Memento = memento().state, cartFiles = new CartFiles()): TextService {
-  const made = new TextService(new TextSettingStore(state), new FontFiles(), cartFiles, log);
+// workspace folders, which the tests of the views do not set. It writes to the log of the views unless it has its own,
+// as a service of a second window does.
+export function texts(state: vscode.Memento = memento().state, cartFiles = new CartFiles(), ownLog: typeof log = log): TextService {
+  const made = new TextService(new TextSettingStore(state), new FontFiles(), cartFiles, ownLog);
   readers.push(made, cartFiles);
   return made;
 }

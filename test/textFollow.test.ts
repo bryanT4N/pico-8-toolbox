@@ -135,6 +135,11 @@ describe('what a step of the keeping in step does with the text it works out and
     assert.deepStrictEqual(steps(['T', 'S'], ['T', 'S'], ['U', 'S'], ['U', 'S']), [[true, false], [false, true], [true, false], [false, false]]);
   });
 
+  it('counts a text that it found in step as its own, as after its own write of it', () => {
+    // Found in step at the first step, then the code changes, and the earlier text is put back twice.
+    assert.deepStrictEqual(steps(['T1', 'T1'], ['T2', 'T1'], ['T2', 'T1'], ['T2', 'T1']), [[false, false], [true, false], [true, false], [false, true]]);
+  });
+
   it('ends two writers of two texts after four writes at most, in every order of their steps', () => {
     // Each writer takes a step at each turn where the order says so; a write puts its text into the one file.
     for (const order of ['ababab', 'aabbab', 'abbaab', 'baabab', 'abaabb', 'bbaaab']) {
@@ -442,32 +447,70 @@ describe('keeping the generated file in step', () => {
     assert.deepStrictEqual(writes(), [inStep(literalsIn(A, text)), inStep(literalsIn(A, text)), inStep(literalsIn(A, later))]);
   });
 
-  for (const delay of [0, 4000, 9000]) {
-    it(`brings two windows whose settings hold two versions of a font to rest after four writes at most and one line logged, and again after a change of the code with no second line, PICO-8-LS answering after ${delay} ms`, async () => {
-      // Each window has its own service and CartFiles, and its setting names a file sample-12.bdf of its own.
-      answering(() => new Promise(resolve => setTimeout(resolve, delay)));
-      disk.set('file:///fonts2/sample-12.bdf', fontBytes('sample-10.bdf'));
+  for (const start of ['found the earlier text in step', 'wrote the earlier text']) {
+    it(`brings a file put back once after a change of the code in step, and leaves it put back a second time, where the window ${start}`, async () => {
+      const text = lua('print("你好")'), earlier = inStep(literalsIn(A, text));
+      onDisk(A, text, start.startsWith('wrote') ? STALE : earlier);
+      answering();
       const { cartFiles } = await following();
-      const second = new CartFiles();
-      await texts(memento().state, second).settings.set(a, { fonts: [{ code: 1, file: '/fonts2/sample-12.bdf' }], default: 1 });
-      onDisk(A, lua('print("你好")'), STALE);
       cartFiles.start();
-      second.start();
-      const written = async () => {
-        const before = writes().length;
-        for (let s = 0; s < 180; s++) await clock.tick(1000);
-        const mid = writes().length;
-        for (let s = 0; s < 180; s++) await clock.tick(1000);
-        return [mid - before, writes().length - mid];
-      };
-      const first = await written();
-      const firstLines = logged.splice(0).map(args => String(args[0]));
+      await clock.tick(0);
+      const atStart = writes().length;
       changeOnDisk(A, lua('print("世界")'));
-      const afterChange = await written();
-      const secondLines = logged.splice(0).map(args => String(args[0]));
-      assert.ok(first[0] <= 4 && afterChange[0] <= 4, `${first[0]} and ${afterChange[0]} writes`);
-      assert.deepStrictEqual([first[1], afterChange[1]], [0, 0]);
-      assert.deepStrictEqual([firstLines.length, firstLines[0]?.includes('holds a text again'), secondLines], [1, true, []]);
+      await clock.tick(300);
+      const counts = [writes().length - atStart];
+      for (let k = 0; k < 2; k++) {
+        changeOnDisk(OWN, earlier);
+        await clock.tick(300);
+        counts.push(writes().length - atStart);
+      }
+      const lines = logged.splice(0).length;
+      assert.deepStrictEqual([atStart, counts, lines, decode(disk.get(OWN.toString())!)], [start.startsWith('wrote') ? 1 : 0, [1, 2, 2], 1, earlier]);
+    });
+  }
+
+  for (const delay of [0, 4000, 9000]) {
+    it(`brings two windows whose settings hold two versions of a font, each with a log of its own, to rest after four writes at most and one line in all, and after a change of the code to four writes at most and one line a window at most, PICO-8-LS answering after ${delay} ms`, async () => {
+      answering(() => new Promise(resolve => setTimeout(resolve, delay)));
+      disk.set(`file://${FONT12}`, fontBytes('sample-12.bdf'));
+      disk.set('file:///fonts2/sample-12.bdf', fontBytes('sample-10.bdf'));
+      // Each window has its own service, CartFiles and log, and its setting names a file sample-12.bdf of its own. A line
+      // is kept with its window and the count of writes before it.
+      const lines: { window: number; writes: number; text: string }[] = [];
+      const windows: CartFiles[] = [];
+      for (const [k, file] of [FONT12, '/fonts2/sample-12.bdf'].entries()) {
+        const log = { error: (...args: unknown[]) => { logged.push(args); }, warn: (text: unknown) => { lines.push({ window: k, writes: host.fileWrites.length, text: String(text) }); } };
+        const cartFiles = new CartFiles();
+        await texts(memento().state, cartFiles, log).settings.set(a, { fonts: [{ code: 1, file }], default: 1 });
+        windows.push(cartFiles);
+      }
+      const code = [lua('print("你好")'), lua('print("世界")')];
+      onDisk(A, code[0], STALE);
+      windows.forEach(window => window.start());
+      // The writes of 180 s, those of the 180 s after, the count of writes before, and the lines.
+      const episode = async () => {
+        const from = host.fileWrites.length;
+        for (let s = 0; s < 180; s++) await clock.tick(1000);
+        const mid = host.fileWrites.length;
+        for (let s = 0; s < 180; s++) await clock.tick(1000);
+        return { from, writes: [mid - from, host.fileWrites.length - mid], lines: lines.splice(0) };
+      };
+      const first = await episode();
+      changeOnDisk(A, code[1]);
+      const second = await episode();
+      assert.deepStrictEqual([first.writes[1], second.writes[1]], [0, 0]);
+      assert.ok(first.writes[0] <= 4 && second.writes[0] <= 4, `${first.writes[0]} and ${second.writes[0]} writes`);
+      assert.deepStrictEqual([first.lines.length, first.lines.every(line => line.text.includes('holds a text again'))], [1, true]);
+      // The text of each window after the change, of its own font. A window that has logged finds the file in step again
+      // only once the file holds its text, which it alone writes; before that it logs nothing.
+      const own = [ONE, [{ code: 1, font: F10, only: false }]].map(fonts => inStep(literalsIn(A, code[1]), fonts));
+      for (const k of [0, 1]) {
+        const mine = second.lines.filter(line => line.window === k);
+        assert.ok(mine.length <= 1, `window ${k}: ${mine.length} lines`);
+        if (mine.length === 0 || !first.lines.some(line => line.window === k)) continue;
+        const before = host.fileWrites.slice(second.from, mine[0].writes).map(write => decode(write.bytes));
+        assert.ok(before.includes(own[k]), `window ${k} logged again before its own text was written`);
+      }
     });
   }
 
