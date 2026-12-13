@@ -124,6 +124,53 @@ describe('the text after a save by PICO-8, written back', () => {
     assert.deepStrictEqual([none, one, stored(A), host.fileDeletes, writes(A)], [[undefined, 0], 'print("你好")', undefined, [storedFile(A)], []]);
   });
 
+  describe('forgetting at once a cart without a byte of 0x80 or more', () => {
+    // The files of the storage that workspace.fs.readFile read.
+    const storageReads = () => host.fileReads.filter(uri => uri.path.startsWith('/storage/')).map(String);
+
+    it('forgets a cart of plain ASCII: nothing remembered or written, the storage not read, and the missing text not logged', async () => {
+      onDisk(A, cart('print("hello")'));
+      const deleting: string[] = [];
+      host.deleting = uri => { deleting.push(uri.toString()); };
+      const { cartFiles } = restoring();
+      cartFiles.start();
+      await clock.tick(0);
+      assert.deepStrictEqual([stored(A), host.fileWrites, storageReads(), deleting, host.fileDeletes], [undefined, [], [], [storedFile(A)], []]);
+    });
+
+    it('forgets a cart that lost its last character outside PICO-8\'s set, the storage not read', async () => {
+      onDisk(A, cart('print("你好")'));
+      const { cartFiles } = restoring();
+      cartFiles.start();
+      await clock.tick(0);
+      const remembered = stored(A);
+      host.fileReads.splice(0);
+      changeOnDisk(A, cart('print("hello")'));
+      await clock.tick(300);
+      assert.deepStrictEqual([remembered, stored(A), host.fileDeletes, storageReads(), writes(A)], ['print("你好")', undefined, [storedFile(A)], [], []]);
+    });
+
+    it('logs a failure to forget a cart in the words of the storage', async () => {
+      onDisk(A, cart('print("你好")'));
+      const { cartFiles } = restoring();
+      cartFiles.start();
+      await clock.tick(0);
+      host.deleting = () => { throw new Error('storage locked'); };
+      changeOnDisk(A, cart('print("hello")'));
+      await clock.tick(300);
+      const failed = logged.splice(0).map(([message, error]) => [message, String(error)]);
+      assert.deepStrictEqual([failed, stored(A)], [[['The text of /ws/a.p8 could not be remembered:', 'Error: storage locked']], 'print("你好")']);
+    });
+
+    it('reads in full a cart whose only such bytes are PICO-8\'s own characters, and remembers nothing for it', async () => {
+      onDisk(A, cart('print("♥ hello")'));
+      const { cartFiles } = restoring();
+      cartFiles.start();
+      await clock.tick(0);
+      assert.deepStrictEqual([stored(A), host.fileWrites, storageReads(), host.fileDeletes], [undefined, [], [storedFile(A)], []]);
+    });
+  });
+
   it('reads no .p8 over 1,048,576 bytes', async () => {
     onDisk(A, BEFORE);
     onDisk(B, BEFORE);
@@ -288,7 +335,7 @@ describe('the text after a save by PICO-8, written back', () => {
   });
 
   it('does not delete a remembered text that it read without a character outside PICO-8\'s set, as one caught while another window wrote it', async () => {
-    onDisk(A, cart('print("hello")'));
+    onDisk(A, cart('print("♥ hello")'));
     disk.set(storedFile(A), encode(''));
     const { cartFiles } = restoring();
     cartFiles.start();

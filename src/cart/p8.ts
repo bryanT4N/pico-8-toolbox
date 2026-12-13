@@ -144,15 +144,23 @@ function readRows(section: DataSection, rows: number[], lineText: (index: number
   return undefined;
 }
 
-export function readP8(text: string): P8Read {
+// The lines and sections of a cart's text, read without the rows of its sections, or undefined where the text is not a
+// cart.
+export function layoutOf(text: string): P8Layout | undefined {
   const bom = text.charCodeAt(0) === 0xfeff;
   const lines = lineMap(text, bom ? 1 : 0);
   const lineText = (index: number) => text.slice(lines[index].start, lines[index].end);
-  if (lines.length === 0 || !isCartHeader(lineText(0))) return { kind: 'notCart' };
-
+  if (lines.length === 0 || !isCartHeader(lineText(0))) return undefined;
   const broken = lines.find(l => l.next > l.end);
   const eol = broken && broken.next - broken.end === 2 ? '\r\n' : '\n';
-  const sections = sectionsOf(lines.length, lineText);
+  return { bom, eol, lines, sections: sectionsOf(lines.length, lineText) };
+}
+
+export function readP8(text: string): P8Read {
+  const layout = layoutOf(text);
+  if (layout === undefined) return { kind: 'notCart' };
+  const { lines, sections } = layout;
+  const lineText = (index: number) => text.slice(lines[index].start, lines[index].end);
 
   const memory = blankMemory();
   let label: Uint8Array | undefined;
@@ -171,7 +179,7 @@ export function readP8(text: string): P8Read {
   unreadable.sort((a, b) => a.line - b.line);
   const hasLabel = sections.some(s => s.name === 'label' && s.rows.length > 0);
 
-  return { kind: 'cart', cart: { format: 'p8', memory, label, hasLabel, unreadable, layout: { bom, eol, lines, sections } } };
+  return { kind: 'cart', cart: { format: 'p8', memory, label, hasLabel, unreadable, layout } };
 }
 
 // The indexes of the lines of every section of the name, in order.

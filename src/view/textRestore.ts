@@ -1,7 +1,7 @@
 import { createHash } from 'crypto';
 import * as vscode from 'vscode';
 import type { P8Layout } from '../cart/cart';
-import { readP8, sectionLines, sectionRows } from '../cart/p8';
+import { layoutOf, sectionLines, sectionRows } from '../cart/p8';
 import { bytesOf, read } from '../text/p8scii';
 import { merge } from '../text/restore';
 import type { CartFiles } from './cartFiles';
@@ -35,15 +35,22 @@ async function cartBytes(cart: vscode.Uri): Promise<Uint8Array | undefined> {
   }
 }
 
+// Whether the layout is a cart's with __lua__.
+const hasLua = (layout: P8Layout | undefined): layout is P8Layout => layout !== undefined && layout.sections.some(section => section.name === 'lua');
+
+// Whether no byte is 0x80 or more.
+function plain(bytes: Uint8Array): boolean {
+  for (let i = 0; i < bytes.length; i++) if (bytes[i] >= 0x80) return false;
+  return true;
+}
+
 // The cart of the bytes where they are exact UTF-8, which decoding and encoding again gives back, and its text has
 // __lua__ (m7 Call 14). The BOM is kept in the text, so that a write gives it back.
 function cartOf(bytes: Uint8Array): CartRead | undefined {
   const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes);
   if (!sameBytes(new TextEncoder().encode(text), bytes)) return undefined;
-  const read = readP8(text);
-  if (read.kind !== 'cart' || read.cart.layout === undefined || !read.cart.layout.sections.some(section => section.name === 'lua')) return undefined;
-  const { layout } = read.cart;
-  return { bytes, text, layout, code: sectionLines(text, layout, 'lua').join('\n') };
+  const layout = layoutOf(text);
+  return hasLua(layout) ? { bytes, text, layout, code: sectionLines(text, layout, 'lua').join('\n') } : undefined;
 }
 
 // The text of the cart with each line of __lua__ replaced by the line of the code at its place; every other character,
@@ -141,12 +148,21 @@ export class TextRestore implements vscode.Disposable {
   // the file is no longer what was read. The unsaved changes are asked about again after the second read, from where
   // nothing awaits before the write. Unless it stopped, it then remembers the merged code. Its own write comes back as a
   // change on disk, whose step finds nothing to change.
+  // Bytes without one of 0x80 or more hold no character outside PICO-8's set and none that PICO-8 rewrote, so a cart of
+  // them with __lua__ is forgotten at once, without a read of its code or of the storage, as a workspace may hold
+  // thousands of carts, most of them plain ASCII. This changes no result: its merged code would be its code, which holds
+  // no such character. Only the lines and sections of such a file are read, to leave a file without __lua__ as before.
   private async step(cart: vscode.Uri): Promise<void> {
     if (this.disposed || !this.cartFiles.knows(cart)) return;
     const key = keyOf(cart.fsPath);
     this.left.delete(key);
     const bytes = await cartBytes(cart);
-    const now = bytes === undefined ? undefined : cartOf(bytes);
+    if (bytes === undefined) return;
+    if (plain(bytes)) {
+      if (hasLua(layoutOf(new TextDecoder().decode(bytes)))) await this.forget(cart);
+      return;
+    }
+    const now = cartOf(bytes);
     if (now === undefined) return;
     const remembered = await this.remembered(cart);
     const merged = remembered === undefined ? now.code : merge(remembered, now.code);
@@ -192,6 +208,16 @@ export class TextRestore implements vscode.Disposable {
       } else if (remembered !== undefined && holdsOutside(remembered)) await vscode.workspace.fs.delete(this.fileOf(cart));
     } catch (error) {
       this.log.error(`The text of ${cart.fsPath} could not be remembered:`, error);
+    }
+  }
+
+  // The cart's remembered code is deleted, without a read of the storage; a cart that has none is no failure.
+  private async forget(cart: vscode.Uri): Promise<void> {
+    if (this.disposed) return;
+    try {
+      await vscode.workspace.fs.delete(this.fileOf(cart));
+    } catch (error) {
+      if (!(error instanceof vscode.FileSystemError && error.code === 'FileNotFound')) this.log.error(`The text of ${cart.fsPath} could not be remembered:`, error);
     }
   }
 

@@ -366,10 +366,11 @@ export const host = {
   fileReads: [] as StubUri[],
   reading: (uri: StubUri): void => undefined,
   // The files that workspace.fs.writeFile wrote and workspace.fs.delete deleted, in order, and what happens while it
-  // writes one, before the disk holds the bytes.
+  // writes or deletes one, before the disk changes.
   fileWrites: [] as { uri: string; bytes: Uint8Array }[],
   fileDeletes: [] as string[],
   writing: (uri: StubUri): void => undefined,
+  deleting: (uri: StubUri): void => undefined,
   // The folders that workspace.fs.createDirectory made, by uri, which stat gives as folders while they hold no file.
   directories: new Set<string>(),
   // The files of the disk that are symbolic links to a file, by uri, whose type is File | SymbolicLink, as VS Code gives
@@ -434,6 +435,7 @@ export function resetHost(): void {
   host.fileWrites = [];
   host.fileDeletes = [];
   host.writing = () => undefined;
+  host.deleting = () => undefined;
   host.directories.clear();
   host.links.clear();
   host.sizes.clear();
@@ -531,6 +533,17 @@ async function applyEdit(edit: WorkspaceEdit): Promise<boolean> {
 const FILE = 1, DIRECTORY = 2, SYMBOLIC_LINK = 64;
 // The type of a file of the disk: a file, and a symbolic link where it is one.
 const typeOf = (key: string) => (host.links.has(key) ? FILE | SYMBOLIC_LINK : FILE);
+
+// As in VS Code, an error of workspace.fs carries the name of its kind as its code.
+class FileSystemError extends Error {
+  constructor(message: string, readonly code: string) {
+    super(message);
+  }
+
+  static FileNotFound(uri: StubUri): FileSystemError {
+    return new FileSystemError('no file ' + uri.toString(), 'FileNotFound');
+  }
+}
 const registration = () => new Disposable(() => undefined);
 
 const vscode = {
@@ -550,6 +563,7 @@ const vscode = {
   ProgressLocation,
   QuickPickItemKind,
   FileType: { File: FILE, Directory: DIRECTORY, SymbolicLink: SYMBOLIC_LINK },
+  FileSystemError,
   Uri: {
     // As in VS Code, the path is normalized, so that '..' takes a folder off.
     joinPath: (base: StubUri, ...parts: string[]) => stubUri(path.posix.join(base.path, ...parts)),
@@ -650,10 +664,11 @@ const vscode = {
         host.fileWrites.push({ uri: uri.toString(), bytes });
         changeOnDisk(uri, bytes);
       },
-      // As in VS Code, a file that is not there cannot be deleted.
+      // As in VS Code, a file that is not there cannot be deleted, an error of the kind FileNotFound.
       delete: async (uri: StubUri) => {
+        await host.deleting(uri);
         const key = uri.toString();
-        if (!disk.has(key)) throw new Error('no file ' + key);
+        if (!disk.has(key)) throw FileSystemError.FileNotFound(uri);
         host.fileDeletes.push(key);
         changeOnDisk(uri, undefined);
       },
