@@ -111,6 +111,42 @@ describe('the state of a cart\'s text', () => {
     assert.deepStrictEqual([without, withFile], [{ kind: 'read', strings }, { kind: 'read', strings }]);
   });
 
+  it('keeps in the reading the strings of a file of the generated file\'s name that the developer wrote, and reads that file only for an answer that holds one of them', async () => {
+    const service = texts();
+    const own = stringsIn(OWN, 'local d="游戏"'), strings = (of: typeof LITERALS) => of.map(({ file, raw, value }) => ({ file, raw, value }));
+    let answer = stringsAnswer([A, OWN], [...LITERALS, ...own]);
+    answering(() => answer);
+    disk.set(OWN.toString(), new TextEncoder().encode('-- the text of the game\nlocal d="游戏"\n'));
+    const byHand = await service.read(a);
+    disk.set(OWN.toString(), new TextEncoder().encode(`${MARK}\nlocal d="游戏"\n`));
+    const generatedFile = await service.read(a);
+    answer = stringsAnswer([A], LITERALS);
+    host.fileReads = [];
+    await service.read(a);
+    assert.deepStrictEqual([byHand, generatedFile, host.fileReads.map(String)],
+      [{ kind: 'read', strings: strings([...LITERALS, ...own]) }, { kind: 'read', strings: strings(LITERALS) }, []]);
+  });
+
+  it('gives for a read whose read of that file ends after a later read began what the later read gives', async () => {
+    const service = texts();
+    let answer = stringsAnswer([A, OWN], [...LITERALS, ...stringsIn(OWN, 'local d="游戏"')]);
+    answering(() => answer);
+    disk.set(OWN.toString(), new TextEncoder().encode('-- the text of the game\nlocal d="游戏"\n'));
+    let release: () => void = () => undefined, reached: () => void = () => undefined;
+    const gate = new Promise<void>(resolve => { release = resolve; }), atRead = new Promise<void>(resolve => { reached = resolve; });
+    host.reading = async uri => {
+      if (uri.toString() !== OWN.toString()) return;
+      reached();
+      await gate;
+    };
+    const first = service.read(a);
+    await atRead;
+    answer = stringsAnswer([A], LITERALS);
+    const second = await service.read(a);
+    release();
+    assert.deepStrictEqual([await first, service.last(a), second.kind === 'read' && second.strings.length], [second, second, LITERALS.length]);
+  });
+
   it('works out what Generate would give without the strings of another cart\'s generated file that it would replace', async () => {
     const service = texts();
     fontsOnDisk('sample-12.bdf');
@@ -231,10 +267,14 @@ describe('the state of a cart\'s text', () => {
       });
       const changed = await shown(text, setting([[1, 'sample-12.bdf'], [2, 'sample-10.bdf', true]]), answer);
       assert.deepStrictEqual(changed.kind === 'fonts' && [changed.generate, changed.file], [true, { name: 'a.text.lua', line: 5 }]);
-      // A file without a record is no generated file to show, and Generate writes it.
-      disk.set(OWN.toString(), new TextEncoder().encode('-- by hand\n'));
-      const byHand = await shown(text, fonts, answer);
-      assert.deepStrictEqual(byHand.kind === 'fonts' && [byHand.generate, byHand.file], [true, undefined]);
+      // A file of that name that the developer wrote is no generated file to show, and its strings are the cart's own:
+      // Generate shows, and says that it cannot write over the file.
+      disk.set(OWN.toString(), new TextEncoder().encode('-- by hand\nlocal d="游戏"\n'));
+      const byHand = await shown(text, fonts, stringsAnswer([A, OWN], [...stringsIn(A, text), ...stringsIn(OWN, 'local d="游戏"')]));
+      const own = generated([{ code: 1, font: F12 }, { code: 2, font: F10 }], `${text}local d="游戏"\n`);
+      assert.notEqual(own.bytes, g.bytes);
+      assert.deepStrictEqual(byHand.kind === 'fonts' && [byHand.generate, byHand.file, byHand.bytes, byHand.fonts.map(font => font.missing)],
+        [true, undefined, own.bytes, own.fonts.map(font => font.missing)]);
     });
 
     it('can add no font to nine', async () => {

@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'util';
 import * as vscode from 'vscode';
 import { readP8, sectionRows } from '../cart/p8';
 import { includeEdit } from '../code/includes';
-import { fileText, recordLine } from '../text/generated';
+import { fileText, isGenerated, recordLine } from '../text/generated';
 import { restore } from '../text/restore';
 import { showCode } from './cartView';
 import type { CartSource, CartViewDeps } from './cartView';
@@ -13,7 +13,7 @@ import { MAX_RESTARTS, nextId, writable } from './operations';
 import type { Operations } from './operations';
 import { fields, isVersion } from './protocol';
 import type { ViewMessage } from './protocol';
-import { fileName, wordFontRefusal, wordGenerated, wordRestored } from './results';
+import { fileName, wordFontRefusal, wordGenerated, wordNotGenerated, wordRestored } from './results';
 import { resultStrings } from './strings';
 import { hasFile, isFontCode, MAX_FONTS, ownInclude, withDefault, withFont, withOnly, withoutFont } from './textSettings';
 import type { TextSetting } from './textSettings';
@@ -130,7 +130,8 @@ export class TextTools {
   // file, the name of another generated file with a record where the cart includes one, as a copy of a cart does, else a
   // new #include line. Where the cart changed meanwhile, the file is put back as it was and Generate starts again, up to
   // MAX_RESTARTS times; past them, and where VS Code does not apply the edit, the file is put back and the result is the
-  // refusal of an edit.
+  // refusal of an edit. Where a file of the generated file's name lies there that it did not generate, it writes and
+  // edits nothing, and its result says so.
   private async generate(): Promise<void> {
     const document = this.source.document!;
     const cart = document.uri, cartKey = cart.toString();
@@ -149,6 +150,11 @@ export class TextTools {
       const edit = includes.own !== undefined ? undefined : includeEdit(text, includes.name, replaced?.line);
       const before = await bytesBefore(file);
       if (this.operations.closed) return;
+      // The one click never replaces a file of that name that the developer wrote (m7 Call 10).
+      if (before !== undefined && !isGenerated(new TextDecoder().decode(before))) {
+        this.operations.show(wordNotGenerated(nextId(), includes.name, resultStrings()));
+        return;
+      }
       await vscode.workspace.fs.writeFile(file, new TextEncoder().encode(contents));
       const undoFile = () => putBack(file, before);
       // The file goes back as it was; true: Generate starts again, as the cart changed and restarts are left; false: it

@@ -62,3 +62,11 @@ export function readRecord(text: string): { record: TextRecord; line: string } |
   if (new Set(codes).size !== codes.length || !isCode(defaultCode) || !codes.includes(defaultCode)) return undefined;
   return { record: { fonts, default: defaultCode }, line };
 }
+
+// Whether a file of the generated file's name is PICO-8 Toolbox's to write over (m7 Call 7): its text holds nothing but
+// blank lines, as a file left empty by a write cut short, which must not block Generate for ever; its first line,
+// whatever the line breaks, is the mark; or it has a record, as a generated file whose first line was edited by hand and
+// that is still followed. A file of that name written by hand is the developer's.
+export function isGenerated(text: string): boolean {
+  return text.trim() === '' || text.split(/\r\n|\r|\n/, 1)[0] === MARK || readRecord(text) !== undefined;
+}

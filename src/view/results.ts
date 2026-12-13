@@ -466,6 +466,12 @@ export function wordFontRefusal(id: number, why: FontFileRefusal, strings: Resul
   return { id, tab: 'text', outcome: 'refused', summary, changed: [], notes: [], undo: false };
 }
 
+// Generate leaves a file of the generated file's name that PICO-8 Toolbox did not generate as it is: a result of the
+// Text tab whose sentence, with the file's name, is line 1 and nothing else (m7 Call 10).
+export function wordNotGenerated(id: number, file: string, strings: ResultStrings): OperationResult {
+  return { id, tab: 'text', outcome: 'refused', summary: format(strings.fileNotGenerated, file), changed: [], notes: [], undo: false };
+}
+
 // What Generate did to the cart: the #include line that it added, or the line of another generated file whose name it
 // changed, with the cart's name and the line, counted from 1; none where the cart included its own generated file.
 export interface IncludeOutcome { kind: 'added' | 'changed'; cart: string; line: number }

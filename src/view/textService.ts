@@ -9,7 +9,7 @@ import type { CartStrings } from '../code/ls';
 import type { Literal } from '../text/characters';
 import { generate } from '../text/generate';
 import type { FontInput, Generated } from '../text/generate';
-import { fileText, generatedName, readRecord, recordLine } from '../text/generated';
+import { fileText, generatedName, isGenerated, readRecord, recordLine } from '../text/generated';
 import type { TextRecord } from '../text/generated';
 import type { CartFiles } from './cartFiles';
 import { CodeReads, filesOf, keyOf } from './codeReads';
@@ -24,9 +24,9 @@ import type { GeneratedIncludes, TextFont, TextSetting, TextSettingStore } from 
 export interface TextString { file: string; raw: string; value: string }
 
 // The reading of the strings of a cart's code (m7 Call 9). read: the literals in reading order, without those of the
-// cart's own generated file. needsLs: no PICO-8-LS gives version 4 of its interface; install: VS Code has none at all,
-// kept in the reading so that its coming or going is another reading. unreadable: no answer, a cart that PICO-8-LS did
-// not read, or code cut by an error before any reading.
+// cart's own generated file where PICO-8 Toolbox generated it. needsLs: no PICO-8-LS gives version 4 of its interface;
+// install: VS Code has none at all, kept in the reading so that its coming or going is another reading. unreadable: no
+// answer, a cart that PICO-8-LS did not read, or code cut by an error before any reading.
 export type TextReading = { kind: 'read'; strings: TextString[] } | { kind: 'needsLs'; install: boolean } | { kind: 'unreadable' };
 
 // The state of a cart's text, for the text of the cart given (m7 Call 9). setting: the cart's fonts as stored, or taken
@@ -70,9 +70,10 @@ const literalsOf = (reading: { strings: TextString[] }, left: string | undefined
 const UNREADABLE: TextReading = { kind: 'unreadable' };
 
 // The reading of an answer (m7 Call 9). The cart's own generated file may be missing, as before the first Generate or
-// once deleted by hand, and its strings are the generated code's, which no text of the cart writes. A cart being typed
-// into is cut and whole by turns, so a syntax error or another missing include keeps the last reading.
-function readingOf(cart: vscode.Uri, answer: CartStrings | undefined, last: TextReading | undefined): TextReading {
+// once deleted by hand. The strings of the file of its name are left out unless byHand: they are the generated code's,
+// which no text of the cart writes, while those of a file of that name that the developer wrote are the cart's own text.
+// A cart being typed into is cut and whole by turns, so a syntax error or another missing include keeps the last reading.
+function readingOf(cart: vscode.Uri, answer: CartStrings | undefined, last: TextReading | undefined, byHand: boolean): TextReading {
   if (answer === undefined || answer.incomplete.some(part => part.kind === 'not-read')) return UNREADABLE;
   const own = keyOf(generatedFile(cart.fsPath, process.platform));
   const whole = answer.incomplete.every(part => {
@@ -80,7 +81,7 @@ function readingOf(cart: vscode.Uri, answer: CartStrings | undefined, last: Text
     return file !== undefined && keyOf(file) === own;
   });
   if (!whole) return last?.kind === 'read' ? last : UNREADABLE;
-  const strings = answer.strings.filter(s => uriKey(s.file) !== own).map(({ file, raw, value }) => ({ file, raw, value }));
+  const strings = answer.strings.filter(s => byHand || uriKey(s.file) !== own).map(({ file, raw, value }) => ({ file, raw, value }));
   return { kind: 'read', strings };
 }
 
@@ -93,6 +94,16 @@ async function diskText(file: string): Promise<string | undefined> {
   } catch {
     return undefined;
   }
+}
+
+// Whether the answer holds strings of the file of the cart's generated file's name and that file on the disk is one that
+// the developer wrote, not generated and readable (m7 Call 9). The file is read only where the answer holds a string of
+// it, so a cart without one costs no read.
+async function ownByHand(cart: vscode.Uri, answer: CartStrings): Promise<boolean> {
+  const file = generatedFile(cart.fsPath, process.platform), own = keyOf(file);
+  if (!answer.strings.some(s => uriKey(s.file) === own)) return false;
+  const text = await diskText(file);
+  return text !== undefined && !isGenerated(text);
 }
 
 // The setting that a cart whose setting is not stored takes from a record (m7 Call 8): that of its own generated file
@@ -238,8 +249,10 @@ export class TextService extends CodeReads<TextReading, Kept> {
       const needsLs = version === undefined || version < 4;
       const answer = needsLs ? undefined : await lsCartStrings(cart);
       if (request !== entry.request) return entry.latest!;
+      const byHand = answer !== undefined && await ownByHand(cart, answer);
+      if (request !== entry.request) return entry.latest!;
       if (answer !== undefined) entry.files = filesOf(cart, answer);
-      const reading: TextReading = needsLs ? { kind: 'needsLs', install: !lsPresent() } : readingOf(cart, answer, entry.reading);
+      const reading: TextReading = needsLs ? { kind: 'needsLs', install: !lsPresent() } : readingOf(cart, answer, entry.reading, byHand);
       if (entry.reading === undefined || !isDeepStrictEqual(entry.reading, reading)) {
         entry.reading = reading;
         this.changed.fire(entry.uri);
