@@ -1,0 +1,45 @@
+import * as assert from 'assert';
+import * as fs from 'fs';
+import { bytesOf, literal, read, TEXT, textOf } from '../src/text/p8scii';
+import { fixture } from './helpers';
+
+// The lines of a cart's __lua__ section, joined by line feeds.
+function luaOf(name: string): string {
+  const lines = fs.readFileSync(fixture(`text/${name}`), 'utf8').split('\n');
+  return lines.slice(lines.indexOf('__lua__') + 1).join('\n');
+}
+
+describe('PICO-8 characters', () => {
+  it('holds the texts that PICO-8 writes for its 256 bytes', () =>
+    assert.deepEqual(TEXT, JSON.parse(fs.readFileSync(fixture('text/p8scii.json'), 'utf8'))));
+
+  it('reads a text as PICO-8 does: its own characters as their bytes, the letters U+1D622 to U+1D63B as A to Z, any other character as UTF-8', () => {
+    const items = read('a你⬅️❎¹\u{1d622}…');
+    assert.deepEqual(items.map(item => item.text), ['a', '你', '⬅️', '❎', '¹', '\u{1d622}', '…']);
+    assert.deepEqual(items.map(item => item.bytes), [[97], [228, 189, 160], [139], [151], [1], [65], [144]]);
+    assert.deepEqual(items.map(item => item.own), [false, false, true, true, true, true, true]);
+  });
+
+  it('reads a control character of ASCII and a button without its variation selector as characters of their own UTF-8', () => {
+    const items = read('\n⬅');
+    assert.deepEqual(items.map(item => item.bytes), [[10], [0xe2, 0xac, 0x85]]);
+    assert.deepEqual(items.map(item => item.own), [false, false]);
+  });
+
+  it('gives back the bytes of the text of every byte, alone and all in a row', () => {
+    for (let b = 0; b < 256; b++) assert.deepEqual(bytesOf(textOf([b])), [b], `byte ${b}`);
+    const all = Array.from({ length: 256 }, (_, b) => b);
+    assert.deepEqual(bytesOf(textOf(all)), all);
+  });
+
+  it('holds the same bytes for the code of a cart before and after PICO-8 saved it', () => {
+    const before = luaOf('saved-before.p8'), after = luaOf('saved-after.p8');
+    assert.notEqual(after, before);
+    assert.deepEqual(bytesOf(after), bytesOf(before));
+  });
+
+  it('writes bytes as a string literal of PICO-8 that escapes only 0, 10, 13, 34 and 92', () => {
+    assert.equal(literal([0, 49, 10, 13, 34, 92, 228]), '"\\0001\\n\\r\\"\\\\ノ"');
+    assert.equal(literal([0, 97]), '"\\0a"');
+  });
+});
