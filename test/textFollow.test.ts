@@ -369,7 +369,7 @@ describe('keeping the generated file in step', () => {
     assert.deepStrictEqual([generating, writes(), decode(disk.get(OWN.toString())!)], [false, [], generated]);
   });
 
-  it('writes one text into the file three times in a row at most where something else puts another there each time, and writes again once the code changes', async () => {
+  it('writes one text into the file three times within ten seconds at most where something else puts another there at once each time, and writes again once the code changes', async () => {
     const text = lua('print("你好")');
     onDisk(A, text, STALE);
     answering();
@@ -382,14 +382,34 @@ describe('keeping the generated file in step', () => {
       await clock.tick(300);
       counts.push(writes().length);
     }
+    // Once left, the file stays left while the text worked out for it is the same, however late it is put back.
+    await clock.tick(20000);
+    changeOnDisk(OWN, STALE);
+    await clock.tick(300);
+    counts.push(writes().length);
     const left = logged.splice(0).map(args => args.map(String).join(' '));
     const later = lua('print("世界")');
     changeOnDisk(A, later);
     await clock.tick(300);
-    assert.deepStrictEqual(counts, [2, 3, 3, 3]);
-    assert.deepStrictEqual(left, [`Something else keeps putting another text into ${generatedFile(A.fsPath, process.platform)}, as a second window with `
-      + 'another version of a font would; the file is left as it is until the text worked out for it changes.']);
+    assert.deepStrictEqual(counts, [2, 3, 3, 3, 3]);
+    assert.deepStrictEqual(left, [`${generatedFile(A.fsPath, process.platform)} was changed by something else after each of the last three writes `
+      + 'within ten seconds; it is left as it is until the cart\'s code or its fonts change.']);
     assert.deepStrictEqual(writes(), [...Array(3).fill(inStep(literalsIn(A, text))), inStep(literalsIn(A, later))]);
+  });
+
+  it('brings a file put back four times, twenty seconds apart, in step each time', async () => {
+    const text = lua('print("你好")');
+    onDisk(A, text, STALE);
+    answering();
+    const { cartFiles } = await following();
+    cartFiles.start();
+    await clock.tick(0);
+    for (let k = 0; k < 4; k++) {
+      await clock.tick(20000);
+      changeOnDisk(OWN, STALE);
+      await clock.tick(300);
+    }
+    assert.deepStrictEqual(writes(), Array(5).fill(inStep(literalsIn(A, text))));
   });
 
   it('follows a cart outside the workspace folders by a change of its document and on the disk while its document is open', async () => {

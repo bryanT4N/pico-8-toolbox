@@ -47,16 +47,17 @@ export interface TextState {
 
 // What the service keeps of a cart besides its reading. generated: what generate last gave the cart, with what it was
 // given, which the state of a cart whose reading, fonts and included files have not changed gives again without
-// building the stream again. written: the text that the keeping in step last wrote into the cart's generated file, how
-// many times in a row, and whether it leaves the file, as something else keeps putting another text there (m7 Call 11).
+// building the stream again. written: the text that the keeping in step last wrote into the cart's generated file, the
+// times of its last writes of that text, by performance.now and at most MAX_WRITES of them, and whether it leaves the
+// file, as something else put another text there after each of them (m7 Call 11).
 interface Kept {
   generated: { reading: TextReading; left: string | undefined; fonts: FontInput[]; result: Generated };
-  written: { text: string; times: number; left: boolean };
+  written: { text: string; at: number[]; left: boolean };
 }
 type CartText = CartEntry<TextReading, Kept>;
 
-// The keeping in step writes one text into one file this many times in a row at most (m7 Call 11).
-const MAX_WRITES = 3;
+// The keeping in step writes one text into one file MAX_WRITES times within WRITES_MS at most (m7 Call 11).
+const MAX_WRITES = 3, WRITES_MS = 10_000;
 
 const uriKey = (uri: string) => keyOf(vscode.Uri.parse(uri).fsPath);
 
@@ -319,20 +320,23 @@ export class TextService extends CodeReads<TextReading, Kept> {
     // A file written meanwhile, as by Generate, is left to the step that its change starts.
     if (await diskText(file) !== generated || this.disposed) return;
     await vscode.workspace.fs.writeFile(vscode.Uri.file(file), new TextEncoder().encode(text));
-    entry.written = entry.written?.text === text ? { ...entry.written, times: entry.written.times + 1 } : { text, times: 1, left: false };
+    const at = entry.written?.text === text ? entry.written.at : [];
+    entry.written = { text, at: [...at, performance.now()].slice(-MAX_WRITES), left: false };
   }
 
-  // One text goes into one file MAX_WRITES times in a row at most. Where something else keeps putting another text
-  // there, as a second window with another version of a font would, the file is left, with one line in the log, until
-  // the text worked out for it changes (m7 Call 11).
+  // One text goes into one file MAX_WRITES times within WRITES_MS at most. Where something else puts another text there
+  // after each of them, as a second window with another version of a font would, the file is left, with one line in the
+  // log, until the text worked out for it changes; a file put back more slowly, as by hand or by a checkout, is brought
+  // in step each time. A step that finds the file in step starts nothing again, since a write's own change on disk
+  // brings one after each write (m7 Call 11).
   private mayWrite(entry: CartText, file: string, text: string): boolean {
     const written = entry.written;
-    if (written === undefined || written.text !== text || written.times < MAX_WRITES) return true;
-    if (!written.left) {
-      written.left = true;
-      this.log.warn(`Something else keeps putting another text into ${file}, as a second window with another version of a font `
-        + 'would; the file is left as it is until the text worked out for it changes.');
-    }
+    if (written === undefined || written.text !== text) return true;
+    if (written.left) return false;
+    if (written.at.length < MAX_WRITES || performance.now() - written.at[0] >= WRITES_MS) return true;
+    written.left = true;
+    this.log.warn(`${file} was changed by something else after each of the last three writes within ten seconds; it is left as it `
+      + 'is until the cart\'s code or its fonts change.');
     return false;
   }
 

@@ -12,7 +12,8 @@ const RECORD = '-- pico-8 toolbox text: ';
 // each ~, written as ~, its code point in lowercase hex and ~: one outside 0x20 to 0x7e, a colon, and a space at the
 // stem's start. PICO-8 opens no included file whose name has a character outside ASCII, takes a name up to its first
 // colon, and drops the characters up to a space from both ends of a name; it opens a name with ~. With ~ written so too,
-// two carts of one folder never have one generated file (m7 Call 7, findings 38).
+// two carts of one folder whose names differ by more than the case of .p8 never have one generated file (m7 Call 7,
+// findings 38).
 export function generatedName(cartName: string): string {
   const stem = [...cartName.replace(/\.p8$/i, '')].map((char, k) => {
     const code = char.codePointAt(0)!;
