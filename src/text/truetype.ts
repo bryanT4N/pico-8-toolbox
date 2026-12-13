@@ -72,9 +72,9 @@ type Polygon = [number, number][];
 // The parts that one glyph may hold, its components' parts included: maxp counts up to 65,535 points, contours and
 // components; a glyph of more is damaged data.
 const GLYPH_PARTS = 3 * 0xffff;
-// The grid's sample stops after this many parts, so that damaged glyphs that hold no points cannot make it long; the
-// first 200 glyphs of a pixel font hold far fewer.
-const SAMPLE_PARTS = 1 << 20;
+// The grid's sample stops after this many parts, so that damaged glyphs cannot make it long; a pixel font of 65,535
+// glyphs holds far fewer.
+const SAMPLE_PARTS = 1 << 24;
 
 interface Outlines {
   unitsPerEm: number;
@@ -241,12 +241,20 @@ function readOutlines(tables: Tables, glyf: DataView): Outlines {
   };
 }
 
-// The smallest size from 6 to 32 at which at least 99% of the coordinates of the points of the first 200 glyphs that
-// have points, by glyph id, lie within 0.02 px of a whole pixel (m7 Call 3).
+// The smallest size from 6 to 32 at which at least 99% of the coordinates of the points of all glyphs lie within
+// 0.02 px of a whole pixel (m7 Call 3).
 function gridSize(outlines: Outlines): number | undefined {
-  const values: number[] = [];
-  let parts = 0;
-  for (let gid = 0, glyphs = 0; gid < outlines.numGlyphs && glyphs < 200 && parts <= SAMPLE_PARTS; gid++) {
+  // For each size, how many coordinates lie on its grid; counted as they are read, so that no coordinate is kept.
+  const on = new Array<number>(27).fill(0);
+  let all = 0, parts = 0;
+  const count = (v: number) => {
+    for (let size = 6; size <= 32; size++) {
+      const q = v * size / outlines.unitsPerEm;
+      if (Math.abs(q - Math.round(q)) <= 0.02) on[size - 6]++;
+    }
+    all++;
+  };
+  for (let gid = 0; gid < outlines.numGlyphs && parts <= SAMPLE_PARTS; gid++) {
     const held = { parts: 0 };
     let contours: Point[][] = [];
     try {
@@ -255,20 +263,16 @@ function gridSize(outlines: Outlines): number | undefined {
       // A damaged glyph is left out of the sample; the parts it read still count.
     }
     parts += held.parts;
-    if (!contours.some(contour => contour.length > 0)) continue;
-    glyphs++;
-    for (const contour of contours) for (const q of contour) values.push(q.x, q.y);
-  }
-  if (values.length === 0) return undefined;
-  for (let size = 6; size <= 32; size++) {
-    let on = 0;
-    for (const v of values) {
-      const q = v * size / outlines.unitsPerEm;
-      if (Math.abs(q - Math.round(q)) <= 0.02) on++;
+    for (const contour of contours) {
+      for (const q of contour) {
+        count(q.x);
+        count(q.y);
+      }
     }
-    if (on >= values.length * 0.99) return size;
   }
-  return undefined;
+  if (all === 0) return undefined;
+  const size = on.findIndex(n => n >= all * 0.99);
+  return size < 0 ? undefined : size + 6;
 }
 
 // Contours of quadratic B-splines to closed polygons in pixels, y up. An implied on-curve point lies midway between two

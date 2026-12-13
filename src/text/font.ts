@@ -32,7 +32,7 @@ function shift(bits: number, x: number): number {
 export function readFont(bytes: Uint8Array, inflate: (data: Uint8Array) => Uint8Array): PixelFont | { refusal: FontRefusal } {
   const font = fontOf(bytes, inflate);
   if (typeof font === 'string') return { refusal: font };
-  // A negative ascent or descent, or a line without a row, is no pixel font's.
+  // A size under 1, a negative ascent or descent, or a line without a row is no pixel font's.
   if (font.size < 1 || font.ascent < 0 || font.descent < 0 || font.ascent + font.descent < 1) return { refusal: 'unreadable' };
   // The generated code draws a line of 16 rows at most (m7 Call 3).
   if (Math.max(font.ascent, 5) + Math.max(font.descent, 1) > 16) return { refusal: 'tooTall' };

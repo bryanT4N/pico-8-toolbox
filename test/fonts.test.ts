@@ -41,7 +41,7 @@ function bdf(header: string[], glyphs: BdfGlyph[]): Uint8Array {
 }
 
 const HEADER = ['FONTBOUNDINGBOX 8 8 0 -1', 'STARTPROPERTIES 3', 'PIXEL_SIZE 8', 'FONT_ASCENT 7', 'FONT_DESCENT 1', 'ENDPROPERTIES'];
-const A: BdfGlyph = { code: 65, advance: 5, box: [4, 2, 0, 0], rows: ['F0', '90'] };
+const A: BdfGlyph = { code: 65, advance: 5, box: [4, 2, 0, 0], rows: ['E0', '80'] };
 
 // The place of a table's record in the directory of a TrueType file, and the table's offset.
 function tableOf(bytes: Uint8Array, tag: string): { record: number; offset: number } {
@@ -51,6 +51,104 @@ function tableOf(bytes: Uint8Array, tag: string): { record: number; offset: numb
     if (String.fromCharCode(...bytes.subarray(record, record + 4)) === tag) return { record, offset: view.getUint32(record + 8) };
   }
   throw new Error(`no table ${tag}`);
+}
+
+// A TrueType file of the given tables.
+function sfnt(tables: Record<string, Uint8Array>): Uint8Array {
+  const tags = Object.keys(tables).sort();
+  let length = 12 + tags.length * 16;
+  const offsets = tags.map(tag => {
+    const at = length;
+    length += Math.ceil(tables[tag].length / 4) * 4;
+    return at;
+  });
+  const bytes = new Uint8Array(length), view = new DataView(bytes.buffer);
+  view.setUint32(0, 0x00010000);
+  view.setUint16(4, tags.length);
+  tags.forEach((tag, i) => {
+    const record = 12 + i * 16;
+    bytes.set([...tag].map(c => c.charCodeAt(0)), record);
+    view.setUint32(record + 8, offsets[i]);
+    view.setUint32(record + 12, tables[tag].length);
+    bytes.set(tables[tag], offsets[i]);
+  });
+  return bytes;
+}
+
+// A TrueType font at 1,000 units to the em whose glyph g + 1 is one contour of the on-curve points glyphs[g]
+// ([x0, y0, x1, y1, ...]), and whose cmap maps no character.
+function outlineFile(glyphs: number[][]): Uint8Array {
+  const table = (length: number): [Uint8Array, DataView] => {
+    const bytes = new Uint8Array(length);
+    return [bytes, new DataView(bytes.buffer)];
+  };
+  const [head, headView] = table(54), [hhea, hheaView] = table(36), [maxp, maxpView] = table(6), [hmtx, hmtxView] = table(4);
+  headView.setUint16(18, 1000);
+  headView.setInt16(50, 1);
+  hheaView.setInt16(4, 800);
+  hheaView.setInt16(6, -200);
+  hheaView.setUint16(34, 1);
+  maxpView.setUint32(0, 0x00005000);
+  maxpView.setUint16(4, glyphs.length + 1);
+  hmtxView.setUint16(0, 500);
+  const [glyf, glyfView] = table(glyphs.reduce((sum, points) => sum + 14 + points.length * 2.5, 0));
+  const [loca, locaView] = table((glyphs.length + 2) * 4);
+  let p = 0;
+  glyphs.forEach((points, g) => {
+    locaView.setUint32((g + 1) * 4, p);
+    const n = points.length / 2;
+    glyfView.setInt16(p, 1);
+    glyfView.setUint16(p + 10, n - 1);
+    p += 14;
+    glyf.fill(1, p, p + n);
+    p += n;
+    for (const axis of [0, 1]) {
+      for (let k = 0; k < n; k++, p += 2) glyfView.setInt16(p, points[k * 2 + axis] - (k ? points[k * 2 - 2 + axis] : 0));
+    }
+  });
+  locaView.setUint32((glyphs.length + 1) * 4, p);
+  // One subtable of format 4 with only the segment that ends the table.
+  const [cmap, cmapView] = table(36);
+  cmapView.setUint16(2, 1);
+  cmapView.setUint16(4, 3);
+  cmapView.setUint16(6, 1);
+  cmapView.setUint32(8, 12);
+  cmapView.setUint16(12, 4);
+  cmapView.setUint16(14, 24);
+  cmapView.setUint16(18, 2);
+  cmapView.setUint16(26, 0xffff);
+  cmapView.setUint16(30, 0xffff);
+  cmapView.setInt16(32, 1);
+  return sfnt({ head, hhea, maxp, hmtx, loca, glyf, cmap });
+}
+
+// n points on the grid of 10 px at 1,000 units to the em, many of them off the grids of 6 to 9 px.
+const onGrid = (n: number) => Array.from({ length: n * 2 }, (_, k) => (k % 2 ? (k * 7) % 13 : (k * 3) % 11) * 100);
+
+// sample-12.bitmap.ttf with its EBLC rebuilt at the end of the file to hold the given strikes, each a copy of its one
+// strike of 12 px with another ppem, ascent and bit depth.
+function strikeFile(strikes: { ppem: number; ascent: number; depth: number }[]): Uint8Array {
+  const font = fileOf('sample-12.bitmap.ttf'), { record, offset } = tableOf(font, 'EBLC');
+  const length = new DataView(font.buffer).getUint32(record + 12), more = (strikes.length - 1) * 48;
+  assert.equal(new DataView(font.buffer).getUint32(offset + 4), 1);
+  const eblc = new Uint8Array(length + more), view = new DataView(eblc.buffer);
+  eblc.set(font.subarray(offset, offset + 8));
+  view.setUint32(4, strikes.length);
+  strikes.forEach((strike, i) => {
+    const at = 8 + i * 48;
+    eblc.set(font.subarray(offset + 8, offset + 56), at);
+    view.setUint32(at, view.getUint32(at) + more);
+    view.setInt8(at + 16, strike.ascent);
+    eblc[at + 44] = eblc[at + 45] = strike.ppem;
+    eblc[at + 46] = strike.depth;
+  });
+  eblc.set(font.subarray(offset + 56, offset + length), 8 + strikes.length * 48);
+  const bytes = new Uint8Array(font.length + eblc.length);
+  bytes.set(font);
+  bytes.set(eblc, font.length);
+  new DataView(bytes.buffer).setUint32(record + 8, font.length);
+  new DataView(bytes.buffer).setUint32(record + 12, eblc.length);
+  return bytes;
 }
 
 describe('pixel fonts', () => {
@@ -70,10 +168,10 @@ describe('pixel fonts', () => {
 
   it('reads the rows of BITMAP with the leftmost pixel in the high bit, and keeps a glyph that advances by 0 or by 20', () => {
     const font = fontOf(bdf(HEADER, [A, { code: 48, advance: 0, box: [2, 2, 0, 0], rows: ['C0', 'C0'] },
-      { code: 49, advance: 20, box: [24, 1, 0, 0], rows: ['FFFFFF'] }]));
-    assert.deepEqual(cell(font, font.glyph(65)!), { width: 5, rows: [0, 0, 0, 0, 0, 0b1111, 0b1001, 0] });
+      { code: 49, advance: 20, box: [24, 1, 0, 0], rows: ['C00018'] }]));
+    assert.deepEqual(cell(font, font.glyph(65)!), { width: 5, rows: [0, 0, 0, 0, 0, 0b0111, 0b0001, 0] });
     assert.deepEqual(cell(font, font.glyph(48)!), { width: 0, rows: [0, 0, 0, 0, 0, 0, 0, 0] });
-    assert.deepEqual(cell(font, font.glyph(49)!), { width: 20, rows: [0, 0, 0, 0, 0, 0, 0xfffff, 0] });
+    assert.deepEqual(cell(font, font.glyph(49)!), { width: 20, rows: [0, 0, 0, 0, 0, 0, 1 << 19 | 0b11, 0] });
   });
 
   it('cuts the ink outside a glyph\'s cell on every side', () => {
@@ -93,10 +191,17 @@ describe('pixel fonts', () => {
     assert.equal(refusalOf(bdf(['FONT_ASCENT 7'], [A])), 'unreadable');
   });
 
+  it('refuses a font of a size under 1, of a negative ascent or descent, or of a line without a row', () => {
+    assert.deepEqual([['PIXEL_SIZE 0', 'FONT_ASCENT 7', 'FONT_DESCENT 1'], ['FONT_ASCENT 7', 'FONT_DESCENT -1'],
+      ['FONT_ASCENT -1', 'FONT_DESCENT 3'], ['PIXEL_SIZE 8', 'FONT_ASCENT 0', 'FONT_DESCENT 0']].map(header => refusalOf(bdf(header, [A]))),
+    ['unreadable', 'unreadable', 'unreadable', 'unreadable']);
+    assert.equal(refusalOf(bdf(['FONT_ASCENT 1', 'FONT_DESCENT 0'], [A])), undefined);
+  });
+
   it('leaves out a BDF glyph of a negative encoding, and refuses a BDF without a glyph', () => {
     const font = fontOf(bdf(HEADER, [{ ...A, code: -1, rows: ['FF', 'FF'] }, { ...A, code: 66 }]));
     assert.equal(font.glyph(-1), undefined);
-    assert.deepEqual(cell(font, font.glyph(66)!).rows, [0, 0, 0, 0, 0, 0b1111, 0b1001, 0]);
+    assert.deepEqual(cell(font, font.glyph(66)!).rows, [0, 0, 0, 0, 0, 0b0111, 0b0001, 0]);
     assert.equal(refusalOf(bdf(HEADER, [{ ...A, code: -1 }])), 'unreadable');
   });
 
@@ -142,6 +247,30 @@ describe('pixel fonts', () => {
 
   it('refuses outlines that lie off every pixel grid in a font without a strike', () =>
     assert.equal(refusalOf(fileOf('sample-12.offgrid.ttf')), 'notPixel'));
+
+  it('finds the grid from all glyphs, also where more than 1% of the coordinates of the first 200 lie off it', () => {
+    // 200 glyphs with one coordinate in 50 off the grid, then 400 wholly on it: 0.67% off in all.
+    const glyphs = Array.from({ length: 600 }, (_, g) => {
+      const points = onGrid(25);
+      if (g < 200) points[0] += 37;
+      return points;
+    });
+    assert.equal(fontOf(outlineFile(glyphs)).size, 10);
+  });
+
+  it('finds the grid of a font of 65,535 glyphs and 2.6 million points', function () {
+    this.timeout(10000);
+    assert.equal(fontOf(outlineFile(new Array<number[]>(65534).fill(onGrid(40)))).size, 10);
+  });
+
+  it('takes the strike of 1 bit of the smallest ppem', () => {
+    const metrics = (font: PixelFont) => [font.size, font.ascent, font.descent];
+    const smallest = fontOf(strikeFile([{ ppem: 16, ascent: 13, depth: 1 }, { ppem: 12, ascent: 10, depth: 1 }]));
+    assert.deepEqual(metrics(smallest), [12, 10, 2]);
+    assert.deepEqual(cellsOf(smallest, codes), cellsOf(bdf12, codes));
+    assert.deepEqual(metrics(fontOf(strikeFile([{ ppem: 16, ascent: 13, depth: 1 }, { ppem: 12, ascent: 10, depth: 2 }]))), [16, 13, 2]);
+    assert.equal(refusalOf(strikeFile([{ ppem: 12, ascent: 10, depth: 2 }])), 'notPixel');
+  });
 
   it('tells the formats that it does not read by the first bytes of the file', () => {
     assert.deepEqual(['start-cff.otf', 'start-woff2.woff2', 'start-collection.ttc', 'start-pcf.pcf', 'start-nothing.ttf'].map(name => refusalOf(fileOf(name))),
