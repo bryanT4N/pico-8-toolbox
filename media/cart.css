@@ -2309,7 +2309,7 @@ body[data-drag="no"], body[data-drag="no"] * {
 /* A font is a tile: its frame, and the ring of a selected tile outside it, that of a selected tile of the SFX tab.
    text.ts gives the sizes the width of the widest, so that the codes after them share their left edge. The words of a
    tile and its code stand on one baseline, in one line in the middle of the tile, which the name, of no width of its
-   own, never wraps; a line of 16 px keeps that line inside a tile of 20 px. */
+   own, never wraps. PICO-8's tile, which is never selected, keeps its frame under the pointer. */
 .tx-font {
   container: font / size;
   position: relative;
@@ -2321,17 +2321,19 @@ body[data-drag="no"], body[data-drag="no"] * {
   gap: 8px;
   min-height: 20px;
   line-height: 16px;
-  padding: 0 4px 0 10px;
+  padding: 0 0 0 10px;
   border: 1px solid var(--line);
   border-radius: 5px;
   background: var(--panel);
   cursor: default;
 }
 
-.tx-font:hover {
+.tx-font:not([aria-disabled="true"]):hover {
   border-color: color-mix(in srgb, var(--fg) 25%, transparent);
 }
 
+/* Once the gaps between the tiles are less than its 4 px, the ring lies over the frames of the tiles next to it, as the
+   ring of a selected cell of the palette lies over the edges of its neighbours (m5 palette Call 16). */
 .tx-font[aria-selected="true"] {
   z-index: 1;
   box-shadow: 0 0 0 1px #000000, 0 0 0 3px #ffffff, 0 0 0 4px #000000;
@@ -2363,9 +2365,13 @@ body[data-drag="no"], body[data-drag="no"] * {
   text-align: right;
 }
 
-/* A tile with less than 20 px inside its frame gives its code a button of 18 px, which the tile of 20 px holds whole. */
-@container font (height < 20px) {
-  .tx-font .codebtn {
-    height: 18px;
-  }
+/* The code keeps the same room above it, below it and at its right inside the tile's frame, which gives way with the
+   tile: 4 px in a tile of 30 px, where the code is 20 px high, down to 1 px in a tile of 20 px, where it is 16 px. Its
+   margin of 1 px above and below makes it the tallest part of the tile's line, so that the line, which stands in the
+   middle of the tile, holds the code in its middle; without it the words' lines of 16 px rise 1 px above a code of
+   16 px. */
+.tx-font .codebtn {
+  --inset: calc(1px + (100cqh - 18px) * 0.3);
+  height: calc(100cqh - 2 * var(--inset));
+  margin: 1px var(--inset) 1px 0;
 }

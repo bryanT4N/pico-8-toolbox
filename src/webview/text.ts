@@ -1,6 +1,7 @@
 import type { TextFonts, TextFontShown, WebviewStrings } from '../view/protocol';
 import { fontCode, format } from '../view/describe';
 import { element, icon, overflows, px } from './dom';
+import { noticePanel } from './shell';
 
 // PICO-8's own font, the last tile, whose code \^f0 every cart has and which is never selected (m7 Call 12).
 const PICO8_FONT = { size: 6, code: 0 };
@@ -58,10 +59,9 @@ export class TextTab {
     this.generateButton.addEventListener('click', () => events.generate());
     this.toolbar = element('div', 'tx-tools', this.addButton, this.generateButton);
 
-    const add = element('button', 'btn', strings.addFont);
-    add.addEventListener('click', () => events.addFont());
-    this.empty = element('div', 'notice', element('div', 'nglyph', icon('letter')), element('h2', 'ntitle', strings.noFont),
-      element('p', 'ntext', strings.noFontText), add);
+    this.empty = noticePanel({
+      glyph: 'letter', title: strings.noFont, text: strings.noFontText, button: { text: strings.addFont, press: () => events.addFont() },
+    });
 
     this.list.setAttribute('role', 'listbox');
     this.list.setAttribute('aria-label', strings.tabText);
