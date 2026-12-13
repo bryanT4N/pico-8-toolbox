@@ -102,9 +102,10 @@ function recordSetting(cart: vscode.Uri, includes: GeneratedIncludes): TextSetti
   return found === undefined ? undefined : settingOf(found.record, cart.fsPath, process.platform);
 }
 
+// A symbolic link to a file is a file.
 async function isFile(file: string): Promise<boolean> {
   try {
-    return (await vscode.workspace.fs.stat(vscode.Uri.file(file))).type === vscode.FileType.File;
+    return ((await vscode.workspace.fs.stat(vscode.Uri.file(file))).type & vscode.FileType.File) !== 0;
   } catch {
     return false;
   }

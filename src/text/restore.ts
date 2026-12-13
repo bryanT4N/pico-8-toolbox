@@ -1,6 +1,8 @@
 // The way back from a save by PICO-8 (m7 Call 14). PICO-8 writes every byte from 0x80 up as a character of its own set,
 // so a character that it holds as UTF-8, as Chinese, comes back as two to four of its own. merge takes the text before
-// the save, restore the bytes alone; both keep the bytes of the text they are given (q9e.js, q9c.js, findings 32).
+// the save, restore the bytes alone (q9e.js, q9c.js, findings 32). Both keep the bytes of the text they are given, by
+// construction: a line whose result would hold other bytes is left as given. Five of PICO-8's characters are two code
+// points, an arrow or U+1F17E and U+FE0F, so an arrow brought back before a U+FE0F would read as one byte.
 
 import { bytesOf, read } from './p8scii';
 import type { Item } from './p8scii';
@@ -25,11 +27,11 @@ function utf8Length(bytes: readonly number[]): number {
   return 0;
 }
 
-// Every run of PICO-8's own characters whose bytes are the UTF-8 of a character that PICO-8 holds as those same bytes
-// becomes that character. Kana of PICO-8's set and binary data whose bytes happen to be such UTF-8 become it too: the
-// bytes alone cannot tell them (q9c.js).
-export function restore(text: string): string {
-  const items = read(text);
+// Every run of PICO-8's own characters in the line whose bytes are the UTF-8 of a character that PICO-8 holds as those
+// same bytes becomes that character. Kana of PICO-8's set and binary data whose bytes happen to be such UTF-8 become it
+// too: the bytes alone cannot tell them (q9c.js).
+function restoreLine(line: string): string {
+  const items = read(line);
   let out = '';
   for (let i = 0; i < items.length;) {
     // A character that is not PICO-8's own ends a run: its byte here is 0, which no UTF-8 sequence holds.
@@ -46,10 +48,16 @@ export function restore(text: string): string {
     out += items[i].text;
     i++;
   }
-  return out;
+  return sameBytes(bytesOf(out), items.flatMap(item => item.bytes)) ? out : line;
 }
 
-// The pairs of a longest common subsequence of two lists, after the common start and end are set aside.
+// Line by line, as a character of PICO-8's set never spans a line feed.
+export function restore(text: string): string {
+  return text.split('\n').map(restoreLine).join('\n');
+}
+
+// The pairs of a longest common subsequence of two lists, after the common start and end are set aside. The table of
+// the lengths is one array of (n + 1) × (m + 1), at most 16 MB within the bounds.
 function pairs<T>(a: readonly T[], b: readonly T[], same: (x: T, y: T) => boolean): [number, number][] {
   let s = 0, ea = a.length, eb = b.length;
   while (s < ea && s < eb && same(a[s], b[s])) s++;
@@ -60,16 +68,18 @@ function pairs<T>(a: readonly T[], b: readonly T[], same: (x: T, y: T) => boolea
   const n = ea - s, m = eb - s, out: [number, number][] = [];
   for (let i = 0; i < s; i++) out.push([i, i]);
   if (n > 0 && m > 0) {
-    const t = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+    const width = m + 1, t = new Uint32Array((n + 1) * width);
     for (let i = n - 1; i >= 0; i--) {
-      for (let j = m - 1; j >= 0; j--) t[i][j] = same(a[s + i], b[s + j]) ? t[i + 1][j + 1] + 1 : Math.max(t[i + 1][j], t[i][j + 1]);
+      for (let j = m - 1; j >= 0; j--) {
+        t[i * width + j] = same(a[s + i], b[s + j]) ? t[(i + 1) * width + j + 1] + 1 : Math.max(t[(i + 1) * width + j], t[i * width + j + 1]);
+      }
     }
     for (let i = 0, j = 0; i < n && j < m;) {
       if (same(a[s + i], b[s + j])) {
         out.push([s + i, s + j]);
         i++;
         j++;
-      } else if (t[i + 1][j] >= t[i][j + 1]) i++;
+      } else if (t[(i + 1) * width + j] >= t[i * width + j + 1]) i++;
       else j++;
     }
   }
@@ -80,10 +90,14 @@ function pairs<T>(a: readonly T[], b: readonly T[], same: (x: T, y: T) => boolea
 // One line: where a longest common subsequence pairs bytes of now with the bytes of a character of before that is not
 // one of PICO-8's own, and that whole character lies on whole characters of now, it is written as before wrote it.
 // Nothing else of before is taken: a text that now writes with a character where before had PICO-8's, as after a
-// restoration by hand, stays as now has it. A pair of lines too long to compare is left as now has it.
+// restoration by hand, stays as now has it. Nothing can be taken where before holds no such character, or where now
+// holds none of PICO-8's own characters from 0x80 up, so those pairs are answered before any pairing, and no result
+// changes by it. A pair of lines too long to compare, and a line whose merged text would hold other bytes, as where an
+// arrow carried over comes to stand before a U+FE0F, are left as now has them.
 function mergeLine(before: string, now: string): string {
   if (before === now) return now;
   const a = read(before), b = read(now);
+  if (!a.some(item => item.bytes.length > 1) || !b.some(item => item.own && item.bytes[0] >= 0x80)) return now;
   const aBytes = a.flatMap(item => item.bytes), bBytes = b.flatMap(item => item.bytes);
   if (aBytes.length * bBytes.length > MOST) return now;
   // The byte of before that each byte of now is paired with, or -1.
@@ -114,7 +128,7 @@ function mergeLine(before: string, now: string): string {
       k++;
     }
   }
-  return out;
+  return sameBytes(bytesOf(out), bBytes) ? out : now;
 }
 
 // The whole text, line by line: a line is merged with the line of the same bytes that a longest common subsequence of

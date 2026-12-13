@@ -194,6 +194,45 @@ describe('the text after a save by PICO-8, written back', () => {
     assert.deepStrictEqual(writes(A), [BEFORE]);
   });
 
+  it('writes back a cart left for unsaved changes once its document closes without being saved', async () => {
+    onDisk(A, BEFORE);
+    const document = openDocument(A, BEFORE);
+    const { cartFiles } = restoring();
+    cartFiles.start();
+    await clock.tick(0);
+    edit(document, `${BEFORE}-- typed in VS Code\n`);
+    changeOnDisk(A, AFTER);
+    await clock.tick(300);
+    const left = writes(A).length;
+    closeDocument(document);
+    await clock.tick(299);
+    const waiting = writes(A).length;
+    await clock.tick(1);
+    await clock.tick(1000);
+    assert.deepStrictEqual([left, waiting, writes(A)], [0, 0, [BEFORE]]);
+  });
+
+  it('asks again after its second read whether a document of the cart has unsaved changes, and writes nothing where it has', async () => {
+    onDisk(A, BEFORE);
+    const document = openDocument(A, BEFORE);
+    const { cartFiles } = restoring();
+    cartFiles.start();
+    await clock.tick(0);
+    // Typing starts in VS Code while the step reads the file the second time.
+    let reads = 0;
+    host.reading = uri => {
+      if (uri.toString() === A.toString() && ++reads === 2) edit(document, `${BEFORE}-- typing\n`);
+    };
+    changeOnDisk(A, AFTER);
+    await clock.tick(300);
+    const typing = writes(A).length;
+    document.setText(AFTER);
+    document.isDirty = false;
+    host.changed.fire({ document, contentChanges: [] });
+    await clock.tick(300);
+    assert.deepStrictEqual([typing, writes(A)], [0, [BEFORE]]);
+  });
+
   it('reads the cart once more before it writes, writes nothing where it changed meanwhile, and the step of that change writes it', async () => {
     onDisk(A, BEFORE);
     const { cartFiles } = restoring();
@@ -219,6 +258,67 @@ describe('the text after a save by PICO-8, written back', () => {
     const changed = codeOf(BEFORE).replace('s="你好，', 's="你们好，');
     assert.deepStrictEqual(await Promise.all([codeOf(AFTER), codeOf(BEFORE), changed].map(code => restore.settled(uriOf(A), code))), [false, true, true]);
     assert.equal(await restore.settled(uriOf(B), codeOf(AFTER)), true);
+  });
+
+  it('answers settled after a step that writes the storage, never while it writes', async () => {
+    onDisk(A, BEFORE);
+    const { restore, cartFiles } = restoring();
+    cartFiles.start();
+    await clock.tick(0);
+    const file = storedFile(A);
+    let open: () => void = () => undefined, writing = false, readWhileWriting = false;
+    const gate = new Promise<void>(resolve => { open = resolve; });
+    host.writing = async uri => {
+      if (uri.toString() !== file) return;
+      writing = true;
+      await gate;
+      writing = false;
+    };
+    host.reading = uri => {
+      if (uri.toString() === file && writing) readWhileWriting = true;
+    };
+    const typed = `${BEFORE}print("新")\n`;
+    changeOnDisk(A, typed);
+    await clock.tick(300);
+    const answer = restore.settled(uriOf(A), codeOf(typed));
+    await clock.tick(0);
+    const stepWrote = writing;
+    open();
+    assert.deepStrictEqual([await answer, stepWrote, readWhileWriting, stored(A)], [true, true, false, codeOf(typed)]);
+  });
+
+  it('does not delete a remembered text that it read without a character outside PICO-8\'s set, as one caught while another window wrote it', async () => {
+    onDisk(A, cart('print("hello")'));
+    disk.set(storedFile(A), encode(''));
+    const { cartFiles } = restoring();
+    cartFiles.start();
+    await clock.tick(0);
+    assert.deepStrictEqual([host.fileDeletes, stored(A)], [[], '']);
+  });
+
+  it('reads and writes back a cart that is a symbolic link to a file', async () => {
+    onDisk(A, BEFORE);
+    host.links.add(A.toString());
+    const { cartFiles } = restoring();
+    cartFiles.start();
+    await clock.tick(0);
+    changeOnDisk(A, AFTER);
+    await clock.tick(300);
+    assert.deepStrictEqual([stored(A), writes(A)], [codeOf(BEFORE), [BEFORE]]);
+  });
+
+  it('writes back a cart in which PICO-8 brought an arrow and a U+FE0F together, with that line as PICO-8 wrote it and the others restored, and remembers it', async () => {
+    // In PICO-8, the heart deleted from between the arrow and its U+FE0F, which written back side by side would read as
+    // one byte.
+    const arrows = 'print("\u{2b05}\u{2764}\u{fe0f}")', cut = asSaved(arrows).replace(asSaved('\u{2764}'), '');
+    onDisk(A, cart(arrows, 'print("你好")'));
+    const { restore, cartFiles } = restoring();
+    cartFiles.start();
+    await clock.tick(0);
+    changeOnDisk(A, cart(cut, asSaved('print("你好")')));
+    await clock.tick(1000);
+    const restored = cart(cut, 'print("你好")');
+    assert.deepStrictEqual([writes(A), stored(A), await restore.settled(uriOf(A), codeOf(restored))], [[restored], codeOf(restored), true]);
   });
 
   it('remembers and restores a cart outside the workspace folders while its document is open, in a window without a folder', async () => {
@@ -301,6 +401,18 @@ describe('the text after a save by PICO-8, written back', () => {
     await clock.tick(300);
     assert.deepStrictEqual(failed, [['The text of /ws/a.p8 could not be restored after a save by PICO-8:', 'Error: disk full']]);
     assert.deepStrictEqual(writes(A), [BEFORE]);
+  });
+
+  it('logs a failure of the storage in its own words', async () => {
+    onDisk(A, BEFORE);
+    host.writing = uri => {
+      if (uri.toString() === storedFile(A)) throw new Error('storage full');
+    };
+    const { cartFiles } = restoring();
+    cartFiles.start();
+    await clock.tick(0);
+    const failed = logged.splice(0).map(([message, error]) => [message, String(error)]);
+    assert.deepStrictEqual(failed, [['The text of /ws/a.p8 could not be remembered:', 'Error: storage full']]);
   });
 
   describe('with the keeping in step of the generated file', () => {

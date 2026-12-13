@@ -8,6 +8,7 @@ import { includeLines } from '../src/code/includes';
 import { PixelFont, readFont } from '../src/text/font';
 import { generate } from '../src/text/generate';
 import { fileText, recordLine, TextRecord } from '../src/text/generated';
+import { bytesOf as p8Bytes, read as p8Read, textOf as p8Text } from '../src/text/p8scii';
 import type { CartViewDeps } from '../src/view/cartView';
 import type { HostMessage, TextShown } from '../src/view/protocol';
 import type { TextSetting } from '../src/view/textSettings';
@@ -450,6 +451,22 @@ describe('the text tools in the host', () => {
         [['a.p8, line 4', 'a.p8, line 5', 'a.p8, line 6', 'a.p8, line 7', 'a.p8, line 9'], { title: 'Places in code that changed' }]);
       await view.act({ type: 'undo', id: result.id });
       assert.deepStrictEqual([view.document.getText() === AFTER, lines(lastResult(view.posted)!), lastResult(view.posted)!.tab], [true, ['Undid the change', '', ''], 'text']);
+    });
+
+    it('restores a line of rewritten Chinese and leaves a line where an arrow and a U+FE0F would join, with the bytes of every line as before', async () => {
+      answering();
+      const { deps } = world();
+      // In PICO-8, the heart deleted from between the arrow and its U+FE0F, which restored side by side would read as one
+      // byte.
+      const asSaved = (text: string) => p8Read(text).map(item => (item.bytes.length > 1 ? p8Text(item.bytes) : item.text)).join('');
+      const cut = asSaved('print("\u{2b05}\u{2764}\u{fe0f}")').replace(asSaved('\u{2764}'), '');
+      const text = cart(['__lua__', cut, asSaved('print("你好")')]);
+      const view = await viewOf(deps, A, text, null);
+      await view.act({ type: 'restoreText' });
+      const restored = view.document.getText(), lua = (of: string) => of.split('\n').slice(3, 5);
+      assert.deepStrictEqual([restored, host.workspaceEdits.length, lines(lastResult(view.posted)!)],
+        [cart(['__lua__', cut, 'print("你好")']), 1, ['Restored the text rewritten by PICO-8', '1 place in code', '']]);
+      assert.deepStrictEqual(lua(restored).map(line => p8Bytes(line)), lua(text).map(line => p8Bytes(line)));
     });
 
     it('says that it found nothing to restore in a cart that PICO-8 did not rewrite, with nothing to undo', async () => {

@@ -12,6 +12,17 @@ function luaOf(name: string): string {
 
 // What PICO-8 writes for a text: every character by its bytes, each byte from 0x80 up as PICO-8's own character.
 const asSaved = (text: string) => read(text).map(item => (item.bytes.length > 1 ? textOf(item.bytes) : item.text)).join('');
+const sameBytes = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((value, k) => value === b[k]);
+
+// The four arrows and U+1F17E, each of which, followed by U+FE0F, is one character of PICO-8's set.
+const ARROWS = ['\u{2b05}', '\u{2b06}', '\u{2b07}', '\u{27a1}', '\u{1f17e}'];
+// Whether the bytes hold the UTF-8 of an arrow alone followed by that of U+FE0F, which written back as characters would
+// read as one byte.
+function joinsArrow(bytes: readonly number[]): boolean {
+  const hex = (of: readonly number[]) => ` ${of.map(byte => byte.toString(16).padStart(2, '0')).join(' ')} `;
+  const held = hex(bytes);
+  return ARROWS.some(arrow => held.includes(hex([...bytesOf(arrow), ...bytesOf('\u{fe0f}')])));
+}
 
 // A cart with binary data in a string and kana of PICO-8's own set, which the bytes alone cannot tell from text (q9e.js).
 const CART = `-- 数据与文字
@@ -78,7 +89,21 @@ describe('the text after a save by PICO-8', () => {
   });
 
   it('reads PICO-8\'s own letters and control characters as one byte each', () => {
-    assert.equal(bytesOf('\u{1d622}¹⁶f1').join(','), '65,1,6,102,49');
+    assert.equal(bytesOf('\u{1d622}\u{b9}\u{2076}f1').join(','), '65,1,6,102,49');
+  });
+
+  it('does not join an arrow and a U+FE0F that PICO-8 brought together into one of its characters, and brings the line beside it back', () => {
+    // In PICO-8, the heart deleted from between the arrow and its U+FE0F: e2 ac 85 ef b8 8f are left.
+    const arrows = 's="你好"\nprint("\u{2b05}\u{2764}\u{fe0f}")', arrowsNow = asSaved(arrows).replace(asSaved('\u{2764}'), '');
+    const arrowsWant = `s="你好"\n${arrowsNow.split('\n')[1]}`;
+    assert.deepStrictEqual(bytesOf(arrowsNow.split('\n')[1]).slice(7, 13), [0xe2, 0xac, 0x85, 0xef, 0xb8, 0x8f]);
+    assert.deepStrictEqual([merge(arrows, arrowsNow), restore(arrowsNow)], [arrowsWant, arrowsWant]);
+  });
+
+  it('keeps the 6 or 7 bytes of each arrow and of U+1F17E before a U+FE0F', () => {
+    const joined = ARROWS.map(first => asSaved(first) + asSaved('\u{fe0f}'));
+    assert.deepStrictEqual(joined.map(text => bytesOf(text).length), [6, 6, 6, 6, 7]);
+    assert.deepStrictEqual(joined.map(text => bytesOf(restore(text))), joined.map(text => bytesOf(text)));
   });
 
   it('leaves a pair of lines too long to compare as PICO-8 saved it, and merges texts too long to pair by their lines each line with the one at its place', () => {
@@ -99,7 +124,7 @@ describe('the text after a save by PICO-8', () => {
 
   it('keeps the bytes of the text that PICO-8 saved for 200 random pairs of texts', () => {
     const random = randomOf(14);
-    const pieces = ['你', '好', '字', '界', 'ゲ', 'ア', 'か', 'ノ', 'ハ', 'や', '♥', '⬅️', '…', '▒', '¹', 'a', ' ', '"', '=', '\n',
+    const pieces = ['你', '好', '字', '界', 'ゲ', 'ア', 'か', 'ノ', 'ハ', 'や', '♥', '⬅️', '…', '▒', '¹', 'a', ' ', '"', '=', '\n', ...ARROWS, '\u{fe0f}',
       asSaved('你'), asSaved('界'), asSaved('ゲ')];
     const text = (length: number) => Array.from({ length }, () => pieces[random.below(pieces.length)]).join('');
     // PICO-8's save of a text, then edits there: items removed, and pieces put in.
@@ -116,5 +141,44 @@ describe('the text after a save by PICO-8', () => {
     }
     // Most of the pairs of a save bring characters back, so that the bytes are kept by texts that change.
     assert.ok(restored > 100, `${restored} pairs changed`);
+  });
+
+  it('keeps the bytes of 2,000 random texts through merge and restore, many of which hold an arrow alone before a U+FE0F', () => {
+    // As q9e.js: before, the pieces as characters, half the time with a heart between each two; now, what PICO-8 holds
+    // of the pieces alone, each piece by its own bytes, as after the hearts were deleted in PICO-8's editor, and a third
+    // of the time with one to three more bytes cut out.
+    const pieces = ['你', '好', ...ARROWS, '\u{fe0f}', '⬅️', '🅾️', 'ハ', '♥', 'a', ' ', '"', '\n'];
+    const random = randomOf(7);
+    let joins = 0;
+    for (let round = 0; round < 2000; round++) {
+      const chosen = Array.from({ length: 1 + random.below(10) }, () => pieces[random.below(pieces.length)]);
+      const text = chosen.join(random.below(2) === 1 ? '\u{2764}' : '');
+      let bytes = chosen.flatMap(piece => bytesOf(piece));
+      if (random.below(3) === 0) {
+        const at = random.below(bytes.length + 1);
+        bytes = [...bytes.slice(0, at), ...bytes.slice(at + 1 + random.below(3))];
+      }
+      const now = textOf(bytes);
+      if (joinsArrow(bytes)) joins++;
+      const kept = [bytesOf(now), bytesOf(merge(text, now)), bytesOf(restore(now))].every(held => sameBytes(held, bytes));
+      assert.ok(kept, `round ${round}: ${JSON.stringify([text, now])}`);
+    }
+    assert.ok(joins > 100, `${joins} texts hold an arrow alone before a U+FE0F`);
+  });
+
+  it('keeps the bytes of 200 random texts of bytes in PICO-8\'s saved form', () => {
+    const random = randomOf(15);
+    // The UTF-8 of characters outside PICO-8's set alone, the arrows and U+FE0F among them, a line feed, two of PICO-8's
+    // buttons, and any byte.
+    const chunks = [...['你', '字', 'ゲ', 'é', ...ARROWS, '\u{fe0f}'].map(char => bytesOf(char)), [10], [0x8b], [0x83]];
+    let restored = 0, joins = 0;
+    for (let k = 0; k < 200; k++) {
+      const bytes = Array.from({ length: random.below(30) }, () => (random.chance(0.3) ? [random.below(256)] : chunks[random.below(chunks.length)])).flat();
+      const text = textOf(bytes), back = restore(text);
+      assert.deepStrictEqual([bytesOf(text), bytesOf(back)], [bytes, bytes], `text ${k}: ${JSON.stringify(text)}`);
+      if (back !== text) restored++;
+      if (joinsArrow(bytes)) joins++;
+    }
+    assert.ok(restored > 100 && joins > 20, `${restored} texts changed, ${joins} hold an arrow alone before a U+FE0F`);
   });
 });

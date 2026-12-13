@@ -174,8 +174,11 @@ export function readP8(text: string): P8Read {
   return { kind: 'cart', cart: { format: 'p8', memory, label, hasLabel, unreadable, layout: { bom, eol, lines, sections } } };
 }
 
+// The indexes of the lines of every section of the name, in order.
+export function sectionRows(layout: P8Layout, name: SectionName): number[] {
+  return layout.sections.filter(s => s.name === name).flatMap(s => s.rows);
+}
+
 export function sectionLines(text: string, layout: P8Layout, name: SectionName): string[] {
-  return layout.sections
-    .filter(s => s.name === name)
-    .flatMap(s => s.rows.map(i => text.slice(layout.lines[i].start, layout.lines[i].end)));
+  return sectionRows(layout, name).map(i => text.slice(layout.lines[i].start, layout.lines[i].end));
 }

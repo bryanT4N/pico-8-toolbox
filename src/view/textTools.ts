@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'util';
 import * as vscode from 'vscode';
-import { readP8 } from '../cart/p8';
+import { readP8, sectionRows } from '../cart/p8';
 import { includeEdit } from '../code/includes';
 import { fileText, recordLine } from '../text/generated';
 import { restore } from '../text/restore';
@@ -196,9 +196,9 @@ export class TextTools {
     const text = document.getText(), version = document.version;
     const read = readP8(text);
     if (read.kind !== 'cart') return;
-    const { lines, sections } = read.cart.layout!;
-    const replaces = sections.filter(section => section.name === 'lua').flatMap(section => section.rows).flatMap(row => {
-      const { start, end } = lines[row], line = text.slice(start, end), restored = restore(line);
+    const layout = read.cart.layout!;
+    const replaces = sectionRows(layout, 'lua').flatMap(row => {
+      const { start, end } = layout.lines[row], line = text.slice(start, end), restored = restore(line);
       return restored === line ? [] : [{ start, end, text: restored }];
     });
     await this.operations.replaceText('text', version, replaces, (id, count) => wordRestored(id, count, resultStrings()));

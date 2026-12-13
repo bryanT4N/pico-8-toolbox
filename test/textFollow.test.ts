@@ -234,6 +234,17 @@ describe('keeping the generated file in step', () => {
     assert.equal(ls.asked, 2);
   });
 
+  it('follows a cart whose generated file is a symbolic link to a file', async () => {
+    const text = lua('print("你好")');
+    onDisk(A, text, STALE);
+    host.links.add(OWN.toString());
+    answering();
+    const { cartFiles } = await following();
+    cartFiles.start();
+    await clock.tick(0);
+    assert.deepStrictEqual(writes(), [inStep(literalsIn(A, text))]);
+  });
+
   it('works the carts found at activation one after the other, and start returns at once', async () => {
     const carts = ['a', 'b', 'c'].map(name => stubUri(`/ws/${name}.p8`));
     const text = (cart: StubUri) => cartText([['__lua__', [`#include ${cart.path.slice(4, -3)}.text.lua`, 'print("你好")']]]);

@@ -372,6 +372,9 @@ export const host = {
   writing: (uri: StubUri): void => undefined,
   // The folders that workspace.fs.createDirectory made, by uri, which stat gives as folders while they hold no file.
   directories: new Set<string>(),
+  // The files of the disk that are symbolic links to a file, by uri, whose type is File | SymbolicLink, as VS Code gives
+  // it.
+  links: new Set<string>(),
   // The size and the modification time that workspace.fs.stat gives for a file by its uri, where a test sets them:
   // else the length of its bytes, and 0.
   sizes: new Map<string, number>(),
@@ -432,6 +435,7 @@ export function resetHost(): void {
   host.fileDeletes = [];
   host.writing = () => undefined;
   host.directories.clear();
+  host.links.clear();
   host.sizes.clear();
   host.mtimes.clear();
   host.applyResult = true;
@@ -524,7 +528,9 @@ async function applyEdit(edit: WorkspaceEdit): Promise<boolean> {
   return true;
 }
 
-const FILE = 1, DIRECTORY = 2;
+const FILE = 1, DIRECTORY = 2, SYMBOLIC_LINK = 64;
+// The type of a file of the disk: a file, and a symbolic link where it is one.
+const typeOf = (key: string) => (host.links.has(key) ? FILE | SYMBOLIC_LINK : FILE);
 const registration = () => new Disposable(() => undefined);
 
 const vscode = {
@@ -543,7 +549,7 @@ const vscode = {
   ConfigurationTarget: { Global: 1, Workspace: 2, WorkspaceFolder: 3 },
   ProgressLocation,
   QuickPickItemKind,
-  FileType: { File: FILE, Directory: DIRECTORY },
+  FileType: { File: FILE, Directory: DIRECTORY, SymbolicLink: SYMBOLIC_LINK },
   Uri: {
     // As in VS Code, the path is normalized, so that '..' takes a folder off.
     joinPath: (base: StubUri, ...parts: string[]) => stubUri(path.posix.join(base.path, ...parts)),
@@ -623,13 +629,13 @@ const vscode = {
         const prefix = uri.toString() + '/';
         return [...disk.keys()]
           .filter(key => key.startsWith(prefix) && !key.slice(prefix.length).includes('/'))
-          .map(key => [key.slice(prefix.length), FILE]);
+          .map(key => [key.slice(prefix.length), typeOf(key)]);
       },
       // The size of the bytes that the disk holds for the uri; a uri it holds none for is a folder where the disk holds
       // files under it, and else cannot be read, as by readFile.
       stat: async (uri: StubUri) => {
         const key = uri.toString(), bytes = disk.get(key);
-        if (bytes) return { type: FILE, ctime: 0, mtime: host.mtimes.get(key) ?? 0, size: host.sizes.get(key) ?? bytes.length };
+        if (bytes) return { type: typeOf(key), ctime: 0, mtime: host.mtimes.get(key) ?? 0, size: host.sizes.get(key) ?? bytes.length };
         if (host.directories.has(key) || [...disk.keys()].some(file => file.startsWith(key + '/'))) return { type: DIRECTORY, ctime: 0, mtime: 0, size: 0 };
         throw new Error('no file ' + key);
       },

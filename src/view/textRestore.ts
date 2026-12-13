@@ -1,7 +1,7 @@
 import { createHash } from 'crypto';
 import * as vscode from 'vscode';
 import type { P8Layout } from '../cart/cart';
-import { readP8 } from '../cart/p8';
+import { readP8, sectionLines, sectionRows } from '../cart/p8';
 import { bytesOf, read } from '../text/p8scii';
 import { merge } from '../text/restore';
 import type { CartFiles } from './cartFiles';
@@ -21,17 +21,15 @@ function sameBytes(a: ArrayLike<number>, b: ArrayLike<number>): boolean {
 }
 
 // A cart as the service reads it: its bytes, their text, BOM included, its layout, and its code, the lines of __lua__
-// joined by a line feed.
+// joined by a line feed, as the keeping in step gives it to settled.
 interface CartRead { bytes: Uint8Array; text: string; layout: P8Layout; code: string }
 
-// The rows of the lines of __lua__, in order.
-const luaRows = (layout: P8Layout) => layout.sections.filter(section => section.name === 'lua').flatMap(section => section.rows);
-
-// The bytes of a cart file, or undefined where it cannot be read or is larger than any cart.
+// The bytes of a cart file, or undefined where it cannot be read or is larger than any cart. A symbolic link to a file is
+// a file.
 async function cartBytes(cart: vscode.Uri): Promise<Uint8Array | undefined> {
   try {
     const stat = await vscode.workspace.fs.stat(cart);
-    return stat.type === vscode.FileType.File && stat.size <= MAX_BYTES ? await vscode.workspace.fs.readFile(cart) : undefined;
+    return (stat.type & vscode.FileType.File) !== 0 && stat.size <= MAX_BYTES ? await vscode.workspace.fs.readFile(cart) : undefined;
   } catch {
     return undefined;
   }
@@ -45,7 +43,7 @@ function cartOf(bytes: Uint8Array): CartRead | undefined {
   const read = readP8(text);
   if (read.kind !== 'cart' || read.cart.layout === undefined || !read.cart.layout.sections.some(section => section.name === 'lua')) return undefined;
   const { layout } = read.cart;
-  return { bytes, text, layout, code: luaRows(layout).map(row => text.slice(layout.lines[row].start, layout.lines[row].end)).join('\n') };
+  return { bytes, text, layout, code: sectionLines(text, layout, 'lua').join('\n') };
 }
 
 // The text of the cart with each line of __lua__ replaced by the line of the code at its place; every other character,
@@ -53,7 +51,7 @@ function cartOf(bytes: Uint8Array): CartRead | undefined {
 function withCode({ text, layout }: CartRead, code: string): string {
   const lines = code.split('\n');
   let out = '', at = 0;
-  luaRows(layout).forEach((row, k) => {
+  sectionRows(layout, 'lua').forEach((row, k) => {
     out += text.slice(at, layout.lines[row].start) + lines[k];
     at = layout.lines[row].end;
   });
@@ -89,19 +87,22 @@ export class TextRestore implements vscode.Disposable {
       cartFiles.onDidChangeFile(file => {
         if (cartFiles.knows(file)) this.wait(file);
       }),
-      // A revert of the document to the file leaves it without unsaved changes; a save comes as a change on disk.
+      // A revert of the document to the file leaves it without unsaved changes, and a document that closes holds none; a
+      // save comes as a change on disk.
       vscode.workspace.onDidChangeTextDocument(({ document }) => {
-        const cart = document.isDirty || document.uri.scheme !== 'file' ? undefined : this.left.get(keyOf(document.uri.fsPath));
-        if (cart !== undefined) this.wait(cart);
+        if (!document.isDirty) this.retry(document.uri);
       }),
+      vscode.workspace.onDidCloseTextDocument(document => this.retry(document.uri)),
     ];
   }
 
   // Whether the restoration would leave the code of the cart as it is, for the keeping in step of its generated file
-  // (m7 Calls 11 and 14): true where nothing is remembered. code: the cart's __lua__ lines joined by a line feed.
-  readonly settled = async (cart: vscode.Uri, code: string): Promise<boolean> => {
-    const remembered = await this.remembered(cart);
-    return remembered === undefined || merge(remembered, code) === code;
+  // (m7 Calls 11 and 14): true where nothing is remembered. code: the cart's __lua__ lines joined by a line feed. It is
+  // asked as a step, so that in this window it never reads the storage while a step writes it.
+  readonly settled = (cart: vscode.Uri, code: string): Promise<boolean> => {
+    const answer = this.steps.then(() => this.remembered(cart)).then(remembered => remembered === undefined || merge(remembered, code) === code);
+    this.steps = answer.then(() => undefined, () => undefined);
+    return answer;
   };
 
   dispose(): void {
@@ -109,6 +110,12 @@ export class TextRestore implements vscode.Disposable {
     this.timers.forEach(timer => clearTimeout(timer));
     this.timers.clear();
     this.subscriptions.forEach(subscription => subscription.dispose());
+  }
+
+  // A cart left for the unsaved changes of a document of the file waits anew (m7 Call 14).
+  private retry(document: vscode.Uri): void {
+    const cart = document.scheme === 'file' ? this.left.get(keyOf(document.fsPath)) : undefined;
+    if (cart !== undefined) this.wait(cart);
   }
 
   // The cart's one wait starts anew.
@@ -131,8 +138,9 @@ export class TextRestore implements vscode.Disposable {
   // One step (m7 Call 14): the cart's code is merged with the code remembered. Where that changes it, the file is written
   // with the merged lines of __lua__; the step stops instead where a document of the file has unsaved changes, which
   // leaves the cart until that document has none, where the merge would change the bytes that PICO-8 holds, and where
-  // the file is no longer what was read. Unless it stopped, it then remembers the merged code. Its own write comes back
-  // as a change on disk, whose step finds nothing to change.
+  // the file is no longer what was read. The unsaved changes are asked about again after the second read, from where
+  // nothing awaits before the write. Unless it stopped, it then remembers the merged code. Its own write comes back as a
+  // change on disk, whose step finds nothing to change.
   private async step(cart: vscode.Uri): Promise<void> {
     if (this.disposed || !this.cartFiles.knows(cart)) return;
     const key = keyOf(cart.fsPath);
@@ -143,16 +151,19 @@ export class TextRestore implements vscode.Disposable {
     const remembered = await this.remembered(cart);
     const merged = remembered === undefined ? now.code : merge(remembered, now.code);
     if (merged !== now.code) {
-      if (unsaved(key)) {
-        this.left.set(key, cart);
-        return;
-      }
-      if (!sameBytes(bytesOf(merged), bytesOf(now.code))) return;
+      if (this.leaves(key, cart) || !sameBytes(bytesOf(merged), bytesOf(now.code))) return;
       const again = await cartBytes(cart);
-      if (again === undefined || !sameBytes(again, now.bytes) || this.disposed) return;
+      if (again === undefined || !sameBytes(again, now.bytes) || this.disposed || this.leaves(key, cart)) return;
       await vscode.workspace.fs.writeFile(cart, new TextEncoder().encode(withCode(now, merged)));
     }
     await this.remember(cart, remembered, merged);
+  }
+
+  // Whether a document of the cart has unsaved changes, which leaves the cart until that document has none.
+  private leaves(key: string, cart: vscode.Uri): boolean {
+    if (!unsaved(key)) return false;
+    this.left.set(key, cart);
+    return true;
   }
 
   // The file in the storage of the cart's remembered code, named by the SHA-1 of its path key.
@@ -170,12 +181,18 @@ export class TextRestore implements vscode.Disposable {
 
   // The code is remembered where it holds a character outside PICO-8's set, else the cart is forgotten. The storage is
   // written only where its text changes, so that the time of change of its file is the time the cart's text last
-  // changed, by which the texts kept are chosen.
+  // changed, by which the texts kept are chosen. The storage never holds a text without such a character, so a read
+  // that gave one caught a write of another window midway, and the file is left to it. A failure of the storage is
+  // logged in its own words.
   private async remember(cart: vscode.Uri, remembered: string | undefined, code: string): Promise<void> {
     if (this.disposed) return;
-    if (holdsOutside(code)) {
-      if (code !== remembered) await vscode.workspace.fs.writeFile(this.fileOf(cart), new TextEncoder().encode(code));
-    } else if (remembered !== undefined) await vscode.workspace.fs.delete(this.fileOf(cart));
+    try {
+      if (holdsOutside(code)) {
+        if (code !== remembered) await vscode.workspace.fs.writeFile(this.fileOf(cart), new TextEncoder().encode(code));
+      } else if (remembered !== undefined && holdsOutside(remembered)) await vscode.workspace.fs.delete(this.fileOf(cart));
+    } catch (error) {
+      this.log.error(`The text of ${cart.fsPath} could not be remembered:`, error);
+    }
   }
 
   // At activation the folder is made where it does not exist yet, and the texts beyond the KEPT changed last are
@@ -183,7 +200,7 @@ export class TextRestore implements vscode.Disposable {
   private async prune(): Promise<void> {
     const fs = vscode.workspace.fs;
     await fs.createDirectory(this.folder);
-    const files = (await fs.readDirectory(this.folder)).filter(([, type]) => type === vscode.FileType.File).map(([name]) => vscode.Uri.joinPath(this.folder, name));
+    const files = (await fs.readDirectory(this.folder)).filter(([, type]) => (type & vscode.FileType.File) !== 0).map(([name]) => vscode.Uri.joinPath(this.folder, name));
     if (files.length <= KEPT) return;
     const changed = await Promise.all(files.map(file => fs.stat(file).then(stat => ({ file, time: stat.mtime }), () => undefined)));
     const latest = changed.filter(entry => entry !== undefined).sort((a, b) => b.time - a.time);
