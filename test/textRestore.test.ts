@@ -527,5 +527,25 @@ describe('the text after a save by PICO-8, written back', () => {
       // The keeping in step asks nothing for the text that PICO-8 saved, and once for the text restored.
       assert.deepStrictEqual([atStart, ls.asked, writes(A), writes(OWN), decode(disk.get(OWN.toString())!) === inStep(text)], [1, 2, [text], [], true]);
     });
+
+    it('restores whole a cart whose line of dialogue was cut and pasted two lines further down in PICO-8, and leaves its generated file unwritten', async () => {
+      const code = codeOf(BEFORE).split('\n'), [said, menu] = ['s=', 'menu='].map(start => code.find(line => line.startsWith(start))!);
+      const text = cart('#include a.text.lua', said, 'a=1', 'b=2', menu), moved = cart('#include a.text.lua', 'a=1', 'b=2', said, menu);
+      onDisk(A, text);
+      disk.set(OWN.toString(), encode(inStep(text)));
+      disk.set(`file://${FONT12}`, new Uint8Array(fs.readFileSync(fixture('text/sample-12.bdf'))));
+      answering();
+      const cartFiles = new CartFiles();
+      const service = texts(memento().state, cartFiles);
+      await service.settings.set(uriOf(A), SETTING);
+      const restore = new TextRestore(cartFiles, uriOf(STORAGE), log);
+      made.push(restore);
+      service.settled = restore.settled;
+      cartFiles.start();
+      await clock.tick(0);
+      changeOnDisk(A, asSaved(moved));
+      await clock.tick(2000);
+      assert.deepStrictEqual([writes(A), stored(A) === codeOf(moved), writes(OWN), logged], [[moved], true, [], []]);
+    });
   });
 });

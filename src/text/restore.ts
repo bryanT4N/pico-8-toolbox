@@ -3,16 +3,17 @@
 // the save, restore the bytes alone (q9e.js, q9c.js, findings 32). Both keep the bytes of the text they are given, by
 // construction: a line whose result would hold other bytes is left as given. Five of PICO-8's characters are two code
 // points, an arrow or U+1F17E and U+FE0F, so an arrow brought back before a U+FE0F would read as one byte. merge pairs
-// characters, not bytes: a byte of a character taken out in PICO-8's editor can equal the first byte of the character
-// after it, and paired with it would leave that character as PICO-8 wrote it (Ruling 24).
+// the lines by their bytes and brings back pieces, not bytes: what is left of a character cut in PICO-8's editor is
+// pieces of its own and never takes a byte of the character after it (Ruling 24), and what PICO-8 left alone comes back
+// wherever the editor moved or copied it (Ruling 26).
 
 import { bytesOf, read, sameBytes } from './p8scii';
 import type { Item } from './p8scii';
 
-// The pairing of two lists sets their common start and end aside and pairs what is left between them, n by m items, by
+// The pairing of the lines of two texts sets their common start and end aside and pairs what is left, n by m lines, by
 // the table of a longest common subsequence where n × m is at most this, and else by the search for the shortest edit
 // script, which gives up past this many comparisons or numbers kept; so both ways are bounded by it in time and in
-// memory, and a list that changed at a few places pairs whatever its length (final review, Important 1, Ruling 23).
+// memory, and a text that changed at a few places pairs whatever its length (final review, Important 1, Ruling 23).
 const MOST = 4_000_000;
 
 const UTF8 = new TextDecoder();
@@ -166,43 +167,70 @@ function pairs<T>(a: readonly T[], b: readonly T[], same: (x: T, y: T) => boolea
   return out;
 }
 
-// Lines of now against the text of before that they stand for, one line or a run of lines joined by line feeds (Rulings
-// 24 and 25): where the pieces of the two are paired, a piece paired with a character of before outside PICO-8's set is
-// written as before wrote it. Characters are paired, not bytes, as the head of this file says. A line feed is a piece
-// of its own, so the lines stay those of now, and a line cut in two or two lines joined pair as one text. Nothing else
-// of before is taken: a text that now writes with a character where before had PICO-8's, as after a restoration by
-// hand, stays as now has it. Nothing can be taken where before holds no character outside PICO-8's set, or where now
-// holds none of PICO-8's own characters from 0x80 up, so those are answered before any pairing, and no result changes
-// by it. A line whose merged text would hold other bytes than the line given, as where an arrow carried over comes to
-// stand before a U+FE0F, is left as given.
-function mergeLines(before: string, nowLines: readonly string[]): string[] {
-  const now = nowLines.join('\n');
-  if (before === now) return [...nowLines];
-  const a = read(before), b = read(now);
-  if (!a.some(item => item.bytes.length > 1) || !b.some(item => item.own && item.bytes[0] >= 0x80)) return [...nowLines];
-  const pa = pieces(a), pb = pieces(b), out = pb.map(piece => piece.text);
-  for (const [i, j] of pairs(pa.map(piece => piece.key), pb.map(piece => piece.key), (x, y) => x === y)) if (pa[i].char) out[j] = pa[i].text;
-  return out.join('').split('\n').map((line, k) => (sameBytes(bytesOf(line), bytesOf(nowLines[k])) ? line : nowLines[k]));
+// A line of now as a line of before with the same bytes wrote it: the two are cut into the same pieces, and each piece
+// that before wrote as a character outside PICO-8's set is written so. Where the cuts differ the line stays as now has
+// it, and so does a character of now where before had PICO-8's, as after a restoration by hand.
+function asPartner(before: string, now: string): string {
+  if (before === now) return now;
+  const pa = pieces(read(before)), pb = pieces(read(now));
+  if (pa.length !== pb.length || pa.some((piece, k) => piece.key !== pb[k].key)) return now;
+  return pb.map((piece, k) => (pa[k].char ? pa[k].text : piece.text)).join('');
 }
 
-// The whole text: a line is merged with the line of the same bytes that the pairing of the lines pairs it with, and a run
-// of changed lines between two such pairs, as one text, with the run of before that it replaced, so that a line cut in
-// two, two lines joined, and a line changed beside one that was put in or taken out pair by their characters all the
-// same (Ruling 25). Lines of a run whose pairing gives up, as in a text replaced by another, stay as now has them.
+// The characters outside PICO-8's set that the lines hold, by their bytes. Of two with the same bytes, which only a lone
+// surrogate and U+FFFD have, the first.
+function charactersOf(lines: readonly string[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const line of lines) for (const piece of pieces(read(line))) if (piece.char && !out.has(piece.key)) out.set(piece.key, piece.text);
+  return out;
+}
+
+// A changed line, each piece of it that is not a character outside PICO-8's set but has the bytes of one of the
+// characters written as that character.
+function withCharacters(line: string, characters: ReadonlyMap<string, string>): string {
+  if (characters.size === 0) return line;
+  return pieces(read(line)).map(piece => (piece.char ? piece.text : characters.get(piece.key) ?? piece.text)).join('');
+}
+
+// The text before the save and the text that PICO-8 saved (Ruling 26). Their lines are paired by their bytes. A paired
+// line is written as its partner wrote it. A line that no pair holds but that has the bytes of a line of before, as one
+// that PICO-8's editor moved or copied, is written as the first line of before with those bytes that no pair holds and
+// no earlier line took, else as the first line of before with those bytes. Every other line is a changed line: the lines
+// of now between two neighbouring pairs, or the start or the end of the text, replaced all the lines of before between
+// them, and a piece of a changed line with the bytes of a character outside PICO-8's set that those lines hold is written
+// as that character, wherever it stands. So what PICO-8 left alone comes back wherever it stands and whatever the
+// pairing of the lines did, also where the pairing gives up, as in a text replaced by another, in linear time once the
+// lines are paired. A sequence typed in PICO-8 with the bytes of such a character comes back as it too, which PICO-8 and
+// the generated code read the same. A line whose text would hold other bytes than the line given, as where an arrow
+// comes to stand before a U+FE0F, is left as given.
 export function merge(before: string, now: string): string {
   if (before === now) return now;
   const a = before.split('\n'), b = now.split('\n');
   const aKeys = a.map(line => bytesOf(line).join(',')), bKeys = b.map(line => bytesOf(line).join(','));
+  const paired = pairs(aKeys, bKeys, (x, y) => x === y), inPair = new Uint8Array(a.length);
+  for (const [i] of paired) inPair[i] = 1;
+  // The lines of before by their bytes: the first, and those that no pair holds, in their order, from taken on.
+  const first = new Map<string, number>(), free = new Map<string, { lines: number[]; taken: number }>();
+  aKeys.forEach((key, i) => {
+    if (!first.has(key)) first.set(key, i);
+    if (inPair[i]) return;
+    const same = free.get(key);
+    if (same === undefined) free.set(key, { lines: [i], taken: 0 });
+    else same.lines.push(i);
+  });
   const out = b.slice();
   let pa = 0, pb = 0;
-  const run = (ea: number, eb: number) => {
-    if (ea > pa && eb > pb) mergeLines(a.slice(pa, ea).join('\n'), b.slice(pb, eb)).forEach((line, d) => { out[pb + d] = line; });
-  };
-  for (const [i, j] of [...pairs(aKeys, bKeys, (x, y) => x === y), [a.length, b.length]]) {
-    run(i, j);
-    if (j < b.length) out[j] = mergeLines(a[i], [b[j]])[0];
+  for (const [i, j] of [...paired, [a.length, b.length] as [number, number]]) {
+    let characters: Map<string, string> | undefined;
+    for (let k = pb; k < j; k++) {
+      const same = free.get(bKeys[k]), at = first.get(bKeys[k]);
+      if (same !== undefined && same.taken < same.lines.length) out[k] = asPartner(a[same.lines[same.taken++]], b[k]);
+      else if (at !== undefined) out[k] = asPartner(a[at], b[k]);
+      else out[k] = withCharacters(b[k], characters ??= charactersOf(a.slice(pa, i)));
+    }
+    if (j < b.length) out[j] = asPartner(a[i], b[j]);
     pa = i + 1;
     pb = j + 1;
   }
-  return out.join('\n');
+  return out.map((line, k) => (line === b[k] || sameBytes(bytesOf(line), bytesOf(b[k])) ? line : b[k])).join('\n');
 }
