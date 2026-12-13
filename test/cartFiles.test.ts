@@ -172,9 +172,14 @@ describe('the stub\'s file system watcher', () => {
     assert.deepStrictEqual(cases.map(([glob, path]) => globRegExp(glob).test(path)), cases.map(([, , expected]) => expected));
   });
 
-  it('gives of the files of a search those that a relative pattern takes', async () => {
-    host.files = [uri('/out/a.p8'), uri('/out/sub/b.p8'), uri('/ws/c.p8')];
-    const found = await vscode.workspace.findFiles(new RelativePattern(uri('/out'), '**/*.p8') as unknown as vscode.RelativePattern);
-    assert.deepStrictEqual(found.map(file => file.path), ['/out/a.p8', '/out/sub/b.p8']);
+  it('gives of the files of a search those that its pattern takes, a string pattern in the workspace folder of a file or else in its whole path', async () => {
+    host.workspaceFolders = [WS];
+    host.files = [uri('/out/a.p8'), uri('/out/sub/b.p8'), uri('/ws/c.p8'), uri('/ws/d/e.p8'), uri('/ws/f.lua')];
+    const search = async (pattern: vscode.GlobPattern) => (await vscode.workspace.findFiles(pattern)).map(file => file.path);
+    assert.deepStrictEqual([await search('**/*.p8'), await search('*.p8'), await search(new RelativePattern(uri('/out'), '**/*.p8') as unknown as vscode.RelativePattern)], [
+      ['/out/a.p8', '/out/sub/b.p8', '/ws/c.p8', '/ws/d/e.p8'],
+      ['/ws/c.p8'],
+      ['/out/a.p8', '/out/sub/b.p8'],
+    ]);
   });
 });

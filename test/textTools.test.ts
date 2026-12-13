@@ -255,8 +255,8 @@ describe('the text tools in the host', () => {
     const { deps } = world();
     const view = await viewOf(deps, stubUri('/carts/游戏.p8'), cart(LARK));
     await view.act({ type: 'generateText' });
-    assert.deepStrictEqual([lines(lastResult(view.posted)!), disk.has('file:///carts/6e38620f.text.lua'), includeLines(view.document.getText())[0].name],
-      [['Generated 6e38620f.text.lua', 'added #include to 游戏.p8, line 6', ''], true, '6e38620f.text.lua']);
+    assert.deepStrictEqual([lines(lastResult(view.posted)!), disk.has('file:///carts/~6e38~~620f~.text.lua'), includeLines(view.document.getText())[0].name],
+      [['Generated ~6e38~~620f~.text.lua', 'added #include to 游戏.p8, line 6', ''], true, '~6e38~~620f~.text.lua']);
   });
 
   it('generates nothing where Generate would change nothing, and while a font has a problem', async () => {

@@ -45,13 +45,18 @@ export interface TextState {
   generate: boolean;
 }
 
-// What the service keeps of a cart besides its reading: what generate last gave the cart, with what it was given, which
-// the state of a cart whose reading, fonts and included files have not changed gives again without building the stream
-// again.
+// What the service keeps of a cart besides its reading. generated: what generate last gave the cart, with what it was
+// given, which the state of a cart whose reading, fonts and included files have not changed gives again without
+// building the stream again. written: the text that the keeping in step last wrote into the cart's generated file, how
+// many times in a row, and whether it leaves the file, as something else keeps putting another text there (m7 Call 11).
 interface Kept {
   generated: { reading: TextReading; left: string | undefined; fonts: FontInput[]; result: Generated };
+  written: { text: string; times: number; left: boolean };
 }
 type CartText = CartEntry<TextReading, Kept>;
+
+// The keeping in step writes one text into one file this many times in a row at most (m7 Call 11).
+const MAX_WRITES = 3;
 
 const uriKey = (uri: string) => keyOf(vscode.Uri.parse(uri).fsPath);
 
@@ -115,8 +120,8 @@ function codeOf(cartText: string): string | undefined {
   return read.kind === 'cart' && read.cart.layout !== undefined ? sectionLines(cartText, read.cart.layout, 'lua').join('\n') : undefined;
 }
 
-// The carts of the folder of a file whose name is that of their generated file. A name may stand for several carts, as
-// a stem of hex digits does for the characters it writes (m7 Call 7); a folder that cannot be listed has none.
+// The carts of the folder of a file whose name is that of their generated file, by the names that the folder lists;
+// none where the folder cannot be listed.
 async function cartsNamed(file: vscode.Uri): Promise<vscode.Uri[]> {
   const folder = vscode.Uri.joinPath(file, '..'), name = keyOf(path.posix.basename(file.path));
   try {
@@ -172,9 +177,10 @@ export function followedText(follow: Follow): string | undefined {
 }
 
 // The state of the text of every cart that a view shows (m7 Calls 8 and 9): the latest reading of the strings of each
-// cart's code, read and awaited as the palette is, its fonts, and what Generate would give. onDidChange also tells that
-// the fonts of a cart changed, or its generated file as Generate wrote it. The service also keeps the generated file
-// of every cart that cartFiles knows in step with the cart's code (m7 Call 11).
+// cart's code, read and awaited as the palette is, and also after a change on disk that CartFiles reports, its fonts,
+// and what Generate would give. onDidChange also tells that the fonts of a cart changed, or its generated file as
+// Generate wrote it. The service also keeps the generated file of every cart that cartFiles knows in step with the
+// cart's code (m7 Call 11).
 export class TextService extends CodeReads<TextReading, Kept> {
   // Whether the restoration of the cart's text after a save by PICO-8 would leave its code as it is (m7 Calls 11 and
   // 14); the keeping in step leaves a cart alone until then. code: the cart's __lua__ lines joined by a line feed.
@@ -185,7 +191,7 @@ export class TextService extends CodeReads<TextReading, Kept> {
   private disposed = false;
 
   constructor(readonly settings: TextSettingStore, readonly files: FontFiles, private readonly cartFiles: CartFiles,
-    private readonly log: Pick<vscode.LogOutputChannel, 'error'>) {
+    private readonly log: Pick<vscode.LogOutputChannel, 'error' | 'warn'>) {
     super();
     this.subscriptions.push(
       settings.onDidChange(uri => this.changed.fire(uri)),
@@ -298,7 +304,7 @@ export class TextService extends CodeReads<TextReading, Kept> {
   private async step(cart: vscode.Uri, reading: Promise<TextReading> | undefined): Promise<void> {
     const platform = process.platform, file = generatedFile(cart.fsPath, platform);
     if (this.disposed || !this.cartFiles.knows(cart) || !await isFile(file)) return;
-    this.entryOf(cart);
+    const entry = this.entryOf(cart);
     const cartText = await cartTextOf(cart);
     const code = cartText === undefined ? undefined : codeOf(cartText);
     if (cartText === undefined || code === undefined || !await this.settled(cart, code)) return;
@@ -309,7 +315,25 @@ export class TextService extends CodeReads<TextReading, Kept> {
     const setting = this.settings.get(cart) ?? recordSetting(cart, includes) ?? { fonts: [] };
     const fonts = new Map(await Promise.all(setting.fonts.map(async font => [font.file, await this.files.state(font.file)] as const)));
     const text = followedText({ cart: cart.fsPath, cartText, generated, other: includes.other?.path, setting, fonts, reading: read });
-    if (text !== undefined && !this.disposed) await vscode.workspace.fs.writeFile(vscode.Uri.file(file), new TextEncoder().encode(text));
+    if (text === undefined || this.disposed || !this.mayWrite(entry, file, text)) return;
+    // A file written meanwhile, as by Generate, is left to the step that its change starts.
+    if (await diskText(file) !== generated || this.disposed) return;
+    await vscode.workspace.fs.writeFile(vscode.Uri.file(file), new TextEncoder().encode(text));
+    entry.written = entry.written?.text === text ? { ...entry.written, times: entry.written.times + 1 } : { text, times: 1, left: false };
+  }
+
+  // One text goes into one file MAX_WRITES times in a row at most. Where something else keeps putting another text
+  // there, as a second window with another version of a font would, the file is left, with one line in the log, until
+  // the text worked out for it changes (m7 Call 11).
+  private mayWrite(entry: CartText, file: string, text: string): boolean {
+    const written = entry.written;
+    if (written === undefined || written.text !== text || written.times < MAX_WRITES) return true;
+    if (!written.left) {
+      written.left = true;
+      this.log.warn(`Something else keeps putting another text into ${file}, as a second window with another version of a font `
+        + 'would; the file is left as it is until the text worked out for it changes.');
+    }
+    return false;
   }
 
   // What Generate would give: the default font first, then the others by code, from the literals of the reading without

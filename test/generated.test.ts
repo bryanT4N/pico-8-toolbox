@@ -19,10 +19,15 @@ function edited(text: string, replace?: number) {
 }
 
 describe('the generated file', () => {
-  it('is named after the cart, each character of the stem that an #include line cannot name written as its code point in hex', () => {
-    const names = ['lark.p8', 'my cart.p8', '游戏.p8', 'a:b.p8', ' x.p8'].map(generatedName);
-    assert.deepEqual(names, ['lark.text.lua', 'my cart.text.lua', '6e38620f.text.lua', 'a3ab.text.lua', '20x.text.lua']);
+  it('is named after the cart, each character of the stem that an #include line cannot name, and each ~, written as its code point in hex between two ~', () => {
+    const names = ['lark.p8', 'my cart.p8', '游戏.p8', 'a:b.p8', ' a.p8', 'a~b.p8'].map(generatedName);
+    assert.deepEqual(names, ['lark.text.lua', 'my cart.text.lua', '~6e38~~620f~.text.lua', 'a~3a~b.text.lua', '~20~a.text.lua', 'a~7e~b.text.lua']);
     for (const name of names) assert.deepEqual(includeNames(cartText([['__lua__', ['#include ' + name]]])), [name]);
+  });
+
+  it('gives two carts of one folder two names', () => {
+    const names = ['你.p8', '4f60.p8', '~4f60~.p8', '你0.p8'].map(generatedName);
+    assert.deepEqual(names, ['~4f60~.text.lua', '4f60.text.lua', '~7e~4f60~7e~.text.lua', '~4f60~0.text.lua']);
   });
 
   it('records the fonts by code as JSON without spaces, its keys in their order', () => {

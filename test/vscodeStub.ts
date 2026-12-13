@@ -129,6 +129,13 @@ function matches(pattern: string | RelativePattern, file: StubUri): boolean {
   return bases.some(base => file.path.startsWith(base + '/') && glob.test(file.path.slice(base.length + 1)));
 }
 
+// Whether a search of a string pattern takes the file: the glob matches its path in the workspace folder that holds it,
+// or else its whole path without the leading /, so that a test need set no folder for a search of '**/*.p8'.
+function searched(pattern: string, file: StubUri): boolean {
+  const folder = host.workspaceFolders.find(base => file.path.startsWith(base + '/'));
+  return globRegExp(pattern).test(folder === undefined ? file.path.replace(/^\//, '') : file.path.slice(folder.length + 1));
+}
+
 type FileEvent = 'create' | 'change' | 'delete';
 
 // A file system watcher that workspace.createFileSystemWatcher made, with the pattern it was made of; report gives it an
@@ -351,8 +358,7 @@ export const host = {
   // The texts written to the system clipboard, and the text it holds, which a test can set as another program would.
   clipboard: [] as string[],
   clipboardText: '',
-  // The files that workspace.findFiles gives for a string pattern, and of which it gives those that a relative pattern
-  // takes.
+  // The files of which workspace.findFiles gives those that its pattern takes.
   files: [] as StubUri[],
   // Every file system watcher made, disposed or not.
   watchers: [] as StubWatcher[],
@@ -574,7 +580,8 @@ const vscode = {
     onDidCloseTextDocument: host.closed.event,
     onDidChangeWorkspaceFolders: host.foldersChanged.event,
     applyEdit,
-    findFiles: async (include: string | RelativePattern) => host.files.filter(file => typeof include === 'string' || matches(include, file)),
+    findFiles: async (include: string | RelativePattern) =>
+      host.files.filter(file => (typeof include === 'string' ? searched(include, file) : matches(include, file))),
     createFileSystemWatcher,
     getWorkspaceFolder: (uri: StubUri) => {
       const index = host.workspaceFolders.findIndex(folder => uri.path === folder || uri.path.startsWith(folder + '/'));
@@ -623,7 +630,8 @@ const vscode = {
         if ([...disk.keys()].some(file => file.startsWith(key + '/'))) return { type: DIRECTORY, ctime: 0, mtime: 0, size: 0 };
         throw new Error('no file ' + key);
       },
-      // As in VS Code, the watchers report a write and a delete as they report any change on the disk.
+      // As in VS Code, the watchers report a write and a delete as they report any change on the disk. Here they report it
+      // before the promise of the write settles, where VS Code reports it later, so no test rests on that order.
       writeFile: async (uri: StubUri, bytes: Uint8Array) => {
         await host.writing(uri);
         host.fileWrites.push({ uri: uri.toString(), bytes });

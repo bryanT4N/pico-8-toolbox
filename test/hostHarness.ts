@@ -186,9 +186,10 @@ export async function waitFor<T>(find: () => T | undefined, ms = 3000): Promise<
   }
 }
 
-// What the views and the text service wrote to the log channel as errors since the test began, each with its arguments.
+// What the views and the text service wrote to the log channel as errors and warnings since the test began, each with its
+// arguments.
 export const logged: unknown[][] = [];
-const log = { error: (...args: unknown[]) => { logged.push(args); } };
+const log = { error: (...args: unknown[]) => { logged.push(args); }, warn: (...args: unknown[]) => { logged.push(args); } };
 
 // A service that reads the code of carts, which disposeReaders disposes with every other that a test made. A suite whose
 // tests make them has disposeReaders as a hook after each test, so that a wait that one test starts asks nothing of the
