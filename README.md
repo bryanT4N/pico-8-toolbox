@@ -560,7 +560,7 @@ After Generate the file follows the code by itself. When the strings of the code
 
 ### In the code
 
-`print` and `?` are called as before. A text is drawn in the default font, with every character that the font has, where it holds a character outside PICO-8's set, one of PICO-8's own `「」、。…` or kana for which a glyph was generated, or a font code. `\^f2` in the text chooses the font of that code from there on, and `\^f0` PICO-8's own for letters, digits and symbols. Every other text is drawn by PICO-8 exactly as before. The six button characters are always PICO-8's. Colours, the cursor, `\n`, the wrap, the delay, invert, the background, the underline and the outline hold for font text.
+`print` and `?` are called as before. A text is drawn in the default font, with every character that the font has, where it holds a character outside PICO-8's set, one of PICO-8's own `「」、。゛゜…` or kana for which a glyph was generated, or a font code. `\^f2` in the text chooses the font of that code from there on, and `\^f0` PICO-8's own for letters, digits and symbols. Every other text is drawn by PICO-8 exactly as before. The six button characters are always PICO-8's. Colours, the cursor, `\n`, the wrap, the delay, invert, the background, the underline and the outline hold for font text.
 
 - A character is drawn only if a string literal of the code holds it. One that is built at run time, as with `chr`, has to be written into some string.
 - `#` and `sub` count bytes, three for a Chinese character.
