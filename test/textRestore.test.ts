@@ -384,18 +384,21 @@ describe('the text after a save by PICO-8, written back', () => {
     assert.deepStrictEqual([whileOpen, writes(D), disk.get(D.toString()) && decode(disk.get(D.toString())!)], [[BEFORE], [BEFORE], AFTER]);
   });
 
-  it('keeps a line of 30,000 bytes that PICO-8 changed as PICO-8 wrote it and brings the other lines back, in one write', async () => {
-    const long = `s="${'字'.repeat(10000)}"`, text = cart('-- 标题', long, 'print("你好")');
+  it('writes back whole, in one write, a cart with a line of 30,000 bytes that PICO-8 saved without a change, and the line but for a character changed in PICO-8', async () => {
+    const hanzi = Array.from({ length: 10000 }, (_, k) => String.fromCodePoint(0x4e00 + (k * 7919) % 20000));
+    const long = `s="${hanzi.join('')}"`, text = cart('-- 标题', long, 'print("你好")');
     onDisk(A, text);
     const { cartFiles } = restoring();
     cartFiles.start();
     await clock.tick(0);
-    const changed = asSaved(long).replace('ハ', 'ノ');
-    changeOnDisk(A, cart(asSaved('-- 标题'), changed, asSaved('print("你好")')));
+    changeOnDisk(A, asSaved(text));
     await clock.tick(1000);
-    const expected = cart('-- 标题', changed, 'print("你好")');
     // The texts are compared as a whole, so that a failure does not print them.
-    assert.deepStrictEqual([writes(A).length, writes(A)[0] === expected, stored(A) === codeOf(expected)], [1, true, true]);
+    const whole = [writes(A).length, writes(A)[0] === text, Buffer.from(disk.get(A.toString())!).equals(Buffer.from(encode(text))), stored(A) === codeOf(text)];
+    const typed = long.replace(hanzi[5000], 'x'), changed = cart('-- 标题', typed, 'print("你好")');
+    changeOnDisk(A, asSaved(changed));
+    await clock.tick(1000);
+    assert.deepStrictEqual([whole, writes(A).length, writes(A)[1] === changed, stored(A) === codeOf(changed)], [[1, true, true, true], 2, true, true]);
   });
 
   it('does not turn a text restored by hand back, and brings back a line that PICO-8 rewrote since', async () => {

@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import { bytesOf, read, textOf } from '../src/text/p8scii';
 import { merge, restore } from '../src/text/restore';
 import { fixture, randomOf } from './helpers';
+import type { Random } from './helpers';
 
 // The lines of a cart's __lua__ section, joined by line feeds.
 function luaOf(name: string): string {
@@ -106,20 +107,289 @@ describe('the text after a save by PICO-8', () => {
     assert.deepStrictEqual(joined.map(text => bytesOf(restore(text))), joined.map(text => bytesOf(text)));
   });
 
-  it('leaves a pair of lines too long to compare as PICO-8 saved it, and merges texts too long to pair by their lines each line with the one at its place', () => {
-    // 2,001 characters of 3 bytes each: 6,003 × 6,003 bytes are over 4,000,000.
-    const long = '字'.repeat(2001), changed = asSaved(long).replace('ハ', 'ノ');
-    const head = 's="你好"';
+  describe('a long line and a long text', () => {
+    // 10,000 Chinese characters, 30,000 bytes, each of them next to others than itself.
+    const hanzi = Array.from({ length: 10000 }, (_, k) => String.fromCodePoint(0x4e00 + (k * 7919) % 20000));
+    const line = (chars: readonly string[]) => `t="${chars.join('')}"`, long = line(hanzi);
+
     // The texts are compared as a whole, so that a failure does not print them.
-    const merged = merge(`${head}\n${long}`, `${asSaved(head)}\n${changed}`).split('\n');
-    assert.deepStrictEqual([merged.length, merged[0], merged[1] === changed], [2, head, true]);
-    // 2,001 × 2,001 lines are over 4,000,000. Lines of the same bytes in the same places still pair; a line put in at the
-    // start leaves each line merged with the one at its place, which writes another character, so that each keeps the
-    // saved text.
-    const chars = ['你', '好', '字'];
-    const many = Array.from({ length: 2001 }, (_, k) => `-- ${chars[k % 3]}`), savedMany = many.map(asSaved);
-    const moved = ['x=1', ...savedMany.slice(0, 2000)].join('\n');
-    assert.deepStrictEqual([merge(many.join('\n'), savedMany.join('\n')) === many.join('\n'), merge(many.join('\n'), moved) === moved], [true, true]);
+    it('brings back whole a line of 30,000 bytes that PICO-8 saved without a change', () => {
+      assert.ok(merge(long, asSaved(long)) === long);
+    });
+
+    it('brings back a line of 30,000 bytes but for the character that PICO-8\'s editor changed', () => {
+      // The first byte of a character changed in PICO-8, as ハ typed over ノ: the three are the UTF-8 of another character.
+      const at = hanzi.findIndex(char => asSaved(char).startsWith('ノ')), changed = hanzi.slice();
+      changed[at] = asSaved(hanzi[at]).replace('ノ', 'ハ');
+      const typed = hanzi.slice();
+      typed[5000] = 'x';
+      assert.deepStrictEqual([merge(long, asSaved(line(changed))) === line(changed), merge(long, asSaved(line(typed))) === line(typed)], [true, true]);
+    });
+
+    it('brings back a line of 30,000 bytes but for its first and its last character, which PICO-8\'s editor changed, through the search', () => {
+      const changed = hanzi.slice();
+      changed[0] = 'x';
+      changed[9999] = 'y';
+      assert.ok(merge(long, asSaved(line(changed))) === line(changed));
+    });
+
+    it('brings back a text of 2,500 lines with a line put in near its start and a line changed near its end', () => {
+      const lines = Array.from({ length: 2500 }, (_, k) => `s${k}="${hanzi[k]}${hanzi[k + 1]} ${k}"`), edited = lines.slice();
+      edited.splice(3, 0, 'x=1');
+      edited[2400] = edited[2400].replace('s2399=', 'q=');
+      assert.ok(merge(lines.join('\n'), asSaved(edited.join('\n'))) === edited.join('\n'));
+    });
+
+    it('leaves as PICO-8 saved them two lines of 30,000 bytes that differ everywhere, and gives up within its time limit', function () {
+      this.timeout(10000);
+      const other = asSaved(line(hanzi.map((_, k) => String.fromCodePoint(0x4e00 + (k * 104729 + 17) % 20000)).reverse()));
+      assert.ok(merge(long, other) === other);
+    });
+  });
+
+  it('pairs the lines of 3,000 random texts under the table\'s bound as the pairing before the search came', () => {
+    // pairs as it was before the search, as the reference for the lines of a text: the pairs of a longest common
+    // subsequence of two lists, after the common start and end are set aside.
+    function pairsBefore<T>(a: readonly T[], b: readonly T[], same: (x: T, y: T) => boolean): [number, number][] {
+      let s = 0, ea = a.length, eb = b.length;
+      while (s < ea && s < eb && same(a[s], b[s])) s++;
+      while (ea > s && eb > s && same(a[ea - 1], b[eb - 1])) {
+        ea--;
+        eb--;
+      }
+      const n = ea - s, m = eb - s, out: [number, number][] = [];
+      for (let i = 0; i < s; i++) out.push([i, i]);
+      if (n > 0 && m > 0) {
+        const width = m + 1, t = new Uint32Array((n + 1) * width);
+        for (let i = n - 1; i >= 0; i--) {
+          for (let j = m - 1; j >= 0; j--) {
+            t[i * width + j] = same(a[s + i], b[s + j]) ? t[(i + 1) * width + j + 1] + 1 : Math.max(t[(i + 1) * width + j], t[i * width + j + 1]);
+          }
+        }
+        for (let i = 0, j = 0; i < n && j < m;) {
+          if (same(a[s + i], b[s + j])) {
+            out.push([s + i, s + j]);
+            i++;
+            j++;
+          } else if (t[(i + 1) * width + j] >= t[i * width + j + 1]) i++;
+          else j++;
+        }
+      }
+      for (let k = 0; ea + k < a.length; k++) out.push([ea + k, eb + k]);
+      return out;
+    }
+    // merge with its lines paired by pairsBefore. What merge does with a line and with a run of lines is held fixed by
+    // merge itself: two lines that pair are one text of one line each, and a run of changed lines between two pairs is one
+    // text each, in which no line of the one has the bytes of a line of the other, as the pairs are a longest common
+    // subsequence, so merge pairs none of their lines and merges them as one text.
+    function mergedBefore(before: string, now: string): string {
+      if (before === now) return now;
+      const a = before.split('\n'), b = now.split('\n'), key = (line: string) => bytesOf(line).join(',');
+      const out = b.slice();
+      let pa = 0, pb = 0;
+      for (const [i, j] of [...pairsBefore(a.map(key), b.map(key), (x, y) => x === y), [a.length, b.length]]) {
+        if (i > pa && j > pb) merge(a.slice(pa, i).join('\n'), b.slice(pb, j).join('\n')).split('\n').forEach((line, d) => { out[pb + d] = line; });
+        if (j < b.length) out[j] = merge(a[i], b[j]);
+        pa = i + 1;
+        pb = j + 1;
+      }
+      return out.join('\n');
+    }
+    // Lines of the same bytes and other texts, as a line restored by hand and the line as PICO-8 saved it, so that which
+    // lines pair shows in what comes back.
+    const typed = ['s="你好"', 't="字"', 'print(s..t)', 'u="ハ♥"'], pool = [...typed, ...typed.map(asSaved), 'x=1', 'y=2', ''];
+    const random = randomOf(31);
+    let differ = 0;
+    for (let round = 0; round < 3000; round++) {
+      const textOf = () => Array.from({ length: random.below(16) }, () => pool[random.below(pool.length)]).join('\n');
+      const before = textOf(), now = textOf(), merged = merge(before, now);
+      assert.equal(merged, mergedBefore(before, now), `round ${round}: ${JSON.stringify([before, now])}`);
+      if (merged !== now) differ++;
+    }
+    assert.ok(differ > 500, `${differ} texts changed`);
+  });
+
+  describe('characters, not bytes', () => {
+    it('brings back a character after one that PICO-8\'s editor took out and that starts with the same byte', () => {
+      // 你 and 们 start with e4, 睓 and 癤 with e7.
+      for (const [before, taken] of [['你们', '你'], ['睓癤', '睓']]) {
+        const text = `s="${before}"`, now = asSaved(text).replace(asSaved(taken), '');
+        assert.equal(merge(text, now), text.replace(taken, ''));
+      }
+    });
+
+    it('brings back a character after one of PICO-8\'s own that PICO-8\'s editor took out and whose byte starts it', () => {
+      // ハ is e5, the first byte of 字. The text now is also what is left where the first of the three characters that 字
+      // became was taken out after ハ: the bytes are those of 字 either way, and 字 comes back.
+      const text = 's="ハ字"', now = asSaved('s="字"');
+      assert.equal(merge(text, now), 's="字"');
+    });
+
+    it('brings back a character after one of PICO-8\'s own put in before it whose byte starts it, with the bytes of the text now', () => {
+      const now = `s="ハ${asSaved('字')}"`, merged = merge('s="字"', now);
+      assert.deepStrictEqual([merged, bytesOf(merged)], ['s="ハ字"', bytesOf(now)]);
+    });
+  });
+
+  describe('runs of changed lines', () => {
+    const lines = ['a=1', 'print("你好，世界")', 's="字体"', 'b=2'], text = lines.join('\n');
+    const saved = lines.map(asSaved);
+
+    it('brings back a line that PICO-8\'s editor cut in two in both halves, and two lines that it joined as one', () => {
+      const cut = [saved[0], asSaved('print("你好，'), asSaved('世界")'), saved[2], saved[3]];
+      const joined = [saved[0], saved[1] + saved[2], saved[3]];
+      assert.deepStrictEqual([merge(text, cut.join('\n')), merge(text, joined.join('\n'))],
+        [['a=1', 'print("你好，', '世界")', 's="字体"', 'b=2'].join('\n'), ['a=1', 'print("你好，世界")s="字体"', 'b=2'].join('\n')]);
+    });
+
+    it('brings back a line changed below a line that was put in, and lines changed above and below a line that was taken out', () => {
+      const putIn = [saved[0], 'x=0', `${saved[1]}--`, saved[2], saved[3]];
+      const above = [saved[0], `${saved[1]}--`, saved[3]], below = [saved[0], `${saved[2]}--`, saved[3]];
+      assert.deepStrictEqual([putIn, above, below].map(now => merge(text, now.join('\n'))), [
+        ['a=1', 'x=0', 'print("你好，世界")--', 's="字体"', 'b=2'].join('\n'),
+        ['a=1', 'print("你好，世界")--', 'b=2'].join('\n'),
+        ['a=1', 's="字体"--', 'b=2'].join('\n'),
+      ]);
+    });
+  });
+
+  describe('random texts saved by PICO-8 and changed in its editor, against the text known by construction', () => {
+    // The characters of the texts: Chinese, ASCII and PICO-8's own characters from 0x80 up. Those of PICO-8 have bytes
+    // from 0x80 to 0xbf, which start no UTF-8 sequence, and no byte of the Chinese after its first is one of theirs, so
+    // that nothing that a change leaves is a character of the text before but the one that it was. One of PICO-8's own
+    // put in, or taken out, beside a rewritten character whose first byte it is has two right answers and has tests of
+    // its own above (Ruling 24).
+    const OWN = ['█', '▒', '♥', '★'], OWN_BYTES = OWN.map(char => bytesOf(char)[0]);
+    // What PICO-8 writes for each byte of a character of the text before, and the tokens of the text now, each with at,
+    // the index of the byte that it writes, -1 for one put in, which is uppercase ASCII and no character of before.
+    interface Written { char: string; glyphs: string[]; chinese: boolean; tokens: { text: string; at: number }[] }
+
+    function written(char: string): Written {
+      const glyphs = read(asSaved(char)).map(item => item.text);
+      return { char, glyphs, chinese: glyphs.length > 1, tokens: glyphs.map((text, at) => ({ text, at })) };
+    }
+    function chineseOf(random: Random): string {
+      for (;;) {
+        const char = String.fromCodePoint(0x4e00 + random.below(0x5200));
+        if (!bytesOf(char).slice(1).some(byte => OWN_BYTES.includes(byte))) return char;
+      }
+    }
+    const charOf = (random: Random) => {
+      const r = random.below(10);
+      return r < 6 ? chineseOf(random) : r < 9 ? 'abcdefghijklmnopqrstuvwxyz '[random.below(27)] : OWN[random.below(OWN.length)];
+    };
+    const originals = (item: Written) => item.tokens.filter(token => token.at >= 0);
+
+    // The changes that PICO-8's editor makes in a character: ASCII put in before, inside or after it (kind 0), the
+    // character taken out whole (1), or one of the characters that a rewritten character became taken out (2).
+    function change(item: Written, random: Random, kind = random.below(3)): void {
+      if (kind === 0) item.tokens.splice(random.below(item.tokens.length + 1), 0, { text: String.fromCharCode(65 + random.below(26)), at: -1 });
+      else if (kind === 1) item.tokens = item.tokens.filter(token => token.at < 0);
+      else if (item.chinese && originals(item).length === item.glyphs.length) {
+        const cut = originals(item)[random.below(item.glyphs.length)];
+        item.tokens = item.tokens.filter(token => token !== cut);
+      }
+    }
+    const nowOf = (item: Written) => item.tokens.map(token => token.text).join('');
+    // A rewritten character whose bytes are all there, one after the other, comes back; any other stays as PICO-8 wrote it.
+    function wantOf(item: Written): string {
+      const at = item.tokens.map(token => token.at), first = at.indexOf(0), last = at.indexOf(item.glyphs.length - 1);
+      if (!item.chinese || first < 0 || last - first !== item.glyphs.length - 1 || at.slice(first, last + 1).some((index, k) => index !== k)) return nowOf(item);
+      return nowOf({ ...item, tokens: item.tokens.slice(0, first) }) + item.char + nowOf({ ...item, tokens: item.tokens.slice(last + 1) });
+    }
+    // Whether the text now has the first byte of a rewritten character before the byte of another rewritten character
+    // that is not a first one, with only PICO-8's own between them: the two could read as a third character, which the
+    // text known by construction does not foresee.
+    function joinsAcross(items: readonly Written[]): boolean {
+      const tokens = items.flatMap(item => item.tokens.map(token => ({ ...token, item })));
+      return tokens.some((token, k) => token.item.chinese && token.at === 0 && tokens.slice(k + 1, k + 3).some((next, d) =>
+        next.at >= 0 && next.item.chinese && next.item !== token.item && next.at > 0 && tokens.slice(k + 1, k + 1 + d).every(between => between.at >= 0)));
+    }
+
+    // A line of the length with the changes, and the text before, now and wanted; undefined where joinsAcross. Where far
+    // holds, the first and the second change put in or take out within 50 characters of the line's two ends.
+    function lineOf(random: Random, length: number, changes: number, far: boolean) {
+      const items = Array.from({ length }, () => written(charOf(random)));
+      for (let c = 0; c < changes; c++) {
+        if (far && c < 2) change(items[c === 0 ? random.below(50) : length - 1 - random.below(50)], random, random.below(2));
+        else change(items[random.below(length)], random);
+      }
+      if (joinsAcross(items)) return undefined;
+      return { before: items.map(item => item.char).join(''), now: items.map(nowOf).join(''), want: items.map(wantOf).join('') };
+    }
+
+    function check(cases: { before: string; now: string; want: string }[]): void {
+      cases.forEach(({ before, now, want }, k) => {
+        const merged = merge(before, now);
+        const short = before.length < 400 ? `: ${JSON.stringify([before, now, merged, want])}` : '';
+        assert.ok(merged === want && sameBytes(bytesOf(merged), bytesOf(now)), `case ${k}${short}`);
+      });
+    }
+
+    it('brings back the characters of long lines whose part between the first and the last change is over the table\'s bound, and of short lines', function () {
+      this.timeout(20000);
+      const random = randomOf(23);
+      const cases = [];
+      for (let round = 0; round < 40; round++) {
+        const made = lineOf(random, 2500 + random.below(1500), 2 + random.below(19), true);
+        if (made !== undefined) cases.push(made);
+      }
+      for (let round = 0; round < 400; round++) {
+        const made = lineOf(random, 3 + random.below(250), 1 + random.below(20), false);
+        if (made !== undefined) cases.push(made);
+      }
+      check(cases);
+      assert.ok(cases.length > 420, `${cases.length} cases`);
+    });
+
+    it('brings back the characters of texts of lines with lines put in, cut in two and changed side by side, or taken out, joined and changed', function () {
+      // A line put in and a line taken out side by side have two right answers: the line break that the one adds can pair
+      // with the line break that the other takes out across a line changed between them. So a text gets the changes of
+      // one kind or of the other.
+      this.timeout(20000);
+      const random = randomOf(29);
+      const letters = (k: number) => k.toString(26).replace(/./g, digit => 'abcdefghijklmnopqrstuvwxyz'[parseInt(digit, 26)]);
+      const cases = [];
+      for (let round = 0; round < 80; round++) {
+        // One text in eight has more than 2,000 lines, changed near its start and near its end, so that its lines are
+        // paired by the search.
+        const long = round % 8 === 0, count = long ? 2100 + random.below(600) : 5 + random.below(60);
+        // Each line starts with a name of its own and =, which no change touches and no other character is, so that the
+        // lines that no change touches are those that the lines pair. named: the count of those characters, Infinity
+        // for a line that gets no change of its characters.
+        const lines = Array.from({ length: count }, (_, k) => [...`${letters(k)}=`].map(written)
+          .concat(Array.from({ length: 1 + random.below(12) }, () => written(charOf(random)))));
+        const named = lines.map(line => line.findIndex(item => item.char === '=') + 1);
+        const before = lines.map(line => line.map(item => item.char).join('')).join('\n');
+        const putIn = round % 2 === 0, centers = long ? [random.below(30), count - 35 + random.below(30)] : [random.below(count - 4)];
+        for (const center of centers) {
+          for (let c = 1 + random.below(4); c > 0; c--) {
+            const at = Math.min(center + random.below(4), lines.length - 1), kind = random.below(3);
+            if (kind === 0 && putIn) {
+              lines.splice(at, 0, Array.from({ length: 1 + random.below(8) }, () => written(String.fromCharCode(65 + random.below(26)))));
+              named.splice(at, 0, Infinity);
+            } else if (kind === 0) {
+              lines.splice(at, 1);
+              named.splice(at, 1);
+            } else if (kind === 1 && putIn && lines[at].length - named[at] >= 2) {
+              const cut = named[at] + 1 + random.below(lines[at].length - named[at] - 1);
+              lines.splice(at, 1, lines[at].slice(0, cut), lines[at].slice(cut));
+              named.splice(at, 1, named[at], Infinity);
+            } else if (kind === 1 && !putIn && at + 1 < lines.length) {
+              lines.splice(at, 2, [...lines[at], ...lines[at + 1]]);
+              named.splice(at, 2, Infinity);
+            } else if (named[at] < lines[at].length) {
+              for (let d = 1 + random.below(3); d > 0; d--) change(lines[at][named[at] + random.below(lines[at].length - named[at])], random);
+            }
+          }
+        }
+        if (lines.some(joinsAcross)) continue;
+        const textOf = (of: (item: Written) => string) => lines.map(line => line.map(of).join('')).join('\n');
+        cases.push({ before, now: textOf(nowOf), want: textOf(wantOf) });
+      }
+      check(cases);
+      assert.ok(cases.length > 75, `${cases.length} cases`);
+    });
   });
 
   it('keeps the bytes of the text that PICO-8 saved for 200 random pairs of texts', () => {
