@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import * as p8Module from '../src/cart/p8';
-import { chooseCart, findIncluders, includedFile, includedFiles, includeNames, includesFile } from '../src/code/includes';
+import { chooseCart, findIncluders, includedFile, includedFiles, includeLines, includeNames, includesFile, recordFile } from '../src/code/includes';
 import { cartText } from './helpers';
 
 describe('includes', () => {
@@ -11,6 +11,19 @@ describe('includes', () => {
     '__gfx__', '#include gfx.lua', '__lua__', '#include second.lua', ''].join('\n');
   it('reads the file names of the #include lines PICO-8 reads', () =>
     assert.deepEqual(includeNames(cart), ['lib.lua', 'other.p8', 'indented.lua', 'tabbed.lua', 'hex.p8', 'afterstring.lua', 'second.lua']));
+  it('gives each #include line PICO-8 reads with its name and the index of its line in the text, and none in a string or a comment', () => {
+    const lines = [['lib.lua', 3], ['other.p8', 4], ['indented.lua', 5], ['tabbed.lua', 6], ['hex.p8', 7], ['afterstring.lua', 19], ['second.lua', 23]]
+      .map(([name, line]) => ({ name, line }));
+    assert.deepEqual(includeLines(cart), lines);
+    assert.deepEqual(includeLines('\ufeff' + cart.replace(/\n/g, '\r\n')), lines);
+    assert.deepEqual(includeLines('__lua__\n#include lib.lua\n'), []);
+  });
+  it('names a font in the record by its path from the cart\'s folder with slashes, or by its base name outside that folder', () => {
+    assert.deepEqual(['C:\\g\\a.bdf', 'C:\\g\\fonts\\b.ttf', 'c:\\G\\Fonts\\b.ttf', 'C:\\g\\..x.bdf', 'C:\\h\\c.bdf', 'C:\\d.bdf', 'D:\\g\\e.bdf']
+      .map(font => recordFile('C:\\g\\main.p8', font, 'win32')), ['a.bdf', 'fonts/b.ttf', 'Fonts/b.ttf', '..x.bdf', 'c.bdf', 'd.bdf', 'e.bdf']);
+    assert.deepEqual(['/g/a.bdf', '/g/fonts/b.ttf', '/G/c.bdf', '/h/d.bdf', '/g/x\\e.bdf'].map(font => recordFile('/g/main.p8', font, 'linux')),
+      ['a.bdf', 'fonts/b.ttf', 'c.bdf', 'd.bdf', 'x\\e.bdf']);
+  });
   it('resolves included files from the cart folder, a name that starts with a backslash included', () => {
     const text = cartText([['__lua__', ['#include sub/../lib.lua', '#include \\top.lua', '#include a\\b/c.lua:1']]]);
     assert.deepEqual(includedFiles('C:\\g\\main.p8', text, 'win32'), ['C:\\g\\lib.lua', 'C:\\g\\top.lua', 'C:\\g\\a\\b\\c.lua']);

@@ -1,13 +1,13 @@
 import * as vscode from 'vscode';
 
 // The interface that PICO-8-LS gives other extensions as the exports of bryanT4N.pico-8-ls. The types copy those of
-// version 3 of the interface, in PICO-8-LS 0.8.4 (client/src/api.ts), whose server side says which calls are given,
+// version 4 of the interface, in PICO-8-LS 0.8.5 (client/src/api.ts), whose server side says which calls are given,
 // which arguments have a value and when a call is certain. Version 1, in 0.8.2, gives the sprite, map and sound calls;
 // version 2, in 0.8.3, adds the pal calls, with the items of a table constructor or of a split string given as an
-// argument, and marks a last argument that may pass more values; version 3 adds the palt calls, with the truth of a
-// literal true, false or nil given as an argument. PICO-8 Toolbox never imports the PICO-8-LS package: it finds the
-// extension at run time and checks every answer, and an extension that is absent, older than 0.8.2 or fails a request
-// gives no answer.
+// argument, and marks a last argument that may pass more values; version 3, in 0.8.4, adds the palt calls, with the
+// truth of a literal true, false or nil given as an argument; version 4 adds the string literals of a cart's code, in an
+// answer of their own. PICO-8 Toolbox never imports the PICO-8-LS package: it finds the extension at run time and
+// checks every answer, and an extension that is absent, older than 0.8.2 or fails a request gives no answer.
 
 export const PICO8_LS = 'bryanT4N.pico-8-ls';
 
@@ -33,8 +33,9 @@ export interface Arg { range: LsRange; value?: number; truth?: boolean; table?: 
 // in order, each without its outer parentheses. An argument whose text is not all in file, or holds an #include line,
 // has no value, truth, table or split, and its range is in the file it starts in.
 export interface Call { name: CallName; file: string; range: LsRange; certain: boolean; args: Arg[] }
-// syntax-error: the calls given are among those that end before it, and some of these can be missing, as the calls of the
-// statement it is in. missing-include: the file's calls are not given. not-read: the cart has no code to give.
+// syntax-error: the calls or strings given are among those that end before it, and some of these can be missing, as
+// those of the statement it is in. missing-include: the file's calls and strings are not given. not-read: the cart has
+// no code to give.
 export type Incomplete =
   | { kind: 'syntax-error'; file: string; range: LsRange; message: string }
   | { kind: 'missing-include'; file: string; range: LsRange; name: string }
@@ -44,6 +45,14 @@ export type Incomplete =
 export interface CodeFile { uri: string; version: number | null; carts: string[] }
 // files: the cart, then each file pasted in, once, in reading order. calls: in reading order.
 export interface CartCode { complete: boolean; incomplete: Incomplete[]; files: CodeFile[]; calls: Call[] }
+// A string literal of any form wherever it stands: quoted or long, as an argument of f"...", as a key [k]. file: the
+// file it starts in. range: the literal, or its part in file for one that runs from one file into another. raw: its
+// text in file, quotes or long brackets included. value: the bytes PICO-8 holds for it, each as the text a .p8 file
+// holds for that byte.
+export interface CartString { file: string; range: LsRange; raw: string; value: string }
+// complete, incomplete and files: as CartCode gives them. strings: in reading order, those of a file pasted in twice
+// once, at their first reading.
+export interface CartStrings { complete: boolean; incomplete: Incomplete[]; files: CodeFile[]; strings: CartString[] }
 
 // Each function takes a file URI as vscode.Uri.toString() gives it, and every file in its answer is a file URI of that
 // form. It answers once the server has scanned the workspace, and rejects when the server fails to answer, as
@@ -51,6 +60,8 @@ export interface CartCode { complete: boolean; incomplete: Incomplete[]; files: 
 interface Pico8LsApi {
   apiVersion: number;
   cartCode(cart: string): Promise<unknown>;
+  // From version 4 on.
+  cartStrings?(cart: string): Promise<unknown>;
   // The .p8 files that include the file, directly or through other files, sorted by path.
   cartsIncluding(file: string): Promise<unknown>;
 }
@@ -107,6 +118,16 @@ export function cartCodeOf(value: unknown): CartCode | undefined {
   return isArrayOf(calls, isCall) ? { complete: value.complete, incomplete: value.incomplete, files: value.files, calls } : undefined;
 }
 
+const isCartString = (value: unknown): value is CartString => isObject(value) && isString(value.file) && isRange(value.range)
+  && isString(value.raw) && isString(value.value);
+
+// The answer as it is; undefined for an answer of another shape.
+export function cartStringsOf(value: unknown): CartStrings | undefined {
+  if (!isObject(value) || typeof value.complete !== 'boolean' || !isArrayOf(value.incomplete, isIncomplete)
+    || !isArrayOf(value.files, isCodeFile) || !isArrayOf(value.strings, isCartString)) return undefined;
+  return { complete: value.complete, incomplete: value.incomplete, files: value.files, strings: value.strings };
+}
+
 // The interface promises that every file in its answer is a file URI, so an answer with a file that is not one, or that
 // VS Code cannot parse, is one of another shape.
 function isFileUri(value: string): boolean {
@@ -117,15 +138,18 @@ function isFileUri(value: string): boolean {
   }
 }
 
-const filesOfCode = (code: CartCode): string[] => [
-  ...code.files.map(file => file.uri),
-  ...code.files.flatMap(file => file.carts),
-  ...code.calls.map(call => call.file),
-  ...code.incomplete.flatMap(entry => (entry.kind === 'not-read' ? [] : [entry.file])),
+// The files that an answer names: those it reads, their carts, the file of each of its calls or strings, and those of
+// what keeps it from being complete.
+const filesOf = (answer: { files: CodeFile[]; incomplete: Incomplete[] }, items: readonly { file: string }[]): string[] => [
+  ...answer.files.map(file => file.uri),
+  ...answer.files.flatMap(file => file.carts),
+  ...items.map(item => item.file),
+  ...answer.incomplete.flatMap(entry => (entry.kind === 'not-read' ? [] : [entry.file])),
 ];
 
 // A later version of the interface only adds to it, so any version from 1 on serves the calls that version 1 gives.
-// Reading the palette and the transparent colours asks for version 3, the first with the palt calls (m6 Call 2).
+// Reading the palette and the transparent colours asks for version 3, the first with the palt calls (m6 Call 2), and
+// reading the text of the code for version 4, the first with the strings (m7 Call 1).
 const isApi = (value: unknown): value is Pico8LsApi => isObject(value) && isNumber(value.apiVersion) && value.apiVersion >= 1
   && typeof value.cartCode === 'function' && typeof value.cartsIncluding === 'function';
 
@@ -188,7 +212,20 @@ export async function lsCartCode(cart: vscode.Uri): Promise<CartCode | undefined
   if (ls === undefined) return undefined;
   try {
     const code = cartCodeOf(await ls.cartCode(cart.toString()));
-    return code !== undefined && filesOfCode(code).every(isFileUri) ? code : undefined;
+    return code !== undefined && filesOf(code, code.calls).every(isFileUri) ? code : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// The string literals in the code of the cart and the files that it reads; undefined when PICO-8-LS gives no answer, or
+// an interface under version 4, which it is not asked.
+export async function lsCartStrings(cart: vscode.Uri): Promise<CartStrings | undefined> {
+  const ls = await pico8Ls();
+  if (ls === undefined || ls.apiVersion < 4 || typeof ls.cartStrings !== 'function') return undefined;
+  try {
+    const strings = cartStringsOf(await ls.cartStrings(cart.toString()));
+    return strings !== undefined && filesOf(strings, strings.strings).every(isFileUri) ? strings : undefined;
   } catch {
     return undefined;
   }

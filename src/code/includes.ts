@@ -1,5 +1,5 @@
 import * as path from 'path';
-import { cartFormat } from '../cart/cart';
+import { cartFormat, P8Layout } from '../cart/cart';
 import { readP8, sectionLines } from '../cart/p8';
 
 // PICO-8 0.2.7 reads #include lines in the code of the __lua__ sections, joined in file order, before Lua reads that
@@ -73,15 +73,21 @@ function fileName(written: string): string {
 // is on the disk, and PICO-8-LS reads such a name in the same way.
 const opens = (name: string) => !name.startsWith('/') && !/[\\/]$/.test(name) && !/[^\0-\x7f]/.test(name);
 
-export function includeNames(cartText: string): string[] {
+// An #include line that PICO-8 reads: the name of the file it opens, and the index of the line in the cart's text.
+export interface IncludeLine { name: string; line: number }
+
+export function includeLines(cartText: string): IncludeLine[] {
   // Every #include line holds this text, and a search for it costs far less than reading the cart, which a lookup of
   // includers does for every cart in a folder.
   if (!cartText.includes('#include ')) return [];
   const read = readP8(cartText);
   if (read.kind !== 'cart' || !read.cart.layout) return [];
-  const code = sectionLines(cartText, read.cart.layout, 'lua').join('\n');
-  const names: string[] = [];
-  let at = 0;
+  const layout = read.cart.layout;
+  const rows = layout.sections.filter(s => s.name === 'lua').flatMap(s => s.rows);
+  const code = sectionLines(cartText, layout, 'lua').join('\n');
+  const found: IncludeLine[] = [];
+  // row: the index in rows of the line of the code that holds the offset counted.
+  let at = 0, row = 0, counted = 0;
   for (const candidate of code.matchAll(CANDIDATE)) {
     const [hash, nameStart] = candidate.indices![1];
     if (hash < at) continue;
@@ -90,9 +96,59 @@ export function includeNames(cartText: string): string[] {
     // PICO-8 0.2.7 takes the rest of an #include line as the name, so the scan goes on at the end of the line.
     at = lineEnd(code, hash);
     const name = fileName(code.slice(nameStart, at));
-    if (name !== '' && opens(name)) names.push(name);
+    if (name === '' || !opens(name)) continue;
+    for (; counted < hash; counted++) if (code[counted] === '\n') row++;
+    found.push({ name, line: rows[row] });
   }
-  return names;
+  return found;
+}
+
+export function includeNames(cartText: string): string[] {
+  return includeLines(cartText).map(include => include.name);
+}
+
+// New lines after a line, with a break first where that line is the last one and has none, as the writers of the
+// sections add them.
+function insertAfter(layout: P8Layout, index: number, lines: string[]): { start: number; end: number; text: string } {
+  const line = layout.lines[index];
+  const text = line.next > line.end ? lines.map(l => l + layout.eol).join('') : layout.eol + lines.join(layout.eol);
+  return { start: line.next, end: line.next, text };
+}
+
+const INCLUDE_AT = /^[ \t]*#include /;
+const OPENS_LONG_COMMENT = /^--\[=*\[/;
+
+// The one replacement that puts #include and the name into the cart, and the index of the line that it then stands on
+// (m7 Call 7). replace: the index of an #include line, whose name is replaced. Else the line goes after the leading
+// lines of the code that are line comments, since PICO-8 reads the title and the author from the first two; and into
+// a cart without code with a __lua__ line, before its first section, where PICO-8 saves the code, else at its end, so
+// that a line that no section holds stays outside the code.
+export function includeEdit(cartText: string, name: string, replace?: number): { start: number; end: number; text: string; line: number } {
+  const read = readP8(cartText);
+  if (read.kind !== 'cart') throw new Error('The text is not a .p8 cart.');
+  const layout = read.cart.layout!;
+  const lineText = (index: number) => cartText.slice(layout.lines[index].start, layout.lines[index].end);
+  const include = '#include ' + name;
+  if (replace !== undefined) {
+    const written = replace >= 0 && replace < layout.lines.length ? INCLUDE_AT.exec(lineText(replace)) : null;
+    if (written === null) throw new Error(`Line ${replace} is not an #include line.`);
+    const { start, end } = layout.lines[replace];
+    return { start: start + written[0].length, end, text: name, line: replace };
+  }
+  const lua = layout.sections.find(s => s.name === 'lua');
+  if (lua !== undefined) {
+    let after = lua.header;
+    for (const row of lua.rows) {
+      if (!lineText(row).startsWith('--') || OPENS_LONG_COMMENT.test(lineText(row))) break;
+      after = row;
+    }
+    return { ...insertAfter(layout, after, [include]), line: after + 1 };
+  }
+  const first = layout.sections[0];
+  const after = first !== undefined ? first.header - 1 : layout.lines.length - 1;
+  // PICO-8 0.2.7 reads section names from the third line on, so a cart of one line gets a blank second line first.
+  const lines = after < 1 ? ['', '__lua__', include] : ['__lua__', include];
+  return { ...insertAfter(layout, after, lines), line: after + lines.length };
 }
 
 const pathsOf = (platform: NodeJS.Platform) => platform === 'win32' ? path.win32 : path.posix;
@@ -113,6 +169,15 @@ export function includedFiles(cartPath: string, cartText: string, platform: Node
 export function includedFile(cartPath: string, written: string, platform: NodeJS.Platform): string | undefined {
   const name = fileName(written);
   return opens(name) ? fileInFolderOf(cartPath, name, platform) : undefined;
+}
+
+// A font's file as the record of the generated file names it: its path from the cart's folder with /, where the font lies
+// in that folder or under it, else its base name, since that file may be published (m7 Call 7).
+export function recordFile(cartPath: string, fontPath: string, platform: NodeJS.Platform): string {
+  const paths = pathsOf(platform);
+  const relative = paths.relative(paths.dirname(cartPath), fontPath);
+  const parts = relative.split(paths.sep);
+  return relative === '' || paths.isAbsolute(relative) || parts[0] === '..' ? paths.basename(fontPath) : parts.join('/');
 }
 
 export function pathKey(file: string, platform: NodeJS.Platform): string {

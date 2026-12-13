@@ -2,7 +2,7 @@
 import { installLs, resetHost } from './vscodeStub';
 import * as assert from 'assert';
 import * as vscode from 'vscode';
-import { Arg, Call, lsApiVersion, lsCartCode, lsCartsIncluding } from '../src/code/ls';
+import { Arg, Call, CartString, CartStrings, Incomplete, lsApiVersion, lsCartCode, lsCartsIncluding, lsCartStrings } from '../src/code/ls';
 import { codeSprites, unreadSpriteCalls } from '../src/code/spriteCalls';
 import { codeSlots } from '../src/sound/slots';
 import { codeOf, lsApi } from './helpers';
@@ -113,6 +113,48 @@ describe('PICO-8-LS', () => {
       installLs(lsApi({ apiVersion: 3, cartCode: async () => ({ ...codeOf([A]), calls: [{ ...calls[0], args: [{ range: R, value: 14 }, { range: R, truth }] }] }) }));
       assert.equal(await lsCartCode(vscode.Uri.file('/ws/a.p8')), undefined, JSON.stringify(truth));
     }
+  });
+  describe('the strings of version 4', () => {
+    const cart = vscode.Uri.file('/ws/a.p8');
+    const LIB = 'file:///ws/lib.lua';
+    // The strings of a.p8, whose files are uris, with what cartCode gives besides its calls.
+    const stringsOf = (uris: string[], strings: CartString[], incomplete: Incomplete[] = []): CartStrings => {
+      const { calls, ...reading } = codeOf(uris, [], incomplete);
+      return { ...reading, strings };
+    };
+    const S: CartString = { file: A, range: R, raw: '"\\^i"', value: '⁶i' };
+
+    it('gives the strings of the declared shape as they are, also of a later version', async () => {
+      const answer = stringsOf([A, LIB], [S, { file: LIB, range: R, raw: '[[你]]', value: 'ノやき' }],
+        [{ kind: 'syntax-error', file: LIB, range: R, message: 'x' }]);
+      for (const apiVersion of [4, 5]) {
+        installLs(lsApi({ apiVersion, cartStrings: async (uri: string) => (uri === cart.toString() ? answer : undefined) }));
+        assert.deepEqual(await lsCartStrings(cart), answer, String(apiVersion));
+      }
+    });
+    it('gives no strings when the request fails or its answer has another shape, as a string whose raw is not a string', async () => {
+      const { strings, ...reading } = stringsOf([A], [S]);
+      const answers = [{ ...reading }, { ...reading, strings: S }, { ...reading, strings: [1] }, { ...reading, strings: [{ ...S, raw: 1 }] },
+        { ...reading, strings: [{ ...S, raw: undefined }] }, { ...reading, strings: [{ ...S, value: null }] }, { ...reading, strings: [{ ...S, file: 1 }] },
+        { ...reading, strings: [{ ...S, range: { start: R.start } }] }, { ...reading, strings: [S], complete: 'yes' },
+        { ...reading, strings: [S], files: [{ uri: A }] }, { ...reading, strings: [S], incomplete: [{ kind: 'syntax-error', file: A }] },
+        stringsOf([A], [{ ...S, file: 'a b:x' }]), stringsOf([A], [{ ...S, file: 'untitled:Untitled-1' }]), stringsOf([A, 'a b:x'], [S]),
+        stringsOf([A], [S], [{ kind: 'missing-include', file: 'untitled:Untitled-1', range: R, name: 'b.lua' }])];
+      for (const answer of answers) {
+        installLs(lsApi({ apiVersion: 4, cartStrings: async () => answer }));
+        assert.equal(await lsCartStrings(cart), undefined, JSON.stringify(answer));
+      }
+      installLs(lsApi({ apiVersion: 4, cartStrings: async () => { throw new Error('the server is restarting'); } }));
+      assert.equal(await lsCartStrings(cart), undefined);
+    });
+    it('asks for no strings where PICO-8-LS is absent or gives an interface under version 4, or one without the request', async () => {
+      assert.equal(await lsCartStrings(cart), undefined);
+      let asked = 0;
+      installLs(lsApi({ apiVersion: 3, cartStrings: async () => { asked++; return stringsOf([A], [S]); } }));
+      assert.deepEqual([await lsCartStrings(cart), asked], [undefined, 0]);
+      installLs(lsApi({ apiVersion: 4 }));
+      assert.equal(await lsCartStrings(cart), undefined);
+    });
   });
   it('tells the version of the interface', async () => {
     assert.equal(await lsApiVersion(), undefined);
