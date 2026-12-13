@@ -248,10 +248,10 @@ export function webviewStrings(): WebviewStrings {
     imageSprites: vscode.l10n.t('{0}: {1} × {2} sprites from pixel {3}, {4}'),
     allTransparent: vscode.l10n.t('all pixels are transparent'),
     transparentTo: vscode.l10n.t('transparent pixels become colour {0}'),
-    // The Text page (m7 Call 12): its tools and the notice of a cart without a font; a font's tile, with its size and
-    // PICO-8's own font last; the info lines, with nothing selected and of a font, whose numbers {0} the page groups by
-    // thousands; the menu of a font; and the notice without PICO-8-LS 0.8.5, whose button installs it as the link of a
-    // result does.
+    // The Text page (m7 Calls 12 and 14): its tools and the notice of a cart without a font; a font's tile, with its size
+    // and PICO-8's own font last; the info lines, with nothing selected and of a font, whose numbers {0} the page groups
+    // by thousands; the menu of a font, and the last group of the menu; and the notice without PICO-8-LS 0.8.5, whose
+    // button installs it as the link of a result does.
     addFont: vscode.l10n.t('Add Font…'),
     generate: vscode.l10n.t('Generate'),
     noFont: vscode.l10n.t('No font'),
@@ -271,6 +271,7 @@ export function webviewStrings(): WebviewStrings {
     fontUnreadable: vscode.l10n.t('The font file cannot be read'),
     setDefaultFont: vscode.l10n.t('Set as Default Font'),
     removeFont: vscode.l10n.t('Remove Font'),
+    restoreText: vscode.l10n.t('Restore Text Rewritten by PICO-8'),
     textUnreadable: vscode.l10n.t('The text in the code can\'t be read'),
     textNeedsLs: vscode.l10n.t('Reading text from the code needs PICO-8-LS 0.8.5 or later.'),
     installLs: vscode.l10n.t('Install PICO-8-LS'),
@@ -523,6 +524,9 @@ export function resultStrings() {
     fileLine: vscode.l10n.t('{0}, line {1}'),
     addedInclude: vscode.l10n.t('added #include to {0}'),
     changedInclude: vscode.l10n.t('changed the #include in {0}'),
+    // Line 1 of Restore Text Rewritten by PICO-8 of the Text page, and of the same where it found nothing (m7 Call 14).
+    restoredText: vscode.l10n.t('Restored the text rewritten by PICO-8'),
+    nothingToRestore: vscode.l10n.t('No text rewritten by PICO-8 was found'),
     // Why Add Font refuses a file (m7 Call 8).
     fontFormat: vscode.l10n.t('This font format cannot be read; use a TTF or BDF file of the font'),
     fontNotPixel: vscode.l10n.t('The font is not a pixel font'),

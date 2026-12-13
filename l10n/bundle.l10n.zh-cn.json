@@ -508,5 +508,8 @@
   "Set as Default Font": "设为默认字体",
   "Remove Font": "移除字体",
   "The text in the code can't be read": "无法读取代码中的文字",
-  "Reading text from the code needs PICO-8-LS 0.8.5 or later.": "从代码读取文字需要 PICO-8-LS 0.8.5 或更高版本。"
+  "Reading text from the code needs PICO-8-LS 0.8.5 or later.": "从代码读取文字需要 PICO-8-LS 0.8.5 或更高版本。",
+  "Restore Text Rewritten by PICO-8": "还原被 PICO-8 改写的文字",
+  "Restored the text rewritten by PICO-8": "已还原被 PICO-8 改写的文字",
+  "No text rewritten by PICO-8 was found": "未发现被 PICO-8 改写的文字"
 }

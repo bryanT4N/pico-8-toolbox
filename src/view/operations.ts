@@ -194,9 +194,10 @@ type LastChange =
 
 // What the operations of every tab of one cart view share (m4 Call 21): each reads the cart's text when its message
 // arrives (Call 17), and one that writes makes one WorkspaceEdit of the rows that change and of the arguments of calls
-// in code that it rewrites, which its result can undo (design 6). The operations run one at a time, so that each reads
-// what the one before wrote, and Undo undoes the last edit, whichever tab its operation came from, or the last change of
-// a palette preset, whichever came later (m6 Call 16), or the last Generate of the Text page (m7 Call 10).
+// in code that it rewrites, or of the lines of code that it restores (m7 Call 14), which its result can undo (design 6).
+// The operations run one at a time, so that each reads what the one before wrote, and Undo undoes the last edit,
+// whichever tab its operation came from, or the last change of a palette preset, whichever came later (m6 Call 16), or
+// the last Generate of the Text page (m7 Call 10).
 export class Operations implements vscode.Disposable {
   private readonly key: string;
   private queue: Promise<unknown> = Promise.resolve();
@@ -434,6 +435,31 @@ export class Operations implements vscode.Disposable {
       this.post({ type: 'undoable', id: this.undoable() });
     }
     this.show(wordPresetResult(id, { kind, slot }, resultStrings(), changes));
+  }
+
+  // An edit of the cart's text that a tool works out from the text at version, as Restore Text Rewritten by PICO-8 of the
+  // Text page (m7 Call 14): one WorkspaceEdit of the replacements, which Undo undoes as any edit. words gives its result
+  // for its id and the count of the replacements, and the result lists the ranges they replaced as the places in code
+  // that changed. With nothing to replace the result is that of the count 0; where VS Code does not apply the edit, or
+  // the cart is no longer at version, it is the refusal of an edit.
+  async replaceText(tab: ResultTab, version: number, replaces: readonly TextReplace[], words: (id: number, count: number) => OperationResult): Promise<void> {
+    const document = this.source.document;
+    if (document === undefined || this.closed) return;
+    const id = nextId();
+    if (replaces.length === 0) {
+      this.show(words(id, 0));
+      return;
+    }
+    const replacements = replaces.map(edit => ({ uri: document.uri, range: new vscode.Range(document.positionAt(edit.start), document.positionAt(edit.end)), text: edit.text }));
+    const applied = await applyReplacements(replacements, new Map([[document.uri.toString(), version]]));
+    if (applied === undefined || 'changed' in applied) {
+      this.refuse(tab, 'change', applied === undefined ? { kind: 'notApplied' } : { kind: 'changedMeanwhile', file: applied.changed });
+      return;
+    }
+    this.last = { kind: 'edit', id, tab, edit: applied };
+    this.deps.notice.afterWrite();
+    this.post({ type: 'undoable', id: this.undoable() });
+    this.show(words(id, replaces.length), [{ title: vscode.l10n.t('Places in code that changed'), places: applied.inverse.map(({ uri, range }) => ({ uri, range })) }]);
   }
 
   // Generate of the Text page, whose result has the id, made the last change, which Undo can undo (m7 Call 10).

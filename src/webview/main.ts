@@ -469,19 +469,21 @@ function artActions(tab: 'sprites' | 'map', strings: WebviewStrings, png: boolea
   return groups.map(group => group.filter(item => !png || !item.writes)).filter(group => group.length > 0);
 }
 
-// The menu of the Text page, for the selected font (m7 Call 12): Set as Default Font and the check Only the Characters
-// Written After its code, both grey on the default font, and Remove Font; with no font selected it has nothing. Each
-// changes the cart's fonts, which the page then shows, and closes no result, as the switch of Sprites does.
+// The menu of the Text page (m7 Calls 12 and 14): for the selected font, Set as Default Font and the check Only the
+// Characters Written After its code, both grey on the default font, and Remove Font; each changes the cart's fonts,
+// which the page then shows, and closes no result, as the switch of Sprites does. Its last group, with a font selected
+// or not, is Restore Text Rewritten by PICO-8, which writes the cart and closes the result, as an operation does.
 function textActions(strings: WebviewStrings): TabAction[][] {
+  const restore = [menuItem(strings.restoreText, true, posting({ type: 'restoreText', version: shown?.version ?? 0 }), undefined, true)];
   const font = selectedFont();
-  if (!font) return [];
+  if (!font) return [restore];
   const { code, only } = font, isDefault = code === textPage()?.default;
   const onlyAfter = menuItem(format(strings.onlyAfterItem, fontCode(code)), !isDefault, () => vscode.postMessage({ type: 'setFontOnly', code, only: !only }));
   return [[
     menuItem(strings.setDefaultFont, !isDefault, () => vscode.postMessage({ type: 'setDefaultFont', code })),
     { ...onlyAfter, checked: only },
     menuItem(strings.removeFont, true, () => vscode.postMessage({ type: 'removeFont', code })),
-  ]];
+  ], restore];
 }
 
 // Alt with an arrow and no other modifier: on Sprites a move of the block by a column or a row (m4 move Call 10), on
@@ -527,8 +529,8 @@ function sfxMove(event: KeyboardEvent, columns: number, version: number): ViewMe
 
 // Play and More show on a sound tab while something is selected, a result shows or this view starts or plays, or while
 // the clipboard holds something to paste into a cart that can be written (design 7.1, Call 10). More shows on Sprites and
-// Map whenever they can be read (m4 design 7.1), and on the Text page where PICO-8-LS reads the text, grey while its menu
-// has nothing (m7 Call 12).
+// Map whenever they can be read (m4 design 7.1), and on the Text page where PICO-8-LS reads the text (m7 Calls 12 and
+// 14).
 function buttonsShown(): boolean {
   if (artTab() !== undefined || textPage() !== undefined) return true;
   if (!shown || soundTab() === undefined) return false;
@@ -943,7 +945,6 @@ function render(): void {
   shell.showButtons(buttonsShown() ? {
     play: soundTab() ? playButton(shown.strings) : undefined,
     undo: shownResult?.undo ? { id: shownResult.id, enabled: shownResult.id === undoable } : undefined,
-    more: !textPage() || textActions(shown.strings).length > 0,
   } : undefined);
   if (typeof view === 'function') view();
   if (ui.sprites.element.hidden) ui.sprites.hide();

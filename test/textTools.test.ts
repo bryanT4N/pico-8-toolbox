@@ -426,9 +426,51 @@ describe('the text tools in the host', () => {
     const png = open(deps, stubUri('/carts/a.p8.png'), cart(LARK), { format: 'p8png' });
     await waitFor(() => png.posted.some(m => m.type === 'show') || undefined);
     host.openDialog = () => [stubUri(FONT12)];
-    for (const message of [{ type: 'addFont' }, { type: 'removeFont', code: 1 }, { type: 'generateText', version: 0 }, { type: 'showInclude' }]) {
-      await png.act(message as never);
-    }
-    assert.deepStrictEqual([texts(png.posted), host.dialogs, [...settings.keys()], host.fileWrites, results(png.posted)], [[], [], [], [], []]);
+    const messages = [{ type: 'addFont' }, { type: 'removeFont', code: 1 }, { type: 'generateText', version: 0 }, { type: 'restoreText', version: 0 }, { type: 'showInclude' }];
+    for (const message of messages) await png.act(message as never);
+    assert.deepStrictEqual([texts(png.posted), host.dialogs, [...settings.keys()], host.fileWrites, host.workspaceEdits, results(png.posted)], [[], [], [], [], [], []]);
+  });
+
+  describe('Restore Text Rewritten by PICO-8', () => {
+    // A cart before and after PICO-8 0.2.7 saved it.
+    const BEFORE = decode(bytesOf('saved-before.p8'))!, AFTER = decode(bytesOf('saved-after.p8'))!;
+
+    it('restores the text that PICO-8 rewrote by the bytes alone as one edit that Undo undoes, with the count of lines it changed, which lists them', async () => {
+      answering();
+      const { deps } = world();
+      const view = await viewOf(deps, A, AFTER, null);
+      await view.act({ type: 'restoreText' });
+      const result = lastResult(view.posted)!;
+      assert.deepStrictEqual([view.document.getText() === BEFORE, host.workspaceEdits.length, host.fileWrites], [true, 1, []]);
+      assert.deepStrictEqual([lines(result), result.tab, result.outcome, result.undo], [['Restored the text rewritten by PICO-8', '5 places in code', ''], 'text', 'done', true]);
+      assert.deepStrictEqual([host.messages, undoables(view.posted).at(-1)], [[NOTICE], result.id]);
+      await view.act({ type: 'showPlaces', id: result.id });
+      const [listed] = host.quickPicks;
+      assert.deepStrictEqual([(listed.items as { label: string }[]).map(item => item.label), listed.options],
+        [['a.p8, line 4', 'a.p8, line 5', 'a.p8, line 6', 'a.p8, line 7', 'a.p8, line 9'], { title: 'Places in code that changed' }]);
+      await view.act({ type: 'undo', id: result.id });
+      assert.deepStrictEqual([view.document.getText() === AFTER, lines(lastResult(view.posted)!), lastResult(view.posted)!.tab], [true, ['Undid the change', '', ''], 'text']);
+    });
+
+    it('says that it found nothing to restore in a cart that PICO-8 did not rewrite, with nothing to undo', async () => {
+      answering();
+      const { deps } = world();
+      const view = await viewOf(deps, A, BEFORE, null);
+      await view.act({ type: 'restoreText' });
+      const result = lastResult(view.posted)!;
+      assert.deepStrictEqual([lines(result), result.tab, result.outcome, result.undo], [['No text rewritten by PICO-8 was found', '', ''], 'text', 'done', false]);
+      assert.deepStrictEqual([view.document.getText() === BEFORE, host.workspaceEdits, host.messages], [true, [], []]);
+    });
+
+    it('refuses where VS Code does not apply the edit, and leaves Undo as it was', async () => {
+      answering();
+      const { deps } = world();
+      const view = await viewOf(deps, A, AFTER, null);
+      host.applyResult = false;
+      await view.act({ type: 'restoreText' });
+      const refused = lastResult(view.posted)!;
+      assert.deepStrictEqual([lines(refused), refused.tab, refused.outcome, undoables(view.posted).at(-1), view.document.getText() === AFTER],
+        [['Can\'t change the cart: VS Code did not apply the edit', '', ''], 'text', 'refused', null, true]);
+    });
   });
 });

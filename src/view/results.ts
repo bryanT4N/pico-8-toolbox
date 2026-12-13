@@ -478,6 +478,15 @@ export function wordGenerated(id: number, file: string, include: IncludeOutcome 
   return { id, tab: 'text', outcome: 'done', summary: format(strings.generatedText, file), changed, notes: [], undo: true };
 }
 
+// The result of Restore Text Rewritten by PICO-8, on the Text tab (m7 Call 14): line 1 says that the text was restored,
+// and line 2 is the count of the lines that changed as the link that lists them; it can be undone. Where no line
+// changed, line 1 says that nothing was found, with nothing to undo.
+export function wordRestored(id: number, lines: number, strings: ResultStrings): OperationResult {
+  return lines === 0
+    ? { id, tab: 'text', outcome: 'done', summary: strings.nothingToRestore, changed: [], notes: [], undo: false }
+    : { id, tab: 'text', outcome: 'done', summary: strings.restoredText, changed: placesInCode(id, lines, strings), notes: [], undo: true };
+}
+
 // The song that starts at first after the operation, as the view selects it.
 function songTarget(memory: Uint8Array, first: number): SoundTarget {
   return { tab: 'music', selection: { kind: 'song', song: songIndexOf(detectSongs(memory), first) } };

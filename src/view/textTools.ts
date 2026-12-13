@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 import { readP8 } from '../cart/p8';
 import { includeEdit } from '../code/includes';
 import { fileText, recordLine } from '../text/generated';
+import { restore } from '../text/restore';
 import { showCode } from './cartView';
 import type { CartSource, CartViewDeps } from './cartView';
 import { dialogFolder } from './dialogFolder';
@@ -12,7 +13,7 @@ import { MAX_RESTARTS, nextId, writable } from './operations';
 import type { Operations } from './operations';
 import { fields, isVersion } from './protocol';
 import type { ViewMessage } from './protocol';
-import { fileName, wordFontRefusal, wordGenerated } from './results';
+import { fileName, wordFontRefusal, wordGenerated, wordRestored } from './results';
 import { resultStrings } from './strings';
 import { hasFile, isFontCode, MAX_FONTS, ownInclude, withDefault, withFont, withOnly, withoutFont } from './textSettings';
 import type { TextSetting } from './textSettings';
@@ -22,7 +23,7 @@ import type { TextSetting } from './textSettings';
 const FONT_EXTENSIONS = ['bdf', 'ttf', 'otf', 'otb', 'woff', 'woff2', 'pcf', 'ttc'];
 
 const TEXT_MESSAGES: ReadonlySet<ViewMessage['type']> = new Set<ViewMessage['type']>([
-  'addFont', 'removeFont', 'setDefaultFont', 'setFontOnly', 'generateText', 'showInclude',
+  'addFont', 'removeFont', 'setDefaultFont', 'setFontOnly', 'generateText', 'restoreText', 'showInclude',
 ]);
 
 // The bytes of a file, or undefined where there is no file.
@@ -48,17 +49,17 @@ async function putBack(uri: vscode.Uri, before: Uint8Array | undefined): Promise
   }
 }
 
-// The tools of the Text page of one cart view (m7 Calls 8 and 10): the fonts of the cart as its setting, Generate, which
-// writes the generated file and the #include line as the last change of the operations that every tab of the view
-// shares, and the link to that line.
+// The tools of the Text page of one cart view (m7 Calls 8, 10 and 14): the fonts of the cart as its setting, Generate,
+// which writes the generated file and the #include line as the last change of the operations that every tab of the
+// view shares, the link to that line, and Restore Text Rewritten by PICO-8.
 export class TextTools {
   constructor(private readonly source: CartSource, private readonly deps: CartViewDeps, private readonly operations: Operations) {}
 
   // false: the message is not one of the Text page. Only a .p8 open as a document has a Text page, and a message of it
   // from a view that cannot be written, which is a .p8.png, changes nothing. Add Font runs outside the queue of the
   // operations, as Choose Image… does: it writes no cart, and a dialog left open must not hold up an edit. A change of
-  // the fonts shows no result, as the page shows the change (m7 Call 8), and Generate names the version of the show it
-  // was sent from.
+  // the fonts shows no result, as the page shows the change (m7 Call 8), and Generate and Restore Text Rewritten by
+  // PICO-8 name the version of the show they were sent from.
   async handle(message: ViewMessage): Promise<boolean> {
     if (!TEXT_MESSAGES.has(message.type)) return false;
     if (!writable(this.source)) return true;
@@ -78,6 +79,9 @@ export class TextTools {
         break;
       case 'generateText':
         await this.operations.written(isVersion(version) ? version : undefined, 'text', () => this.generate());
+        break;
+      case 'restoreText':
+        await this.operations.written(isVersion(version) ? version : undefined, 'text', () => this.restoreText());
         break;
       case 'showInclude':
         await this.showInclude().then(undefined, error => this.operations.report(error));
@@ -183,6 +187,21 @@ export class TextTools {
       this.operations.show(wordGenerated(id, includes.name, include, resultStrings()));
       return;
     }
+  }
+
+  // Restore Text Rewritten by PICO-8 (m7 Call 14): each line of __lua__ restored by the bytes alone, as one edit of the
+  // cart that Undo undoes as any edit. The text that the restoration after a save remembers has no part in it.
+  private async restoreText(): Promise<void> {
+    const document = this.source.document!;
+    const text = document.getText(), version = document.version;
+    const read = readP8(text);
+    if (read.kind !== 'cart') return;
+    const { lines, sections } = read.cart.layout!;
+    const replaces = sections.filter(section => section.name === 'lua').flatMap(section => section.rows).flatMap(row => {
+      const { start, end } = lines[row], line = text.slice(start, end), restored = restore(line);
+      return restored === line ? [] : [{ start, end, text: restored }];
+    });
+    await this.operations.replaceText('text', version, replaces, (id, count) => wordRestored(id, count, resultStrings()));
   }
 
   // The link of the result of Generate and of the info bar opens the cart at the line that includes its own generated

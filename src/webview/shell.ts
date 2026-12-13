@@ -9,7 +9,7 @@ import { PopupMenu } from './menu';
 // shared is a pick of a use in the options of the shared memory. play is a press of the Play button of the sound tabs,
 // which plays or stops; a press of a grey Play is not passed on. more opens the menu of the tab from its button, with
 // back, which takes the focus when the menu closes: the content after a click with the mouse, and the button after a
-// press from the keyboard (Call 12); a press of a grey More is not passed on either.
+// press from the keyboard (Call 12).
 export interface ShellEvents {
   tab(tab: TabId): void;
   shared(use: PartUse): void;
@@ -36,12 +36,10 @@ export interface InfoEvents {
 // The buttons at the right of line 1: Play on the SFX and Music tabs, and More, and Undo left of them while a result
 // that can be undone shows, grey once its operation can no longer be undone (design 6.2, 7.1, Call 29; m4 design 7.1).
 // undo.id names that operation. Play shows the play icon, the stop icon, or the spinner while PICO-8 starts, and title
-// is its tooltip; a Play that cannot be pressed is grey, and its title says why (Calls 9, 10). More is grey where its
-// menu would have nothing, as on the Text page with no font selected (m7 Call 12).
+// is its tooltip; a Play that cannot be pressed is grey, and its title says why (Calls 9, 10).
 export interface Line1Buttons {
   play?: { shows: 'play' | 'stop' | 'starting'; enabled: boolean; title: string };
   undo?: { id: number; enabled: boolean };
-  more: boolean;
 }
 
 // What cannot be shown, why, and the button that helps, if any.
@@ -187,7 +185,6 @@ export function createShell(strings: WebviewStrings, events: ShellEvents, text: 
   buttons.hidden = true;
   let undoId: number | undefined;
   let playEnabled = false;
-  let moreEnabled = false;
   let playShows: NonNullable<Line1Buttons['play']>['shows'] | undefined;
   undo.addEventListener('click', () => {
     if (undoId !== undefined && !undo.disabled) infoEvents?.undo(undoId);
@@ -199,9 +196,7 @@ export function createShell(strings: WebviewStrings, events: ShellEvents, text: 
     if (playEnabled) events.play();
     if (event.detail > 0) content.focus({ preventScroll: true });
   });
-  more.addEventListener('click', event => {
-    if (moreEnabled) events.more(more, event.detail > 0 ? content : more);
-  });
+  more.addEventListener('click', event => events.more(more, event.detail > 0 ? content : more));
   // More shows pressed while the options of the shared memory that its menu opened are open.
   buttons.append(shared.menu.element);
   shared.menu.closed = () => more.setAttribute('aria-expanded', 'false');
@@ -446,10 +441,6 @@ export function createShell(strings: WebviewStrings, events: ShellEvents, text: 
       undoId = value?.undo?.id;
       undo.hidden = value?.undo === undefined;
       undo.disabled = value?.undo?.enabled !== true;
-      // More is grey by aria-disabled, as Play is, and keeps the focus and its tooltip.
-      moreEnabled = value?.more === true;
-      if (moreEnabled) more.removeAttribute('aria-disabled');
-      else more.setAttribute('aria-disabled', 'true');
       play.hidden = value?.play === undefined;
       if (value?.play) {
         const { shows, enabled, title } = value.play;

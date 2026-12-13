@@ -265,6 +265,7 @@ export type View = ReturnType<typeof open>;
 // The messages that write, which name the version of the show they were sent from.
 const WRITING: ReadonlySet<ViewMessage['type']> = new Set<ViewMessage['type']>([
   'paste', 'clearArt', 'moveSprites', 'moveSfx', 'moveSong', 'swapSong', 'clearSfx', 'deleteSong', 'fix', 'writePalette', 'pasteImage', 'generateText',
+  'restoreText',
 ]);
 
 // A message as a test sends it: one that writes may leave out its version, and then has that of the document, as from a

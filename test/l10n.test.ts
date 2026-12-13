@@ -182,6 +182,14 @@ describe('runtime strings', () => {
     ];
     assert.deepStrictEqual(rows.map(([english]) => bundleZh[english]), rows.map(([, chinese]) => chinese));
   });
+  it('gives the Chinese of the strings of Restore Text Rewritten by PICO-8 as the String table has them (m7)', () => {
+    const rows: [string, string][] = [
+      ['Restore Text Rewritten by PICO-8', '还原被 PICO-8 改写的文字'],
+      ['Restored the text rewritten by PICO-8', '已还原被 PICO-8 改写的文字'],
+      ['No text rewritten by PICO-8 was found', '未发现被 PICO-8 改写的文字'],
+    ];
+    assert.deepStrictEqual(rows.map(([english]) => bundleZh[english]), rows.map(([, chinese]) => chinese));
+  });
   it('gives formal Chinese for the words the user named', () => {
     assert.equal(bundleZh['Song at pattern {0}'], '起始于模式 {0} 的歌曲');
     assert.equal(bundleZh['Songs'], '歌曲');

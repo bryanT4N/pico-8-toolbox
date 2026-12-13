@@ -421,6 +421,7 @@ export type StringKey =
   | 'fontUnreadable'
   | 'setDefaultFont'
   | 'removeFont'
+  | 'restoreText'
   | 'textUnreadable'
   | 'textNeedsLs'
   | 'installLs';
