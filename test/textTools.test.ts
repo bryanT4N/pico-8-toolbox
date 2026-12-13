@@ -3,16 +3,14 @@ import { disk, host, installLs, StubUri, stubUri, textDocument } from './vscodeS
 import * as assert from 'assert';
 import * as fs from 'fs';
 import type * as vscode from 'vscode';
-import * as zlib from 'zlib';
 import { includeLines } from '../src/code/includes';
-import { PixelFont, readFont } from '../src/text/font';
 import { generate } from '../src/text/generate';
 import { fileText, recordLine, TextRecord } from '../src/text/generated';
-import { bytesOf as p8Bytes, read as p8Read, textOf as p8Text } from '../src/text/p8scii';
+import { bytesOf as p8Bytes } from '../src/text/p8scii';
 import type { CartViewDeps } from '../src/view/cartView';
 import type { HostMessage, TextShown } from '../src/view/protocol';
 import type { TextSetting } from '../src/view/textSettings';
-import { delay, fixture, lsApi } from './helpers';
+import { asSaved, delay, fixture, fontOf, lsApi } from './helpers';
 import {
   A, B, hostHooks, lastResult, lines, NOTICE, open, results, stringsAnswer, stringsIn, textOf, undoables, View, ViewOptions, waitFor, world,
 } from './hostHarness';
@@ -23,11 +21,6 @@ const OWN = stubUri('/carts/a.text.lua'), OLD = stubUri('/carts/old.text.lua');
 const FONT12 = '/fonts/sample-12.bdf', FONT10 = '/fonts/sample-10.bdf';
 const uriOf = (uri: StubUri) => uri as unknown as vscode.Uri;
 const bytesOf = (name: string) => new Uint8Array(fs.readFileSync(fixture(`text/${name}`)));
-function fontOf(name: string): PixelFont {
-  const font = readFont(bytesOf(name), zlib.inflateSync);
-  if ('refusal' in font) throw new Error(`${name} refused as ${font.refusal}`);
-  return font;
-}
 const F12 = fontOf('sample-12.bdf');
 const encode = (text: string) => new TextEncoder().encode(text);
 const decode = (bytes: Uint8Array | undefined) => (bytes === undefined ? undefined : new TextDecoder().decode(bytes));
@@ -492,7 +485,6 @@ describe('the text tools in the host', () => {
       const { deps } = world();
       // In PICO-8, the heart deleted from between the arrow and its U+FE0F, which restored side by side would read as one
       // byte.
-      const asSaved = (text: string) => p8Read(text).map(item => (item.bytes.length > 1 ? p8Text(item.bytes) : item.text)).join('');
       const cut = asSaved('print("\u{2b05}\u{2764}\u{fe0f}")').replace(asSaved('\u{2764}'), '');
       const text = cart(['__lua__', cut, asSaved('print("你好")')]);
       const view = await viewOf(deps, A, text, null);

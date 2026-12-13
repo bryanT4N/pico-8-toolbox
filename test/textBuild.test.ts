@@ -4,7 +4,7 @@ import * as zlib from 'zlib';
 import { build } from '../src/text/build';
 import { PixelFont, readFont } from '../src/text/font';
 import { countTokens } from '../src/text/tokens';
-import { fixture } from './helpers';
+import { fixture, fontOf } from './helpers';
 
 // An expected output of the prototype: the fonts in the order build takes them, wanted and missing as one string each.
 interface GoldenFont { file: string; code: number; wanted: string; glyphs: number; missing: string; bytes: number }
@@ -14,12 +14,6 @@ const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const bytesOf = (name: string) => fs.readFileSync(fixture(`text/${name}`));
 const goldenOf = (name: string): Golden => JSON.parse(UTF8.decode(bytesOf(`golden/${name}.json`)));
 const CASES = fs.readdirSync(fixture('text/golden')).filter(file => file.endsWith('.json')).map(file => file.slice(0, -'.json'.length));
-
-function fontOf(name: string): PixelFont {
-  const font = readFont(new Uint8Array(bytesOf(name)), zlib.inflateSync);
-  if ('refusal' in font) throw new Error(`${name} refused as ${font.refusal}`);
-  return font;
-}
 
 // A font of 8 rows whose glyph for each code point given has that advance and a column of ink.
 function fontWith(advances: [string, number][]): PixelFont {

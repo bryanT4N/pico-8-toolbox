@@ -1,8 +1,8 @@
 import { createHash } from 'crypto';
 import * as vscode from 'vscode';
 import type { P8Layout } from '../cart/cart';
-import { layoutOf, sectionLines, sectionRows } from '../cart/p8';
-import { bytesOf, read } from '../text/p8scii';
+import { layoutOf, luaCode, sectionRows } from '../cart/p8';
+import { bytesOf, read, sameBytes } from '../text/p8scii';
 import { merge } from '../text/restore';
 import type { CartFiles } from './cartFiles';
 import { keyOf } from './codeReads';
@@ -13,12 +13,6 @@ const WAIT_MS = 300;
 const KEPT = 512;
 // No cart file is larger; a larger file is not read (m7 Call 14).
 const MAX_BYTES = 1_048_576;
-
-function sameBytes(a: ArrayLike<number>, b: ArrayLike<number>): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-  return true;
-}
 
 // A cart as the service reads it: its bytes, their text, BOM included, its layout, and its code, the lines of __lua__
 // joined by a line feed, as the keeping in step gives it to settled.
@@ -50,7 +44,7 @@ function cartOf(bytes: Uint8Array): CartRead | undefined {
   const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes);
   if (!sameBytes(new TextEncoder().encode(text), bytes)) return undefined;
   const layout = layoutOf(text);
-  return hasLua(layout) ? { bytes, text, layout, code: sectionLines(text, layout, 'lua').join('\n') } : undefined;
+  return hasLua(layout) ? { bytes, text, layout, code: luaCode(text, layout) } : undefined;
 }
 
 // The text of the cart with each line of __lua__ replaced by the line of the code at its place; every other character,
@@ -211,13 +205,16 @@ export class TextRestore implements vscode.Disposable {
     }
   }
 
-  // The cart's remembered code is deleted, without a read of the storage; a cart that has none is no failure.
+  // The cart's remembered code is deleted, without a read of the storage. A cart that has none is no failure: a delete
+  // that fails is logged only where the file is still there, whatever the error, as which error a missing file gives is
+  // VS Code's to choose.
   private async forget(cart: vscode.Uri): Promise<void> {
     if (this.disposed) return;
+    const file = this.fileOf(cart);
     try {
-      await vscode.workspace.fs.delete(this.fileOf(cart));
+      await vscode.workspace.fs.delete(file);
     } catch (error) {
-      if (!(error instanceof vscode.FileSystemError && error.code === 'FileNotFound')) this.log.error(`The text of ${cart.fsPath} could not be remembered:`, error);
+      if (await vscode.workspace.fs.stat(file).then(() => true, () => false)) this.log.error(`The text of ${cart.fsPath} could not be remembered:`, error);
     }
   }
 

@@ -1,7 +1,7 @@
 import * as path from 'path';
 import type * as vscode from 'vscode';
 import { includedFile, includeLines, pathKey, recordFile } from '../code/includes';
-import { generatedName, readRecord } from '../text/generated';
+import { generatedName, isFontCode, readRecord } from '../text/generated';
 import type { TextRecord } from '../text/generated';
 import { CartSetting } from './cartSetting';
 import { GlobalSetting } from './globalSetting';
@@ -12,9 +12,8 @@ export interface TextFont { code: number; file: string; only?: true }
 // The fonts by code and the default, one of their codes, which a setting without a font has not.
 export interface TextSetting { fonts: TextFont[]; default?: number }
 
-// \^f takes one digit, and \^f0 is PICO-8's own font.
+// As many fonts as isFontCode takes codes: \^f takes one digit, and \^f0 is PICO-8's own font.
 export const MAX_FONTS = 9;
-export const isFontCode = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 1 && (value as number) <= MAX_FONTS;
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 const pathsOf = (platform: NodeJS.Platform) => (platform === 'win32' ? path.win32 : path.posix);

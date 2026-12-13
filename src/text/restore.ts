@@ -6,7 +6,7 @@
 // characters, not bytes: a byte of a character taken out in PICO-8's editor can equal the first byte of the character
 // after it, and paired with it would leave that character as PICO-8 wrote it (Ruling 24).
 
-import { bytesOf, read } from './p8scii';
+import { bytesOf, read, sameBytes } from './p8scii';
 import type { Item } from './p8scii';
 
 // The pairing of two lists sets their common start and end aside and pairs what is left between them, n by m items, by
@@ -16,10 +16,6 @@ import type { Item } from './p8scii';
 const MOST = 4_000_000;
 
 const UTF8 = new TextDecoder();
-
-function sameBytes(a: readonly number[], b: readonly number[]): boolean {
-  return a.length === b.length && a.every((value, k) => value === b[k]);
-}
 
 // The length of the UTF-8 sequence that starts at bytes[0], 0 where there is none: shortest form only, no surrogates,
 // nothing over U+10FFFF.

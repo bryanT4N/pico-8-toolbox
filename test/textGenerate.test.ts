@@ -1,19 +1,11 @@
 import * as assert from 'assert';
-import * as fs from 'fs';
-import * as zlib from 'zlib';
 import { build } from '../src/text/build';
 import { Literal, wanted } from '../src/text/characters';
-import { PixelFont, readFont } from '../src/text/font';
+import type { PixelFont } from '../src/text/font';
 import { generate } from '../src/text/generate';
 import { bytesOf, textOf } from '../src/text/p8scii';
 import { countTokens } from '../src/text/tokens';
-import { fixture } from './helpers';
-
-function fontOf(name: string): PixelFont {
-  const font = readFont(new Uint8Array(fs.readFileSync(fixture(`text/${name}`))), zlib.inflateSync);
-  if ('refusal' in font) throw new Error(`${name} refused as ${font.refusal}`);
-  return font;
-}
+import { fontOf } from './helpers';
 
 // A literal as PICO-8-LS gives it: raw, its text in the source, and as value the text of the bytes that PICO-8 holds for
 // held, the literal's text with its escapes read.

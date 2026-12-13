@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import * as zlib from 'zlib';
 import { Cart } from '../src/cart/cart';
 import { blankMemory, FLAGS, MAP, MUSIC, SFX, SFX_SIZE, spriteRowAddress } from '../src/cart/memory';
 import { readP8 } from '../src/cart/p8';
@@ -7,6 +8,9 @@ import { gffRow, gfxRow, mapRow } from '../src/cart/write';
 import type { Call, CartCode, Incomplete, LsRange } from '../src/code/ls';
 import type { PlayListener } from '../src/pico8/player';
 import type { PlayItem } from '../src/sound/playable';
+import { readFont } from '../src/text/font';
+import type { PixelFont } from '../src/text/font';
+import { read, textOf } from '../src/text/p8scii';
 import type { AuditionPlayer } from '../src/view/audition';
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -14,6 +18,16 @@ const ROOT = path.resolve(__dirname, '..', '..');
 export function fixture(name: string): string {
   return path.join(ROOT, 'test', 'fixtures', name);
 }
+
+// The font of a file of test/fixtures/text/, read as Add Font reads it; a file that it refuses fails the test.
+export function fontOf(name: string): PixelFont {
+  const font = readFont(new Uint8Array(fs.readFileSync(fixture(`text/${name}`))), zlib.inflateSync);
+  if ('refusal' in font) throw new Error(`${name} refused as ${font.refusal}`);
+  return font;
+}
+
+// What PICO-8 writes for a text: every character by its bytes, each byte from 0x80 up as PICO-8's own character.
+export const asSaved = (text: string) => read(text).map(item => (item.bytes.length > 1 ? textOf(item.bytes) : item.text)).join('');
 
 export function repoFile(...parts: string[]): string {
   return path.join(ROOT, ...parts);

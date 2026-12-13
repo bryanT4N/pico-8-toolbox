@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'util';
 import * as vscode from 'vscode';
 import { readP8, sectionRows } from '../cart/p8';
 import { includeEdit } from '../code/includes';
-import { fileText, isGenerated, recordLine } from '../text/generated';
+import { fileText, isFontCode, isGenerated, recordLine } from '../text/generated';
 import { restore } from '../text/restore';
 import { showCode } from './cartView';
 import type { CartSource, CartViewDeps } from './cartView';
@@ -15,7 +15,7 @@ import { fields, isVersion } from './protocol';
 import type { ViewMessage } from './protocol';
 import { fileName, wordFontRefusal, wordGenerated, wordNotGenerated, wordRestored } from './results';
 import { resultStrings } from './strings';
-import { hasFile, isFontCode, MAX_FONTS, ownInclude, withDefault, withFont, withOnly, withoutFont } from './textSettings';
+import { hasFile, MAX_FONTS, ownInclude, withDefault, withFont, withOnly, withoutFont } from './textSettings';
 import type { TextSetting } from './textSettings';
 
 // The extensions of the font files that the dialog of Add Font… offers, those that are read and those that are refused

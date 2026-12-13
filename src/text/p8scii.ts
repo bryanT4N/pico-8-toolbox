@@ -59,6 +59,13 @@ export function bytesOf(text: string): number[] {
   return read(text).flatMap(item => item.bytes);
 }
 
+// Whether two lists of bytes hold the same bytes.
+export function sameBytes(a: ArrayLike<number>, b: ArrayLike<number>): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
 export function textOf(bytes: ArrayLike<number>): string {
   return Array.from(bytes, byte => TEXT[byte]).join('');
 }

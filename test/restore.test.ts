@@ -2,7 +2,7 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import { bytesOf, read, textOf } from '../src/text/p8scii';
 import { merge, restore } from '../src/text/restore';
-import { fixture, randomOf } from './helpers';
+import { asSaved, fixture, randomOf } from './helpers';
 import type { Random } from './helpers';
 
 // The lines of a cart's __lua__ section, joined by line feeds.
@@ -11,8 +11,6 @@ function luaOf(name: string): string {
   return lines.slice(lines.indexOf('__lua__') + 1).join('\n');
 }
 
-// What PICO-8 writes for a text: every character by its bytes, each byte from 0x80 up as PICO-8's own character.
-const asSaved = (text: string) => read(text).map(item => (item.bytes.length > 1 ? textOf(item.bytes) : item.text)).join('');
 const sameBytes = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((value, k) => value === b[k]);
 
 // The four arrows and U+1F17E, each of which, followed by U+FE0F, is one character of PICO-8's set.

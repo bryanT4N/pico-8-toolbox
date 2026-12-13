@@ -35,10 +35,12 @@ export function fileText(record: string, code: string, eol: string): string {
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
-const isCode = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 9;
+
+// A font's code, 1 to 9: the digit of \^f, whose 0 is PICO-8's own font (m7 Calls 7, 8 and 12).
+export const isFontCode = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 9;
 
 function fontOf(value: unknown): RecordFont | undefined {
-  if (!isObject(value) || !isCode(value.code) || typeof value.file !== 'string' || value.file === '') return undefined;
+  if (!isObject(value) || !isFontCode(value.code) || typeof value.file !== 'string' || value.file === '') return undefined;
   if (value.only === undefined) return { code: value.code, file: value.file };
   return value.only === true ? { code: value.code, file: value.file, only: true } : undefined;
 }
@@ -59,7 +61,7 @@ export function readRecord(text: string): { record: TextRecord; line: string } |
   const fonts = value.fonts.map(fontOf);
   if (!fonts.every((font): font is RecordFont => font !== undefined)) return undefined;
   const codes = fonts.map(font => font.code), defaultCode = value.default;
-  if (new Set(codes).size !== codes.length || !isCode(defaultCode) || !codes.includes(defaultCode)) return undefined;
+  if (new Set(codes).size !== codes.length || !isFontCode(defaultCode) || !codes.includes(defaultCode)) return undefined;
   return { record: { fonts, default: defaultCode }, line };
 }
 

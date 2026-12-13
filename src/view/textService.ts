@@ -2,7 +2,7 @@ import * as path from 'path';
 import { isDeepStrictEqual } from 'util';
 import * as vscode from 'vscode';
 import { cartFormat } from '../cart/cart';
-import { readP8, sectionLines } from '../cart/p8';
+import { layoutOf, luaCode } from '../cart/p8';
 import { includedFile } from '../code/includes';
 import { lsApiVersion, lsCartStrings, lsPresent } from '../code/ls';
 import type { CartStrings } from '../code/ls';
@@ -130,8 +130,8 @@ async function cartTextOf(cart: vscode.Uri): Promise<string | undefined> {
 
 // The code of a cart's text: its __lua__ lines joined by a line feed; undefined for a text that is no cart.
 function codeOf(cartText: string): string | undefined {
-  const read = readP8(cartText);
-  return read.kind === 'cart' && read.cart.layout !== undefined ? sectionLines(cartText, read.cart.layout, 'lua').join('\n') : undefined;
+  const layout = layoutOf(cartText);
+  return layout === undefined ? undefined : luaCode(cartText, layout);
 }
 
 // The carts of the folder of a file whose name is that of their generated file, by the names that the folder lists;

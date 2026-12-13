@@ -7,6 +7,7 @@ import type { MusicSelection, Rect, RevealTarget, SheetPanel, TabId, TextShown }
 import { blankSprite, spriteFlags } from '../cart/memory';
 import { isMapRow, isSpritePlace, isSpriteRow, MAP_ROWS, PART_COUNT, partRun, partsOfMapRows, partsOfSheetRows } from '../cart/parts';
 import { songIndexOf } from '../analysis/music';
+import { isFontCode } from '../text/generated';
 import { isSquares } from './imageSelect';
 import { fields, isIndex, musicSelection } from './protocol';
 import { MAP_LEVELS, MAX_ZOOM } from './zoom';
@@ -74,12 +75,6 @@ function isZoom(value: unknown): value is number {
 // The scale of an image is 1 to 16 (m5 image Call 4).
 function isScale(value: unknown): value is number {
   return isInteger(value) && value >= 1 && value <= 16;
-}
-
-// A font of a cart has a code from 1 to 9, the digit of \^f, whose 0 is PICO-8's own font, which is never selected (m7
-// Calls 8 and 12).
-function isFontCode(value: unknown): value is number {
-  return isInteger(value) && value >= 1 && value <= 9;
 }
 
 // A selection of an image whose x and y are whole numbers from 0, which the picture alone bounds, and whose w and h are
