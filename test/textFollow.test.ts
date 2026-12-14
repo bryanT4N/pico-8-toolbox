@@ -40,7 +40,7 @@ const ONE: FontInput[] = [{ code: 1, font: F12, only: false }];
 
 const literalsIn = (file: StubUri, text: string): string[] => stringsIn(file, text).map(({ raw }) => raw);
 // The text of a generated file in step: the record's line, the code of the fonts for the literals, the line break.
-const inStep = (literals: string[], fonts = ONE, line = RECORD, eol = '\n') => fileText(line, generate(fonts, literals, new Set()).code, eol);
+const inStep = (literals: string[], fonts = ONE, line = RECORD, eol = '\n') => fileText(line, generate(fonts, literals).code, eol);
 
 describe('what the keeping in step writes into a generated file', () => {
   const TEXT = lua('print("你好")', 'print("\\^f2蛳字")');
