@@ -34,6 +34,9 @@ const IN_KANA_CODE: Told[] = [
   ['れた before a digit is no é', '倒れた5人', '倒人é'],
   ['÷ after a digit is one', '10÷2は?', '÷'],
   ['° after a digit is one', 'かくど45°', '°'],
+  ['° before a letter is one', '单位°C'],
+  ['the signs from ¡ to ¿ are ones after a quote and a space where they are known', '¡你好! ¯5 ±5 ¶5 ¸5 ¿是?', '¡¯±¶¸¿'],
+  ['À, the first letter after them, is none before a digit', 'À5森', 'À森', `${asSaved('À')}5森`],
   ['× after a letter is one', 'HP×ダメージ', '×'],
   ['× after a space is one', 'ダメージ × レベル', '×'],
   ['× after ~ is one', 'HP~×ダメージ', '×'],
@@ -69,11 +72,10 @@ const IN_KANA_CODE: Told[] = [
   ['a character of row 47 is everyday Japanese', 'ボスの腕'],
   ['a character of row 48 is none', 'ボスの弌', '', `ボスの${asSaved('弌')}`],
   ['ヤよや, with the bytes of U+FFFD, is no character', 'ボスのヤよや'],
-  ['U+FE0F counts no more than the emoji before it', 'ボスは❤️', '盾', `ボスは${asSaved('❤️')}`],
 ];
 
 describe('the text that PICO-8 rewrote, told by its bytes', () => {
-  it('has the 52 expected outputs', () => assert.equal(CASES.length, 52));
+  it('has the 59 expected outputs', () => assert.equal(CASES.length, 59));
 
   for (const { name, code, known, stays, saved, back: expected } of CASES) {
     it(`gives the code expected for "${name}", with the same bytes`, () => {
@@ -108,7 +110,6 @@ describe('the text that PICO-8 rewrote, told by its bytes', () => {
     // The characters that stand there tell nothing of × by themselves, do not weigh as kana, and are kana where they are.
     const code = `a="剑${asSaved('×')}盾" b="你好${asSaved('金币')}" c="バー${asSaved('金币')}" d="スコア"`;
     assert.equal(restoreTokens(code, NONE, () => false, true), `a="剑${asSaved('×')}盾" b="你好金币" c="バー${asSaved('金币')}" d="スコア"`);
-    assert.equal(restoreTokens(`a="❤${asSaved('\u{fe0f}森')}" b="スコア"`, new Set('森'), () => false, true), 'a="❤\u{fe0f}森" b="スコア"');
   });
 
   describe('in a code that its author went on writing', () => {
@@ -116,9 +117,9 @@ describe('the text that PICO-8 rewrote, told by its bytes', () => {
 
     it('restores only a text that can be nothing else', () => {
       // Each in a code of its own. A word of three letters or two characters of three bytes prove it. One character does not,
-      // nor do a word of two letters, one letter three times, letters that are known, known characters beside a kana, and a
-      // katakana with two signs twice.
-      const texts = ['Нет', '暗暗', 'ㄅ', '😀', 'Δ剑', 'Да ааа', 'オに オに オに', '森の城', 'ヘ▥▥ヘ▥▥'];
+      // nor do a word of two letters, also beside one character, one letter three times, letters that are known, known
+      // characters beside a kana, and a katakana with two signs twice.
+      const texts = ['Нет', '暗暗', 'ㄅ', '😀', 'Δ剑', 'Да森', 'Да ааа', 'オに オに オに', '森の城', 'ヘ▥▥ヘ▥▥'];
       assert.deepEqual(texts.map(text => now(`x="${asSaved(text)}"`, '森城Я')), texts.map((text, k) => `x="${k < 2 ? text : asSaved(text)}"`));
     });
 
@@ -129,9 +130,17 @@ describe('the text that PICO-8 rewrote, told by its bytes', () => {
     });
   });
 
-  it('reads a code that PICO-8 saved as one without kana where it holds two sequences that are no sigh', () => {
-    const codes = ['a="是" b="否"', 'a="Я" b="Ж"', 'a="剑×5" b="是"', 'a="é" b="吐"', 'a="开始 café" b="是"'];
-    assert.deepEqual(codes.map(asSaved).map(back), [...codes.slice(0, 3), asSaved(codes[3]), `a="开始 ${asSaved('café')}" b="是"`]);
+  it('reads a code that PICO-8 saved as one without kana where it holds two sequences, one of them none that kana make', () => {
+    // Told by a character with a hiragana among its bytes, a word, a letter among others of ASCII or beside one, and a sign in
+    // its place.
+    const codes = ['a="是" b="否"', 'a="剑×5" b="是"', 'a="Да" b="Я"', 'a="È finita" b="è"', 'a="È OK" b="è"', 'a="Sí" b="é"', 'a="5×3" b="½"'];
+    assert.deepEqual(codes.map(asSaved).map(back), codes);
+    assert.equal(back(asSaved('a="开始 café ©" b="是"')), `a="开始 ${asSaved('café ©')}" b="是"`);
+  });
+
+  it('leaves the few words in kana of a code that is else in ASCII', () => {
+    const codes = ['a="わに x2" b="わし"', 'a="るす" b="わに"', 'a="A わに B わし"', 'a="ハ♪♪" b="フ♥♥"', 'a="LEFT ア⬅️" b="RIGHT イ➡️"', 'a="OK れ…" b="わに" c="わし"', 'a="é" b="吐"'];
+    assert.deepEqual(codes.map(asSaved).map(back), codes.map(asSaved));
   });
 
   describe('with another TextDecoder in the runtime', () => {

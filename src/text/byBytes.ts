@@ -45,10 +45,11 @@ function weigh(text: string): Weighed[] {
 // How many times its bytes a clear character weighs.
 const CLEAR = 8;
 // KANA: one kana, PICO-8's own or one that it lacks. CHINESE: one Chinese character. EAST: one character besides kana that
-// tells a text in Japanese or Chinese, as a Chinese one, 《 or ！. SELECTOR: U+FE0E or U+FE0F, which follows a sign or an
-// emoji.
+// tells a text in Japanese or Chinese, as a Chinese one, 《 or ！. MARK: one of the other signs of Latin-1, as © or £. FORM:
+// U+200D, which joins two emoji, or U+FE0E or U+FE0F, which choose the form of one.
 const KANA = /^[\u3040-\u30ff]$/, CHINESE = /^[\u4e00-\u9fff]$/, EAST = /^[\u3000-\u303f\u3200-\u33ff\u4e00-\u9fff\uff00-\uffef]$/;
-const LETTER = /^[A-Za-z]$/, SIGN = /^[·×÷°]$/, SELECTOR = /^[\ufe0e\ufe0f]$/;
+const ASCII = /^[\x20-\x7e]$/, LETTER = /^[A-Za-z]$/, SIGN = /^[·×÷°]$/, MARK = /^[\u00a1-\u00af\u00b1-\u00b6\u00b8-\u00bf]$/;
+const FORM = /^[\u200d\ufe0e\ufe0f]$/;
 
 // The letters of everyday text in Greek, Cyrillic, Hebrew, Arabic and Armenian, as many as stand side by side.
 const ALPHABETS = [/[\u0386-\u03ce]+/g, /[\u0400-\u045f\u0490\u0491]+/g, /[\u05d0-\u05ea]+/g,
@@ -90,10 +91,11 @@ function readRows(): (char: string) => boolean {
 
 // Whether a low character, as judge calls it, stands between two others as it does in a text of Japanese or Chinese: a
 // letter with an accent beside a letter of ASCII; · × ÷ or ° after a character of ASCII, before a letter or a digit, or
-// between two Chinese characters.
+// between two Chinese characters; another sign, as in ©2024, after a character of ASCII, which the opening quote is too.
 function isPlaced(char: string, before: string, after: string): boolean {
+  if (MARK.test(char)) return ASCII.test(before);
   if (!SIGN.test(char)) return LETTER.test(before) || LETTER.test(after);
-  return /^[\x20-\x7e]$/.test(before) || /^[A-Za-z0-9\uff10-\uff19]$/.test(after) || (CHINESE.test(before) && CHINESE.test(after));
+  return ASCII.test(before) || /^[A-Za-z0-9\uff10-\uff19]$/.test(after) || (CHINESE.test(before) && CHINESE.test(after));
 }
 
 // A string or comment of a code, with its offset there and its pieces.
@@ -102,39 +104,38 @@ interface Text { start: number; text: string; comment: boolean; cut: readonly We
 // nothing else than rewritten text, as no character outside PICO-8's set stands in it and it holds a kana that PICO-8
 // lacks; or, where no kana stands in it, characters of three bytes or four that make six bytes or more, or a word of three
 // letters or more; or anything in a plain code. kana: a kana stands in it. sequences: how many of its pieces may be a
-// character.
-interface Judged { back: string; certain: boolean; kana: boolean; sequences: number }
+// character. told: one of them is none that a text in kana makes.
+interface Judged { back: string; certain: boolean; kana: boolean; sequences: number; told: boolean }
 
 // Which sequences of a text are its characters, and whether they carry it. PICO-8's kana make sequences by themselves:
 // the last katakana of a word and two hiragana after it one of three bytes, as アイテムなし ends in those of 쮥; a
 // katakana and a hiragana a pair, as カか has those of џ; two hiragana a low pair, which starts below 0xcc, as れた has
 // those of é. PICO-8's signs after a katakana do too: ライフ♥♥ ends in the bytes of 燇, and ウ⬆️ has those of Δ. So:
 // - One is clear where it is known, and where it is a kana that PICO-8 lacks, as one with a voicing mark: its bytes are
-//   PICO-8's ネ and one of ▒, 🐱 and ⬇️, which no kana text and hardly any data hold one after the other. A clear one
-//   counts.
+//   PICO-8's ネ and one of ▒, 🐱 and ⬇️, which no kana text and hardly any data hold one after the other. U+200D, U+FE0E
+//   and U+FE0F are clear too, as no text holds their ヌ█♪, ヤま🅾️ and ヤま◆, and no font holds them to make them known.
+//   A clear one counts.
 // - Where no kana stands in the text, PICO-8's own outside a sequence or one that it lacks, one of three bytes or four
 //   counts, as in Chinese and Korean, and a pair where its alphabet makes a word in the text, as in Russian. カか キき
 //   and アは1 イは2, as tables and choices are written, make none.
 // - Where a kana stands, one that is not clear counts only in a comment, whose characters no generated file tells, or
 //   where nothing is known at all, and only with three bytes or four, as a character of everyday Japanese text.
-// - A low pair, a letter with an accent or one of · × ÷ °, counts where it is known or beside two others that count. But
+// - A low pair, a letter with an accent or a sign as × or ©, counts where it is known or beside two others that count. But
 //   in a text with kana, Chinese characters or full-width forms it has to be placed as such a character is, and one that
-//   is not known counts only as one of the four signs, and where no kana stands: 倒れた！ has the bytes of é.
+//   is not known counts only as · × ÷ or °, and where no kana stands: 倒れた！ has the bytes of é.
 // - One that is not known and has … alone after its first byte, as 吐 is ハ……, may be a laugh or a sigh. It counts nowhere
 //   with three bytes, and with two only beside others, as А, オ…, starts many a Russian word.
-// - U+FE0E and U+FE0F, which no font holds and so nothing tells, count where the character before them counts or stands
-//   there as it is.
 // The characters carry the text where they weigh at least as much as what is left, and where there are two of them or a
 // clear one.
-// plain: the text of the whole code is in no language with kana, as restoreTokens tells. Then each pair and each sigh
-// counts too, in a text with Chinese characters or full-width forms a low pair only where it is placed as above and is
-// known or one of the four signs; and one character alone carries its text, as 是.
+// plain: PICO-8 rewrote text of the code, and no kana stands in any of it, so that it is in no language with kana, as
+// restoreTokens tells. Then each pair and each sigh counts too, in a text with Chinese characters or full-width forms a low
+// pair only where it is placed as above and is known or one of · × ÷ °; and one character alone carries its text, as 是.
 function judge({ text, comment, cut }: Text, known: ReadonlySet<string>, plain: boolean): Judged {
   const sequences = cut.filter(isSequence), reads = (piece: Weighed | undefined) => piece?.char ?? piece?.text ?? '';
   const lacked = sequences.some(({ char }) => KANA.test(char));
   const kana = lacked || cut.some(piece => !isSequence(piece) && (piece.weight > 0 || KANA.test(piece.text)));
   const east = kana || cut.some(piece => EAST.test(reads(piece)));
-  const isClear = ({ char }: Sequence) => known.has(char) || KANA.test(char);
+  const isClear = ({ char }: Sequence) => known.has(char) || KANA.test(char) || FORM.test(char);
   const isLow = ({ bytes }: Sequence) => bytes[0] < 0xcc;
   const isSigh = ({ char, bytes }: Sequence) => !plain && !known.has(char) && bytes.slice(1).every(byte => byte === 0x90);
   const { letters, long } = lettersIn(cut);
@@ -143,33 +144,33 @@ function judge({ text, comment, cut }: Text, known: ReadonlySet<string>, plain: 
     if (piece.bytes.length === 2) return !kana && (plain || letters.has(piece.char));
     return !isSigh(piece) && (!kana || ((comment || known.size === 0) && isEveryday(piece.char)));
   };
-  // Whether the code, or two others in the text, tell that a low pair is a character.
-  const told = plain || sequences.filter(piece => !isLow(piece) && highCounts(piece)).length >= 2;
-  const lowCounts = ({ char }: Sequence, before: string, after: string) => (east
-    ? isPlaced(char, before, after) && (known.has(char) || (SIGN.test(char) && !kana && told))
-    : known.has(char) || told);
-  const counted: Sequence[] = [];
-  for (const [i, piece] of cut.entries()) {
-    if (!isSequence(piece)) continue;
-    // There is one, as a string starts with its quote or bracket and a comment with its dashes or slashes.
-    const before = cut[i - 1];
-    const counts = SELECTOR.test(piece.char) ? before.outside || before === counted.at(-1)
-      : isLow(piece) ? lowCounts(piece, reads(before), reads(cut[i + 1])) : highCounts(piece);
-    if (counts) counted.push(piece);
-  }
+  // Whether the code, or two others in the text, speak for a low pair.
+  const backed = plain || sequences.filter(piece => !isLow(piece) && highCounts(piece)).length >= 2;
+  const isInPlace = ({ char }: Sequence, i: number) => isPlaced(char, reads(cut[i - 1]), reads(cut[i + 1]));
+  const lowCounts = (piece: Sequence, i: number) => (east
+    ? isInPlace(piece, i) && (known.has(piece.char) || (SIGN.test(piece.char) && !kana && backed))
+    : known.has(piece.char) || backed);
+  const counts = (piece: Sequence, i: number) => (isLow(piece) ? lowCounts(piece, i) : highCounts(piece));
+  const counted = cut.filter((piece, i): piece is Sequence => isSequence(piece) && counts(piece, i));
   const taken = counted.every(isSigh) ? [] : counted, characters = new Set<Weighed>(taken);
   const weight = weightOf(taken) + (CLEAR - 1) * weightOf(taken.filter(isClear)), rest = weightOf(cut) - weightOf(taken);
   const carried = weight >= rest && (plain || taken.length >= 2 || taken.some(isClear));
   const back = carried ? cut.map(piece => (characters.has(piece) ? piece.char : piece.text)).join('') : text;
-  // Characters that are each a katakana and two signs prove nothing, as ヘ♥♥ヘ♥♥ is a laugh.
-  const large = taken.filter(({ bytes }) => bytes.length > 2);
-  const proven = weightOf(large) >= 6 && large.some(({ bytes }) => bytes.slice(1).some(isKana));
+  // A katakana and two signs prove nothing, as ヘ♥♥ヘ♥♥ is a laugh, and do not tell either.
+  const holdsHiragana = ({ bytes }: Sequence) => bytes.length > 2 && bytes.slice(1).some(isKana);
+  const proven = weightOf(taken.filter(({ bytes }) => bytes.length > 2)) >= 6 && taken.some(holdsHiragana);
+  // Whether a low pair is none that kana make, as わに and わし make ů and ť: two letters of ASCII stand side by side in the
+  // text, as in È finita, or the pair is a letter with an accent or one of · × ÷ ° and stands in its place.
+  const inLatin = /[A-Za-z]{2}/.test(text);
+  const lowTells = (piece: Sequence, i: number) => isLow(piece) && !isSigh(piece)
+    && (inLatin || (!MARK.test(piece.char) && isInPlace(piece, i)));
   return {
     // The bytes would change where an arrow came to stand before a U+FE0F.
     back: back === text || sameBytes(bytesOf(back), bytesOf(text)) ? back : text,
     certain: !cut.some(piece => piece.outside) && (plain || lacked || (!kana && (proven || long))),
     kana,
     sequences: sequences.filter(piece => !isSigh(piece)).length,
+    told: letters.size > 0 || cut.some((piece, i) => isSequence(piece) && (holdsHiragana(piece) || lowTells(piece, i))),
   };
 }
 
@@ -184,10 +185,12 @@ export function restoreTokens(code: string, known: ReadonlySet<string>, stays: (
     return { start, text, comment: kind === 'comment', cut: weigh(text) };
   });
   const judged = texts.map(text => judge(text, known, false));
-  // No kana stands in the whole code, and PICO-8 saved it with two sequences or more that are no sigh, or a text of it is
-  // certain.
-  const plain = !judged.some(({ kana }) => kana)
-    && (saved ? judged.reduce((sum, { sequences }) => sum + sequences, 0) >= 2 : judged.some(({ certain }) => certain));
+  // Whether PICO-8 surely rewrote text of the code: it saved it with two sequences or more that are no sigh, one of which no
+  // kana make, or a text is certain.
+  const isRewritten = saved
+    ? judged.reduce((sum, { sequences }) => sum + sequences, 0) >= 2 && judged.some(({ told }) => told)
+    : judged.some(({ certain }) => certain);
+  const plain = isRewritten && !judged.some(({ kana }) => kana);
   let out = '', at = 0, line = 0;
   for (const [k, token] of texts.entries()) {
     const { start, text } = token, { back, certain } = plain ? judge(token, known, true) : judged[k];

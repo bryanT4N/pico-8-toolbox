@@ -473,6 +473,85 @@
   "back": "a=\"Я\" b=\"オな\" c=\"スコア\"\n"
  },
  {
+  "name": "two short words in hiragana in a game that is else in English",
+  "code": "names={\"わに\",\"わし\"} print(\"score\")\n",
+  "known": [],
+  "stays": [],
+  "saved": true,
+  "back": "names={\"わに\",\"わし\"} print(\"score\")\n"
+ },
+ {
+  "name": "two texts in Italian",
+  "code": "a=\"れ☉ finita\" b=\"Perchれた no?\" print(1)\n",
+  "known": [],
+  "stays": [],
+  "saved": true,
+  "back": "a=\"È finita\" b=\"Perché no?\" print(1)\n"
+ },
+ {
+  "name": "PICO-8's own ♥ with the selector of an emoji",
+  "code": "a=\"ネ▒😐んネ▒ぬれ♥ヤま◆\" b=\"♥ヤま◆\" c=\"スコア\"\n",
+  "known": [],
+  "stays": [],
+  "saved": true,
+  "back": "a=\"がんばれ♥️\" b=\"♥️\" c=\"スコア\"\n"
+ },
+ {
+  "name": "two emoji with their joiner",
+  "code": "a=\"ユか➡️そヌ█♪ユか★めライフ\" b=\"スコア\"\n",
+  "known": [
+   "👨",
+   "💻"
+  ],
+  "stays": [],
+  "saved": true,
+  "back": "a=\"👨‍💻ライフ\" b=\"スコア\"\n"
+ },
+ {
+  "name": "signs that are known at the start of a text",
+  "code": "a=\"るた2024 ハほしノやうハなさ\" b=\"るこ100 ホ♥➡️ハま▒\" c=\"るやネ⬇️█メネ⬇️もネ🐱ま\"\n",
+  "known": [
+   "©",
+   "£",
+   "½",
+   "工",
+   "作",
+   "室",
+   "金",
+   "币"
+  ],
+  "stays": [],
+  "saved": true,
+  "back": "a=\"©2024 工作室\" b=\"£100 金币\" c=\"½ダメージ\"\n"
+ },
+ {
+  "name": "verbs whose endings have the bytes of signs that are known",
+  "code": "a=\"ヒえしるなZ\" b=\"ハ✽しるな1\" c=\"ハ⬅️えハ☉た\"\n",
+  "known": [
+   "®",
+   "±",
+   "来",
+   "入",
+   "勝",
+   "利"
+  ],
+  "stays": [],
+  "saved": true,
+  "back": "a=\"来るなZ\" b=\"入るな1\" c=\"勝利\"\n"
+ },
+ {
+  "name": "a sign after a Chinese character",
+  "code": "a=\"ヒ⬆️めハ♥めるね5\"\n",
+  "known": [
+   "攻",
+   "击",
+   "±"
+  ],
+  "stays": [],
+  "saved": true,
+  "back": "a=\"攻击るね5\"\n"
+ },
+ {
   "name": "an unclosed string and a long comment",
   "code": "a=\"ノやきハしやノま∧フˇ😐\n--[[ ヒはそホ♥⌂\nヘよ▤ヒう웃ノま█ヘく😐 ]] b=1 --[==[ ヒうちフめ⧗ヒえか ]]\n",
   "known": [],
