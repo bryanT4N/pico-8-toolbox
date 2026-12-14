@@ -1,22 +1,22 @@
 import * as assert from 'assert';
 import { tellingStrings, wanted } from '../src/text/characters';
 import { literal, TEXT } from '../src/text/p8scii';
-import { asSaved, randomOf } from './helpers';
+import { randomOf } from './helpers';
 
 const ASCII = Array.from({ length: 95 }, (_, k) => String.fromCharCode(32 + k));
 const byCodePoint = (a: string, b: string) => a.codePointAt(0)! - b.codePointAt(0)!;
 
 interface Expected { more: string[]; after: [number, string[]][]; outside: string[]; styled?: boolean }
 
-// What the literals want, with outside by code point. known: the characters that the generated file holds.
-function wants(strings: string[], codes: number[], known = '') {
-  const { styled, all, after, outside } = wanted(strings, codes, new Set(known));
+// What the literals want, with outside by code point.
+function wants(strings: string[], codes: number[]) {
+  const { styled, all, after, outside } = wanted(strings, codes);
   return { styled, all, after: [...after], outside: [...outside].sort(byCodePoint) };
 }
 
 // strings: the literals as they are written. more: the characters of all after the 95 of ASCII.
-function check(strings: string[], codes: number[], expected: Expected, known = ''): void {
-  assert.deepEqual(wants(strings, codes, known),
+function check(strings: string[], codes: number[], expected: Expected): void {
+  assert.deepEqual(wants(strings, codes),
     { styled: expected.styled ?? false, all: [...ASCII, ...expected.more], after: expected.after, outside: expected.outside }, strings.join(' '));
 }
 
@@ -87,49 +87,10 @@ describe('the characters a cart wants', () => {
     assert.deepEqual([styled, plain].map(strings => strings.map(raw => wants(['"a"', raw], []).styled)), [styled.map(() => true), plain.map(() => false)]);
   });
 
-  it('wants of Japanese that PICO-8 never rewrote only what is written, where a katakana and the hiragana after it have the bytes of a character', () => {
-    // ムなし has the bytes of 쮥 and フかう those of 矜, which the game would draw in their place once a font held it.
-    check(['"アイテムなし"', '"ナイフかう"'], [], { more: [], after: [], outside: [] });
-    check(['"アイテムなし"', '"\\^f2ゲームにもどる"'], [2], { more: [...'しどなにもるアイゲテムー'], after: [[2, [...'どにもるゲムー']]], outside: ['ど', 'ゲ', 'ー'] });
-  });
-
-  describe('of a text that PICO-8 rewrote', () => {
-    it('are those of the text, also the ones outside PICO-8\'s set, where its bytes tell it', () => {
-      const strings = ['"你好，世界"', '"\\^f2生命·3 ♥"', '[[第一行\n第二行]]'];
-      const saved = strings.map(asSaved);
-      assert.ok(saved.every((string, k) => string !== strings[k]));
-      assert.deepEqual(wants(saved, [1, 2]), wants(strings, [1, 2]));
-      check([asSaved('"\\^f2你好，世界"')], [2],
-        { more: ['世', '你', '好', '界', '，'], after: [[2, ['世', '你', '好', '界', '，']]], outside: ['世', '你', '好', '界', '，'] });
-    });
-
-    it('are a single character as well, and none of PICO-8\'s own that make it up, but that one is among those outside the set only where the developer wrote it too or the generated file holds it', () => {
-      check([asSaved('"是"')], [2], { more: ['是'], after: [[2, []]], outside: [] });
-      check([asSaved('"a\\^f2是"')], [2], { more: ['是'], after: [[2, ['是']]], outside: [] });
-      check([asSaved('"是"'), '"是"', `"是${asSaved('是')}"`], [], { more: ['是'], after: [], outside: ['是'] });
-      check([asSaved('"a\\^f2是"')], [2], { more: ['是'], after: [[2, ['是']]], outside: ['是'] }, '是');
-    });
-
-    it('are those of the text in all and after where the text holds kana of PICO-8\'s set, whose rule counts such a character', () => {
-      check(['"スタート"', '"\\^f2タ"'], [2], { more: ['ス', 'タ', 'ト', 'ー'], after: [[2, ['タ']]], outside: ['ー'] });
-      for (const strings of [['"スタート"', '"\\^f2スタート"'], ['"買う"', '"\\^f2おかね"'], ['"ヒ"', '"是"']]) {
-        const { all, after } = wants(strings, [2]), saved = wants(strings.map(asSaved), [2]);
-        assert.deepEqual([saved.all, saved.after], [all, after], strings.join(' '));
-      }
-    });
-
-    it('are those of the text among many of PICO-8\'s kana, where it holds a kana that PICO-8 lacks or a character that the generated file holds', () => {
-      const start = ['"はじめから"', '"\\^f2おかねがない"'], forest = ['"\\^f2森のおくへ"'], potions = ['"\\^f2ポーション×3"'];
-      check(start, [2], { more: [...'いおかがじなねはめら'], after: [[2, [...'いおかがなね']]], outside: ['が', 'じ'] });
-      check(forest, [2], { more: [...'おくのへ森'], after: [[2, [...'おくのへ森']]], outside: ['森'] });
-      check(potions, [2], { more: [...'×シポョンー'], after: [[2, [...'3×シポョンー']]], outside: ['×', 'ポ', 'ー'] });
-      assert.deepEqual([wants(start.map(asSaved), [2]), wants(forest.map(asSaved), [2], '森'), wants(potions.map(asSaved), [2], '×')],
-        [wants(start, [2]), wants(forest, [2]), wants(potions, [2])]);
-    });
-
-    it('leave out such a character that has no shape of its own', () =>
-      // A heart deleted in PICO-8 from between an arrow and its U+FE0F: their bytes side by side would read as one character.
-      check([`"${asSaved('\u{2b05}')}${asSaved('\u{fe0f}')}"`], [], { more: ['\u{2b05}'], after: [], outside: [] }));
+  it('reads each literal as it stands, also where PICO-8\'s own characters have the bytes of another', () => {
+    // ヒ▤に has the bytes of 是, ハ…… those of 吐, and ムなし, at the end of a word, those of 쮥.
+    check(['"ヒ▤に"', '"ハ……"'], [], { more: ['…', '▤'], after: [], outside: [] });
+    check(['"ヒ▤に"', '"\\^f2ハ……"', '"アイテムなし"', '"ア字"'], [2], { more: [...'…▤しなにアイテハヒム字'], after: [[2, ['…', 'ハ']]], outside: ['字'] });
   });
 
   it('are asked of the literals that tell something: those with a backslash, a character under 0x20 or one over 0x7e', () => {

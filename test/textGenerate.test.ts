@@ -4,17 +4,16 @@ import { wanted } from '../src/text/characters';
 import type { PixelFont } from '../src/text/font';
 import { generate } from '../src/text/generate';
 import { countTokens } from '../src/text/tokens';
-import { asSaved, fontOf } from './helpers';
+import { fontOf } from './helpers';
 
 // sample-10 lacks 蛳, which sample-12 has; neither has 龘, outside PICO-8's set, nor ✽, one of PICO-8's own.
 const F12 = fontOf('sample-12.bdf'), F10 = fontOf('sample-10.bdf');
-const NONE: ReadonlySet<string> = new Set();
 const LITERALS = ['"你好✽龘"', '"\\^f2蛳字"'];
 
 describe('what Generate gives for a cart\'s fonts and literals', () => {
   it('builds the default font with every wanted character and a font with only those written after its code', () => {
-    const generated = generate([{ code: 1, font: F12, only: false }, { code: 2, font: F10, only: true }], LITERALS, NONE);
-    const want = wanted(LITERALS, [1, 2], NONE);
+    const generated = generate([{ code: 1, font: F12, only: false }, { code: 2, font: F10, only: true }], LITERALS);
+    const want = wanted(LITERALS, [1, 2]);
     const built = build([{ font: F12, chars: want.all, code: 1 }, { font: F10, chars: want.after.get(2)!, code: 2 }], false);
     assert.deepEqual(want.after.get(2), ['字', '蛳']);
     assert.deepEqual(generated, {
@@ -27,8 +26,8 @@ describe('what Generate gives for a cart\'s fonts and literals', () => {
   });
 
   it('starts with the default font, whatever its code, and gives every font without only all the wanted characters', () => {
-    const generated = generate([{ code: 2, font: F10, only: false }, { code: 1, font: F12, only: false }], LITERALS, NONE);
-    const want = wanted(LITERALS, [2, 1], NONE);
+    const generated = generate([{ code: 2, font: F10, only: false }, { code: 1, font: F12, only: false }], LITERALS);
+    const want = wanted(LITERALS, [2, 1]);
     const built = build([{ font: F10, chars: want.all, code: 2 }, { font: F12, chars: want.all, code: 1 }], false);
     assert.deepEqual(generated, {
       code: built.code, bytes: built.bytes.length, tokens: countTokens(built.code),
@@ -38,8 +37,8 @@ describe('what Generate gives for a cart\'s fonts and literals', () => {
 
   it('gives a font with only nothing where no literal writes its code', () => {
     const plain = ['"你好"'];
-    const generated = generate([{ code: 1, font: F12, only: false }, { code: 2, font: F10, only: true }], plain, NONE);
-    const built = build([{ font: F12, chars: wanted(plain, [1, 2], NONE).all, code: 1 }, { font: F10, chars: [], code: 2 }], false);
+    const generated = generate([{ code: 1, font: F12, only: false }, { code: 2, font: F10, only: true }], plain);
+    const built = build([{ font: F12, chars: wanted(plain, [1, 2]).all, code: 1 }, { font: F10, chars: [], code: 2 }], false);
     assert.deepEqual([generated.code, generated.fonts], [built.code, [{ code: 1, bytes: built.shares[0], missing: [] }, { code: 2, bytes: 0, missing: [] }]]);
   });
 
@@ -47,25 +46,16 @@ describe('what Generate gives for a cart\'s fonts and literals', () => {
     // \^i sets invert; the second spells the same bytes with an escape of the digit.
     for (const styling of ['"\\^i"', '"\\6i"']) {
       const literals = [...LITERALS, styling];
-      const want = wanted(literals, [1], NONE);
+      const want = wanted(literals, [1]);
       const built = build([{ font: F12, chars: want.all, code: 1 }], true);
       assert.equal(want.styled, true);
-      assert.deepEqual(generate([{ code: 1, font: F12, only: false }], literals, NONE).code, built.code);
+      assert.deepEqual(generate([{ code: 1, font: F12, only: false }], literals).code, built.code);
     }
-  });
-
-  it('gives the same for a text that PICO-8 rewrote, but names no character as missing that its bytes alone do not settle', () => {
-    const fonts = [{ code: 1, font: F12, only: false }, { code: 2, font: F10, only: true }];
-    const generated = generate(fonts, [...LITERALS, '"字"'], NONE), saved = generate(fonts, [...LITERALS, '"字"'].map(asSaved), NONE);
-    assert.deepEqual(saved, generated);
-    // 龘 alone in its string, which neither font has, as it is written, rewritten, and rewritten with it known.
-    const alone = [generate(fonts, ['"龘"'], NONE), generate(fonts, [asSaved('"龘"')], NONE), generate(fonts, [asSaved('"龘"')], new Set('龘'))];
-    assert.deepEqual(alone.map(({ fonts: [first] }) => first.missing), [['龘'], [], ['龘']]);
   });
 
   it('gives no code and no bytes where no font has a glyph for a wanted character', () => {
     const blank: PixelFont = { size: 8, ascent: 7, descent: 1, glyph: () => undefined };
-    assert.deepEqual(generate([{ code: 1, font: blank, only: false }], ['"字"'], NONE),
+    assert.deepEqual(generate([{ code: 1, font: blank, only: false }], ['"字"']),
       { code: '', bytes: 0, tokens: 0, fonts: [{ code: 1, bytes: 0, missing: ['字'] }] });
   });
 });
