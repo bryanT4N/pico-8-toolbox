@@ -20,8 +20,9 @@ export interface TextCode { stream: Uint8Array; before: string; after: string }
 
 // The file beside the cart holds the stream in its sheet, map and flags, which lie one after the other, then in its sfx.
 const FILE: readonly Run[] = [{ address: 0, length: MUSIC }, { address: SFX, length: MEMORY_SIZE - SFX }];
-// What a game does where the file is not there, as in an export by PICO-8 itself.
-const ELSEWHERE = 'cls() stop"export this cart with the\\ncommands of pico-8 toolbox"';
+// What a game does where the file of the name is not there: it was not kept with the cart, or PICO-8 itself exported the
+// cart, which cannot take the file along.
+const notFound = (name: string) => `cls() stop${literal(bytesOf(`${name} not found.\nto export, use the commands\nof pico-8 toolbox`))}`;
 // m holds the runs of the data. A reload that names a file reads that cart, which has no data in its blank parts. It is set
 // by rawset as print is (build.ts).
 const RELOAD = `local l=reload
@@ -59,7 +60,7 @@ export function inCode(text: TextCode): string {
 // name: the path of the file from the cart's folder; memory: what the file holds. reloads: the cart's code names reload.
 export function beside(text: TextCode, name: string, reloads: boolean): { code: string; memory: Uint8Array } {
   const runs = place(FILE, text.stream.length), end = Math.max(0, ...runs.map(run => run.address + run.length));
-  const data = `if (reload(0,0,${end},${literal(bytesOf(name))})<${end}) ${ELSEWHERE}
+  const data = `if (reload(0,0,${end},${literal(bytesOf(name))})<${end}) ${notFound(name)}
 ${fromRuns(runs)}${fromCode(runs, text.stream)}reload(0,0,${end})
 ${reloads ? 'm={}\n' + RELOAD : ''}`;
   return { code: around(text, data), memory: fill(blankMemory(), runs, text.stream) };
