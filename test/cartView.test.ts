@@ -408,7 +408,6 @@ describe('a cart view when its window gets the focus (m7 flow Ruling 8)', () => 
     }
   });
 
-  // A show closes an open menu.
   it('is left alone where its settings are those that it shows, and while the window loses the focus', async () => {
     const { world, after } = await twoCarts();
     const unchanged = await after(() => focus(true));
