@@ -12,8 +12,8 @@ const DECODERS: ReadonlyMap<string, string> = new Map([
   ['ksc5601.1992-3', 'johab'], ['jisx0212', 'jisx0212'], ['jisx0213', 'jisx0213'], ['cns11643', 'cns11643'],
 ]);
 
-// Signs whose code in a set stands for two characters of Unicode, in pairs, by the decoder: the tables of Unicode and of
-// Windows, or those of two editions of a standard, have a different one each, and people type the one or the other.
+// Signs whose code in a set stands for two characters of Unicode, in pairs, by the decoder: the tables that turn the set into
+// Unicode, such as Windows' and those of other systems, differ there, and people type the one or the other.
 const PAIRS: ReadonlyMap<string, string> = new Map([
   ['euc-jp', '〜～‖∥−－¢￠£￡¬￢—―'], ['shift_jis', '\\¥~‾'], ['gb18030', '·・—―'], ['big5', '‧•﹑､¯‾～∼⊕♁⊙☉∕／﹨＼￥¥￠¢￡£'],
 ]);

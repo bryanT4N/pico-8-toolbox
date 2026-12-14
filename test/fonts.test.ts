@@ -1179,8 +1179,7 @@ describe('pixel fonts', () => {
     });
 
     it('gives the glyph of a code that stands for two characters of Unicode to both', () => {
-      // At these codes the tables of Unicode and of Windows have a different one each; at 0x213D of JIS X 0208 those of two
-      // editions do.
+      // At these codes the tables that turn the set into Unicode differ, such as Windows' and those of other systems.
       const twice: [string, [number, string][]][] = [
         ['JISX0208.1983-0', [[0x2141, '〜～'], [0x2142, '‖∥'], [0x215d, '−－'], [0x2171, '¢￠'], [0x2172, '£￡'], [0x224c, '¬￢'], [0x213d, '—―'], [0x2422, 'あ']]],
         ['JISX0201.1976-0', [[0x5c, '\\¥'], [0x7e, '~‾'], [65, 'A']]],
