@@ -22,7 +22,7 @@
 // than 16 counts as lacking, ink outside a glyph's cell is cut, and a line is 16 rows at most.
 import { cell, PixelFont } from './font';
 import type { TextCode } from './forms';
-import { read, sameBytes } from './p8scii';
+import { read, sameBytes, TEXT } from './p8scii';
 import { decode, encode } from './rangeCoder';
 
 // chars: the characters wanted of the font, each one code point or one of PICO-8's own; code: from 1 to 9, each once.
@@ -293,6 +293,12 @@ function needsFallback(classes: readonly StreamClass[]): boolean {
   return classes.some(c => c.keyBytes === 1 && c.glyphs.some(g => lead.has(g.key)));
 }
 
+// A font's id is its place among the fonts by how far PICO-8's own characters stand under the top of its line, from 1 on.
+function idsOf(fonts: readonly PixelFont[]): number[] {
+  const byDepth = [...fonts.keys()].sort((a, b) => Math.max(fonts[a].ascent, 5) - Math.max(fonts[b].ascent, 5));
+  return fonts.map((_, k) => byDepth.indexOf(k) + 1);
+}
+
 // A power of two as the split list holds it: a whole number, or a hex fraction that PICO-8 reads exactly.
 const hex = (v: number) => Number.isInteger(v) ? String(v) : '0x.' + Math.round(v * 65536).toString(16).padStart(4, '0');
 // A class in the list the code splits: its box and count of glyphs, the bit over its last column in the word of the
@@ -308,28 +314,48 @@ const LIST = /^local q=split"([^"\n]*)"\nfor i=1,#q,(18|19) do\n/m;
 const MOST_GLYPHS = 32767;
 const CHARACTERS = new TextDecoder('utf-8', { ignoreBOM: true });
 
-// The characters outside PICO-8's set that have a glyph in the stream, so that the restoration knows them from the generated
-// file alone, as after a clone on another computer (m7 flow Call 8). None where the list or the stream is seen to be damaged,
-// or the two not to belong together: wrong bits read as characters too, and the restoration would turn a developer's kana
-// into those.
-export function heldBy(text: TextCode): Set<string> {
-  const held = new Set<string>(), list = LIST.exec(text.after);
-  if (list === null) return held;
+// The keys of the glyphs of each class that the list of a code names, with the id of the class's font, which only the list of
+// a code of several fonts names. Undefined where the list or the stream is seen to be damaged, or the two not to belong
+// together.
+function classesIn(text: TextCode): { id: number | undefined; keys: number[] }[] | undefined {
+  const list = LIST.exec(text.after);
+  if (list === null) return undefined;
   const values = list[1].split(',').map(Number), each = Number(list[2]);
-  const classes: { w: number; h: number; count: number }[] = [];
+  const classes: { w: number; h: number; count: number; id: number | undefined }[] = [];
   const isCount = (value: number, most: number) => Number.isInteger(value) && value >= 1 && value <= most;
   let left = MOST_GLYPHS;
   for (let i = 0; i < values.length; i += each) {
     const [w, h, count] = values.slice(i, i + 3);
-    if (!isCount(w, 16) || !isCount(h, 16) || !isCount(count, left)) return held;
+    if (!isCount(w, 16) || !isCount(h, 16) || !isCount(count, left)) return undefined;
     left -= count;
-    classes.push({ w, h, count });
+    classes.push({ w, h, count, id: each === 19 ? values[i + 18] : undefined });
   }
-  for (const key of decode(text.stream, classes)?.flat() ?? []) {
-    const bytes = keyBytes(key), char = CHARACTERS.decode(Uint8Array.from(bytes)), items = read(char);
-    if (bytes.length > 1 && items.length === 1 && sameBytes(items[0].bytes, bytes)) held.add(char);
-  }
-  return held;
+  return decode(text.stream, classes)?.map((keys, k) => ({ id: classes[k].id, keys }));
+}
+
+// The character of a key: PICO-8's own of one byte, or one outside its set; undefined where the bytes are no character's.
+function charOf(key: number): string | undefined {
+  const bytes = keyBytes(key);
+  if (bytes.length === 1) return TEXT[bytes[0]];
+  const char = CHARACTERS.decode(Uint8Array.from(bytes)), items = read(char);
+  return items.length === 1 && sameBytes(items[0].bytes, bytes) ? char : undefined;
+}
+
+// The characters outside PICO-8's set that have a glyph in the stream, so that the restoration knows them from the generated
+// file alone, as after a clone on another computer (m7 flow Call 8). None where the code is damaged: wrong bits read as
+// characters too, and the restoration would turn a developer's kana into those.
+export function heldBy(text: TextCode): Set<string> {
+  const outside = classesIn(text)?.flatMap(({ keys }) => keys).filter(key => key > 255) ?? [];
+  return new Set(outside.map(charOf).filter(char => char !== undefined));
+}
+
+// The characters, PICO-8's own among them, that a code draws from each of the fonts that it was built of, in the order in
+// which build took them: what the code was made for, as far as its fonts had it (m7 flow Call 6). Undefined where the code
+// is damaged or of one font and not of several, or the other way round.
+export function drawnFrom(text: TextCode, fonts: readonly PixelFont[]): string[][] | undefined {
+  const classes = classesIn(text), ids = idsOf(fonts);
+  if (classes === undefined || classes.some(({ id }) => (id === undefined) !== (fonts.length === 1))) return undefined;
+  return ids.map(id => classes.filter(c => c.id === undefined || c.id === id).flatMap(({ keys }) => keys.map(charOf).filter(char => char !== undefined)));
 }
 
 // The parameters after each control code and each command of \^, as PICO-8 0.2.7 reads them, as one string: the
@@ -491,7 +517,8 @@ end
 
 // The first font is the one a text starts in.
 export function build(fonts: readonly FontChars[], styled: boolean): Built {
-  const sets: Placed[] = fonts.map(f => ({ code: f.code, id: 0, set: classesOf(f.font, f.chars, styled) }));
+  const ids = idsOf(fonts.map(f => f.font));
+  const sets: Placed[] = fonts.map((f, k) => ({ code: f.code, id: ids[k], set: classesOf(f.font, f.chars, styled) }));
   for (const f of sets) {
     if (!Number.isInteger(f.code) || f.code < 1 || f.code > 9 || sets.some(o => o !== f && o.code === f.code)) throw new Error(`no font code ${f.code}`);
   }
@@ -499,9 +526,7 @@ export function build(fonts: readonly FontChars[], styled: boolean): Built {
   if (sets.every(f => f.set.classes.length === 0)) {
     return { text: { stream: new Uint8Array(0), before: '', after: '' }, glyphs: sets.map(() => 0), missing, shares: sets.map(() => 0) };
   }
-  // A font's id is its place among the fonts by how far PICO-8's own characters stand under the top of its line.
-  const byDepth = [...sets].sort((a, b) => a.set.nat - b.set.nat);
-  byDepth.forEach((f, k) => { f.id = k + 1; });
+  const byDepth = [...sets].sort((a, b) => a.id - b.id);
   // Keys of one byte come first in the stream, so that the length kept for a first byte is the longest key's.
   const classes = sets.flatMap(f => f.set.classes.map(c => ({ ...c, font: f.id }))).sort((a, b) => a.keyBytes - b.keyBytes);
   const { bytes, marks } = encode(classes);

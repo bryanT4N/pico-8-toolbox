@@ -72,8 +72,8 @@ function recordIn(line: string): TextRecord | undefined {
   return { fonts, default: defaultCode };
 }
 
-// The record of a file's text and its line as written, which the keeping in step writes back unchanged: the first line
-// that is one, whatever the line breaks (m7 flow Call 3); undefined where none of the first lines is.
+// The record of a file's text and its line as written: the first line that is one, whatever the line breaks (m7 flow Call 3);
+// undefined where none of the first lines is.
 export function readRecord(text: string): { record: TextRecord; line: string } | undefined {
   for (const line of text.split(/\r\n|\r|\n/, FIRST_LINES)) {
     const record = recordIn(line);

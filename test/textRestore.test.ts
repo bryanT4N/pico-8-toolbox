@@ -7,14 +7,13 @@ import * as path from 'path';
 import type * as vscode from 'vscode';
 import { readP8, sectionLines } from '../src/cart/p8';
 import { includeLines } from '../src/code/includes';
-import { generate } from '../src/text/generate';
 import { fileText, recordLine } from '../src/text/generated';
 import { CartFiles } from '../src/view/cartFiles';
 import { keyOf } from '../src/view/codeReads';
 import { TextRestore } from '../src/view/textRestore';
 import { recordOf } from '../src/view/textSettings';
 import type { TextSetting } from '../src/view/textSettings';
-import { asSaved, cartText, fakeClock, fixture, fontOf, lsApi } from './helpers';
+import { asSaved, cartText, fakeClock, fixture, fontOf, generateFor, lsApi } from './helpers';
 import { hostHooks, logged, stringsAnswer, stringsIn, texts } from './hostHarness';
 
 const A = stubUri('/ws/a.p8'), B = stubUri('/ws/b.p8'), STORAGE = stubUri('/storage');
@@ -484,7 +483,7 @@ describe('the text after a save by PICO-8, written back', () => {
     // The text of the generated file in step with the cart's text.
     function inStep(text: string): string {
       const literals = stringsIn(A, text).map(({ raw }) => raw);
-      return fileText(recordLine(recordOf(SETTING, A.fsPath, process.platform)!), generate([{ code: 1, font: F12, only: false }], literals).code, '\n');
+      return fileText(recordLine(recordOf(SETTING, A.fsPath, process.platform)!), generateFor([{ code: 1, font: F12, only: false }], literals).code, '\n');
     }
 
     // PICO-8-LS of version 4, which answers for a cart with the strings of the cart and of the files that its #include

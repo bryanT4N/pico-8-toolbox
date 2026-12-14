@@ -8,8 +8,11 @@ import { gffRow, gfxRow, mapRow } from '../src/cart/write';
 import type { Call, CartCode, Incomplete, LsRange } from '../src/code/ls';
 import type { PlayListener } from '../src/pico8/player';
 import type { PlayItem } from '../src/sound/playable';
+import { wanted } from '../src/text/characters';
 import { readFont } from '../src/text/font';
 import type { PixelFont, Unpack } from '../src/text/font';
+import { generate } from '../src/text/generate';
+import type { FontInput } from '../src/text/generate';
 import { read, textOf } from '../src/text/p8scii';
 import type { AuditionPlayer } from '../src/view/audition';
 
@@ -28,6 +31,9 @@ export function fontOf(name: string): PixelFont {
   if ('refusal' in font) throw new Error(`${name} refused as ${font.refusal}`);
   return font;
 }
+
+// What generate gives for the fonts, the default first, and the string literals of a code, as they are written.
+export const generateFor = (fonts: readonly FontInput[], literals: readonly string[]) => generate(fonts, wanted(literals, fonts.map(({ code }) => code)));
 
 // What PICO-8 writes for a text: every character by its bytes, each byte from 0x80 up as PICO-8's own character.
 export const asSaved = (text: string) => read(text).map(item => (item.bytes.length > 1 ? textOf(item.bytes) : item.text)).join('');

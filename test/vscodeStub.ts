@@ -191,6 +191,16 @@ export function closeDocument(document: StubDocument): void {
   host.closed.fire(document);
 }
 
+// The editor saves the document: its file holds its text, it has no unsaved changes, and workspace.onDidSaveTextDocument
+// reports it before the watchers report the file.
+export function saveDocument(document: StubDocument): void {
+  const key = document.uri.toString(), had = disk.has(key);
+  disk.set(key, new TextEncoder().encode(document.getText()));
+  document.isDirty = false;
+  host.saved.fire(document);
+  report(had ? 'change' : 'create', document.uri);
+}
+
 // The workspace folders become those of the paths, and workspace.onDidChangeWorkspaceFolders reports the folders added
 // and removed.
 export function changeWorkspaceFolders(folders: string[]): void {
@@ -256,6 +266,10 @@ export function textDocument(uri: StubUri, initial: string) {
       text = next;
       document.version++;
       document.isDirty = true;
+    },
+    save: async () => {
+      saveDocument(document);
+      return true;
     },
   };
   return document;
@@ -392,6 +406,8 @@ export const host = {
   // also a document that workspace.openTextDocument or applyEdit opens from the disk.
   opened: new EventEmitter<StubDocument>(),
   closed: new EventEmitter<StubDocument>(),
+  // workspace.onDidSaveTextDocument, which saveDocument fires.
+  saved: new EventEmitter<StubDocument>(),
   // workspace.onDidChangeWorkspaceFolders, which changeWorkspaceFolders fires.
   foldersChanged: new EventEmitter<{ added: ReturnType<typeof workspaceFolder>[]; removed: ReturnType<typeof workspaceFolder>[] }>(),
   // extensions.onDidChange, which a test fires where VS Code's set of extensions would change.
@@ -450,6 +466,7 @@ export function resetHost(): void {
   host.changed.dispose();
   host.opened.dispose();
   host.closed.dispose();
+  host.saved.dispose();
   host.foldersChanged.dispose();
   host.extensionsChanged.dispose();
   host.windowStateChanged.dispose();
@@ -607,6 +624,7 @@ const vscode = {
     onDidChangeTextDocument: host.changed.event,
     onDidOpenTextDocument: host.opened.event,
     onDidCloseTextDocument: host.closed.event,
+    onDidSaveTextDocument: host.saved.event,
     onDidChangeWorkspaceFolders: host.foldersChanged.event,
     applyEdit,
     findFiles: async (include: string | RelativePattern) =>

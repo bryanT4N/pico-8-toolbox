@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
-import { build, heldBy } from '../src/text/build';
+import { build, drawnFrom, heldBy } from '../src/text/build';
 import { PixelFont, readFont } from '../src/text/font';
 import { inCode, readForm } from '../src/text/forms';
 import type { TextCode } from '../src/text/forms';
@@ -135,6 +135,22 @@ describe('the characters that a generated code holds', () => {
     for (let end = 0; end < ONE.stream.length; end++) assert.deepEqual(heldIn({ ...ONE, stream: ONE.stream.subarray(0, end) }), [], `${end} bytes`);
     for (let length = 0; length < 3000; length += 7) assert.deepEqual(heldIn({ ...ONE, stream: Uint8Array.from({ length }, () => random.below(256)) }), []);
     for (const name of ['edge-plain', 'kana-plain', 'two-plain', 'astral-plain']) assert.deepEqual(heldIn({ ...ONE, stream: textOf(name).stream }), [], name);
+  });
+
+  for (const name of CASES) {
+    it(`are told for each font of ${name}, PICO-8's own among them, and make the same code again`, () => {
+      const golden = goldenOf(name), fonts = golden.fonts.map(f => fontOf(f.file)), text = textOf(name), drawn = drawnFrom(text, fonts);
+      const expected = golden.fonts.map(({ wanted, missing }) => [...new Set([...wanted].filter(ch => ![...missing].includes(ch)))].sort());
+      assert.deepEqual(drawn?.map(chars => [...chars].sort()), expected);
+      assert.deepEqual(build(fonts.map((font, k) => ({ font, chars: drawn![k], code: golden.fonts[k].code })), golden.styled).text, text);
+    });
+  }
+
+  it('are told for no font where the list or the stream is damaged, and where the code is of one font and not of two', () => {
+    const font = fontOf('sample-12.bdf'), two = textOf('two-plain');
+    const damaged = [{ stream: new Uint8Array(0), before: '', after: '' }, withField(20, '95'), { ...ONE, stream: ONE.stream.subarray(0, 100) }];
+    assert.deepEqual([...damaged.map(text => drawnFrom(text, [font])), drawnFrom(ONE, [font, font]), drawnFrom(two, [font])],
+      [undefined, undefined, undefined, undefined, undefined]);
   });
 
   it('are found among as many glyphs as a number of PICO-8 counts, in one font or in two, and none among more', () => {
