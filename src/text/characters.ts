@@ -89,7 +89,7 @@ const ESCAPED = new Map([['*', 1], ['#', 2], ['-', 3], ['|', 4], ['+', 5], ['^',
 
 // The bytes that PICO-8 holds for a literal, its escapes read. A backslash before any other character gives that
 // character, as before a quote or a line break.
-function literalBytes(raw: string): number[] {
+function heldBytes(raw: string): number[] {
   const body = bodyOf(raw);
   // Lua leaves out a line break right after the opening bracket.
   if (!isQuoted(raw)) return bytesOf(body.replace(/^\n/, ''));
@@ -106,7 +106,7 @@ function literalBytes(raw: string): number[] {
   return [...parts, bytesOf(body.slice(at))].flat();
 }
 
-const isStyled = (raw: string) => literalBytes(raw).some((byte, i, bytes) => byte === 2 || (byte === CONTROL && STYLES.has(bytes[i + 1])));
+const isStyled = (raw: string) => heldBytes(raw).some((byte, i, bytes) => byte === 2 || (byte === CONTROL && STYLES.has(bytes[i + 1])));
 
 const byCodePoint = (chars: Iterable<string>) => [...chars].sort((a, b) => a.codePointAt(0)! - b.codePointAt(0)!);
 
