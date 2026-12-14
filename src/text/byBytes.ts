@@ -1,7 +1,8 @@
 // The text of code that PICO-8 rewrote, told by the bytes of each string and comment alone (m7 flow Call 8, findings 48
-// and 52). PICO-8 reads the same bytes whether or not a piece is written as its character, so a wrong guess changes no
-// game; what it must not do is make odd characters of PICO-8's own kana or of data in the developer's source. known, in
-// every function here: the characters outside PICO-8's set that the cart is known to hold, as its generated file does.
+// and 52). PICO-8 reads the same bytes whether or not a piece is written as its character, so a wrong guess alone changes
+// no game. But it makes an odd character of PICO-8's own kana or of data in the developer's source, and once wanted has
+// brought its glyph into a font, the generated print draws it in their place. known, in every function here: the
+// characters outside PICO-8's set that the cart is known to hold, as its generated file does.
 import { tokensOf } from '../code/tokens';
 import { bytesOf, read, sameBytes } from './p8scii';
 import { Piece, pieces } from './restore';
