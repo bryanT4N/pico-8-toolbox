@@ -236,15 +236,15 @@ describe('the text after a save by PICO-8, written back', () => {
       told.length = 0;
       changeOnDisk(A, asSaved(text));
       await clock.tick(STILL_MS - 1);
-      const waiting = writes(A).length;
+      const waiting = told.length;
       await clock.tick(1);
-      const answered = writes(A).slice();
+      const answered = told.slice();
       changeOnDisk(A, undefined);
       await clock.tick(5000);
       changeOnDisk(A, asSaved(text));
       await clock.tick(STILL_MS);
-      // The cart is another file now, as git puts one there, which stays.
-      assert.deepStrictEqual([waiting, answered, writes(A).length], [0, [text], 1]);
+      // A new file tells nothing of who made it, so neither is written while no document holds the cart.
+      assert.deepStrictEqual([waiting, answered, writes(A)], [0, [[A.path, text]], []]);
       assert.deepStrictEqual(told, [[A.path, text], [A.path, undefined], [A.path, text]]);
     });
 
@@ -380,15 +380,16 @@ describe('the text after a save by PICO-8, written back', () => {
       assert.deepStrictEqual(writes(A), [now]);
     });
 
-    it('writes back at once a cart that a document holds, and a new one of which nothing is remembered', async () => {
+    it('writes back at once a cart that a document holds, and tells a new one restored as it leaves it', async () => {
       onDisk(FILE, generated('你好').lua);
       onDisk(A, now);
       openDocument(A, now);
-      await opened();
+      const { told } = await opened();
+      told.length = 0;
       replaceOnDisk(A, asSaved(old));
       replaceOnDisk(B, asSaved(old));
       await clock.tick(5000);
-      assert.deepStrictEqual([writes(A), writes(B)], [[old], [old]]);
+      assert.deepStrictEqual([writes(A), writes(B), byPath(told)], [[old], [], [[A.path, old], [B.path, old]]]);
     });
 
     it('tries a write that failed again, also in the next window', async () => {
@@ -405,7 +406,7 @@ describe('the text after a save by PICO-8, written back', () => {
     });
   });
 
-  describe('where a cart is found of which nothing is remembered, as in a fresh clone', () => {
+  describe('where nothing is remembered of a cart that is found or new, as in a fresh clone or after a pull', () => {
     // A colleague without the tool saved the game in PICO-8 and pushed it with its generated file, which alone tells the 是 that
     // stands by itself in a line.
     const game = cart('-- 云雀谷', '#include a.text.lua', 'print("你好，冒险者")', 'print("是",1,1)'), saved = asSaved(game);
@@ -468,7 +469,7 @@ describe('the text after a save by PICO-8, written back', () => {
       assert.deepStrictEqual([byPath(told), host.cartWrites], [[[added.path, game], [beside.path, game], [opens.path, cart('x=1')]], []]);
     });
 
-    it('leaves it so in PICO-8\'s own folder when that comes to hand, while the cart that PICO-8 saves there under another name is written', async () => {
+    it('leaves it so in PICO-8\'s own folder when that comes to hand, as the cart that PICO-8 saves there under another name', async () => {
       const kept = stubUri('/pico-8/carts/old.p8'), copy = stubUri('/pico-8/carts/copy.p8');
       cloned(kept);
       // A cart at hand with a generated file, after which PICO-8's folder is watched.
@@ -478,7 +479,16 @@ describe('the text after a save by PICO-8, written back', () => {
       told.length = 0;
       writeInPlace(copy, saved);
       await clock.tick(5000);
-      assert.deepStrictEqual([writes(copy), writes(kept), byPath(told)], [[game], [], [[copy.path, game], [kept.path, game]]]);
+      assert.deepStrictEqual([host.cartWrites, byPath(told)], [[], [[copy.path, game], [kept.path, game]]]);
+    });
+
+    it('leaves it so where a pull brings it as a new cart while the window is open', async () => {
+      onDisk(B, cart('x=1'));
+      const { told } = await opened();
+      changeOnDisk(FILE, generated('云雀谷你好，冒险者是').lua);
+      changeOnDisk(A, saved);
+      await clock.tick(5000);
+      assert.deepStrictEqual([told.filter(([path]) => path === A.path), writes(A)], [[[A.path, game]], []]);
     });
   });
 
@@ -660,7 +670,7 @@ describe('the text after a save by PICO-8, written back', () => {
     const game = cart('-- 云雀谷', '#include lark.text.lua', 'print("是",1,1)', 'print("章")', KANA, 'print("はじめから")', 'print("森のおくへ")', 'print("café")');
 
     for (const [where, path] of [['beside it', '/ws/lark2.p8'], ['in a folder below', '/ws/old/lark2.p8'], ['in PICO-8\'s own folder', '/pico-8/carts/lark2.p8']]) {
-      it(`restores whole a cart that PICO-8 saves under another name ${where}`, async () => {
+      it(`tells whole at once a cart that PICO-8 saves under another name ${where}, and writes it whole once it is opened`, async () => {
         const copy = stubUri(path);
         onDisk(LARK, game);
         onDisk(MADE, generated('章是').lua);
@@ -669,9 +679,35 @@ describe('the text after a save by PICO-8, written back', () => {
         told.length = 0;
         writeInPlace(copy, asSaved(game));
         await clock.tick(REPORT_MS + STILL_MS);
-        assert.deepStrictEqual([writes(copy), told], [[game], [[copy.path, game]]]);
+        const atOnce = told.slice();
         await clock.tick(5000);
-        assert.deepStrictEqual([writes(copy).length, told.length, writes(LARK).length], [1, 1, 0]);
+        const left = [writes(copy), told.length, writes(LARK).length];
+        openDocument(copy, asSaved(game));
+        await clock.tick(STILL_MS);
+        assert.deepStrictEqual([atOnce, left, writes(copy)], [[[copy.path, game]], [[], 1, 0], [game]]);
+      });
+    }
+
+    for (const reopens of [false, true]) {
+      it(`writes a cart that PICO-8 saved under another name once PICO-8 saves over it${reopens ? ', while VS Code is closed' : ''}`, async () => {
+        const copy = stubUri('/ws/lark2.p8'), next = game.replace('-- 云雀谷', '-- 云雀谷\nx=1');
+        onDisk(LARK, game);
+        onDisk(MADE, generated('章是').lua);
+        openDocument(LARK, game);
+        await opened();
+        writeInPlace(copy, asSaved(game));
+        await clock.tick(5000);
+        if (reopens) {
+          close();
+          // The search of the next window finds it.
+          host.files.push(copy);
+          disk.set(copy.toString(), encode(asSaved(next)));
+          await opened();
+        } else {
+          pico8Saves(copy, next);
+          await clock.tick(5000);
+        }
+        assert.deepStrictEqual([writes(copy), textOn(copy)], [[next], next]);
       });
     }
 
@@ -679,13 +715,14 @@ describe('the text after a save by PICO-8, written back', () => {
       // The same bytes: ハなし as its author wrote it, and 宥.
       const [kana, hanzi] = ['print("你ハなし")', 'print("你宥")'], far = 'print("远")', name = '#include lark.text.lua';
       onDisk(stubUri('/ws/two/lark.p8'), cart('#include ../x/LARK.text.lua', kana));
-      await opened();
+      const { told } = await opened();
       changeOnDisk(stubUri('/ws/one/lark.p8'), cart(name, hanzi, far));
       await clock.tick(1000);
       const copies = ['one', 'two'].map(folder => stubUri(`/ws/${folder}/copy.p8`));
       for (const copy of copies) changeOnDisk(copy, asSaved(cart(name, kana, far)));
       await clock.tick(1000);
-      assert.deepStrictEqual(copies.map(textOn), [cart(name, hanzi, far), cart(name, kana, far)]);
+      const last = new Map(told);
+      assert.deepStrictEqual(copies.map(({ path }) => last.get(path)), [cart(name, hanzi, far), cart(name, kana, far)]);
     });
 
     it('takes nothing from a cart with a generated file of another name or without one, and gives nothing to a cart without', async () => {
@@ -693,12 +730,13 @@ describe('the text after a save by PICO-8, written back', () => {
       onDisk(stubUri('/ws/other.p8'), cart('#include other.text.lua', line));
       onDisk(stubUri('/ws/none.p8'), cart(line));
       onDisk(LARK, cart('#include lark.text.lua', 'print("你好")'));
-      await opened();
+      const { told } = await opened();
       const [named, unnamed] = [cart('#include lark.text.lua', asSaved(line), SCORE), cart(asSaved('print("你好")'), SCORE)];
       changeOnDisk(A, named);
       changeOnDisk(B, unnamed);
       await clock.tick(1000);
-      assert.deepStrictEqual([textOn(A), textOn(B)], [named, unnamed]);
+      const last = new Map(told);
+      assert.deepStrictEqual([last.get(A.path), last.get(B.path)], [named, unnamed]);
     });
   });
 
@@ -770,16 +808,17 @@ describe('the text after a save by PICO-8, written back', () => {
       onDisk(A, cart(name, own, SCORE));
       onDisk(B, cart(name, other, SCORE));
       onDisk(FILE, generated('森').lua);
-      await opened();
+      const { told } = await opened();
       // Saved by PICO-8, with a line of its own, one of the other cart and one that only its bytes tell: all come back.
       const all = cart(name, own, other, unsure, SCORE);
       changeOnDisk(A, asSaved(all));
       await clock.tick(1000);
-      // The same with a character that only its author can have written: the last stays as it stands.
+      // The same with a character that only its author can have written, in a new cart: the last stays as it stands.
       const C = stubUri('/ws/c.p8');
       changeOnDisk(C, cart(name, asSaved(own), asSaved(other), asSaved('print("森の国へ")'), 'print("新")', SCORE));
       await clock.tick(1000);
-      assert.deepStrictEqual([writes(A), writes(C)], [[all], [cart(name, own, other, asSaved('print("森の国へ")'), 'print("新")', SCORE)]]);
+      const toldC = told.filter(([path]) => path === C.path);
+      assert.deepStrictEqual([writes(A), toldC], [[all], [[C.path, cart(name, own, other, asSaved('print("森の国へ")'), 'print("新")', SCORE)]]]);
     });
 
     it('asks it too whether its text is in a language with kana, so that a character alone in a new line comes back to a Chinese cart that is remembered', async () => {
@@ -809,17 +848,17 @@ describe('the text after a save by PICO-8, written back', () => {
         // In a window that opens then too, and in a cart under another name.
         close();
         disk.set(A.toString(), encode(asSaved(text)));
-        await opened();
+        const { told } = await opened();
         changeOnDisk(B, asSaved(text));
         await clock.tick(1000);
-        assert.deepStrictEqual([writes(A), writes(B)], [[`${text}x=1\n`, `${text}x=2\n`, `${text}x=3\n`, text], [text]]);
+        assert.deepStrictEqual([writes(A), told.filter(([path]) => path === B.path)], [[`${text}x=1\n`, `${text}x=2\n`, `${text}x=3\n`, text], [[B.path, text]]]);
       });
 
       it('leaves it also where PICO-8 brings it back from an older cart, after its author has taken it out', async () => {
         const older = cart('#include a.text.lua', KANA, 'print("你好")'), newer = cart('#include a.text.lua', 'print("你好")');
         onDisk(FILE, generated('你好').lua);
         onDisk(A, older);
-        await opened();
+        const { told } = await opened();
         changeOnDisk(A, newer);
         await clock.tick(1000);
         disk.set(FILE.toString(), encode(generated('你好章').lua));
@@ -828,7 +867,8 @@ describe('the text after a save by PICO-8, written back', () => {
         // The same from another cart of the generated file, which has held the line too.
         changeOnDisk(B, asSaved(cart('#include a.text.lua', 'x=1', KANA)));
         await clock.tick(1000);
-        assert.deepStrictEqual([textOn(A), textOn(B)], [older, cart('#include a.text.lua', 'x=1', KANA)]);
+        const last = new Map(told);
+        assert.deepStrictEqual([textOn(A), last.get(B.path)], [older, cart('#include a.text.lua', 'x=1', KANA)]);
       });
 
       it('leaves it also where the cart holds nothing but kana of PICO-8\'s own', async () => {
@@ -1013,7 +1053,8 @@ describe('the text after a save by PICO-8, written back', () => {
             changeOnDisk(file, asSaved(file === LIB ? lib : main));
             await clock.tick(1000);
           }
-          assert.deepStrictEqual([writes(LIB), writes(MAIN), told.filter(([path]) => path === LIB.path).at(-1)], [[lib], [main], [LIB.path, lib]]);
+          const last = new Map(told);
+          assert.deepStrictEqual([last.get(LIB.path), last.get(MAIN.path), host.cartWrites], [lib, main, []]);
         });
       }
 

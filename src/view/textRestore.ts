@@ -54,8 +54,6 @@ interface Cart {
   // The wait after a change that VS Code reported.
   timer?: ReturnType<typeof setTimeout>;
   isFound?: boolean;
-  // Whether a report of a change brought the cart before it was told, or after it was told as gone.
-  isNew?: boolean;
   // Its file as the last look left it, and whether it is as it is to be there: not where it could not be written, or where it
   // stays, as what git put there.
   file?: FileState;
@@ -205,10 +203,8 @@ export class TextRestore implements CartTexts, vscode.Disposable {
     if (!this.cartFiles.knows(file)) return;
     const cart = this.cartOf(file);
     clearTimeout(cart.timer);
-    if (cart.told === undefined) {
-      cart.isNew = true;
-      this.ask(cart, { answers: true });
-    } else cart.timer = setTimeout(() => this.ask(cart, { answers: this.cartFiles.isOpen(file) }), WAIT_MS);
+    if (cart.told === undefined) this.ask(cart, { answers: true });
+    else cart.timer = setTimeout(() => this.ask(cart, { answers: this.cartFiles.isOpen(file) }), WAIT_MS);
   }
 
   private noteSave(file: vscode.Uri): void {
@@ -300,13 +296,13 @@ export class TextRestore implements CartTexts, vscode.Disposable {
     return cart.isDone === true && cart.file?.id === id && cart.file.digest === digest && (cart.seen !== undefined || !this.cartFiles.isOpen(cart.uri));
   }
 
-  // Whether the file stays as it is although its text could come back (m7 flow Ruling 47). PICO-8 saves a cart in place, while git
-  // puts another file there, and would count a cart that is written then as changed by the developer, and refuse the next change
-  // of branch or pull. So what no document holds is written only where PICO-8 saved it here: where the file that a look left, in
-  // this window or one before, has changed in place since, or, where nothing is remembered of the cart, where a report of a change
-  // brought it as new, as PICO-8's save under another name does. A cart that came otherwise, as one found in a fresh clone, stays.
+  // Whether the file stays as it is although its text could come back (m7 flow Rulings 47 and 54). PICO-8 saves a cart in place,
+  // while git puts another file there, and would count a cart that is written then as changed by the developer, and refuse the next
+  // change of branch or pull; a new file tells nothing of who made it, git or PICO-8's save under another name. So what no document
+  // holds is written only where PICO-8 has saved over the file that a look left, in this window or one before: the same id with
+  // other bytes.
   private stays(cart: Cart, { id, digest }: Reading, { file, hasMark }: Outcome): boolean {
-    if (hasMark || this.cartFiles.isOpen(cart.uri) || (file === undefined && cart.isNew)) return false;
+    if (hasMark || this.cartFiles.isOpen(cart.uri)) return false;
     const left = cart.file ?? file;
     return left === undefined || left.id !== id || left.digest === digest;
   }
@@ -361,7 +357,7 @@ export class TextRestore implements CartTexts, vscode.Disposable {
   }
 
   private goes(cart: Cart): undefined {
-    cart.file = cart.isDone = cart.isNew = undefined;
+    cart.file = cart.isDone = undefined;
     cart.sections = [];
     this.uses(cart, [], []);
     this.tell(cart, undefined);
