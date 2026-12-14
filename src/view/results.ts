@@ -479,8 +479,8 @@ export function wordFontChange(id: number, change: Pick<FontChange, 'before' | '
   return { id, tab: 'text', outcome: 'done', summary: removed ? strings.removedFont : strings.addedFont, changed, notes: [], undo: true };
 }
 
-// A change of a cart's fonts, or its Undo, that would leave the cart a font whose file is not found is refused with the
-// name of that file, on the Text tab, since that font's glyphs could not be drawn again (m7 flow Call 10).
+// A change of a cart's fonts that would leave the cart a font whose file is not found is refused with the name of that
+// file, on the Text tab, since that font's glyphs could not be drawn again (m7 flow Call 10). An Undo needs no font.
 export function wordFontMissing(id: number, file: string, strings: ResultStrings): OperationResult {
   return { id, tab: 'text', outcome: 'refused', summary: format(strings.fontMissing, file), changed: [], notes: [], undo: false };
 }

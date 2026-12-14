@@ -1,6 +1,6 @@
 import { DataSection, firstUnreadable, GRAPHICS_SECTIONS, P8Layout, SectionName, SOUND_SECTIONS } from './cart';
-import { FLAGS, MAP, MEMORY_SIZE, MUSIC, SFX, SFX_SIZE } from './memory';
-import { readP8, rowShape } from './p8';
+import { blankMemory, FLAGS, MAP, MEMORY_SIZE, MUSIC, SFX, SFX_SIZE } from './memory';
+import { readP8, rowShape, sectionRows } from './p8';
 
 // Offsets into the text; end is exclusive, and start === end inserts.
 export interface TextReplace { start: number; end: number; text: string }
@@ -229,4 +229,22 @@ export function writeGraphics(text: string, next: Uint8Array): TextReplace[] {
   const wrong = firstRow(misread(text, edits, next, GRAPHICS));
   if (wrong) throw new Error(`The written cart reads its graphics differently from the new memory in ${wrong}.`);
   return edits;
+}
+
+// The text of each row of a blank cart, by section, made when it is first asked for.
+let blankRows: ReadonlyMap<string, readonly string[]> | undefined;
+const rowsOf = (memory: Uint8Array) => new Map(Object.entries(ROW_TEXT).map(([section, row]) =>
+  [section, Array.from({ length: rowShape(section as RowSection).capacity }, (_, r) => row(memory, r))]));
+
+// The sections of a cart that PICO-8 writes as it saves it (m7 flow Ruling 68). PICO-8 reads the rows that a section lacks as
+// a blank cart's, and it writes nothing of a section of data whose rows all read so: its save of the live story rich, a cart
+// with a sheet of one row of zeros, had no __gfx__, and no section that the cart lacked came with it. A row counts as a
+// blank cart's where it is blank or written as such a row, so that a section that PICO-8 may write counts as written.
+export function savedSections(text: string, layout: P8Layout): SectionName[] {
+  const blank = blankRows ??= rowsOf(blankMemory());
+  const isBlank = (section: SectionName) => blank.has(section) && sectionRows(layout, section).every((line, r) => {
+    const { start, end } = layout.lines[line];
+    return start === end || text.slice(start, end) === blank.get(section)![r];
+  });
+  return [...new Set(layout.sections.map(({ name }) => name))].filter(name => !isBlank(name));
 }

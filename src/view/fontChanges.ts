@@ -62,7 +62,7 @@ export class FontChanges {
       const entry = { file: recordFile(file.fsPath, font.fsPath, process.platform, root), id };
       if (record === undefined) return { fonts: [{ code: 1, ...entry }], default: 1 };
       // The ids of the fonts as they are now: the author may have redrawn one since.
-      const { found, record: now } = await this.files.found(file, record);
+      const { found, record: now } = await this.files.found(file, record, true);
       if (now.fonts.some(own => own.id === id)) return record;
       const key = keyOf(font.fsPath), folder = path.dirname(file.fsPath);
       const replaced = record.fonts.find(own => keyOf(path.join(folder, own.file)) === key)
@@ -160,7 +160,7 @@ export class FontChanges {
   private async put(document: vscode.TextDocument, kept: KeptFile, there: FileTexts, before: TextRecord | undefined, after: TextRecord):
     Promise<TextRecord | { notFound: string } | typeof AGAIN> {
     // The text of the document as it is now counts too, which may not include the file yet.
-    const work = await this.files.work(kept, after, [...this.carts.usersOf(kept.key), await this.carts.look(document)], there, true);
+    const work = await this.files.work(kept, after, [...this.carts.usersOf(kept.key), await this.carts.look(document)], there, true, true);
     if ('missing' in work) {
       const old = readRecord(there.lua ?? '')?.line, line = recordLine(after);
       if (old === undefined || before === undefined || !await this.dropsMissing(kept, before, after)) return { notFound: work.missing[0] };
@@ -177,7 +177,7 @@ export class FontChanges {
   // where several are not found and the change takes one of them away or gives another its place, the record alone changes:
   // else none of them could ever go.
   private async dropsMissing(kept: KeptFile, before: TextRecord, after: TextRecord): Promise<boolean> {
-    const { found } = await this.files.found(kept.uri, before);
+    const { found } = await this.files.found(kept.uri, before, true);
     const stays = ({ code, file, id }: RecordFont) => after.fonts.some(own => own.code === code && own.file === file && own.id === id);
     return before.fonts.some((font, k) => found[k] === undefined && !stays(font));
   }

@@ -1,6 +1,6 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { fileInFolderOf, includeLines, recordFile } from '../code/includes';
+import { fileInFolderOf, includeLines } from '../code/includes';
 import { wanted } from '../text/characters';
 import { contentOf, heldIn, isOver, lineBreakOf, oneText, sizeWithData, textsOf } from '../text/fileTexts';
 import type { CodeSize, Content, FileTexts, Form, Sized } from '../text/fileTexts';
@@ -9,7 +9,7 @@ import { dataMemory, dataName, isDataCart, isGenerated, readRecord, recordLine }
 import type { TextRecord } from '../text/generated';
 import { countTokens } from '../text/tokens';
 import { isTextFile, keyOf } from './cartFiles';
-import type { FontStore, KnownFont } from './fontStore';
+import type { FontStore, FoundFont } from './fontStore';
 import { Shelf } from './shelf';
 import { decoded, sizeIn, textAt } from './textCarts';
 import type { CartUse, Code } from './textCarts';
@@ -192,9 +192,10 @@ export class GeneratedFiles {
 
   // What the tool makes of the file for the record and the carts that use it; missing: the names of the font files that are not
   // found. Where nothing is wrong with what is there, characters that are wanted no more stay, and so does the form of a file
-  // that another program has put there (m7 flow Call 6); isExact: they do not.
-  async work(kept: KeptFile, record: TextRecord, users: readonly CartUse[], there: FileTexts, isExact: boolean): Promise<Work | { missing: string[] }> {
-    const { found, record: now } = await this.found(kept.uri, record);
+  // that another program has put there (m7 flow Call 6); isExact: they do not. waits: as for found.
+  async work(kept: KeptFile, record: TextRecord, users: readonly CartUse[], there: FileTexts, isExact: boolean, waits = false):
+    Promise<Work | { missing: string[] }> {
+    const { found, record: now } = await this.found(kept.uri, record, waits);
     const missing = record.fonts.filter((_, k) => found[k] === undefined).map(({ file }) => path.basename(file));
     if (missing.length > 0) return { missing };
     const byCode = now.fonts.map(({ code, only }, k) => ({ code, font: found[k]!.font, only: only === true })).sort((a, b) => a.code - b.code);
@@ -215,17 +216,13 @@ export class GeneratedFiles {
     return { record: now, exact, content, texts, isLeft: unsized.length > 0 || oneText(texts) !== oneText(own), unsized };
   }
 
-  // Each font of the record where it is found, and the record with their ids. A font that lies elsewhere in the project than the
-  // record says, as after the cart was moved with its file, gets the path from there, by which other computers find it too.
-  async found(file: vscode.Uri, record: TextRecord): Promise<{ found: (KnownFont | undefined)[]; record: TextRecord }> {
-    const folder = path.dirname(file.fsPath), root = vscode.workspace.getWorkspaceFolder(file)?.uri.fsPath;
-    const found = await Promise.all(record.fonts.map(font => this.fonts.find(font, folder)));
-    const fonts = record.fonts.map((font, k) => {
-      const at = found[k];
-      if (at?.path === undefined) return at === undefined ? font : { ...font, id: at.id };
-      const named = recordFile(file.fsPath, at.path, process.platform, root);
-      return { ...font, id: at.id, file: keyOf(path.join(folder, named)) === keyOf(at.path) ? named : font.file };
-    });
+  // Each font of the record where it is found, and the record with their ids, which are others where a font was redrawn. The
+  // path of a font stays as the record has it, wherever the font is found, so that opening a project changes no file: it
+  // changes only with a change of the fonts (m7 flow Ruling 63). waits: a person waits for the answer, which then waits for a
+  // font that is looked for by its name (FontStore.find).
+  async found(file: vscode.Uri, record: TextRecord, waits = false): Promise<{ found: (FoundFont | undefined)[]; record: TextRecord }> {
+    const folder = path.dirname(file.fsPath), found = await Promise.all(record.fonts.map(font => this.fonts.find(font, folder, waits)));
+    const fonts = record.fonts.map((font, k) => (found[k] === undefined ? font : { ...font, id: found[k]!.id }));
     return { found, record: { ...record, fonts } };
   }
 

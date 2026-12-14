@@ -31,11 +31,12 @@ function unpackWithin(bytes: number): Unpack {
 
 // A font and the id of its file.
 export interface FoundFont { id: string; font: PixelFont }
-// path: where its file lies; undefined where only the copy is left.
-export interface KnownFont extends FoundFont { path?: string }
 type FontRead = FoundFont | { refusal: FontRefusal | 'tooLarge' | 'notFound' };
 // A path where a font was found, the id of that font, and those of the fonts that lay there before, the last one first.
 interface KeptPath { path: string; id: string; before: readonly string[] }
+// The searches for fonts of one name in one workspace folder: by id, each under way or one that found nothing, and the watcher
+// that ends them once a file of the name there changes.
+interface Searches { readonly ids: Map<string, Promise<FoundFont | undefined>>; readonly watcher: vscode.Disposable }
 
 const isBdf = (bytes: Uint8Array) => Buffer.from(bytes.subarray(0, 9)).toString('latin1') === 'STARTFONT';
 
@@ -57,6 +58,10 @@ const known = (paths: readonly KeptPath[], id: string | undefined) =>
   (id === undefined ? [] : [...paths.filter(kept => kept.id === id), ...paths.filter(kept => kept.before.includes(id))]);
 
 const statOf = (file: vscode.Uri) => vscode.workspace.fs.stat(file).then(stat => stat, () => undefined);
+// A pattern of the files of the name anywhere in a folder. A character that a pattern reads otherwise stands for any one, and
+// the files found are of the name exactly.
+const anywhere = (name: string) => `**/${name.replace(/[[\]{}*?,!]/g, '?')}`;
+const isNamed = (file: vscode.Uri, name: string) => keyOf(path.basename(file.fsPath)) === keyOf(name);
 // What is another once a file was written, made or deleted.
 const stampOf = (stat: vscode.FileStat | undefined) => (stat === undefined ? '' : `${stat.size} ${stat.mtime}`);
 
@@ -65,11 +70,12 @@ const stampOf = (stat: vscode.FileStat | undefined) => (stat === undefined ? '' 
 // that its file had before under fontPaths, so that a font whose file is moved or deleted does no harm. The file at the path
 // goes before the copy, so that a font that its author goes on drawing is taken up as it is saved. The store looks at the
 // files itself: on Windows a watch of a folder keeps the folders above it from being renamed (findings 51), and nothing
-// would tell a developer why after a font was added from there.
+// would tell a developer why after a font was added from there. A font that neither its path nor the store gives is looked
+// for by its name and its id in the workspace folder, where it may lie on another computer (m7 flow Ruling 63).
 export class FontStore implements vscode.Disposable {
   private readonly changed = new vscode.EventEmitter<void>();
-  // A font file that was looked up is another, or is there where it was not. What is added is told by no event: whoever adds it
-  // knows.
+  // A font file that was looked up, or one of the name of a font that was looked for, is another, or is there where it was
+  // not. What is added is told by no event: whoever adds it knows.
   readonly onDidChange: vscode.Event<void> = this.changed.event;
   private readonly copies: vscode.Uri;
   private readonly shelf: Shelf;
@@ -84,6 +90,8 @@ export class FontStore implements vscode.Disposable {
   // The files looked at, with their stamps; none for a file that could not be read.
   private readonly looked = new Map<string, { uri: vscode.Uri; stamp: string | undefined }>();
   private timer: ReturnType<typeof setTimeout> | undefined;
+  // The searches by name, by the path key of their workspace folder and the key of the name.
+  private readonly searches = new Map<string, Searches>();
   private disposed = false;
 
   constructor(storage: vscode.Uri, private readonly log: Pick<vscode.LogOutputChannel, 'error'>) {
@@ -94,6 +102,7 @@ export class FontStore implements vscode.Disposable {
   dispose(): void {
     this.disposed = true;
     clearTimeout(this.timer);
+    [...this.searches.keys()].forEach(key => this.endSearches(key));
     this.changed.dispose();
   }
 
@@ -105,30 +114,88 @@ export class FontStore implements vscode.Disposable {
 
   // The font of an entry of the record of a generated file in the folder: that of the file at the entry's path where it is
   // the entry's font or that font redrawn, else of a path that the store knows for the entry's id, else whatever lies at the
-  // entry's path. Never another font of the same name: two windows, or two computers, that know different versions of a font
-  // would draw the generated file in turn.
-  async find({ file, id }: RecordFont, folder: string): Promise<KnownFont | undefined> {
+  // entry's path, else the file of the entry's base name in the workspace folder whose id is the entry's. Never another font of
+  // the same name: two windows, or two computers, that know different versions of a font would draw the generated file in
+  // turn. waits: the search by name is waited for; else what it finds is told by onDidChange, so that it holds up no step of
+  // another file.
+  async find({ file, id }: RecordFont, folder: string, waits = false): Promise<FoundFont | undefined> {
     const named = path.join(folder, file);
-    let own: KnownFont | undefined;
+    let own: FoundFont | undefined;
     // The paths in memory first; another window may have added to those of the storage.
     for (const isAgain of [false, true]) {
       if (isAgain || this.paths === undefined) this.paths = await this.keptPaths();
       // Asked before the look at the file, which renews the entry of its path, and after it, when it holds what other windows saw.
       const before = known(this.paths, id), read = await this.at(named), paths = [...before, ...known(this.paths, id)];
-      own = 'refusal' in read ? undefined : { ...read, path: named };
+      own = 'refusal' in read ? undefined : read;
       if (own !== undefined && (own.id === id || paths.some(kept => keyOf(kept.path) === keyOf(named)))) return own;
       for (const kept of paths) {
         const found = await this.from(kept);
         if (found !== undefined) return found;
       }
     }
-    return own;
+    if (own !== undefined || id === undefined) return own;
+    const root = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(folder)), found = root && this.search(root, path.basename(file), id);
+    return waits ? found : undefined;
+  }
+
+  // The file of the name in the workspace folder whose font has the id, looked for once until a file of the name there changes
+  // (m7 flow Ruling 63). The font that it finds is kept, as every font that is found, and told.
+  private search(root: vscode.WorkspaceFolder, name: string, id: string): Promise<FoundFont | undefined> {
+    const key = `${keyOf(root.uri.fsPath)}\n${keyOf(name)}`, searches = this.searches.get(key) ?? this.searchesOf(key, root, name);
+    const known = searches.ids.get(id);
+    if (known !== undefined) return known;
+    const found = this.lookFor(root, name, id).then(font => {
+      if (font === undefined || this.disposed) return font;
+      if (this.searches.get(key) === searches && searches.ids.delete(id) && searches.ids.size === 0) this.endSearches(key);
+      this.changed.fire();
+      return font;
+    });
+    searches.ids.set(id, found);
+    return found;
+  }
+
+  private searchesOf(key: string, root: vscode.WorkspaceFolder, name: string): Searches {
+    const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(root, anywhere(name)));
+    const changes = (file: vscode.Uri) => {
+      if (!isNamed(file, name) || this.searches.get(key) !== searches) return;
+      this.endSearches(key);
+      this.changed.fire();
+    };
+    const events = [watcher.onDidCreate(changes), watcher.onDidChange(changes), watcher.onDidDelete(changes)];
+    const searches: Searches = { ids: new Map(), watcher: new vscode.Disposable(() => [...events, watcher].forEach(one => one.dispose())) };
+    this.searches.set(key, searches);
+    return searches;
+  }
+
+  private endSearches(key: string): void {
+    this.searches.get(key)?.watcher.dispose();
+    this.searches.delete(key);
+  }
+
+  // A search that fails finds nothing.
+  private async lookFor(root: vscode.WorkspaceFolder, name: string, id: string): Promise<FoundFont | undefined> {
+    const files = await Promise.resolve(vscode.workspace.findFiles(new vscode.RelativePattern(root, anywhere(name)))).catch(() => []);
+    for (const file of files) {
+      const font = this.disposed || !isNamed(file, name) ? undefined : await this.ofId(file.fsPath, id);
+      if (font !== undefined) return font;
+    }
+    return undefined;
+  }
+
+  // The font of a file that a search found, where it is the font of the id; another one is neither kept nor looked at.
+  private async ofId(file: string, id: string): Promise<FoundFont | undefined> {
+    const uri = vscode.Uri.file(file), stat = await statOf(uri);
+    if (stat === undefined || stat.size > MAX_FONT_BYTES) return undefined;
+    const bytes = await Promise.resolve(vscode.workspace.fs.readFile(uri)).catch(() => undefined);
+    if (bytes === undefined || idOf(bytes) !== id) return undefined;
+    const read = await this.at(file);
+    return 'refusal' in read || read.id !== id ? undefined : read;
   }
 
   // The font that lies at a path now, whichever it is, else the copy of the one that lay there, which counts as used too.
-  private async from(kept: KeptPath): Promise<KnownFont | undefined> {
+  private async from(kept: KeptPath): Promise<FoundFont | undefined> {
     const read = await this.at(kept.path);
-    if (!('refusal' in read)) return { ...read, path: kept.path };
+    if (!('refusal' in read)) return read;
     const copy = await this.copy(kept.id);
     if (copy !== undefined) await this.keep(kept.path, kept.id);
     return copy;

@@ -98,8 +98,11 @@ describe('manifest', () => {
     const utf8 = { 'files.encoding': 'utf8', 'files.autoGuessEncoding': false };
     assert.deepStrictEqual(pkg.contributes.configurationDefaults, { '[pico-8]': utf8, '[pico-8-lua]': utf8 });
   });
-  it('contributes no language and no grammar', () => {
-    assert.equal(pkg.contributes.languages, undefined); assert.equal(pkg.contributes.grammars, undefined);
+  // VS Code merges it with PICO-8-LS's, so that the defaults above hold for a cart and a cart opened alone activates the
+  // Toolbox without PICO-8-LS too (m7 flow Ruling 65).
+  it('contributes the language of a .p8 with the id and the aliases of PICO-8-LS\'s, and no grammar', () => {
+    assert.deepStrictEqual(pkg.contributes.languages, [{ id: 'pico-8', aliases: ['PICO-8', 'pico-8', 'PICO8', 'pico8'], extensions: ['.p8'] }]);
+    assert.equal(pkg.contributes.grammars, undefined);
   });
   it('has an English and a Chinese text for every manifest string', () => {
     const used = [...JSON.stringify(pkg).matchAll(/"%([^%"]+)%"/g)].map(m => m[1]).sort();

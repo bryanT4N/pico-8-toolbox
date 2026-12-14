@@ -1,11 +1,22 @@
 import * as assert from 'assert';
+import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { nodeDisk } from '../src/view/cartDisk';
+import { nodeDisk as diskWith } from '../src/view/cartDisk';
 import { delay, until } from './helpers';
 
 const encode = (text: string) => new TextEncoder().encode(text);
+// The disk without git, and whether this computer has a git for the test that asks one.
+const nodeDisk = diskWith(async () => undefined);
+const hasGit = (() => {
+  try {
+    execFileSync('git', ['--version'], { stdio: 'ignore', windowsHide: true });
+    return true;
+  } catch {
+    return false;
+  }
+})();
 
 describe('the files of carts on the disk', () => {
   let folder: string;
@@ -104,5 +115,24 @@ describe('the files of carts on the disk', () => {
     await until('the end of the watch', () => (own.ended > 0 ? true : undefined));
     await delay(200);
     assert.deepEqual([atOnce, never.ended, own.ended], [0, 1, 1]);
+  });
+
+  // A cart that git tracks is held as git put it, any other is written as an open cart is (m7 flow Ruling 64).
+  (hasGit ? it : it.skip)('tells whether git tracks a file, by the git given, without changing the repository, and that it does not without git, outside a repository or for a file that git does not track', async function () {
+    this.timeout(20000);
+    const git = (...args: string[]) => execFileSync('git', ['-C', fileOf('repo'), ...args], { stdio: 'ignore', windowsHide: true });
+    fs.mkdirSync(fileOf('repo', 'sub'), { recursive: true });
+    git('init', '-q');
+    for (const name of ['a b[1].p8', 'new.p8', 'a b1.p8', 'sub/c.p8']) put(fileOf('repo', name), 'x');
+    put(fileOf('outside.p8'), 'x');
+    // A name that would match the other one as a pattern.
+    git('add', '--', 'a b1.p8', 'sub/c.p8');
+    const index = fileOf('repo', '.git', 'index'), before = [fs.readFileSync(index), fs.statSync(index).mtimeMs];
+    const withGit = diskWith(async () => 'git'), names = [['repo', 'a b1.p8'], ['repo', 'sub', 'c.p8'], ['repo', 'a b[1].p8'], ['repo', 'new.p8'], ['outside.p8']];
+    const tracked = [];
+    for (const name of names) tracked.push(await withGit.tracks(fileOf(...name)));
+    const without = [await nodeDisk.tracks(fileOf('repo', 'a b1.p8')), await diskWith(async () => fileOf('no-git.exe')).tracks(fileOf('repo', 'a b1.p8'))];
+    assert.deepStrictEqual([tracked, without], [[true, true, false, false, false], [false, false]]);
+    assert.deepStrictEqual([fs.readFileSync(index), fs.statSync(index).mtimeMs], before);
   });
 });

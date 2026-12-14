@@ -42,7 +42,8 @@ export interface CartUse { cart: Pick<TextCart, 'uri' | 'key' | 'eol'>; states: 
 
 // What became of a cart that was read again. uses: the generated files that it includes, and those that it included before.
 // isNew: the cart was not known before. changed: the path keys of the files of which it wants something else since a person
-// changed it in VS Code, by unsaved changes or by a save, and not another program (m7 flow Call 6).
+// changed it in VS Code, by unsaved changes or by a save, and not another program (m7 flow Call 6); after a save, all those
+// that a cart read for the first time uses.
 export interface CartRead { uses: UsedFile[]; isNew: boolean; changed: ReadonlySet<string> }
 
 // An included file of these carts. text: what it held when it was told or read last, undefined where it was not there. reading:
@@ -100,11 +101,14 @@ export class TextCarts {
   private codes = new Map<string, Code>();
   // What strings want, by these strings, while carts are read, since most backups of a game hold the same.
   private readonly wants = new Map<string, string>();
+  // The path keys of the carts read so far, also of those that include no such file any more.
+  private readonly known = new Set<string>();
 
   constructor(private readonly atHand: Pick<CartFiles, 'knows'>, private readonly texts: Pick<CartTexts, 'read'>,
     private readonly log: Pick<vscode.LogOutputChannel, 'error'>) {}
 
-  // The text of a cart on the disk, undefined once it is gone. isSaved: as VS Code saved it.
+  // The text of a cart as CartTexts tells it, or as VS Code has just saved it; undefined once it is gone. isSaved: told after
+  // a save in VS Code.
   tell(cart: vscode.Uri, text: string | undefined, isSaved = false): void {
     const key = keyOf(cart.fsPath), included = this.included.get(key);
     if (included !== undefined) Object.assign(included, { text, reading: Promise.resolve(text), isUnread: false });
@@ -203,11 +207,18 @@ export class TextCarts {
     const code = new Set([cart.key, ...[onDisk, edited].flatMap(state => [...state?.files ?? []])]);
     const edits = [...changes].filter(([key]) => code.has(key)).map(([key, { version }]) => `${key} ${version}`).join('\n');
     Object.assign(cart, { onDisk, edited, edits });
-    const before = statesOf(last), after = statesOf(cart);
+    const before = statesOf(last), after = statesOf(cart), isFirst = !this.known.has(cart.key);
+    this.known.add(cart.key);
     if (after.length === 0 && !this.stale.has(cart)) this.carts.delete(cart.key);
     const uses = [...new Map([...before, ...after].flatMap(state => state.uses).map(file => [file.key, file])).values()];
+    // A save in VS Code is a person's change also of a cart that is read for the first time, as one renamed and saved at once
+    // (m7 flow Ruling 67); unsaved changes of such a cart tell nothing of what was there before them. One that is read again
+    // after it included no such file, as where the Undo of a removed last font saves the line back, is no such cart.
     const isByPerson = last.isSaved || edits !== (last.edits ?? '');
-    const isChanged = (key: string) => this.wantsOf(before, key) !== undefined && this.wantsOf(before, key) !== this.wantsOf(after, key);
+    const isChanged = (key: string) => {
+      const was = this.wantsOf(before, key);
+      return (was !== undefined || (isFirst && last.isSaved === true)) && was !== this.wantsOf(after, key);
+    };
     return { uses, isNew: before.length === 0, changed: new Set(isByPerson ? uses.map(({ key }) => key).filter(isChanged) : []) };
   }
 

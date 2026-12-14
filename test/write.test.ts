@@ -2,9 +2,9 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import { Cart, P8Layout } from '../src/cart/cart';
 import { blankMemory, clearSilentSlides, FLAGS, MAP, MUSIC, SFX, SFX_SIZE, SHARED } from '../src/cart/memory';
-import { readP8, sectionLines } from '../src/cart/p8';
+import { layoutOf, readP8, sectionLines } from '../src/cart/p8';
 import {
-  applyReplaces, gffRow, gfxRow, mapRow, musicRow, sfxRow, SoundWrite, TextReplace, writeGraphics, writeSound,
+  applyReplaces, gffRow, gfxRow, mapRow, musicRow, savedSections, sfxRow, SoundWrite, TextReplace, writeGraphics, writeSound,
 } from '../src/cart/write';
 import { firstDiff, fixture, randomOf, sfxLine } from './helpers';
 
@@ -572,5 +572,29 @@ describe('writing sprite, flag and map rows', () => {
     assert.throws(() => writeGraphics(text, next.slice(0, 100)), /holds 100 bytes instead of 17152/);
     next[MUSIC] ^= 1;
     assert.throws(() => writeGraphics(text, next), /differs outside the graphics/);
+  });
+});
+
+// The live story rich: PICO-8 left out the sheet of one row of zeros, so that its first save looked cut short (m7 flow Ruling 68).
+describe('PICO-8, as it saves a cart,', () => {
+  const saved = (lines: string[]) => savedSections(cart(lines), layoutOf(cart(lines))!);
+  const DATA = [
+    '__gfx__', '0'.repeat(128), '', '__gff__', '0'.repeat(256), '__map__', '0'.repeat(256), '0'.repeat(256), '__sfx__', SFX_ZERO, SFX_DEFAULT, '__music__', '00 41424344',
+  ];
+
+  it('leaves out a section of data whose rows, blank lines among them, all read as a blank cart\'s, and one without rows', () => {
+    assert.deepStrictEqual([saved([...HEAD, '__lua__', 'x=1', ...DATA]), saved([...HEAD, '__lua__', '__gfx__', '__map__'])], [['lua'], ['lua']]);
+  });
+
+  it('keeps the code, the label and every other section, and a section of data with one row of a blank cart\'s otherwise written or not read', () => {
+    const others = ['__label__', '0'.repeat(128), '__meta:title__', 'x', '__change_mask__', '0'];
+    assert.deepStrictEqual(saved([...HEAD, '__lua__', ...others]), ['lua', 'label', 'meta', 'changeMask']);
+    const kept = [
+      // sfx 1 at speed 1, where a blank cart's has 16; a pitch that reads as the blank one; an upper-case digit, which is not
+      // read; a row more than the section holds.
+      ['__sfx__', SFX_ZERO, SFX_ZERO], ['__sfx__', SFX_ZERO, `0010000040${'0'.repeat(158)}`], ['__gfx__', '0'.repeat(127) + 'A'],
+      ['__gff__', '0'.repeat(256), '0'.repeat(256), '0'.repeat(256)],
+    ];
+    assert.deepStrictEqual(kept.map(rows => saved([...HEAD, '__lua__', ...rows])), [['lua', 'sfx'], ['lua', 'sfx'], ['lua', 'gfx'], ['lua', 'gff']]);
   });
 });
