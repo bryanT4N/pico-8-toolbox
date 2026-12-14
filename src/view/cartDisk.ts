@@ -6,12 +6,16 @@ import type * as vscode from 'vscode';
 
 // No cart file is larger; a larger file is not read (m7 Call 14).
 const MAX_BYTES = 1_048_576;
-// How long git is given to answer.
-const GIT_MS = 10_000;
+// How long git is given to answer, and how often the lock of a repository that git writes is looked for.
+const GIT_MS = 10_000, LOCK_MS = 100;
 
 // A cart's file at one time, by which it is told whether it is another one since, or the same one written again: its id, and the
 // digest of its bytes.
 export interface FileState { id: string; digest: string }
+
+// What git tells of a file: whether it tracks it; or, where git is still writing its repository, as in a pull, a checkout or a
+// clone, or does not answer in time, a wait after which it is asked again (m7 flow Ruling 71).
+export type Tracked = boolean | { again: Promise<void> };
 
 // The disk as the services that answer a save by PICO-8 need it (m7 flow Call 8): a file with the id by which one written in
 // place is told from another under its name, a write in place, a watch that tells a change before VS Code looks at the file,
@@ -26,16 +30,29 @@ export interface CartDisk {
   // comes before watch returns, or after the watch is disposed.
   watch(folder: string, recursive: boolean, changed: (file: string | undefined) => void, ended: () => void): vscode.Disposable;
   // false also without git or a repository, and where git fails. Never rejects.
-  tracks(file: string): Promise<boolean>;
+  tracks(file: string): Promise<Tracked>;
 }
 
 // By which the bytes of a file are told from others.
 export const digestOf = (bytes: Uint8Array): string => createHash('sha1').update(bytes).digest('base64');
 
 const isMissing = (error: unknown) => ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '');
+const isThere = (file: string) => fs.promises.access(file).then(() => true, () => false);
+const delay = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
-// git: the executable that tells whether git tracks a file, undefined where there is none.
-export const nodeDisk = (git: () => Promise<string | undefined>): CartDisk => ({
+// The ends of git's writing, by the path of its lock, which the carts of one pull share.
+const unlocks = new Map<string, Promise<void>>();
+function unlocked(lock: string): Promise<void> {
+  let wait = unlocks.get(lock);
+  if (wait === undefined) {
+    wait = (async () => { while (await isThere(lock)) await delay(LOCK_MS); })().finally(() => unlocks.delete(lock));
+    unlocks.set(lock, wait);
+  }
+  return wait;
+}
+
+// git: the executable that tells whether git tracks a file, undefined where there is none. gitMs: how long it is given.
+export const nodeDisk = (git: () => Promise<string | undefined>, gitMs = GIT_MS): CartDisk => ({
   async read(file) {
     let handle: fs.promises.FileHandle;
     try {
@@ -104,14 +121,26 @@ export const nodeDisk = (git: () => Promise<string | undefined>): CartDisk => ({
     };
   },
 
-  // ls-files of the name in its folder needs no network and changes nothing, not even the index; the name is no pattern there.
+  // git is asked where the lock of the repository lies before ls-files reads its index: while the lock is there, git writes the
+  // files of a pull, a checkout or a clone, and the index that names them last; once it is gone, the index names every cart that
+  // lay there before (m7 flow Ruling 71). Neither command needs the network or changes anything, not even the index; the name is
+  // no pattern for ls-files. A git that did not answer in time is asked again after as long.
   async tracks(file) {
     const exe = await git().catch(() => undefined);
     if (exe === undefined) return false;
-    return new Promise(resolve => {
-      execFile(exe, ['--literal-pathspecs', 'ls-files', '-z', '--', path.basename(file)],
-        { cwd: path.dirname(file), env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, timeout: GIT_MS, windowsHide: true },
-        (error, out) => resolve(error === null && out.length > 0));
+    const folder = path.dirname(file);
+    // What git wrote; undefined where it failed, as outside a repository, and null where it did not answer in time.
+    const run = (...args: string[]) => new Promise<string | undefined | null>(resolve => {
+      execFile(exe, args, { cwd: folder, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, timeout: gitMs, windowsHide: true },
+        (error, out) => resolve(error === null ? out : error.killed === true ? null : undefined));
     });
+    const lock = await run('rev-parse', '--git-path', 'index.lock');
+    if (lock === null) return { again: delay(gitMs) };
+    if (lock === undefined) return false;
+    const at = path.resolve(folder, lock.trim()), isWriting = await isThere(at);
+    const listed = await run('--literal-pathspecs', 'ls-files', '-z', '--', path.basename(file));
+    if (listed === null) return { again: delay(gitMs) };
+    if (listed !== undefined && listed.length > 0) return true;
+    return isWriting ? { again: unlocked(at) } : false;
   },
 });

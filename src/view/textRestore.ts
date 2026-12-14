@@ -304,10 +304,15 @@ export class TextRestore implements CartTexts, vscode.Disposable {
   // developer, and refuse the next change of branch or pull; a new file tells nothing of who made it, git or PICO-8's save under
   // another name. So what no document holds and git tracks is written only where PICO-8 has saved over the file that a look
   // left, in this window or one before: the same id with other bytes. git is asked last, and only where the text would change.
+  // Where git is still writing the repository, or did not answer in time, the cart stays for now and is looked at again once git
+  // is done, which takes no place among the carts that are worked meanwhile (Ruling 71).
   private async stays(cart: Cart, { id, digest }: Reading, { cart: next, file, hasMark }: Outcome): Promise<boolean> {
     if (hasMark || next.digest === digest || this.cartFiles.isOpen(cart.uri)) return false;
     const left = cart.file ?? file;
-    return (left === undefined || left.id !== id || left.digest === digest) && await this.disk.tracks(cart.uri.fsPath);
+    if (left !== undefined && left.id === id && left.digest !== digest) return false;
+    const tracked = await this.disk.tracks(cart.uri.fsPath);
+    if (typeof tracked !== 'boolean') void tracked.again.then(() => { if (!this.disposed) this.ask(cart); });
+    return tracked !== false;
   }
 
   // Writes the cart as it is to be over the file, and gives the file as it is then, the same where writing failed; undefined

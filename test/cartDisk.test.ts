@@ -135,4 +135,27 @@ describe('the files of carts on the disk', () => {
     assert.deepStrictEqual([tracked, without], [[true, true, false, false, false], [false, false]]);
     assert.deepStrictEqual([fs.readFileSync(index), fs.statSync(index).mtimeMs], before);
   });
+
+  // git writes the files of a pull, a checkout or a clone first, and its index last, which it holds in the lock meanwhile (m7 flow
+  // Ruling 71).
+  (hasGit ? it : it.skip)('tells that git is to be asked again while it writes the repository, until the lock is gone, or where it does not answer in time', async function () {
+    this.timeout(20000);
+    const git = (...args: string[]) => execFileSync('git', ['-C', fileOf('repo'), ...args], { stdio: 'ignore', windowsHide: true });
+    fs.mkdirSync(fileOf('repo'));
+    git('init', '-q');
+    for (const name of ['old.p8', 'new.p8']) put(fileOf('repo', name), 'x');
+    git('add', '--', 'old.p8');
+    const lock = fileOf('repo', '.git', 'index.lock'), withGit = diskWith(async () => 'git');
+    put(lock, '');
+    const old = await withGit.tracks(fileOf('repo', 'old.p8')), fresh = await withGit.tracks(fileOf('repo', 'new.p8'));
+    let isOver = false;
+    const over = typeof fresh === 'boolean' ? undefined : fresh.again.then(() => { isOver = true; });
+    await delay(300);
+    const whileLocked = isOver;
+    fs.unlinkSync(lock);
+    await over;
+    const late = await diskWith(async () => 'git', 1).tracks(fileOf('repo', 'old.p8'));
+    if (typeof late !== 'boolean') await late.again;
+    assert.deepStrictEqual([old, typeof fresh, whileLocked, await withGit.tracks(fileOf('repo', 'new.p8')), typeof late], [true, 'object', false, false, 'object']);
+  });
 });

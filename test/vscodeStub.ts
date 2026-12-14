@@ -1,7 +1,7 @@
 import Module = require('module');
 import * as path from 'path';
 import type { Memento } from 'vscode';
-import type { CartDisk } from '../src/view/cartDisk';
+import type { CartDisk, Tracked } from '../src/view/cartDisk';
 
 export class Disposable {
   constructor(private readonly callOnDispose: () => void) {}
@@ -537,7 +537,7 @@ export const host = {
   ownWatches: [] as OwnWatch[],
   watchFails: (folder: string): boolean => false,
   // Whether git tracks the file of a path, which cartDisk.tracks answers, and the paths that it was asked of, in order.
-  isTracked: (path: string): boolean => false,
+  isTracked: (path: string): Tracked => false,
   gitAsks: [] as string[],
   // What workspace.applyEdit answers, and every edit it was given.
   applyResult: true,

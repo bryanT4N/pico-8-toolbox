@@ -544,6 +544,33 @@ describe('the text after a save by PICO-8, written back', () => {
       await clock.tick(5000);
       assert.deepStrictEqual([told.filter(([path]) => path === A.path), writes(A)], [[[A.path, game]], []]);
     });
+
+    // git writes the files of a pull or a clone first and its index last, so that it cannot tell yet that it tracks a cart that it
+    // has just put there; nor can a git that does not answer in time (m7 flow Ruling 71). More carts wait than are worked at once.
+    for (const isTracked of [true, false]) {
+      it(`leaves it as it is while git cannot tell, holding up no other cart, and ${isTracked ? 'so' : 'writes it'} once git is done`, async () => {
+        let done = () => {};
+        const again = new Promise<void>(resolve => { done = resolve; });
+        const pulled = Array.from({ length: 9 }, (_, k) => stubUri(`/ws/level${k}.p8`)), fresh = stubUri('/ws/fresh.p8');
+        const open = cart('print("你好")'), next = cart('print("你好")', 'x=1');
+        onDisk(B, open);
+        openDocument(B, open);
+        await opened();
+        host.isTracked = path => (path === fresh.path ? false : { again });
+        changeOnDisk(FILE, generated('云雀谷你好，冒险者是').lua);
+        [...pulled, fresh].forEach(file => changeOnDisk(file, saved));
+        pico8Saves(B, next);
+        await clock.tick(STILL_MS);
+        const atOnce = writes(B).slice();
+        await clock.tick(5000);
+        const meanwhile = [...pulled, fresh].map(file => writes(file).length);
+        host.isTracked = () => isTracked;
+        done();
+        await clock.tick(1000);
+        assert.deepStrictEqual([atOnce, meanwhile], [[next], [...pulled.map(() => 0), 1]]);
+        assert.deepStrictEqual(pulled.map(file => writes(file)), pulled.map(() => (isTracked ? [] : [game])));
+      });
+    }
   });
 
   describe('from what is remembered of the cart', () => {
