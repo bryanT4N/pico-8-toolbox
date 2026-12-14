@@ -31,7 +31,8 @@ export interface KeptFile {
   followed: Followed | undefined;
   // A person has changed in VS Code what the code of its carts wants since that step.
   isTouched: boolean;
-  // That step found a text of another program while code of the carts that was written too was still to be read anew.
+  // That step found a text of another program, or was to judge a person's change, while code of the carts that another program
+  // wrote was still to be read anew.
   isHeld: boolean;
   // That step failed, which the log says.
   isFailing: boolean;

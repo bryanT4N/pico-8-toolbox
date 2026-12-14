@@ -392,8 +392,10 @@ export class TextFiles implements vscode.Disposable {
       return true;
     }
     // git puts the code and the generated file there together and takes them away together, so a file that another program wrote
-    // is not held against the code of before.
-    kept.isHeld = !isAsked && oneText(there) !== kept.followed?.own && (this.isReading || this.isCodeAwaited(kept));
+    // is not held against the code of before. Nor is a person's change, which makes the file exact: a cart renamed outside VS Code
+    // and saved at once under its new name still wants its characters under the old one until that is told gone (m7 flow
+    // Ruling 67).
+    kept.isHeld = !isAsked && (isTouched || oneText(there) !== kept.followed?.own) && (this.isReading || this.isCodeAwaited(kept));
     if (kept.isHeld) return false;
     // VS Code does not tell of the carts in a folder that is renamed or deleted, and nothing is made where they were.
     if (there.lua === undefined && !await isOneThere(users)) return true;

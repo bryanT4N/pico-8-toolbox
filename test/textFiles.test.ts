@@ -560,7 +560,7 @@ describe('the generated files in step with the code', () => {
     });
   }
 
-  // The controller's live story `moved` (m7 flow Ruling 67).
+  // The controller's live story `moved` (m7 flow Ruling 67): a cart renamed, opened and changed at once, in two orders.
   it('are made exact by a save in VS Code of a cart that they hear of first by that save, as one renamed, opened and changed at once', async () => {
     const window = await started({ 'lark.p8': lua('print("你好")', 'print("游戏")'), 'lark-2.p8': lua('print("中国")'), 'lark.text.lua': holding('你好游戏中国') });
     const moved = stubUri('/ws/moved.p8'), text = textAt(A)!;
@@ -572,6 +572,22 @@ describe('the generated files in step with the code', () => {
     saveDocument(document);
     await clock.tick(1000);
     assert.deepStrictEqual([renamed, textAt(OWN)], [holding('你好游戏中国'), holding('你好中国')]);
+  });
+
+  it('are made exact by a save in VS Code that comes before the cart of the old name is told gone', async () => {
+    const window = await started({ 'lark.p8': lua('print("你好")', 'print("游戏")'), 'lark-2.p8': lua('print("中国")'), 'lark.text.lua': holding('你好游戏中国') });
+    const moved = stubUri('/ws/moved.p8'), text = textAt(A)!;
+    // Both changes are reported, and the new cart is told at once, while the one that went is told some 300 ms later.
+    changeOnDisk(A, undefined);
+    writeCart(window, moved, text);
+    await clock.tick(100);
+    const document = opened(moved);
+    type(document, text.replace('游戏', '中国'));
+    saveDocument(document);
+    await clock.tick(100);
+    window.tell(A);
+    await clock.tick(1000);
+    assert.equal(textAt(OWN), holding('你好中国'));
   });
 
   it('are not left where they hold more but lack the code for styles that the cart asks for', async () => {
