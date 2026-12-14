@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'util';
 import * as vscode from 'vscode';
 import { luaCode, readP8, sectionRows } from '../cart/p8';
 import { includeEdit } from '../code/includes';
-import { isSaved, restoreTokens } from '../text/byBytes';
+import { restoreTokens, stateOf } from '../text/byBytes';
 import { fileText, isFontCode, isGenerated, recordLine } from '../text/generated';
 import { showCode } from './cartView';
 import type { CartSource, CartViewDeps } from './cartView';
@@ -210,7 +210,7 @@ export class TextTools {
     const read = readP8(text);
     if (read.kind !== 'cart') return;
     const layout = read.cart.layout!, code = luaCode(text, layout);
-    const restored = restoreTokens(code, new Set(), () => false, isSaved(code)).split('\n');
+    const known: ReadonlySet<string> = new Set(), restored = restoreTokens(code, known, () => false, stateOf(code, known)).split('\n');
     const replaces = sectionRows(layout, 'lua').flatMap((row, k) => {
       const { start, end } = layout.lines[row];
       return restored[k] === text.slice(start, end) ? [] : [{ start, end, text: restored[k] }];
