@@ -1,8 +1,7 @@
 // PCF pixel fonts (m7 flow Call 14), the compiled form of BDF, as FontForge's "The X11 PCF bitmap font file format"
 // describes it. The first word of a table says how its numbers, rows and bits are written; that word and the directory of
 // the file have their low byte first.
-import { charsetOf } from './charset';
-import type { Charset } from './charset';
+import { byCharacter } from './charset';
 import type { Glyph, PixelFont } from './font';
 import { viewOf } from './sfnt';
 
@@ -43,9 +42,9 @@ function pcfFont(bytes: Uint8Array): PixelFont | 'format' {
   const accelerators = tables.get(BDF_ACCELERATORS) ?? table(ACCELERATORS);
   const ascent = accelerators.view.getInt32(12, accelerators.low), descent = accelerators.view.getInt32(16, accelerators.low);
   const properties = tables.get(PROPERTIES), property = (name: string) => properties && propertyOf(properties, name);
-  const size = property('PIXEL_SIZE'), characterOf = charsetOf(property);
-  if (!characterOf) return 'format';
-  const read = glyphReader(table(METRICS), table(BITMAPS), table(ENCODINGS), characterOf, { ascent, descent });
+  const size = property('PIXEL_SIZE'), indexes = byCharacter(indexesByCode(table(ENCODINGS)), property);
+  if (!indexes) return 'format';
+  const read = glyphReader(table(METRICS), table(BITMAPS), indexes, { ascent, descent });
   return {
     size: typeof size === 'number' ? size : ascent + descent, ascent, descent,
     glyph: codePoint => {
@@ -77,22 +76,25 @@ function propertyOf({ view, low }: Table, name: string): string | number | undef
   return undefined;
 }
 
+// The index of the glyph of each code. A code stands at the row of its high byte and the column of its low byte, of the rows
+// and columns that the font has.
+function indexesByCode({ view, low }: Table): Map<number, number> {
+  const indexes = new Map<number, number>();
+  const [left, right, top, bottom] = [4, 6, 8, 10].map(at => view.getUint16(at, low));
+  for (let row = top; row <= Math.min(bottom, 255); row++) {
+    for (let column = left; column <= Math.min(right, 255); column++) {
+      const index = view.getUint16(14 + ((row - top) * (right - left + 1) + column - left) * 2, low);
+      if (index !== 0xffff) indexes.set(row << 8 | column, index);
+    }
+  }
+  return indexes;
+}
+
 // The rows that a line of the font has over the baseline and under it.
 interface Line { ascent: number; descent: number }
 
-function glyphReader(metrics: Table, bitmaps: Table, encodings: Table, characterOf: Charset, line: Line): (codePoint: number) => Glyph | undefined {
-  // The glyph of each character by its index. A code stands at the row of its high byte and the column of its low byte, of
-  // the rows and columns that the font has.
-  const indexes = new Map<number, number>();
-  const [left, right, top, bottom] = [4, 6, 8, 10].map(at => encodings.view.getUint16(at, encodings.low));
-  for (let row = top; row <= Math.min(bottom, 255); row++) {
-    for (let column = left; column <= Math.min(right, 255); column++) {
-      const index = encodings.view.getUint16(14 + ((row - top) * (right - left + 1) + column - left) * 2, encodings.low);
-      const character = index === 0xffff ? undefined : characterOf(row << 8 | column);
-      if (character !== undefined) indexes.set(character, index);
-    }
-  }
-
+// indexes: the index of the glyph of each character.
+function glyphReader(metrics: Table, bitmaps: Table, indexes: ReadonlyMap<number, number>, line: Line): (codePoint: number) => Glyph | undefined {
   // Five numbers for each glyph: where its box starts and ends from the origin on, its advance, and how far the box reaches
   // over the baseline and under it. Compressed metrics have a byte for each, 0x80 more than the number.
   const compressed = (metrics.format & 0x100) !== 0;

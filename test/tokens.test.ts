@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { tokensOf } from '../src/code/tokens';
+import { mentions, tokensOf } from '../src/code/tokens';
 
 // The tokens of a code in order, each as its text under its kind.
 const slices = (code: string) => tokensOf(code).map(({ kind, start, end }) => ({ [kind]: code.slice(start, end) }));
@@ -49,4 +49,15 @@ describe('the strings and comments of code', () => {
     ['-- it\'s "so\nb="c"', { comment: '-- it\'s "so' }, { string: '"c"' }],
     ['a="--[[ //" b=\'-- c\'', { string: '"--[[ //"' }, { string: '\'-- c\'' }],
   ));
+});
+
+describe('a word that code mentions', () => {
+  const cases: [code: string, mentioned: boolean][] = [
+    ['reload(0,0,1)', true], ['local r=reload', true], ['_ENV["reload"]()', true], ['x=1\n reload() -- again', true],
+    ['', false], ['x=1', false], ['reloads()', false], ['_reload()', false], ['p.reload2=1', false],
+    ['-- reload()', false], ['x=1 // reload()', false], ['--[[\nreload()\n]] x=1', false], ['--[==[ a ]] reload() ]==]', false],
+    // What looks like a comment in a string is none, and a long bracket that nothing closes hides its line alone.
+    ['x="--" reload()', true], ['--[[ open\nreload()', true], ['-- reload()\n--[[ reload ]] reload()', true],
+  ];
+  for (const [code, mentioned] of cases) it(`${JSON.stringify(code)}: ${mentioned}`, () => assert.strictEqual(mentions(code, 'reload'), mentioned));
 });

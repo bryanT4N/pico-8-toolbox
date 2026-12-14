@@ -46,7 +46,7 @@ describe('the text after a save by PICO-8', () => {
 
   it('brings binary data and kana back as written, where the bytes alone cannot tell them', () => {
     const savedCart = asSaved(CART);
-    const byBytes = restoreTokens(savedCart, new Set(), () => false).split('\n'), written = CART.split('\n');
+    const byBytes = restoreTokens(savedCart, new Set(), () => false, true).split('\n'), written = CART.split('\n');
     assert.equal(merge(CART, savedCart), CART);
     assert.deepStrictEqual([byBytes[1] === written[1], byBytes[2] === written[2]], [false, false]);
   });

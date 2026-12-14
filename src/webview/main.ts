@@ -542,6 +542,8 @@ function buttonsShown(): boolean {
 // More where it was pressed from the keyboard (Call 12). A click on More closes the menu that it opened; the press gave
 // More the focus, which goes where the menu would have given it. On Sprites and Map the menu works out the parts that
 // the options of the shared memory act on: part, under a right-click on a dimmed row, else the selection (m5 Call 11).
+// The menu of Sprites and Map follows what a show changes while it is open, such as the check of the switch; those of
+// the other tabs keep their items, that of a sound tab also what its first item reads (Call 10).
 function openMenu(at: HTMLButtonElement | { x: number; y: number }, back?: HTMLElement, part?: number): void {
   if (!ui || !shown || !buttonsShown()) return;
   const focus = back ?? ui.shell.content;
@@ -551,10 +553,14 @@ function openMenu(at: HTMLButtonElement | { x: number; y: number }, back?: HTMLE
     return;
   }
   menuBack = focus;
-  const art = artTab(), png = shown.data.format === 'p8png';
-  if (art) sharedScope = settingScope(art, artTarget()?.rect, part, shown.data.uses);
-  const groups = art ? artActions(art, shown.strings, png) : textPage() ? textActions(shown.strings) : soundActions(soundTarget(), shown.strings, png);
-  ui.menu.show(groups, at, focus);
+  const art = artTab(), strings = shown.strings, png = shown.data.format === 'p8png';
+  if (art) {
+    sharedScope = settingScope(art, artTarget()?.rect, part, shown.data.uses);
+    ui.menu.show(() => artActions(art, strings, png), at, focus);
+  } else {
+    const groups = textPage() ? textActions(strings) : soundActions(soundTarget(), strings, png);
+    ui.menu.show(() => groups, at, focus);
+  }
 }
 
 // A right-click on the sheet is a turn to the sprites, as a click is: the sprites selected after it are the latest
@@ -572,45 +578,49 @@ function openArtMenu(at: { x: number; y: number }, part?: number): void {
 // its own. That menu has the one item Copy, which copies the image's selection as its key does, and opens through the
 // menu of the view, not through openMenu, whose items are those of the tab and which works out the parts of the shared
 // memory. It gives the focus back to what had it, the viewport of the picture, so that the arrows act on the picture
-// again (m5 image Call 10).
+// again (m5 image Call 10). It has no item, and closes, once the picture no longer shows.
 function openImageMenu(at: { x: number; y: number }): void {
   if (!ui || !shown) return;
   const strings = shown.strings;
   change(() => { state.sprites.latest = 'image'; });
   const copy = imageCopy(), focused = document.activeElement;
   const back = focused instanceof HTMLElement && focused !== document.body ? focused : ui.shell.content;
-  ui.menu.show([[menuItem(strings.copy, copy !== undefined, () => copy?.(), 'copy')]], at, back);
+  ui.menu.show(() => (there().image ? [[menuItem(strings.copy, copy !== undefined, () => copy?.(), 'copy')]] : []), at, back);
 }
 
 // The menu of a cell of the current palette, which a right-click has selected: its one item tries the colour the other
 // way, Make Transparent or Make Opaque, as a pick of a colour tries one, and the cell stays selected and the latest
-// selection. The menu is named as the cell is, and gives the focus back to it (m6 Call 8).
+// selection. The menu is named as the cell is, and gives the focus back to it (m6 Call 8). It has no item, and closes,
+// once the cell no longer shows.
 function openColourMenu(entry: number, at: { x: number; y: number }, cell: HTMLButtonElement): void {
   if (!ui || !shown) return;
-  const strings = shown.strings, transparent = shown.data.palette.transparent[entry];
-  const run = () => {
-    state.sprites.latest = 'entry';
-    operate({ type: 'tryTransparent', entry, transparent: !transparent });
+  const strings = shown.strings;
+  const groups = () => {
+    const transparent = shown?.data.palette.transparent[entry];
+    const run = () => {
+      state.sprites.latest = 'entry';
+      operate({ type: 'tryTransparent', entry, transparent: !transparent });
+    };
+    return there().palette ? [[menuItem(transparent ? strings.makeOpaque : strings.makeTransparent, true, run)]] : [];
   };
-  const label = cell.getAttribute('aria-label') ?? strings.palette;
-  ui.menu.show([[menuItem(transparent ? strings.makeOpaque : strings.makeTransparent, true, run)]], at, cell, label);
+  ui.menu.show(groups, at, cell, () => cell.getAttribute('aria-label') ?? strings.palette);
 }
 
 // The menu of Colour Mapping is the list of its button, the two methods, the one in force checked and with the focus,
 // and a pick posts the method, which the host stores and every view then shows (import fixes briefs 1 and 2, m6 brief
 // 9). A click on the button closes the menu that it opened, as one on More does; the menu gives the focus back to the
-// button.
+// button. It has no item, and closes, once the button no longer shows.
 function openMatchingMenu(button: HTMLButtonElement): void {
   if (!ui || !shown) return;
   if (ui.menu.open) {
     ui.menu.close();
     return;
   }
-  const { strings, data } = shown;
+  const strings = shown.strings;
   const item = (matching: Matching, label: string): MenuAction =>
-    ({ label, enabled: true, checked: matching === data.matching, choice: true, run: () => vscode.postMessage({ type: 'setMatching', matching }) });
-  const name = button.getAttribute('aria-label') ?? strings.mappingLabel;
-  ui.menu.show([[item('ciede2000', strings.matchCiede2000), item('pico8', strings.matchPico8)]], { listOf: button }, button, name);
+    ({ label, enabled: true, checked: matching === shown?.data.matching, choice: true, run: () => vscode.postMessage({ type: 'setMatching', matching }) });
+  const groups = () => (there().image ? [[item('ciede2000', strings.matchCiede2000), item('pico8', strings.matchPico8)]] : []);
+  ui.menu.show(groups, { listOf: button }, button, () => button.getAttribute('aria-label') ?? strings.mappingLabel);
 }
 
 // A menu of the view that is open takes the keys: the menu of a tab, the options of the shared memory, or that of +N.
@@ -1219,12 +1229,16 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
         ui.sfx.cancelDrag();
         ui.music.cancelDrag();
       }
+      // The items of an open menu act on the cart of the last show: at its version, or for a .p8.png, which has none,
+      // on its memory; under its uses; and on the Text tab on its fonts. Where one of these is another, the menu
+      // closes. Any other show leaves it open and brings it up to date below: such a show follows the click that gives
+      // the window the focus, which may just have opened the menu (m7 flow Ruling 8).
+      const otherText = state.tab === 'text' && JSON.stringify(shown?.data.text) !== JSON.stringify(data.text);
+      if (otherVersion || last === undefined || otherUses || otherText) ui.menu.close();
       shown = {
         data, memory, strings, counts: tabCounts(memory, data.analysis, data.uses), version: message.version,
         mapping: { matching: data.matching, picks: new Map(data.picks) },
       };
-      // An open menu names what it acts on and the version of the last show, which this one replaces.
-      ui.menu.close();
       change(() => {
         if (otherUses && result?.outcome === 'refused') dismiss();
         if (pending && message.version >= pending.version) {
@@ -1235,6 +1249,7 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
         if (state.tab === 'text' && data.text === undefined) state.tab = 'sprites';
         dropStaleSelections(state, data.analysis, data.uses, data.expanded, data.text);
       });
+      ui.menu.refresh();
       break;
     }
     case 'notCart': {

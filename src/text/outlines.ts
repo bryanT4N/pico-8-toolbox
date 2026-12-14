@@ -189,9 +189,11 @@ function rasterise(contours: Point[][], scale: number, { right, bottom, top }: W
   // A line upwards crosses the rows whose centre lies between its ends, the lower one included. The winding changes at the
   // first pixel whose centre lies right of it.
   const cross = (x0: number, y0: number, x1: number, y1: number, turn: number) => {
-    for (let row = Math.max(Math.ceil(y0 - 0.5), bottom); row < top && row + 0.5 < y1; row++) {
-      const column = Math.floor(x0 + (row + 0.5 - y0) * (x1 - x0) / (y1 - y0) - 0.5) + 1;
-      if (column < right) turns[row - bottom][Math.max(column, 0)] += turn;
+    for (let row = Math.max(Math.floor(y0 - 0.5), bottom); row < top && row + 0.5 < y1; row++) {
+      // The difference above is rounded, so only the centre itself tells whether the line starts under it.
+      if (row + 0.5 < y0) continue;
+      const column = Math.max(Math.floor(x0 + (row + 0.5 - y0) * (x1 - x0) / (y1 - y0) - 0.5) + 1, 0);
+      if (column < right) turns[row - bottom][column] += turn;
     }
   };
   for (const contour of contours) {
