@@ -259,12 +259,13 @@ export function closeDocument(document: StubDocument): void {
 // document without unsaved changes, and the save that is done. written runs once the file is written and before the
 // document is told of it, which takes a while in VS Code.
 export async function saveDocument(document: ReturnType<typeof textDocument>, written: () => unknown = () => undefined): Promise<void> {
-  host.willSave.fire({ document });
+  const { willSave, changed, saved } = host;
+  willSave.fire({ document });
   writeInPlace(document.uri, document.getText());
   await written();
   document.isDirty = false;
-  host.changed.fire({ document, contentChanges: [] });
-  host.saved.fire(document);
+  changed.fire({ document, contentChanges: [] });
+  saved.fire(document);
 }
 
 // A person or a tool changes the text of a document, as VS Code 1.150 tells it: of a document without unsaved changes it first
@@ -287,6 +288,23 @@ export function readAgain(document: ReturnType<typeof textDocument>): void {
   document.setText(new TextDecoder().decode(disk.get(document.uri.toString())));
   document.isDirty = false;
   host.changed.fire({ document, contentChanges: [{}] });
+}
+
+// Another window on the same disk, with documents of its own, of which the first window hears nothing, nor it of those of the
+// first. What the function is given runs as in that window: services that are made there listen to it, and a document that is
+// opened, edited, read again, saved or closed there tells it.
+export function otherWindow(): <T>(use: () => T) => T {
+  const own = windowState();
+  return use => {
+    const { documents, changed, willSave, saved, opened, closed } = host;
+    Object.assign(host, own);
+    try {
+      return use();
+    } finally {
+      own.documents = host.documents;
+      Object.assign(host, { documents, changed, willSave, saved, opened, closed });
+    }
+  };
 }
 
 // The workspace folders become those of the paths, and workspace.onDidChangeWorkspaceFolders reports the folders added
@@ -418,10 +436,26 @@ export function uninstallLs(): void {
   pico8Ls = undefined;
 }
 
+// What each window has of its own: its documents, and the events of workspace that tell of them.
+function windowState() {
+  return {
+    documents: [] as StubDocument[],
+    // onDidChangeTextDocument, which workspace.applyEdit fires; reason: 1 for an undo, as in VS Code.
+    changed: new EventEmitter<{ document: StubDocument; contentChanges: unknown[]; reason?: number }>(),
+    // onWillSaveTextDocument and onDidSaveTextDocument, which saveDocument fires.
+    willSave: new EventEmitter<{ document: StubDocument }>(),
+    saved: new EventEmitter<StubDocument>(),
+    // onDidOpenTextDocument and onDidCloseTextDocument, which openDocument and closeDocument fire, and the first also a
+    // document that workspace.openTextDocument or applyEdit opens from the disk.
+    opened: new EventEmitter<StubDocument>(),
+    closed: new EventEmitter<StubDocument>(),
+  };
+}
+
 // What the editor holds and answers, which a test sets, and what the glue asked of it, which a test reads.
 // messages holds the text of the information messages, and notifications every message with its buttons.
 export const host = {
-  documents: [] as StubDocument[],
+  ...windowState(),
   // The paths of the workspace folders, in order.
   workspaceFolders: [] as string[],
   tabGroups: [] as StubTabGroup[],
@@ -496,15 +530,6 @@ export const host = {
   // What workspace.applyEdit answers, and every edit it was given.
   applyResult: true,
   workspaceEdits: [] as WorkspaceEdit[],
-  // workspace.onDidChangeTextDocument, which workspace.applyEdit fires; reason: 1 for an undo, as in VS Code.
-  changed: new EventEmitter<{ document: StubDocument; contentChanges: unknown[]; reason?: number }>(),
-  // workspace.onWillSaveTextDocument and onDidSaveTextDocument, which saveDocument fires.
-  willSave: new EventEmitter<{ document: StubDocument }>(),
-  saved: new EventEmitter<StubDocument>(),
-  // workspace.onDidOpenTextDocument and onDidCloseTextDocument, which openDocument and closeDocument fire, and the first
-  // also a document that workspace.openTextDocument or applyEdit opens from the disk.
-  opened: new EventEmitter<StubDocument>(),
-  closed: new EventEmitter<StubDocument>(),
   // workspace.onDidChangeWorkspaceFolders, which changeWorkspaceFolders fires.
   foldersChanged: new EventEmitter<{ added: ReturnType<typeof workspaceFolder>[]; removed: ReturnType<typeof workspaceFolder>[] }>(),
   // extensions.onDidChange, which a test fires where VS Code's set of extensions would change.
@@ -727,11 +752,11 @@ const vscode = {
   },
   workspace: {
     get textDocuments() { return host.documents; },
-    onDidChangeTextDocument: host.changed.event,
-    onWillSaveTextDocument: host.willSave.event,
-    onDidSaveTextDocument: host.saved.event,
-    onDidOpenTextDocument: host.opened.event,
-    onDidCloseTextDocument: host.closed.event,
+    get onDidChangeTextDocument() { return host.changed.event; },
+    get onWillSaveTextDocument() { return host.willSave.event; },
+    get onDidSaveTextDocument() { return host.saved.event; },
+    get onDidOpenTextDocument() { return host.opened.event; },
+    get onDidCloseTextDocument() { return host.closed.event; },
     onDidChangeWorkspaceFolders: host.foldersChanged.event,
     applyEdit,
     findFiles: async (include: string | RelativePattern) => {

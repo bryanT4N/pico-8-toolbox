@@ -1,6 +1,7 @@
 // The stub goes first, so that the glue below finds it in place of the vscode module.
 import {
-  cartDisk, closeDocument, disk, Disposable, editDocument, host, openDocument, readAgain, replaceOnDisk, saveDocument, stubUri, textDocument, writeInPlace,
+  cartDisk, closeDocument, disk, Disposable, editDocument, host, openDocument, otherWindow, readAgain, replaceOnDisk, saveDocument, stubUri, textDocument,
+  writeInPlace,
 } from './vscodeStub';
 import * as assert from 'assert';
 import { CartDocuments } from '../src/view/cartDocuments';
@@ -25,13 +26,13 @@ describe('the #include line of the generated file, held against a PICO-8 that ha
   // Whether the documents were open before the extension host began, where VS Code tells an edit in another order.
   let early = false;
   const edit = (document: Document, text: string) => editDocument(document, text, early);
-  // The cart that the tool makes of one, as the Text page does with the first font and with the last: the document edited,
-  // saved where it had no unsaved changes, and then told.
-  async function changeLine(restore: TextRestore, document: Document, text: string, on: boolean): Promise<void> {
+  // The cart that the tool makes of one, as the Text page does with the first font and with the last: the document edited, the
+  // change told, and then the document saved where it had no unsaved changes. within: the window in which that is done.
+  async function changeLine(restore: TextRestore, document: Document, text: string, on: boolean, within = <T>(use: () => T): T => use()): Promise<void> {
     const saves = !document.isDirty;
-    edit(document, text);
-    if (saves) await saveDocument(document);
+    within(() => edit(document, text));
     await restore.included(uriOf(document.uri), NAME, on);
+    if (saves) await within(() => saveDocument(document));
     await clock.tick(1000);
   }
 
@@ -201,7 +202,7 @@ describe('the #include line of the generated file, held against a PICO-8 that ha
       });
 
       it('holds it in another window too, which was open when the font was added', async () => {
-        const other = window();
+        const other = otherWindow()(() => window());
         await clock.tick(1000);
         const { restore, cartFiles } = await withFont(code);
         restore.dispose();
@@ -215,8 +216,11 @@ describe('the #include line of the generated file, held against a PICO-8 that ha
       it('holds it while two windows are open, of which the second sees only that the cart was written', async () => {
         // No watch tells the second window anything, so it sees what the first has made of each save.
         const second = new CartFiles({ ...cartDisk, watch: () => new Disposable(() => undefined) }, undefined, 'win32'), log = { error: assert.fail };
-        const restore = new TextRestore(second, { ...cartDisk }, uriOf(stubUri('/storage')), log as never);
-        second.start();
+        const restore = otherWindow()(() => {
+          const made = new TextRestore(second, { ...cartDisk }, uriOf(stubUri('/storage')), log as never);
+          second.start();
+          return made;
+        });
         const { document } = await withFont(code), held = [];
         for (const x of [1, 2, 3]) {
           held.push(await saves(game(code, `x=${x}`)));
@@ -232,18 +236,48 @@ describe('the #include line of the generated file, held against a PICO-8 that ha
         second.dispose();
       });
 
-      it('gives way to the last change that another window made', async () => {
-        await withFont(code);
-        // Another window, of whose documents this one hears nothing, removes the last font.
-        const other = window();
-        await clock.tick(1000);
-        writeInPlace(A, game(code));
-        await other.restore.included(uriOf(A), NAME, false);
-        other.restore.dispose();
-        other.cartFiles.dispose();
-        await clock.tick(5000);
-        assert.deepStrictEqual([textOn(A), await saves(withLine(code, 'x=1')), await saves(game(code, 'x=2')), await saves(withLine(code, 'x=3'))],
-          [game(code), game(code, 'x=1'), game(code, 'x=2'), withLine(code, 'x=3')]);
+      describe('and in two windows, each with a document of its own for the cart', () => {
+        // The cart in both, and what is done in the second.
+        async function twoWindows(text: string) {
+          const first = await opened(text), inSecond = otherWindow();
+          const document = inSecond(() => openDocument(A, text)), { restore } = inSecond(() => window());
+          await clock.tick(1000);
+          // VS Code reads each document again after a save in the other window.
+          const readThere = () => inSecond(() => readAgain(document)), readHere = () => readAgain(first.document);
+          return { first, second: { document, restore }, inSecond, readThere, readHere };
+        }
+
+        it('puts back no line that a person takes out in the second, after the first font came in the first', async () => {
+          const { first, second, inSecond, readThere, readHere } = await twoWindows(game(code));
+          await changeLine(first.restore, first.document, withLine(code), true);
+          readThere();
+          await clock.tick(1000);
+          inSecond(() => edit(second.document, game(code)));
+          await inSecond(() => saveDocument(second.document));
+          await clock.tick(1000);
+          readHere();
+          await clock.tick(1000);
+          assert.deepStrictEqual([textOn(A), writes(A), await saves(game(code, 'x=1'))], [game(code), [], game(code, 'x=1')]);
+        });
+
+        for (const [on, what] of [
+          [false, 'removes the last font in the second after the first was added'], [true, 'adds the first font in the second after the last was removed'],
+        ] as const) {
+          it(`holds the last change, where the tool ${what} in the first`, async () => {
+            const [before, after] = on ? [withLine, game] : [game, withLine];
+            const { first, second, inSecond, readThere, readHere } = await twoWindows(before(code));
+            await changeLine(first.restore, first.document, after(code), !on);
+            readThere();
+            await clock.tick(1000);
+            await changeLine(second.restore, second.document, before(code), on, inSecond);
+            readHere();
+            await clock.tick(1000);
+            const changed = [textOn(A), writes(A).length];
+            // PICO-8 has the cart of the first change still, and then that of the second.
+            const held = [await saves(after(code, 'x=1')), await saves(after(code, 'x=2')), await saves(before(code, 'x=3')), await saves(after(code, 'x=4'))];
+            assert.deepStrictEqual([changed, held], [[before(code), 0], [before(code, 'x=1'), before(code, 'x=2'), before(code, 'x=3'), after(code, 'x=4')]]);
+          });
+        }
       });
     });
   }
@@ -291,6 +325,19 @@ describe('the #include line of the generated file, held against a PICO-8 that ha
     }
   });
 
+  it('holds it through a comment that stands around the line while one is typed above it, and puts no second one beside it', async () => {
+    const below = ['print("你好")', '--[[ notes', ']]'], { document } = await withFont(below);
+    const typed = ['--[', '--[[', '--[[ a', '--[[ a ]', '--[[ a ]]'].map(line => cart(line, '-- title', LINE, ...below));
+    const held: (string | undefined)[] = [];
+    for (const text of typed) {
+      edit(document, text);
+      await saveDocument(document);
+      await clock.tick(1000);
+      held.push(textOn(A));
+    }
+    assert.deepStrictEqual([held, writes(A), await saves(game(below, 'x=1'))], [typed, [], withLine(below, 'x=1')]);
+  });
+
   it('takes out every line that includes the file, however it is written, and no other', async () => {
     const { restore, document } = await opened(cart(LINE, '#include lib.lua'));
     await changeLine(restore, document, cart('#include lib.lua'), false);
@@ -310,9 +357,9 @@ describe('the #include line of the generated file, held against a PICO-8 that ha
   it('is told without a wait, and forgets a cart whose change it cannot read whole from the storage', async () => {
     const { restore, document } = await opened(game(ASCII));
     edit(document, withLine(ASCII));
-    await saveDocument(document);
     // The clock of the test stands still.
     await restore.included(uriOf(A), NAME, true);
+    await saveDocument(document);
     await clock.tick(1000);
     close();
     for (const key of [...disk.keys()]) if (key.startsWith('file:///storage/')) disk.set(key, disk.get(key)!.slice(0, 20));

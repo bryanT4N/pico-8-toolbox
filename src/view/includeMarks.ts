@@ -1,7 +1,9 @@
 import * as vscode from 'vscode';
+import { layoutOf, sectionRows } from '../cart/p8';
 import { applyReplaces } from '../cart/write';
-import { fileInFolderOf, includeEdit, includeLines, includeRemoval } from '../code/includes';
+import { includedFile, includeEdit, includeRemoval } from '../code/includes';
 import { digestOf } from './cartDisk';
+import type { FileState } from './cartDisk';
 import type { CartDocuments, CartEdit } from './cartDocuments';
 import { keyOf } from './codeReads';
 import { Shelf } from './shelf';
@@ -15,9 +17,8 @@ const KEPT = 256;
 // that the cart was written, does not take that for a save by PICO-8.
 interface Mark { cart: string; name: string; on: boolean; id?: string; left?: string }
 
-// What is known of a cart that was read. id: that of its file; digest: that of its bytes; saved: PICO-8 can have written its
-// code; byEditor: VS Code has just written it.
-export interface Look { id: string; digest: string; saved: boolean; byEditor: boolean }
+// A cart as it was read. saved: PICO-8 can have written its code; byEditor: VS Code has just written it.
+export interface Look extends FileState { saved: boolean; byEditor: boolean }
 
 // undefined for a file that is not whole, as one that another window is writing.
 function markOf(bytes: Uint8Array): Mark | undefined {
@@ -31,10 +32,16 @@ function markOf(bytes: Uint8Array): Mark | undefined {
   }
 }
 
-// The lines of the cart's text that include the file of the mark, however they write its name, by their indexes.
+// The lines of the cart's text that include the file of the mark, however they write its name, by their indexes. A line counts
+// by its own text, also where a comment or a string stands around it, as while `--[[` is typed above it.
 function linesOf(cart: vscode.Uri, text: string, { name }: Mark): number[] {
-  const key = (written: string) => keyOf(fileInFolderOf(cart.fsPath, written, process.platform));
-  return includeLines(text).filter(include => key(include.name) === key(name)).map(({ line }) => line);
+  const layout = layoutOf(text), file = includedFile(cart.fsPath, name, process.platform);
+  if (layout === undefined || file === undefined) return [];
+  return sectionRows(layout, 'lua').filter(row => {
+    const written = /^[ \t]*#include (.*)$/.exec(text.slice(layout.lines[row].start, layout.lines[row].end))?.[1];
+    const its = written === undefined ? undefined : includedFile(cart.fsPath, written, process.platform);
+    return its !== undefined && keyOf(its) === keyOf(file);
+  });
 }
 
 // The #include line held against a PICO-8 that had the cart open before the tool changed the line (m7 flow Call 9). PICO-8
@@ -70,8 +77,8 @@ export class IncludeMarks implements vscode.Disposable {
     this.subscriptions.forEach(subscription => subscription.dispose());
   }
 
-  // The tool has changed the line in a document of the cart. The change counts once it is on the disk, where a cart with
-  // unsaved changes does not have it yet.
+  // The tool has changed the line in a document of the cart. The change counts once it is on the disk. It is remembered before
+  // that, so that another window that looks at the saved cart knows it already (m7 flow Ruling 45).
   set(cart: vscode.Uri, name: string, on: boolean): Promise<void> {
     return this.put({ cart: keyOf(cart.fsPath), name, on });
   }
