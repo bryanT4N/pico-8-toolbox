@@ -6,6 +6,7 @@ import * as path from 'path';
 import { fill, place, roomIn } from '../cart/blank';
 import type { Run } from '../cart/blank';
 import { MUSIC } from '../cart/memory';
+import { layoutOf } from '../cart/p8';
 import { applyReplaces, writeGraphics, writeSound } from '../cart/write';
 import type { TextReplace } from '../cart/write';
 import { fileInFolderOf, includeEdit, includeLines, pathKey } from '../code/includes';
@@ -85,8 +86,13 @@ export async function packCart(cartPath: string, read: Read, platform: NodeJS.Pl
       edits.push(includeEdit(cartText, tab === undefined ? name : `${name}:${tab}`, line));
     }
 
-    const code = codeOf(parts.filter(part => !generated.has(part))), reloads = mentions(code, 'reload');
-    const renamed = applyReplaces(cartText, edits), room = roomIn(renamed, mentions(code, 'cstore'))!;
+    // All of the code but that of the data, which calls reload itself in the form beside. A .lua can have code of the developer
+    // after the generated code.
+    const code = codeOf(parts.map(part => {
+      const text = generated.get(part);
+      return text === undefined ? part : { text: text.before + text.after };
+    }));
+    const reloads = mentions(code, 'reload'), renamed = applyReplaces(cartText, edits), room = roomIn(renamed, mentions(code, 'cstore'))!;
     // Every byte of the cart's text is its own but for the data in these runs and for the names on the #include lines.
     const filesWith = (runs: readonly Run[]) => {
       const files = new Map(others);
@@ -135,15 +141,18 @@ async function partsOf(cartPath: string, cartText: string, textOf: ReadText, pla
 // The text of a generated file, and whether its data lies beside it; unreadable as in Packing.
 type Glyphs = { kind: 'read'; text: TextCode; isBeside: boolean } | { kind: 'unreadable'; file: string };
 
-// The glyphs that a part brings in; undefined for a part of the cart and for any other file than a generated one, and for
-// one without a glyph or without the tab that its line names.
+// The glyphs that a part brings in; undefined where it brings in none, as a part of the cart, any other file than a
+// generated one, and one that is blank or has no glyph.
 async function glyphsOf(cartPath: string, part: Part, textOf: ReadText, platform: NodeJS.Platform): Promise<Glyphs | undefined> {
   const { file } = part;
   if (file === undefined) return undefined;
   const code = await textOf(file), unreadable = (name: string) => ({ kind: 'unreadable' as const, file: baseName(name) });
-  // One that is not there, or left empty by a write cut short, is told by its name alone.
-  if (code === undefined || code.trim() === '') return /\.text\.lua$/i.test(file) ? unreadable(file) : undefined;
-  if (part.text === '' || !isGenerated(code)) return undefined;
+  // Only a file with the name of a generated one counts as broken. Others can hold generated code as well: a cart that was
+  // exported to .p8.png and converted back has it in its own, with the record in its first lines, and the developer can have
+  // moved it from there into a .lua. In the form of an export it is not read here, but it runs.
+  const broken = /\.text\.lua$/i.test(file) ? unreadable(file) : undefined;
+  if (code === undefined) return broken;
+  if (part.text.trim() === '' || layoutOf(code) !== undefined || !isGenerated(part.text)) return undefined;
   const named = dataFileOf(code);
   let data: Uint8Array | undefined;
   if (named !== undefined) {
@@ -152,11 +161,12 @@ async function glyphsOf(cartPath: string, part: Part, textOf: ReadText, platform
     for (const found of [fileInFolderOf(cartPath, named, platform), dataName(file)]) data ??= dataMemory(await textOf(found) ?? '');
     if (data === undefined) return unreadable(named);
   }
-  const text = readForm(code, data);
-  if (text === undefined) return unreadable(file);
+  // The bytes of a text that is no UTF-8 would not be the same in the copy.
+  const text = code.includes('\ufffd') ? undefined : readForm(code, data);
+  if (text === undefined) return broken;
   if (text.stream.length > 0) return { kind: 'read', text, isBeside: named !== undefined };
   // A file cut short in its first lines has no code either, but no record that can be read.
-  return readRecord(code) === undefined ? unreadable(file) : undefined;
+  return readRecord(code) === undefined ? broken : undefined;
 }
 
 // Gives each copy its name: that of the file with a number before it. names: the cart's and those on its #include lines, of

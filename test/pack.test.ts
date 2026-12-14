@@ -117,6 +117,10 @@ const GUARD = 'rawset(_ENV,"reload",';
 const ONE = goldenText('one-plain'), TWO = goldenText('two-styled-small'), KANA = goldenText('kana-styled');
 const CODE = ['-- lark', '-- by the river', '#include game.text.lua', 'print("你好",8,8,7)', 'x=1'];
 const FORMS = ['code', 'beside'] as const;
+// A cart whose second tab is plain code; and what it is once exported to .p8.png and converted back: PICO-8 has written the
+// included files into its code, so that the record of the generated one stands in its first lines.
+const OLD = cartOf([...CODE, '-->8', 'function back() reload() end']);
+const converted = async (files: Files) => cartOf((await codeIn(files)).split('\n'));
 
 describe('the packed copy of a cart', () => {
   for (const [name, text] of Object.entries({ 'one-plain': ONE, 'two-styled-small': TWO, 'kana-styled': KANA })) {
@@ -222,6 +226,29 @@ describe('the packed copy of a cart', () => {
       assert.deepEqual(linesOf(latin1(made!.files.get('game.p8')!), 'lua'),
         ['#include 1-game.text.lua', lines[1], '#include 2-level.p8:10', lines[3], '#include 3-words.txt:1']);
       assert.deepEqual([...made!.files.keys()].sort(), ['1-game.text.lua', '2-level.p8', '3-words.txt', 'game.p8']);
+    });
+
+    it('a cart that has generated code in its own, as one that was exported to .p8.png and converted back, as it is', async () => {
+      const old = await converted({ 'game.p8': OLD, ...generatedFiles('game', TWO, 'code') });
+      const files = { 'game.p8': cartOf(['#include old.p8', '#include game.text.lua']), 'old.p8': old, ...generatedFiles('game', ONE, 'beside') };
+      const made = await pack(files), [other, found] = await packedIn(files, made);
+      // Its data stays in its code and out of the game's blank parts, and the game calls reload as it does.
+      assert.deepEqual([other.runs, other.stream, found.stream, found.code.includes(GUARD)], [[], TWO.stream, ONE.stream, true]);
+      assert.equal(latin1(made!.files.get('1-old.p8')!), latin1(old));
+    });
+
+    it('a .lua with such code in its first tab with the data in blank parts and its own calls seen, and any other tab of it as it is', async () => {
+      const own = await codeIn({ 'game.p8': OLD, ...generatedFiles('game', TWO, 'code') });
+      const files = (...lines: string[]): Files => ({ 'game.p8': cartOf(lines), 'old.lua': own });
+      const [found] = await packedIn(files('#include old.lua'), await pack(files('#include old.lua')));
+      assert.deepEqual([found.stream, found.runs.length, found.code.includes(GUARD)], [TWO.stream, 1, true]);
+      const tab = { ...files('#include old.lua:1', '#include game.text.lua'), ...generatedFiles('game', ONE, 'beside') };
+      const [other, ...others] = await packedIn(tab, await pack(tab));
+      assert.deepEqual([other.stream, other.code.includes(GUARD), others], [ONE.stream, true, []]);
+      // One that is no UTF-8 stays as it is too, since its text does not give its bytes back.
+      const odd = Buffer.concat([Buffer.from(own), Buffer.from([0x2d, 0x2d, 0xff])]);
+      const made = await pack({ ...tab, 'game.p8': cartOf(['#include old.lua', '#include game.text.lua']), 'old.lua': odd });
+      assert.equal(latin1(made!.files.get('1-old.lua')!), latin1(odd));
     });
 
     it('the cart as it is on the disk where it includes itself', async () => {
@@ -351,7 +378,11 @@ describe('the packed copy of a cart', () => {
 
   it('is none for a cart without glyph data to pack, which is exported as it is', async () => {
     const own = { 'game.p8': cartOf(CODE) }, lua = generatedFiles('game', ONE, 'code')['game.text.lua'];
+    const exported = Object.fromEntries((await pack({ 'game.p8': OLD, 'game.text.lua': lua }))!.files);
     const cases: [string, Files][] = [
+      ['a tab of a cart that was exported as its packed copy and converted back', { 'game.p8': cartOf(['#include old.p8:1']), 'old.p8': await converted(exported) }],
+      ['the code of such a cart moved into a .lua', { 'game.p8': cartOf(['#include old.lua']), 'old.lua': await codeIn(exported) }],
+      ['a blank file of the generated file\'s name', { ...own, 'game.text.lua': '\n' }],
       ['no generated file', { 'game.p8': cartOf(['#include a.lua', '#include b.lua', '#include gone.lua']), 'a.lua': 'a=1', 'b.lua': '\n' }],
       ['no cart', { 'game.text.lua': lua }], ['a text that is no cart', { 'game.p8': 'x=1\n#include game.text.lua\n', 'game.text.lua': lua }],
       ['a cart that does not include it', { 'game.p8': cartOf(['x=1']), 'game.text.lua': lua }], ['a file of the developer', { ...own, 'game.text.lua': 'print("你好")\n' }],
@@ -360,7 +391,8 @@ describe('the packed copy of a cart', () => {
     ];
     for (const [name, files] of cases) {
       const made = await packing(files);
-      assert.deepEqual([made.kind === 'readable' && made.isWhole, await copyOf(made)], [true, undefined], name);
+      assert.ok(made.kind === 'readable' && made.isWhole, name);
+      assert.equal(await made.copy(), undefined, name);
     }
   });
 
@@ -371,7 +403,7 @@ describe('the packed copy of a cart', () => {
       ['no file of glyphs', { ...own, 'game.text.lua': beside['game.text.lua'] }, 'game.text.p8'],
       ['a cart of the developer in its place', dataWith(cartOf(['x=1'])), 'game.text.p8'],
       ['one with a conflict', dataWith(beside['game.text.p8'].replace('__gfx__', '<<<<<<< HEAD\n__gfx__')), 'game.text.p8'], ['a blank one', dataWith('\n'), 'game.text.p8'],
-      ['no generated file', own, 'game.text.lua'], ['a blank one', { ...own, 'game.text.lua': '\n' }, 'game.text.lua'],
+      ['no generated file', own, 'game.text.lua'],
       ['one cut short', { ...own, 'game.text.lua': lua.slice(0, lua.length / 2) }, 'game.text.lua'],
       ['one cut short in its first lines', { ...own, 'game.text.lua': lua.slice(0, 100) }, 'game.text.lua'],
       ['one with a conflict', { ...own, 'game.text.lua': `<<<<<<< HEAD\n${lua}` }, 'game.text.lua'],
