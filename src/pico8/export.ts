@@ -3,6 +3,7 @@ import { randomBytes } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { readableTempRoot } from './locate';
 
 export type ExportFormat = 'html' | 'bin' | 'p8png' | 'sheet' | 'p8';
 
@@ -41,15 +42,28 @@ export function exportTargets(format: ExportFormat, base: string, destination: s
   return keepsNames(format) ? pico8Outputs(format, base).map(o => path.join(path.dirname(destination), o)) : [destination];
 }
 
-export type ExportCheck = { kind: 'ok' } | { kind: 'noLabel' } | { kind: 'failed'; output: string };
+// Whether the export holds the cart's code, with its included files pasted in, which PICO-8 has to compress. The sprite
+// sheet holds none, and a .p8 keeps its #include lines.
+export function holdsCode(format: ExportFormat): boolean {
+  return format === 'html' || format === 'bin' || format === 'p8png';
+}
 
-// PICO-8 0.2.7 prints "EXPORT: <name>" and exits 0 whether or not it writes anything, so the files it made decide.
+export type ExportCheck = { kind: 'ok' } | { kind: 'noLabel' } | { kind: 'tooLarge' } | { kind: 'failed'; output: string };
+
+// PICO-8 0.2.7 prints "EXPORT: <name>" and exits 0 whether or not it writes anything, so the files it made decide, but for
+// two failures of an export that holds the code, after which it writes an HTML page and a binary with an empty game all the
+// same (m7 flow Call 11). Where an included file is not there, it names the file and can then call the code too large too,
+// which it is not, so that comes first.
 // Without a label, HTML export prints "please capture a label first" and binary export "please capture a label or
 // use -i".
 export function interpretExport(format: ExportFormat, base: string, output: string, created: readonly string[]): ExportCheck {
+  const failed: ExportCheck = { kind: 'failed', output: output.split(/\r?\n/).filter(line => !line.startsWith('EXPORT: ')).join('\n').trim() };
+  if (holdsCode(format)) {
+    if (output.includes('could not #include file:')) return failed;
+    if (/could not compress code|code block too large/.test(output)) return { kind: 'tooLarge' };
+  }
   if (pico8Outputs(format, base).every(o => created.includes(o))) return { kind: 'ok' };
-  if (output.includes('please capture a label')) return { kind: 'noLabel' };
-  return { kind: 'failed', output: output.split(/\r?\n/).filter(line => !line.startsWith('EXPORT: ')).join('\n').trim() };
+  return output.includes('please capture a label') ? { kind: 'noLabel' } : failed;
 }
 
 export interface Pico8Command {
@@ -57,17 +71,26 @@ export interface Pico8Command {
   args: readonly string[];
 }
 
+// The folder of the temporary folder that holds the files of a packed cart.
+export const PACKED_FOLDER = 'in';
+
+// files: those of a packed cart, by their names (m7 flow Call 11). They are written into PACKED_FOLDER before PICO-8
+// starts, and cartPath is then relative to the temporary folder, as in/game.p8. platform, windowsTemp: where that folder
+// is made then, so that PICO-8 can read in it (readableTempRoot).
 export interface ExportRequest {
   pico8: Pico8Command;
   cartPath: string;
+  files?: ReadonlyMap<string, Uint8Array>;
   format: ExportFormat;
   destination: string;
   timeoutMs: number;
   tempRoot?: string;
+  platform?: NodeJS.Platform;
+  windowsTemp?: string;
 }
 
 export type ExportOutcome = { kind: 'ok'; files: string[]; leftovers?: string[] } | { kind: 'noLabel' } | { kind: 'unsafeName' }
-  | { kind: 'notStarted'; error: string } | { kind: 'timedOut' } | { kind: 'failed'; output: string }
+  | { kind: 'notStarted'; error: string } | { kind: 'timedOut' } | { kind: 'tooLarge' } | { kind: 'failed'; output: string }
   | { kind: 'notWritten'; path: string; error: string };
 
 type Run = { kind: 'exited'; output: string } | { kind: 'notStarted'; error: string } | { kind: 'timedOut' };
@@ -145,12 +168,13 @@ async function replaceTargets(sources: readonly string[], targets: readonly stri
 }
 
 // PICO-8 0.2.7 writes nothing for an absolute output path and writes a relative one into its working folder, so it
-// exports into a fresh temporary folder and the files are copied from there.
+// exports into a fresh temporary folder and the files are copied from there. A packed cart is read from that folder too.
 export async function exportWithPico8(request: ExportRequest): Promise<ExportOutcome> {
-  const { format, destination } = request;
+  const { format, destination, files } = request;
   const base = exportBaseName(format, path.basename(destination));
   if (base === undefined) return { kind: 'unsafeName' };
-  const root = request.tempRoot ?? os.tmpdir();
+  const own = request.tempRoot ?? os.tmpdir();
+  const root = files === undefined ? own : readableTempRoot(own, request.platform ?? process.platform, request.windowsTemp) ?? own;
   let dir: string;
   try {
     dir = await fs.promises.mkdtemp(path.join(root, 'pico-8-toolbox-'));
@@ -158,6 +182,15 @@ export async function exportWithPico8(request: ExportRequest): Promise<ExportOut
     return notWritten(root, error);
   }
   try {
+    if (files !== undefined) {
+      const folder = path.join(dir, PACKED_FOLDER);
+      try {
+        await fs.promises.mkdir(folder);
+        for (const [name, bytes] of files) await fs.promises.writeFile(path.join(folder, name), bytes);
+      } catch (error) {
+        return notWritten(folder, error);
+      }
+    }
     const run = await runPico8(request.pico8, [request.cartPath, '-export', base + EXPORT_EXTENSIONS[format]], dir, request.timeoutMs);
     if (run.kind !== 'exited') return run;
     let created: string[];

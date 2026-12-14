@@ -5,7 +5,7 @@ import * as path from 'path';
 import { blankMemory } from '../cart/memory';
 import type { PlayItem } from '../sound/playable';
 import { hiddenLauncher } from './hiddenDesktop';
-import { pico8CanOpen } from './locate';
+import { readableTempRoot } from './locate';
 import { PLAYER_CART } from './playerCart';
 import { LineSplitter, nextSeq, parseLine, REQUEST_FILE, requestCart } from './playerProtocol';
 
@@ -281,11 +281,10 @@ export class Player {
   // written in them, the folder is made in the temporary folder of Windows instead. Where that cannot be done either,
   // this gives undefined, and the play fails with the user's temporary folder, which the user can change.
   private async newFolder(tempRoot: string): Promise<string | undefined> {
-    const platform = this.options.platform ?? process.platform;
-    const make = (root: string) => fs.promises.mkdtemp(path.join(root, 'pico-8-toolbox-player-'));
-    if (pico8CanOpen(tempRoot, platform)) return make(tempRoot);
-    const windowsTemp = this.options.windowsTemp ?? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'Temp');
-    return pico8CanOpen(windowsTemp, platform) ? make(windowsTemp).catch(() => undefined) : undefined;
+    const root = readableTempRoot(tempRoot, this.options.platform ?? process.platform, this.options.windowsTemp);
+    if (root === undefined) return undefined;
+    const made = fs.promises.mkdtemp(path.join(root, 'pico-8-toolbox-player-'));
+    return root === tempRoot ? made : made.catch(() => undefined);
   }
 
   private send(session: Session, request: Request): void {

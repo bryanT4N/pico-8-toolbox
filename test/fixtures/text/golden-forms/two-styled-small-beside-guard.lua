@@ -1,6 +1,6 @@
 do
 local G,u,_p={{},{}},{},print
-if (reload(0,0,1168,"village.text.p8")<1168) cls() stop"export this cart with the\ncommands of pico-8 toolbox"
+if (reload(0,0,1168,"village.text.p8")<1168) cls() stop"village.text.p8 not found.\nto export, use the commands\nof pico-8 toolbox"
 local n,d,p,r,c,m={},"",1,1>>>16,0,split"0,1168"
 for i=1,#m,2 do d..=chr(peek(m[i],m[i+1])) end
 reload(0,0,1168)
