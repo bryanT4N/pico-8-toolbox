@@ -46,7 +46,7 @@ export class CartPanels implements vscode.Disposable {
   }
 
   // Each view whose settings are no longer those that it shows, as after a write of another window, of which no store
-  // of this one tells. Every other view is left alone, since a show closes an open menu (m7 flow Ruling 8).
+  // of this one tells. Every other view has nothing new to show and is left alone (m7 flow Ruling 8).
   refreshStale(): void {
     this.staleRefreshed.fire();
   }
