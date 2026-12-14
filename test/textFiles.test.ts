@@ -316,22 +316,24 @@ describe('the generated files in step with the code', () => {
     assert.deepStrictEqual([first, textAt(beside), textAt(OWN)], [holding('你好'), holding('你好世界'), holding('你好')]);
   });
 
-  it('are made elsewhere with the fonts that a person changed or ran last under their name, whichever project a window read last', async () => {
+  it('are made elsewhere with the fonts that a person changed or ran last under their name, whichever project a window read or showed last', async () => {
     putFont(TEN, '/fonts/sample-10.bdf');
     const FONTS = ['/fonts/sample-12.bdf', '/fonts/sample-10.bdf'], cart = (folder: string) => stubUri(`/ws/${folder}/lark.p8`);
     const files = {
       'one/lark.p8': lua('print("你好")'), 'one/lark.text.lua': holding('你好'), 'two/lark.p8': lua('print("你好")'), 'two/lark.text.lua': holding('你好', recordOf(TEN)),
     };
     const window = await started(files, await windowOn(FONTS));
-    // A run of either, then a later window that reads the other one last, while its font is redrawn.
+    // A run of either, then a later window that reads the other one last and shows it, which asks for it in step too, while its
+    // font is redrawn.
     const made: boolean[] = [];
     for (const [k, [used, other, record]] of ([['two', 'one', recordOf(TEN)], ['one', 'two', RECORD]] as const).entries()) {
-      await window.text.inStep(uriOf(cart(used)));
+      await window.text.inStep(uriOf(cart(used)), true);
       const later = await windowOn(FONTS);
       for (const folder of [used, other]) {
         later.tell(cart(folder));
         await clock.tick(1000);
       }
+      await later.text.inStep(uriOf(cart(other)));
       if (other === 'two') putFont(EIGHT, '/fonts/sample-10.bdf');
       await clock.tick(3000);
       writeCart(later, stubUri(`/ws/copies-${k}/lark2.p8`), lua('print("你好")'));

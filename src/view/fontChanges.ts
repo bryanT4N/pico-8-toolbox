@@ -2,7 +2,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import type { EditRefusal } from '../cart/refusal';
 import type { TextReplace } from '../cart/write';
-import { includeEdit, includeRemoval, includesFile, recordFile } from '../code/includes';
+import { includeEdit, includeRemoval, recordFile } from '../code/includes';
 import { oneText } from '../text/fileTexts';
 import type { FileTexts } from '../text/fileTexts';
 import { FONT_CODES, generatedName, readRecord, recordLine } from '../text/generated';
@@ -13,7 +13,7 @@ import type { AppliedEdit, Replacement } from './edits';
 import type { FoundFont } from './fontStore';
 import { isByHand, linesOf, textsAt, writeTexts } from './generatedFiles';
 import type { GeneratedFiles, KeptFile } from './generatedFiles';
-import { documentOf, textAt } from './textCarts';
+import { textAt } from './textCarts';
 import type { TextCarts } from './textCarts';
 import type { CartTexts } from './textFiles';
 
@@ -39,12 +39,14 @@ const lineOf = (record: TextRecord | undefined) => record && recordLine(record);
 // A text as it is without spaces at the ends of its lines and without blank lines at its end, which VS Code can take away as
 // it saves.
 const trimmed = (text: string) => text.replace(/[ \t]+$/gm, '').trimEnd();
+// What the files held before a change where they held something, and else what they hold now.
+const heldBefore = (texts: FileTexts, now: FileTexts): FileTexts => ({ lua: texts.lua ?? now.lua, data: texts.data ?? now.data });
 const refused = (refusal: EditRefusal) => ({ refusal });
 const changedMeanwhile = (file: string) => refused({ kind: 'changedMeanwhile', file });
 
 // The changes that a person makes of the fonts of a cart, and their way back (m7 flow Calls 5 and 10). The record of the
-// generated file is the one place of the fonts. The #include line comes after the files that it names and goes before they do,
-// so that no cart ever includes a file that is not there.
+// generated file is the one place of the fonts. The #include line comes after the files that it names, and they stay when it
+// goes, so that no cart ever includes a file that is not there because of a change.
 export class FontChanges {
   // What the undo of each change needs besides: what the files held before it, and the name on the #include line.
   private readonly earlier = new WeakMap<FontChange, { texts: FileTexts; name: string }>();
@@ -52,8 +54,8 @@ export class FontChanges {
   constructor(private readonly files: GeneratedFiles, private readonly carts: TextCarts, private readonly texts: CartTexts,
     private readonly log: Pick<vscode.LogOutputChannel, 'error'>) {}
 
-  // The font takes the place of one of its file name that is not found, with its code, default and restriction, else the lowest
-  // code that is free.
+  // The font takes the place of the cart's font at its path, as where that entry holds another font, or of one of its file name
+  // that is not found, with its code, default and restriction, else the lowest code that is free (m7 flow Call 10).
   add(document: vscode.TextDocument, font: vscode.Uri, { id }: FoundFont): Promise<FontChange | FontRefused | undefined> {
     return this.make(document, async (record, file) => {
       const root = vscode.workspace.getWorkspaceFolder(file)?.uri.fsPath;
@@ -62,8 +64,10 @@ export class FontChanges {
       // The ids of the fonts as they are now: the author may have redrawn one since.
       const { found, record: now } = await this.files.found(file, record);
       if (now.fonts.some(own => own.id === id)) return record;
-      const lost = record.fonts.find((own, k) => found[k] === undefined && baseKey(own.file) === baseKey(font.fsPath));
-      if (lost !== undefined) return { ...record, fonts: record.fonts.map(own => (own === lost ? { ...own, ...entry } : own)) };
+      const key = keyOf(font.fsPath), folder = path.dirname(file.fsPath);
+      const replaced = record.fonts.find(own => keyOf(path.join(folder, own.file)) === key)
+        ?? record.fonts.find((own, k) => found[k] === undefined && baseKey(own.file) === baseKey(font.fsPath));
+      if (replaced !== undefined) return { ...record, fonts: record.fonts.map(own => (own === replaced ? { ...own, ...entry } : own)) };
       const code = FONT_CODES.find(free => !record.fonts.some(own => own.code === free));
       return code === undefined ? record : { ...record, fonts: [...record.fonts, { code, ...entry }] };
     });
@@ -73,29 +77,10 @@ export class FontChanges {
     return this.make(document, async record => record && next(record));
   }
 
-  // Once the last font of the cart went, its file can still be there for other carts, with the record that it had.
+  // Once the last font of the cart went, its file stays with the record that it had.
   holds({ file, before, after, edit }: FontChange): boolean {
     const line = this.files.find(keyOf(file))?.line;
     return stillApplied(edit) && (line === lineOf(after) || (after === undefined && line === lineOf(before)));
-  }
-
-  // What becomes of files that a person took away from a cart, asked at each step until it is settled (m7 flow Call 5). They stay
-  // where another cart uses them, where the line is back in the document, and where the document was closed without a save. While
-  // the cart on the disk still includes them, as its document has unsaved changes, PICO-8 needs them, so they go with its save.
-  // That cart is read here, since a window without a folder has only the folders of its open carts at hand. true: they have gone,
-  // or are again what they were before the first font.
-  async leaves(kept: KeptFile): Promise<boolean> {
-    if (kept.leaving === undefined) return false;
-    const { cart, texts } = kept.leaving, file = kept.uri.fsPath, document = documentOf(keyOf(cart.fsPath));
-    const includes = (text: string | undefined) => text !== undefined && includesFile(cart.fsPath, text, file, process.platform);
-    const isUsed = this.isIncluded(file, keyOf(cart.fsPath)) || includes(document?.getText());
-    if (isUsed || includes(await textAt(cart))) {
-      if (isUsed || document === undefined) kept.leaving = undefined;
-      return false;
-    }
-    await writeTexts(kept.uri, await textsAt(kept.uri), texts);
-    this.files.forget(kept);
-    return true;
   }
 
   private async retried<T>(run: () => Promise<T | typeof AGAIN>): Promise<T> {
@@ -183,7 +168,7 @@ export class FontChanges {
     }
     if (!await this.files.put(kept, there, work.texts, work.content.line)) return AGAIN;
     const own = oneText(work.texts);
-    Object.assign(kept, { followed: { worked: own, own, replaced: [], logged: false }, leaving: undefined });
+    kept.followed = { worked: own, own, replaced: [], logged: false };
     this.files.took(kept, work);
     return work.record;
   }
@@ -197,29 +182,18 @@ export class FontChanges {
     return before.fonts.some((font, k) => found[k] === undefined && !stays(font));
   }
 
-  // The last font goes: every line that includes the file, then the files.
+  // The last font goes: every line that includes the file. The files stay as they are (m7 flow Call 5): a PICO-8 that holds the
+  // cart with unsaved changes runs it with its line and reads them at each run, and a cart that the tool does not know can include
+  // them too. The next first font of a cart beside them writes over them.
   private async removed(document: vscode.TextDocument, kept: KeptFile, name: string): Promise<Pick<FontChange, 'edit' | 'include'> | FontRefused> {
     const text = document.getText(), removal = includeRemoval(text, linesOf(document.uri, text, kept.uri.fsPath));
     const edit = await this.edit(document, replacing(document, removal), new Map([[document.uri.toString(), document.version]]), name, false);
-    if ('refusal' in edit) return edit;
-    await this.leave(kept, document.uri, {});
-    return { edit, include: { kind: 'removed' } };
+    return 'refusal' in edit ? edit : { edit, include: { kind: 'removed' } };
   }
 
-  // The files become these once no cart includes them: none, or what they were before the first font. The line is out of the
-  // cart then, so the change is made also where they cannot be changed now, which the steps of the follow go on with.
-  private async leave(kept: KeptFile, cart: vscode.Uri, texts: FileTexts): Promise<void> {
-    kept.leaving = { cart, texts };
-    try {
-      await this.leaves(kept);
-    } catch (error) {
-      kept.isFailing = true;
-      this.log.error(`${kept.uri.fsPath} could not be taken away:`, error);
-    }
-  }
-
-  // change: as add or change gave it, not a copy. The files are again what they were before it, whatever of that can be drawn now
-  // (m7 flow Call 5); for the follow another program has put them there, so that it adds what was typed since and leaves them else.
+  // change: as add or change gave it, not a copy. The files are again what they were before it where they held something, whatever
+  // of that can be drawn now, and a file that the change made stays, for the reason that the last font leaves its files (m7 flow
+  // Call 5). For the follow another program has put them there, so that it adds what was typed since and leaves them else.
   async undo(document: vscode.TextDocument, change: FontChange): Promise<FontRefused | undefined> {
     const { file, before, edit, include } = change, { texts, name } = this.earlier.get(change)!;
     const kept = this.files.at(file), there = await textsAt(kept.uri), read = readRecord(there.lua ?? '');
@@ -232,23 +206,27 @@ export class FontChanges {
     };
     if (before !== undefined) {
       return this.orBack(kept, there, async () => {
-        await writeTexts(kept.uri, there, texts);
+        await writeTexts(kept.uri, there, heldBefore(texts, there));
         const refusal = await line(true);
         if (refusal !== undefined) return refusal;
-        Object.assign(kept, { followed: undefined, leaving: undefined, line: lineOf(before) });
+        Object.assign(kept, { followed: undefined, line: lineOf(before) });
         await this.files.remember(file, before, true);
         return undefined;
       });
     }
     const refusal = await line(false);
     if (refusal !== undefined) return refusal;
-    // What is remembered of the file stays, as a PICO-8 that has loaded the cart with the line can still save it elsewhere.
-    if (include !== undefined) await this.leave(kept, document.uri, texts);
-    else {
-      // The cart had the line before, so that its file would be made again from the record of the font that just went.
+    if (include === undefined) {
+      // The cart had the line before, and the file was not there or had no record. A file that stayed would keep the font for the
+      // cart, so it goes as it came, and so does what is remembered of it, from which it would be made again.
       await writeTexts(kept.uri, there, texts);
       this.files.forget(kept);
       await this.files.forgetRecord(file);
+    } else if (!this.isIncluded(kept.uri.fsPath, keyOf(document.uri.fsPath))) {
+      // What is remembered of the file stays, as a PICO-8 that has loaded the cart with the line can still save it elsewhere. A
+      // copy of the cart that has come to use the file meanwhile keeps it as it is.
+      const now = await textsAt(kept.uri);
+      await writeTexts(kept.uri, now, heldBefore(texts, now));
     }
     return undefined;
   }

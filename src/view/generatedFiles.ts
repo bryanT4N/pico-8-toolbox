@@ -44,9 +44,6 @@ export interface KeptFile {
   content: Content | undefined;
   // The tokens of its code in the form that it has.
   tokens: number;
-  // What the files become once no cart uses them any more, where a person took the last font of this cart away, or took its first
-  // one back.
-  leaving: { cart: vscode.Uri; texts: FileTexts } | undefined;
   // What the views of each cart were told last of the file, by the path key of the cart.
   readonly shown: Map<string, string>;
 }
@@ -139,7 +136,7 @@ export class GeneratedFiles {
     if (known !== undefined) return known;
     const kept: KeptFile = {
       key, uri: vscode.Uri.file(file), followed: undefined, isTouched: false, isHeld: false, isFailing: false, unsized: [], line: undefined,
-      exact: undefined, content: undefined, tokens: 0, leaving: undefined, shown: new Map(),
+      exact: undefined, content: undefined, tokens: 0, shown: new Map(),
     };
     this.kept.set(key, kept);
     return kept;

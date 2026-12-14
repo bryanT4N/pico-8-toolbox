@@ -128,7 +128,8 @@ export class TextFiles implements vscode.Disposable {
       vscode.workspace.onDidSaveTextDocument(document => {
         const { uri } = document;
         if (uri.scheme !== 'file') return;
-        // What was saved counts until the cart is told again, since PICO-8's characters in it may come back as text.
+        // What was saved counts until the cart is told again, since PICO-8's characters in it may come back as text (m7 flow
+        // Call 6).
         if (atHand.knows(uri)) {
           this.saved.add(keyOf(uri.fsPath));
           this.carts.tell(uri, document.getText());
@@ -175,8 +176,10 @@ export class TextFiles implements vscode.Disposable {
   }
 
   // The generated files of the cart in step with its code as it is now, as before a run. It waits for no other cart and for no
-  // step of another file but the one under way, and never rejects: what fails is in the log.
-  async inStep(cart: vscode.Uri): Promise<void> {
+  // step of another file but the one under way, and never rejects: what fails is in the log. isRun: Run or an export asks, which
+  // makes the record of each file the one used last of its name (m7 flow Call 5); the first show of a view asks too, and VS Code
+  // shows its views again as it starts.
+  async inStep(cart: vscode.Uri, isRun = false): Promise<void> {
     if (!this.atHand.knows(cart)) return;
     try {
       // PICO-8 may have just written it, or VS Code has only just started, so that it is not told yet.
@@ -194,7 +197,7 @@ export class TextFiles implements vscode.Disposable {
     await this.asked(async () => {
       for (const kept of files) {
         this.due.delete(kept);
-        await this.stepped(kept, true);
+        await this.stepped(kept, true, isRun);
       }
     });
   }
@@ -367,11 +370,11 @@ export class TextFiles implements vscode.Disposable {
   }
 
   // A step that fails is in the log once, and is tried again every second and with the next change.
-  private async stepped(kept: KeptFile, isAsked: boolean): Promise<void> {
+  private async stepped(kept: KeptFile, isAsked: boolean, isRun = false): Promise<void> {
     const { isTouched } = kept;
     kept.isTouched = false;
     try {
-      const isDone = await this.step(kept, isTouched, isAsked);
+      const isDone = await this.step(kept, isTouched, isAsked, isRun);
       kept.isFailing = false;
       if (isDone) return;
       this.due.add(kept);
@@ -385,11 +388,10 @@ export class TextFiles implements vscode.Disposable {
 
   // One step of a generated file (m7 flow Call 6). A file that no cart uses, that the developer wrote or one of whose fonts is
   // not found is left. false: the step is to be taken again.
-  private async step(kept: KeptFile, isTouched: boolean, isAsked: boolean): Promise<boolean> {
-    if (await this.changes.leaves(kept)) return true;
+  private async step(kept: KeptFile, isTouched: boolean, isAsked: boolean, isRun: boolean): Promise<boolean> {
     const there = await textsAt(kept.uri), users = this.carts.usersOf(kept.key);
     if (users.length === 0) {
-      if (kept.leaving === undefined) this.files.forget(kept);
+      this.files.forget(kept);
       return true;
     }
     if (isByHand(there.lua)) {
@@ -415,7 +417,7 @@ export class TextFiles implements vscode.Disposable {
       // Without one of its fonts the file is not judged, so the change still counts once that is found.
       if ('missing' in work) kept.isTouched ||= isTouched;
       else if (!await this.follow(kept, there, work, isAsked)) return false;
-      if (await this.files.remember(kept.uri.fsPath, 'missing' in work ? record : work.record, isAsked)) this.unrecorded().forEach(other => this.due.add(other));
+      if (await this.files.remember(kept.uri.fsPath, 'missing' in work ? record : work.record, isRun)) this.unrecorded().forEach(other => this.due.add(other));
     }
     this.tell(kept, users, work === undefined ? '' : 'missing' in work ? work.missing : undefined);
     return true;
