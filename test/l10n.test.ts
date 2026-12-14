@@ -154,12 +154,11 @@ describe('runtime strings', () => {
     ];
     assert.deepStrictEqual(rows.map(([english]) => bundleZh[english]), rows.map(([, chinese]) => chinese));
   });
-  it('gives the Chinese of the strings of the Text page as the String table has them (m7, m7 flow)', () => {
+  it('gives the Chinese of the strings of the Text page as the String table has them (m7, m7 flow, m7 room)', () => {
     const rows: [string, string][] = [
       ['Text', '文字'],
       ['Add Font…', '添加字体…'],
       ['No font', '无字体'],
-      ['With a pixel font added, print draws Chinese and other text outside PICO-8\'s character set.', '添加像素字体后，print 可绘制中文等 PICO-8 字符集以外的文字。'],
       ['Default', '默认'],
       ['{0} px', '{0} 像素'],
       ['PICO-8\'s font', 'PICO-8 的字体'],
@@ -173,6 +172,8 @@ describe('runtime strings', () => {
       ['The font file cannot be found', '找不到字体文件'],
       ['Set as Default Font', '设为默认字体'],
       ['Remove Font', '移除字体'],
+      ['Code', '代码'],
+      ['Shared', '共享内存'],
     ];
     assert.deepStrictEqual(rows.map(([english]) => bundleZh[english]), rows.map(([, chinese]) => chinese));
   });

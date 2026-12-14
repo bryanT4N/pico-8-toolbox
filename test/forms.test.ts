@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
-import type { Run } from '../src/cart/blank';
+import type { Run } from '../src/cart/runs';
 import { blankMemory, MUSIC, SFX } from '../src/cart/memory';
 import { beside, dataFileOf, formOf, inCode, packed, readForm } from '../src/text/forms';
 import type { TextCode } from '../src/text/forms';

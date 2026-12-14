@@ -1,6 +1,6 @@
 // The texts of a generated file and of the data file beside it, for the fonts of its record and for what the code of its carts
 // wants of them, in the form that these carts take (m7 flow Calls 6 and 7).
-import type { Run } from '../cart/blank';
+import type { Run } from '../cart/runs';
 import { drawnFrom } from './build';
 import type { Wanted } from './characters';
 import { codeSize } from './codeSize';

@@ -2275,8 +2275,8 @@ body[data-drag="no"], body[data-drag="no"] * {
   visibility: hidden;
 }
 
-/* The Text page (m7 Call 12, m7 flow Call 10): its one tool, Add Font…, and a tile for each font, which spans the content
-   from 10 px at its left to 10 px at its right, as the tabs above it do. */
+/* The Text page (m7 Call 12, m7 flow Call 10, m7 room): its one tool, Add Font…, a tile for each font and the bars of the
+   room at its foot, which span the content from 10 px at its left to 10 px at its right, as the tabs above them do. */
 .tx-tools {
   display: flex;
   gap: 8px;
@@ -2305,12 +2305,12 @@ body[data-drag="no"], body[data-drag="no"] * {
   min-height: 0;
 }
 
-/* In a content too low for them the tiles give way from 30 px to 20 px and the gaps between them from 6 px to 3 px,
-   each in proportion to its size until it reaches its least, so that nine fonts and PICO-8's show whole at 360 × 400
-   (m7 Call 12). A gap is an element of its own, which a gap of the list could not be. */
+/* In a content too low for them the tiles give way from 30 px to 19 px and the gaps between them from 6 px to 1 px,
+   each in proportion to its size until it reaches its least, so that nine fonts, PICO-8's and the room show whole at
+   360 × 400 (m7 Call 12, m7 room). A gap is an element of its own, which a gap of the list could not be. */
 .tx-gap {
   flex: 0 1 6px;
-  min-height: 3px;
+  min-height: 1px;
 }
 
 /* A font is a tile: its frame, and the ring of a selected tile outside it, that of a selected tile of the SFX tab.
@@ -2326,7 +2326,7 @@ body[data-drag="no"], body[data-drag="no"] * {
   align-content: center;
   align-items: baseline;
   gap: 8px;
-  min-height: 20px;
+  min-height: 19px;
   line-height: 16px;
   padding: 0 0 0 10px;
   border: 1px solid var(--line);
@@ -2373,12 +2373,50 @@ body[data-drag="no"], body[data-drag="no"] * {
 }
 
 /* The code keeps the same room above it, below it and at its right inside the tile's frame, which gives way with the
-   tile: 4 px in a tile of 30 px, where the code is 20 px high, down to 1 px in a tile of 20 px, where it is 16 px. Its
-   margin of 1 px above and below makes it the tallest part of the tile's line, so that the line, which stands in the
-   middle of the tile, holds the code in its middle; without it the words' lines of 16 px rise 1 px above a code of
-   16 px. */
+   tile: 4 px in a tile of 30 px, where the code is 20 px high, down to 1 px in a tile of 20 px, where it is 16 px, and
+   in a tile of 19 px, where the code gives way instead, to 15 px. Its margin of 1 px above and below
+   makes it the tallest part of the tile's line, so that the line, which stands in the middle of the tile, holds the code
+   in its middle; without it the words' lines of 16 px rise 1 px above a code of 16 px. */
 .tx-font .codebtn {
-  --inset: calc(1px + (100cqh - 18px) * 0.3);
+  --inset: max(1px, calc(1px + (100cqh - 18px) * 0.3));
   height: calc(100cqh - 2 * var(--inset));
   margin: 1px var(--inset) 1px 0;
+}
+
+/* The room of the cart at the foot of the page (m7 room): five names over five bars of one width, the code and then the
+   memory in its order, 30 px high with the gap over it, as tall as nine fonts and PICO-8's at 360 × 400 let it be. text.ts gives each bar its colours, which follow the theme: what is used, what the text takes,
+   red where the cart is over its capacity, and what is blank, which shows the bar's own ground. A bar whose part is not
+   known is dimmed. */
+.tx-room {
+  --room-used: color-mix(in srgb, var(--fg) 45%, transparent);
+  --room-text: var(--button);
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-rows: 14px 8px;
+  gap: 2px 8px;
+  margin-top: auto;
+  padding-top: 6px;
+}
+
+.tx-room.over {
+  --room-text: var(--error);
+}
+
+.tx-room .rl {
+  overflow: hidden;
+  color: var(--fg2);
+  font-size: 12px;
+  line-height: 14px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tx-room .rb {
+  border-radius: 2px;
+  background-color: color-mix(in srgb, var(--fg) 12%, transparent);
+}
+
+.tx-room .rb.off {
+  opacity: 0.4;
 }

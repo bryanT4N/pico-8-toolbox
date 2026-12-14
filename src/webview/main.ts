@@ -869,13 +869,15 @@ function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: 
         ui.label.render({ label, state: state.label, dpr: devicePixelRatio });
       };
     }
-    // A view without the text of a cart has no Text tab, and its show takes it to another (m7 Call 12).
+    // A view without the text of a cart has no Text tab, and its show takes it to another (m7 Call 12). The bars of a section
+    // that cannot be read are dimmed (m7 room).
     case 'text': {
       const text = data.text;
+      const unreadable = { graphics: data.notices.graphics !== undefined || !graphics, sound: data.notices.sound !== undefined || !sound };
       return () => {
         if (text === undefined) return;
         ui.text.element.hidden = false;
-        ui.text.render({ text, font: state.text.font });
+        ui.text.render({ text, memory, unreadable, font: state.text.font });
       };
     }
   }
@@ -941,12 +943,12 @@ function render(): void {
   const view = tabView(ui, shown, scroll);
   const notice = typeof view === 'function' ? undefined : view;
   shell.showNotice(notice);
-  // A tab whose section cannot be read, the Label tab of a cart without a label, the Sprites tab where the sheet has no
-  // room (m5 palette Call 11) and the Text page of a cart without a font, whose notice adds one (m7 Call 12), have
-  // nothing for the tools to act on; the tools keep their row, so that the content keeps its size. The Sprites tab tells
-  // through room when its sheet starts or stops showing.
+  // A tab whose section cannot be read, the Label tab of a cart without a label and the Sprites tab where the sheet has no
+  // room (m5 palette Call 11) have nothing for the tools to act on; the tools keep their row, so that the content keeps its
+  // size. The Sprites tab tells through room when its sheet starts or stops showing. The Text page has its tools also
+  // without a font, since it shows PICO-8's own then (m7 room).
   shell.tools.classList.toggle('idle', notice !== undefined || (state.tab === 'label' && shown.data.label.kind === 'none')
-    || (state.tab === 'sprites' && !sheetShows) || textPage()?.fonts.length === 0);
+    || (state.tab === 'sprites' && !sheetShows));
   shell.showInfo(notice === undefined ? infoOf(shown) : undefined, infoEvents);
   shell.showShared(sharedShown(shown));
   // Undo shows with a result that can be undone, grey once the host no longer offers to undo its operation.

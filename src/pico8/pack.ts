@@ -1,10 +1,11 @@
 // What PICO-8 exports of a cart: the cart as it is, or a packed copy where the data of its glyphs lies in a file beside the
 // cart, which an exported game does not have, or where its code is over one of PICO-8's limits with that data (m7 flow Call
-// 11). In the copy the data lies in the blank parts of the cart's own sheet, map, flags and sfx. All is judged by and made
+// 11). In the copy the data lies in the blank parts of the cart's own sheet, map and sfx. All is judged by and made
 // of the files on the disk alone, and none of them is changed.
 import * as path from 'path';
-import { fill, place, roomIn } from '../cart/blank';
-import type { Run } from '../cart/blank';
+import { fill, roomIn } from '../cart/blank';
+import { place } from '../cart/runs';
+import type { Run } from '../cart/runs';
 import { MUSIC } from '../cart/memory';
 import { layoutOf } from '../cart/p8';
 import { applyReplaces, writeGraphics, writeSound } from '../cart/write';

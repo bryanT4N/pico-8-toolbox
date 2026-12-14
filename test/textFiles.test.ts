@@ -10,6 +10,7 @@ import { generate } from '../src/text/generate';
 import { fileText, recordLine } from '../src/text/generated';
 import type { TextRecord } from '../src/text/generated';
 import { countTokens } from '../src/text/tokens';
+import type { TextShown } from '../src/view/protocol';
 import { writeOrLeave } from '../src/view/textFiles';
 import type { Followed } from '../src/view/textFiles';
 import { asSaved, cartText } from './helpers';
@@ -85,7 +86,9 @@ describe('the generated files in step with the code', () => {
     await clock.tick(300);
     return told;
   }
-  const shown = (window: Window, cart = A) => window.text.shown(uriOf(cart), textAt(cart)!);
+  // What a view shows of the text of a cart but for the room, which the tests of the room take.
+  const withoutRoom = ({ room, ...shown }: TextShown) => shown;
+  const shown = async (window: Window, cart = A) => withoutRoom(await window.text.shown(uriOf(cart), textAt(cart)!));
 
   it('hold a character 300 ms after it was typed, keep one that was taken out until the save, and let it go at once then', async () => {
     await started({ 'lark.p8': lua('print("你好")'), 'lark.text.lua': holding('你好') });
@@ -288,7 +291,7 @@ describe('the generated files in step with the code', () => {
     const text = textAt(A)!;
     assert.deepStrictEqual([textAt(OWN), textAt(other)], [byHand, holding('你好世')]);
     const only = lua('print("你好")');
-    assert.deepStrictEqual([await window.text.shown(uriOf(A), only), (await window.text.shown(uriOf(A), text)).file], [{ fonts: [], canAdd: true }, { name: 'menu.text.lua', line: 6 }]);
+    assert.deepStrictEqual([withoutRoom(await window.text.shown(uriOf(A), only)), (await window.text.shown(uriOf(A), text)).file], [{ fonts: [], canAdd: true }, { name: 'menu.text.lua', line: 6 }]);
     // Once it is gone, or generated, the name is the tool's.
     changeOnDisk(OWN, holding('你'));
     await clock.tick(300);
@@ -807,15 +810,26 @@ describe('the generated files in step with the code', () => {
       });
     });
 
-    it('give the fonts of the record before the first step, and no numbers', async () => {
+    it('give the fonts of the record before the first step, and no numbers, and a cart without a font the room of its code', async () => {
       disk.set(A.toString(), encode(lua('print("你好")')));
       disk.set(OWN.toString(), encode(holding('你好')));
       const window = await windowOn();
       const before = await shown(window), none = await window.text.shown(uriOf(A), cartText([['__lua__', ['x=1']]]));
       assert.deepStrictEqual([before, none], [
         { fonts: [{ code: 1, name: 'sample-12.bdf', size: 12, only: false, missing: [] }], default: 1, canAdd: true, file: { name: 'lark.text.lua', line: 5 } },
-        { fonts: [], canAdd: true },
+        { fonts: [], canAdd: true, room: { own: sizeOf('x=1').bytes, text: 0, runs: [] } },
       ]);
+    });
+
+    it('give the room of the code of a cart without a font with the files that it includes, and are told again as one changes', async () => {
+      const cart = cartText([['__lua__', ['#include lib.lua', 'x=1']]]);
+      const window = await started({ 'lark.p8': cart, 'lib.lua': 'y=2\n' }), told: string[] = [];
+      window.text.onDidChange((changed: vscode.Uri) => told.push(changed.path));
+      const before = (await window.text.shown(uriOf(A), cart)).room!, again = (await window.text.shown(uriOf(A), cart)).room!;
+      type(opened(LIB), `y=2\n${'z=3\n'.repeat(40)}`);
+      await clock.tick(1000);
+      const after = (await window.text.shown(uriOf(A), cart)).room!;
+      assert.deepStrictEqual([told, again, [before.text, after.text], after.own > before.own], [[A.path], before, [0, 0], true]);
     });
 
     it('can take no more than nine fonts', async () => {
@@ -1034,6 +1048,24 @@ describe('the two forms of the generated files', () => {
         told.push(await Promise.all([cart, withSections(cart, FULL)].map(async shown => (await window.text.shown(uriOf(A), shown)).over)));
       }
       assert.deepStrictEqual(told, [[undefined, undefined], [undefined, 1], [undefined, inside - outside], [7, inside - outside + 7]]);
+    });
+
+    it('give the room that the text takes: in the code where it has room, else in the blank parts that the export fills', async () => {
+      const window = await started(large(1000), besideForm(CHARACTERS)), document = opened(A), rooms: unknown[] = [];
+      for (const own of [CODE_BYTES - inside, CODE_BYTES - inside + 1]) {
+        const cart = large(own);
+        type(document, cart);
+        await clock.tick(300);
+        for (const shown of [cart, withSections(cart, FULL)]) {
+          const { room, over } = await window.text.shown(uriOf(A), shown);
+          rooms.push([room, over]);
+        }
+      }
+      const blank = [{ address: 0, length: text.stream.length }], own = CODE_BYTES - inside;
+      assert.deepStrictEqual(rooms, [
+        [{ own, text: inside, runs: [] }, undefined], [{ own, text: inside, runs: [] }, undefined],
+        [{ own: own + 1, text: outside, runs: blank }, undefined], [{ own: own + 1, text: inside, runs: [] }, 1],
+      ]);
     });
 
     it('are counted with what the file holds, as its bytes and tokens are, where that is more than the cart wants', async () => {

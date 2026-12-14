@@ -8,8 +8,9 @@
 // What the memory does not take of a stream stays in the code. The form beside reads its data by the loop of the packed
 // form and has the same reload, with no runs to blank, so that a game that runs under development has the tokens for its
 // export.
-import { fill, place } from '../cart/blank';
-import type { Run } from '../cart/blank';
+import { fill } from '../cart/blank';
+import { place } from '../cart/runs';
+import type { Run } from '../cart/runs';
 import { blankMemory, MEMORY_SIZE, MUSIC, SFX } from '../cart/memory';
 import { hasConflict, isGenerated } from './generated';
 import { bytesOf, literal, literalBytes, textOf } from './p8scii';

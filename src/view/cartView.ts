@@ -215,8 +215,9 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
   // text the data comes from. memory is that of the cart the reply shows, where its sound can be read.
   const hostMessage = async (strings: WebviewStrings): Promise<Reply> => {
     const version = source.document?.version ?? 0;
-    // The text of the cart that what shows of its text is worked out for, read with the version.
+    // The text of the cart that what shows of its text is worked out for, read with the version, while the cart loads.
     const cartText = source.document?.getText();
+    const text = readsCode && cartText !== undefined ? deps.text.shown(source.uri, cartText) : undefined;
     const loaded = await source.load();
     if (loaded.kind === 'notCart') return { message: { type: 'notCart', message: loaded.message, format: source.format, strings } };
     if (loaded.kind === 'readError') return { message: { type: 'readError', message: loaded.message, strings } };
@@ -228,7 +229,7 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
       png: loaded.png,
       notice: unreadableNotice,
       palette: paletteData(tried, reading(), writable(source), triedTransparency, transparencyRead()),
-      text: readsCode && cartText !== undefined ? await deps.text.shown(source.uri, cartText) : undefined,
+      text: await text,
     });
     const memory = firstUnreadable(loaded.cart, SOUND_SECTIONS) === undefined ? loaded.cart.memory : undefined;
     return { message: { type: 'show', data, strings, version }, memory, settings };
