@@ -13,10 +13,10 @@ describe('moving the settings of carts from the workspace state to the global st
   beforeEach(clock.install);
   afterEach(clock.uninstall);
 
-  // A whole move, with the 2 s that a copy has to last.
+  // A whole move, with the 2.1 s from a copy to the look at it.
   async function move(workspace: vscode.Memento, global: vscode.Memento): Promise<void> {
     const moving = movedToGlobal(workspace, global, PREFIXES);
-    await clock.tick(2000);
+    await clock.tick(2100);
     await moving;
   }
 
@@ -45,7 +45,7 @@ describe('moving the settings of carts from the workspace state to the global st
     await clock.tick(60000);
     const whileStoring = [...workspace.stored];
     store();
-    await clock.tick(2000);
+    await clock.tick(2100);
     await moving;
     assert.deepStrictEqual([atOnce, whileStoring, [...workspace.stored]], [held, held, []]);
   });
@@ -57,12 +57,35 @@ describe('moving the settings of carts from the workspace state to the global st
     // A window writes the global state whole, as it knows it: without the copies, and with a setting of its own for A.
     global.stored.clear();
     global.stored.set(FOLLOWS + A, true);
-    await clock.tick(2000);
+    await clock.tick(2100);
     const again = [[...workspace.stored], [...global.stored]];
-    await clock.tick(2000);
+    await clock.tick(2100);
     await moving;
     const both = [[FOLLOWS + A, true], [USES + A, ['map']]];
     assert.deepStrictEqual([again, [...workspace.stored], [...global.stored]], [[[[USES + A, ['map']]], both], [], both]);
+  });
+
+  it('copies again also where the host was busy until the 2 s were over, and the news of the other window still waited in its queue', async () => {
+    const workspace = memento({ [USES + A]: ['map'] }), global = memento();
+    const held = [...workspace.stored];
+    const moving = movedToGlobal(workspace.state, global.state, PREFIXES);
+    await settle();
+    // Node runs a timer that is overdue before it takes up what waits in its queue.
+    setTimeout(() => global.stored.clear(), 2000);
+    await clock.tick(4200);
+    await moving;
+    assert.deepStrictEqual([[...workspace.stored], [...global.stored]], [[], held]);
+  });
+
+  it('leaves out of the global state what the workspace state has lost while its copy was to last, as a try that was reverted', async () => {
+    const workspace = memento({ [USES + A]: ['map'], [FOLLOWS + A]: false }), global = memento();
+    const moving = movedToGlobal(workspace.state, global.state, PREFIXES);
+    await clock.tick(800);
+    await global.state.update(USES + A, undefined);
+    await workspace.state.update(USES + A, undefined);
+    await clock.tick(10000);
+    assert.deepStrictEqual([[...workspace.stored], [...global.stored]], [[], [[FOLLOWS + A, false]]]);
+    await moving;
   });
 
   it('leaves a value whose copy fails, goes on with the next and rejects with the failure, and moves the value the next time', async () => {
@@ -76,7 +99,7 @@ describe('moving the settings of carts from the workspace state to the global st
       },
     };
     const rejected = assert.rejects(movedToGlobal(workspace.state, failing, PREFIXES), { message: 'storage full' });
-    await clock.tick(2000);
+    await clock.tick(2100);
     await rejected;
     const failed = [[...workspace.stored], [...global.stored]];
     full = false;

@@ -18,7 +18,7 @@ import { CodePalettes } from '../src/view/codePalettes';
 import { PaletteStore } from '../src/view/paletteStore';
 import { CartPanels } from '../src/view/panels';
 import { HostMessage, RevealTarget } from '../src/view/protocol';
-import { ALL_MAP } from '../src/cart/parts';
+import { ALL_MAP, ALL_SPRITES } from '../src/cart/parts';
 import { PartUsesStore } from '../src/view/partUses';
 import { RecentCarts } from '../src/view/recent';
 import { ShowTransparencyStore } from '../src/view/showTransparency';
@@ -26,6 +26,7 @@ import { TextRestore } from '../src/view/textRestore';
 import { TransparencyStore } from '../src/view/transparencyStore';
 import { SPLIT } from './artHelpers';
 import { basicCart, cartText, codeOf, delay, fakeClock, fixture, lsApi, repoFile, sfxLine, sfxRows } from './helpers';
+import { open as openView } from './hostHarness';
 import { A, GARDEN, lit, pal, palt, tbl } from './paletteHelpers';
 
 const BASIC = fs.readFileSync(fixture('basic.p8'), 'latin1');
@@ -619,25 +620,45 @@ describe('activation', () => {
       const workspace = stateOf(SETTINGS), global = stateOf();
       const atOnce = await inWindow({ workspace: workspace.state, global: global.state }, async deps => {
         const found = settingsIn(deps);
-        await clock.tick(2000);
+        await clock.tick(2100);
         return found;
       });
       const later = await inWindow({ global: global.state }, settingsIn);
       assert.deepStrictEqual([atOnce, later, [...workspace.stored]], [Object.values(SETTINGS), Object.values(SETTINGS), []]);
     });
 
-    it('shows the views again once the move is done, as they may have shown their carts while the write of another window had taken the settings out', async () => {
+    it('shows a cart again at the end of the move whose view came while the write of another window had taken the settings out, and leaves the other views alone', async () => {
       const global = stateOf();
       const shown = await inWindow({ workspace: memento(SETTINGS), global: global.state }, async deps => {
-        const shows: unknown[] = [];
-        deps.panels.register(ALONE.toString(), { onDidChangeViewState: () => ({ dispose: () => undefined }) } as unknown as vscode.WebviewPanel);
-        deps.panels.onDidRefresh(key => { shows.push([key, settingsIn(deps)]); });
-        await clock.tick(0);
+        const view = () => openView(deps, stubUri('/carts/alone.p8'), cartText([]));
+        const before = view();
+        await clock.tick(300);
         global.stored.clear();
-        await clock.tick(4000);
-        return shows;
+        const meanwhile = view();
+        await clock.tick(5000);
+        return [before, meanwhile].map(({ posted, close }) => {
+          close();
+          return posted.flatMap(m => (m.type === 'show' ? [m.data.uses] : []));
+        });
       });
-      assert.deepStrictEqual(shown, [['file:///carts/alone.p8', Object.values(SETTINGS)]]);
+      assert.deepStrictEqual(shown, [[SPLIT], [ALL_SPRITES, SPLIT]]);
+    });
+
+    it('moves nothing over what a person sets before the move is done, and does not bring back what a person reverts', async () => {
+      const workspace = stateOf(SETTINGS);
+      const [left, later] = await inWindow({ workspace: workspace.state }, async deps => {
+        await clock.tick(800);
+        await deps.shared.set(ALONE, ALL_MAP);
+        await deps.mapFollows.set(ALONE, true);
+        await deps.palette.set(ALONE, undefined);
+        await deps.transparency.set(ALONE, undefined);
+        await deps.sheetPanels.set(ALONE, []);
+        await deps.picks.set(ALONE, undefined);
+        const held = [...workspace.stored.keys()];
+        await clock.tick(5000);
+        return [held, settingsIn(deps)];
+      });
+      assert.deepStrictEqual([left, later], [[], [ALL_MAP, true, undefined, undefined, [], undefined]]);
     });
 
     it('keeps them in the global state when they are set, which a window without a folder shares with every other', async () => {
@@ -661,7 +682,7 @@ describe('activation', () => {
         return host.outputChannels.flatMap(channel => channel.lines).map(line => line.map(String));
       });
       assert.deepStrictEqual([lines, Object.fromEntries(workspace.stored)],
-        [[['error', 'The settings of the carts could not be moved to the global state:', 'Error: storage full']], SETTINGS]);
+        [[['error', 'The settings of the carts could not be moved out of the workspace state:', 'Error: storage full']], SETTINGS]);
     });
   });
 });

@@ -8,12 +8,17 @@ export class CartSetting<T> implements vscode.Disposable {
 
   constructor(private readonly state: vscode.Memento, private readonly key: string, private readonly read: (stored: unknown) => T) {}
 
+  // The key of the cart's setting in the state.
+  keyOf(uri: vscode.Uri): string {
+    return this.key + uri.toString();
+  }
+
   get(uri: vscode.Uri): T {
-    return this.read(this.state.get<unknown>(this.key + uri.toString()));
+    return this.read(this.state.get<unknown>(this.keyOf(uri)));
   }
 
   set(uri: vscode.Uri, value: T): Thenable<void> {
-    return this.state.update(this.key + uri.toString(), value).then(() => this.changed.fire(uri));
+    return this.state.update(this.keyOf(uri), value).then(() => this.changed.fire(uri));
   }
 
   dispose(): void {

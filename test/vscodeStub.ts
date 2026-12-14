@@ -396,6 +396,8 @@ export const host = {
   foldersChanged: new EventEmitter<{ added: ReturnType<typeof workspaceFolder>[]; removed: ReturnType<typeof workspaceFolder>[] }>(),
   // extensions.onDidChange, which a test fires where VS Code's set of extensions would change.
   extensionsChanged: new EventEmitter<void>(),
+  // window.onDidChangeWindowState, which a test fires where the window would get or lose the focus.
+  windowStateChanged: new EventEmitter<{ focused: boolean }>(),
 };
 
 export function resetHost(): void {
@@ -450,6 +452,7 @@ export function resetHost(): void {
   host.closed.dispose();
   host.foldersChanged.dispose();
   host.extensionsChanged.dispose();
+  host.windowStateChanged.dispose();
 }
 
 // The bundle that vscode.l10n.t looks its messages up in while translated runs, as VS Code does in another language.
@@ -682,6 +685,7 @@ const vscode = {
       get all() { return host.tabGroups; },
       get activeTabGroup() { return { activeTab: host.activeTab === undefined ? undefined : { input: host.activeTab } }; },
     },
+    onDidChangeWindowState: host.windowStateChanged.event,
     showInformationMessage: notify('information'),
     showWarningMessage: notify('warning'),
     showErrorMessage: notify('error'),

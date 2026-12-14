@@ -40,12 +40,11 @@ export function activate(context: vscode.ExtensionContext): void {
   const panels = new CartPanels();
   // The settings that each cart keeps lie in the global state, the same in every window, as the state of a workspace
   // does not outlive a window without a folder. What earlier builds left in the workspace state is moved there before
-  // anything reads it, and activation does not wait until it is stored. The views show again at the end, as they may
-  // have shown their carts while the write of another window had taken the settings out (m7 flow Call 12).
+  // anything reads it, and activation does not wait until it is stored. A view that has shown its cart while the write
+  // of another window had taken the settings out shows it again at the end (m7 flow Call 12).
   const cartSettings = [PART_USES_KEY, MAP_FOLLOWS_KEY, PALETTE_KEY, TRANSPARENCY_KEY, SHEET_PANELS_KEY, PICKS_KEY];
-  void movedToGlobal(context.workspaceState, context.globalState, cartSettings).then(
-    () => panels.refreshAll(),
-    error => { log.error('The settings of the carts could not be moved to the global state:', error); });
+  const notMoved = (error: unknown) => { log.error('The settings of the carts could not be moved out of the workspace state:', error); };
+  void movedToGlobal(context.workspaceState, context.globalState, cartSettings).then(undefined, notMoved).then(() => panels.refreshStale());
   const shared = new PartUsesStore(context.globalState);
   const mapFollows = new MapFollowsStore(context.globalState);
   const palette = new PaletteStore(context.globalState);
@@ -53,6 +52,11 @@ export function activate(context: vscode.ExtensionContext): void {
   const codePalettes = new CodePalettes();
   const sheetPanels = new SheetPanelsStore(context.globalState);
   const picks = new PicksStore(context.globalState);
+  // A setting that a person changes is moved no further, now or at the next start; a try that is reverted would come
+  // back.
+  for (const store of [shared, mapFollows, palette, transparency, sheetPanels, picks]) {
+    store.onDidChange(uri => void context.workspaceState.update(store.keyOf(uri), undefined).then(undefined, notMoved));
+  }
   const cartFiles = new CartFiles();
   // The fonts of each cart are kept in the global state, the same in every window, as the state of a workspace does not
   // outlive a window without a folder, which would lose the path of every font outside the folder of a cart opened
