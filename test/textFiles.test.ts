@@ -345,16 +345,17 @@ describe('the generated files in step with the code', () => {
     assert.deepStrictEqual([made, textAt(stubUri('/ws/two/lark.text.lua')) === holding('你好', recordOf(TEN))], [[true, true], false]);
   });
 
-  it('name a font in the project from the folder where they are made again', async () => {
+  // A step never changes the path of a font in the record: only a change of the fonts does (m7 flow Ruling 63).
+  it('keep the path of a font as the record has it where they are made again elsewhere, and find the font all the same', async () => {
     putFont(TWELVE, '/ws/fonts/sample-12.bdf');
     const named = (file: string): TextRecord => ({ fonts: [{ code: 1, file, id: TWELVE.id }], default: 1 });
     const window = await started({ 'lark.p8': lua('print("你好")'), 'lark.text.lua': holding('你好', named('fonts/sample-12.bdf')) }, await windowOn([]));
     writeCart(window, stubUri('/ws/levels/lark.p8'), lua('print("你")'));
     await clock.tick(0);
-    assert.equal(textAt(stubUri('/ws/levels/lark.text.lua')), holding('你', named('../fonts/sample-12.bdf')));
+    assert.equal(textAt(stubUri('/ws/levels/lark.text.lua')), holding('你', named('fonts/sample-12.bdf')));
   });
 
-  it('name a font in the project by its path from where they were moved to with the cart, and one outside as before', async () => {
+  it('keep the paths of the fonts as the record has them where they were moved with the cart', async () => {
     putFont(TEN, '/ws/fonts/sample-10.bdf');
     const named = (file: string): TextRecord => ({ fonts: [{ code: 1, file, id: TEN.id }, { code: 2, file: 'sample-12.bdf', id: TWELVE.id }], default: 1 });
     const window = await started({ 'lark.p8': lua('print("你好")'), 'lark.text.lua': holding('你好', named('fonts/sample-10.bdf')) });
@@ -364,11 +365,44 @@ describe('the generated files in step with the code', () => {
       changeOnDisk(from, undefined);
       changeOnDisk(to, text);
     }
+    changesSince();
     window.tell(moved);
     await clock.tick(410);
     window.tell(A);
     await clock.tick(300);
-    assert.deepStrictEqual([textAt(own), textAt(OWN)], [holding('你好', named('../fonts/sample-10.bdf')), undefined]);
+    assert.deepStrictEqual([textAt(own), textAt(OWN), changesSince()], [holding('你好', named('fonts/sample-10.bdf')), undefined, []]);
+  });
+
+  // The review's story recordMoves: a font added while the cart was open in a window without a folder is recorded by its base
+  // name.
+  it('are not written where the project is opened as a folder after its font was added in a window without one', async () => {
+    putFont(TWELVE, '/ws/fonts/sample-12.bdf');
+    await started({ 'carts/lark.p8': lua('print("你好")'), 'carts/lark.text.lua': holding('你好') }, await windowOn(['/ws/fonts/sample-12.bdf']));
+    await clock.tick(1000);
+    assert.deepStrictEqual([textAt(stubUri('/ws/carts/lark.text.lua')), writes()], [holding('你好'), []]);
+  });
+
+  // The review's story fontElsewhere: a font added from outside the project, laid into it on another computer.
+  it('find a font that neither its path nor the store gives where it lies in the project, by its id, and hold up no step of another file meanwhile', async () => {
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    putFont(TWELVE, '/ws/fonts/sample-12.bdf');
+    putFont(TEN, '/ws/old/sample-12.bdf');
+    host.files.push(uriOf('/ws/old/sample-12.bdf'), uriOf('/ws/fonts/sample-12.bdf'));
+    host.searching = () => held;
+    putFont(TEN, '/ws/other/sample-10.bdf');
+    const other = stubUri('/ws/other/lark.p8'), beside = stubUri('/ws/other/lark.text.lua');
+    const window = await started({
+      'game/lark.p8': lua('print("你好")'), 'game/lark.text.lua': holding('你'), 'other/lark.p8': lua('print("世界")'), 'other/lark.text.lua': holding('世', recordOf(TEN)),
+    }, await windowOn([], '/storage2'));
+    writeCart(window, other, lua('print("世界大")'));
+    await clock.tick(1000);
+    const meanwhile = [textAt(stubUri('/ws/game/lark.text.lua')), textAt(beside)];
+    release();
+    await clock.tick(1000);
+    assert.deepStrictEqual(meanwhile, [holding('你'), holding('世界大', recordOf(TEN))]);
+    assert.equal(textAt(stubUri('/ws/game/lark.text.lua')), holding('你好'));
+    assert.deepStrictEqual((await shown(window, stubUri('/ws/game/lark.p8'))).fonts.map(({ size }) => size), [12]);
   });
 
   it('are not made where a cart includes one that is not there and that nothing is remembered of, until one of its name is known', async () => {
@@ -525,6 +559,50 @@ describe('the generated files in step with the code', () => {
       await pulled('你小大国');
     });
   }
+
+  // The controller's live story `moved` (m7 flow Ruling 72): a cart renamed outside VS Code is read as it is opened, then changed
+  // and saved, and the cart of the old name is told gone before the save or after it.
+  it('are made exact by a save in VS Code of a cart renamed outside it and read as it is opened', async () => {
+    const window = await started({ 'lark.p8': lua('print("你好")', 'print("游戏")'), 'lark-2.p8': lua('print("中国")'), 'lark.text.lua': holding('你好游戏中国') });
+    const moved = stubUri('/ws/moved.p8'), text = textAt(A)!;
+    writeCart(window, A, undefined);
+    changeOnDisk(moved, text);
+    await clock.tick(1000);
+    const renamed = textAt(OWN), document = opened(moved);
+    window.tell(moved);
+    await clock.tick(100);
+    type(document, text.replace('游戏', '中国'));
+    saveDocument(document);
+    await clock.tick(1000);
+    assert.deepStrictEqual([renamed, textAt(OWN)], [holding('你好游戏中国'), holding('你好中国')]);
+  });
+
+  it('are made exact by a save in VS Code that comes before the cart of the old name is told gone', async () => {
+    const window = await started({ 'lark.p8': lua('print("你好")', 'print("游戏")'), 'lark-2.p8': lua('print("中国")'), 'lark.text.lua': holding('你好游戏中国') });
+    const moved = stubUri('/ws/moved.p8'), text = textAt(A)!;
+    // Both changes are reported, and the new cart is told at once, while the one that went is told some 300 ms later.
+    changeOnDisk(A, undefined);
+    writeCart(window, moved, text);
+    await clock.tick(100);
+    const document = opened(moved);
+    type(document, text.replace('游戏', '中国'));
+    saveDocument(document);
+    await clock.tick(100);
+    window.tell(A);
+    await clock.tick(1000);
+    assert.equal(textAt(OWN), holding('你好中国'));
+  });
+
+  // Save As in VS Code reaches the follow first by its save, and changes no character (m7 flow Rulings 42 and 72).
+  it('are left as they are by Save As in VS Code of a cart, where they hold more than is wanted', async () => {
+    await started({ 'lark.p8': lua('print("你好")'), 'lark.text.lua': holding('你好世界') });
+    changesSince();
+    const copy = stubUri('/ws/lark-backup.p8');
+    changeOnDisk(copy, textAt(A));
+    saveDocument(opened(copy));
+    await clock.tick(1000);
+    assert.deepStrictEqual([textAt(OWN), changesSince()], [holding('你好世界'), []]);
+  });
 
   it('are not left where they hold more but lack the code for styles that the cart asks for', async () => {
     await started({ 'lark.p8': lua('print("\\^i你好")'), 'lark.text.lua': holding('你好世界') });

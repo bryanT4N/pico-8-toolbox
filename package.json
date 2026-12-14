@@ -120,6 +120,20 @@
         }
       }
     },
+    "languages": [
+      {
+        "id": "pico-8",
+        "aliases": [
+          "PICO-8",
+          "pico-8",
+          "PICO8",
+          "pico8"
+        ],
+        "extensions": [
+          ".p8"
+        ]
+      }
+    ],
     "configurationDefaults": {
       "[pico-8]": {
         "files.encoding": "utf8",

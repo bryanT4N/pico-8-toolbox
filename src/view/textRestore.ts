@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { cartFormat } from '../cart/cart';
 import type { P8Layout, SectionName } from '../cart/cart';
 import { layoutOf, luaCode, sectionRows } from '../cart/p8';
+import { savedSections } from '../cart/write';
 import { fileInFolderOf, includeNames } from '../code/includes';
 import { CartCodes, isSavedCode } from './cartCodes';
 import type { Restored } from './cartCodes';
@@ -22,8 +23,8 @@ const AT_ONCE = 8;
 
 // What the services that follow the text of the carts take of them.
 export interface CartTexts {
-  // A cart at hand as it stands on the disk once its text is restored: found, changed, saved in VS Code, or gone (bytes
-  // undefined).
+  // A cart at hand with its text restored, as it stands on the disk or, where it is held as it is or could not be written,
+  // as it is to stand there: found, changed, saved in VS Code, or gone (bytes undefined).
   readonly onDidRead: vscode.Event<{ cart: vscode.Uri; bytes: Uint8Array | undefined }>;
   // The cart as onDidRead tells it, read now; undefined where it is gone or not at hand. Rejects where it cannot be read.
   read(cart: vscode.Uri): Promise<Uint8Array | undefined>;
@@ -57,8 +58,8 @@ interface Cart {
   // stays, as what git put there.
   file?: FileState;
   isDone?: boolean;
-  // As the last look left it: its sections; the generated files that its #include lines name; and, where there are some, the
-  // keys of the carts that it includes.
+  // As the last look left it: its sections, of an open cart those that PICO-8 writes of it; the generated files that its
+  // #include lines name; and, where there are some, the keys of the carts that it includes.
   sections: readonly SectionName[];
   files: readonly string[];
   shares: ReadonlySet<string>;
@@ -104,10 +105,10 @@ function withCode(text: string, layout: P8Layout, code: string): string {
 // four of its own when it saves a cart, and it writes the cart that it loaded, without an #include line that came since.
 // This service reads each cart that CartFiles knows when it is found and after each change on the disk, and tells it with the
 // text and the line back. It writes them into the file where a document holds the cart, where the line was put in or taken
-// out, and where PICO-8 has saved over the file; any other cart is told and left as it is (Rulings 47 and 54). An open cart
-// is answered at once, within the time that VS Code takes to look at a changed file, so that its editor never shows what
-// PICO-8 wrote. The looks at one cart run one after the other, and no open cart waits for another; the others are worked
-// eight at a time, as a window can open on thousands, and git can change as many at once.
+// out, where PICO-8 has saved over the file, and where git does not track it; any other cart is told and left as it is
+// (Rulings 47, 54 and 64). An open cart is answered at once, within the time that VS Code takes to look at a changed file, so
+// that its editor never shows what PICO-8 wrote. The looks at one cart run one after the other, and no open cart waits for
+// another; the others are worked eight at a time, as a window can open on thousands, and git can change as many at once.
 export class TextRestore implements CartTexts, vscode.Disposable {
   private readonly documents = new CartDocuments();
   private readonly codes: CartCodes;
@@ -270,12 +271,15 @@ export class TextRestore implements CartTexts, vscode.Disposable {
     wasRead();
     while (!this.disposed) {
       if (reading === undefined) return this.goes(cart);
-      if (!anew && this.isAsLeft(cart, reading)) return this.tell(cart, reading);
+      if (!anew && this.isAsLeft(cart, reading)) {
+        if (this.cartFiles.isOpen(cart.uri)) this.leaves(cart, textOf(reading.bytes));
+        return this.tell(cart, reading);
+      }
       let outcome = await this.restored(cart, reading), file: FileState | undefined = reading;
       // An open cart gets what is known at once before VS Code looks at the file.
       if (outcome.rest !== undefined && this.cartFiles.isOpen(cart.uri)) file = await this.put(cart, file, outcome.cart, answers);
       if (outcome.rest !== undefined && file !== undefined) outcome = await outcome.rest();
-      const stays = this.stays(cart, reading, outcome);
+      const stays = await this.stays(cart, reading, outcome);
       if (file !== undefined && !stays) file = await this.put(cart, file, outcome.cart, answers);
       if (file !== undefined) {
         cart.isDone = file.digest === outcome.cart.digest;
@@ -295,15 +299,20 @@ export class TextRestore implements CartTexts, vscode.Disposable {
     return cart.isDone === true && cart.file?.id === id && cart.file.digest === digest && (cart.seen !== undefined || !this.cartFiles.isOpen(cart.uri));
   }
 
-  // Whether the file stays as it is although its text could come back (m7 flow Rulings 47 and 54). PICO-8 saves a cart in place,
-  // while git puts another file there, and would count a cart that is written then as changed by the developer, and refuse the next
-  // change of branch or pull; a new file tells nothing of who made it, git or PICO-8's save under another name. So what no document
-  // holds is written only where PICO-8 has saved over the file that a look left, in this window or one before: the same id with
-  // other bytes.
-  private stays(cart: Cart, { id, digest }: Reading, { file, hasMark }: Outcome): boolean {
-    if (hasMark || this.cartFiles.isOpen(cart.uri)) return false;
+  // Whether the file stays as it is although its text could come back (m7 flow Rulings 47, 54 and 64). PICO-8 saves a cart in
+  // place, while git puts another file there, and would count a cart that it tracks and that is written then as changed by the
+  // developer, and refuse the next change of branch or pull; a new file tells nothing of who made it, git or PICO-8's save under
+  // another name. So what no document holds and git tracks is written only where PICO-8 has saved over the file that a look
+  // left, in this window or one before: the same id with other bytes. git is asked last, and only where the text would change.
+  // Where git is still writing the repository, or did not answer in time, the cart stays for now and is looked at again once git
+  // is done, which takes no place among the carts that are worked meanwhile (Ruling 71).
+  private async stays(cart: Cart, { id, digest }: Reading, { cart: next, file, hasMark }: Outcome): Promise<boolean> {
+    if (hasMark || next.digest === digest || this.cartFiles.isOpen(cart.uri)) return false;
     const left = cart.file ?? file;
-    return left === undefined || left.id !== id || left.digest === digest;
+    if (left !== undefined && left.id === id && left.digest !== digest) return false;
+    const tracked = await this.disk.tracks(cart.uri.fsPath);
+    if (typeof tracked !== 'boolean') void tracked.again.then(() => { if (!this.disposed) this.ask(cart); });
+    return tracked !== false;
   }
 
   // Writes the cart as it is to be over the file, and gives the file as it is then, the same where writing failed; undefined
@@ -385,7 +394,7 @@ export class TextRestore implements CartTexts, vscode.Disposable {
     const hasMark = await this.marks.knows(cart.uri, isOpen || (cart.file !== undefined && digest !== cart.file.digest));
     const text = hasMark || isOpen || /[\x80-\xff]|\.text\.lua/i.test(latin1(bytes)) ? textOf(bytes) : undefined;
     const layout = text === undefined ? undefined : layoutOf(text);
-    cart.sections = sectionsOf(layout);
+    this.leaves(cart, text, layout);
     if (text === undefined || layout === undefined) {
       this.uses(cart, [], []);
       return { cart: reading };
@@ -417,6 +426,13 @@ export class TextRestore implements CartTexts, vscode.Disposable {
     };
     const first = await this.codes.restored(cart.uri, heldCode, this.filesOf(cart), cart.typed);
     return 'rest' in first ? { cart: made(first.code), rest: async () => last(await first.rest()) } : last(first);
+  }
+
+  // The sections that the look leaves, of an open cart those that PICO-8 writes of it. PICO-8 writes no section that holds only
+  // what a blank cart holds, so its first save of a cart opened as another editor wrote it would else look cut short and wait,
+  // also where a look while the cart was closed left it as it is (m7 flow Rulings 68 and 73).
+  private leaves(cart: Cart, text: string | undefined, layout = text === undefined ? undefined : layoutOf(text)): void {
+    cart.sections = this.cartFiles.isOpen(cart.uri) && text !== undefined && layout !== undefined ? savedSections(text, layout) : sectionsOf(layout);
   }
 
   private sees(cart: Cart, code: string): void {

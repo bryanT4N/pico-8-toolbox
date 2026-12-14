@@ -115,6 +115,37 @@ describe('the text after a save by PICO-8, written back', () => {
       assert.deepStrictEqual([part, then, lost, without, writes(A)], [0, [whole], 1, 2, [whole, less, less]]);
     });
 
+    // PICO-8 leaves out a section that holds only what a blank cart holds, and the next save is compared with what PICO-8 wrote
+    // (m7 flow Ruling 68): the live story rich.
+    it('at the first save too, where PICO-8 leaves out the sections of the opened cart that hold only what a blank cart holds', async () => {
+      const blank: [string, string[]][] = [
+        ['__gfx__', ['0'.repeat(128)]], ['__gff__', ['0'.repeat(256)]], ['__map__', ['0'.repeat(256)]], ['__sfx__', [`00010000${'0'.repeat(160)}`]], ['__music__', ['00 41424344']],
+      ];
+      const saved = cartText([['__lua__', ['print("你好")', 'x=1']]]);
+      await open(cartText([['__lua__', ['print("你好")']], ...blank]));
+      pico8Saves(A, saved);
+      await clock.tick(STILL_MS);
+      assert.deepStrictEqual(writes(A), [saved]);
+    });
+
+    // A cart opened before in this window, closed, put there again by git as another editor wrote it, and opened again (m7 flow
+    // Ruling 73).
+    it('at the first save too of a cart opened again, which git replaced while it was closed', async () => {
+      const blank: [string, string[]][] = [['__gfx__', ['0'.repeat(128)]]];
+      const other = cartText([['__lua__', ['print("你好")', 'y=2']], ...blank]), saved = cartText([['__lua__', ['print("你好")', 'y=2', 'x=1']]]);
+      const { document } = await open(cartText([['__lua__', ['print("你好")']], ...blank]));
+      closeDocument(document);
+      await clock.tick(1000);
+      replaceOnDisk(A, other);
+      await clock.tick(2000);
+      openDocument(A, other);
+      await clock.tick(1000);
+      const before = writes(A).length;
+      pico8Saves(A, saved);
+      await clock.tick(STILL_MS);
+      assert.deepStrictEqual(writes(A).slice(before), [saved]);
+    });
+
     it('also while the document has unsaved changes, which it leaves alone', async () => {
       const { document } = await open(BEFORE);
       const typed = `${BEFORE}-- 还在输入\n`;
@@ -243,8 +274,8 @@ describe('the text after a save by PICO-8, written back', () => {
       await clock.tick(5000);
       changeOnDisk(A, asSaved(text));
       await clock.tick(STILL_MS);
-      // A new file tells nothing of who made it, so neither is written while no document holds the cart.
-      assert.deepStrictEqual([waiting, answered, writes(A)], [0, [[A.path, text]], []]);
+      // No git tracks it, so both are written, as where PICO-8 saves under another name (m7 flow Ruling 64).
+      assert.deepStrictEqual([waiting, answered, writes(A)], [0, [[A.path, text]], [text, text]]);
       assert.deepStrictEqual(told, [[A.path, text], [A.path, undefined], [A.path, text]]);
     });
 
@@ -299,6 +330,7 @@ describe('the text after a save by PICO-8, written back', () => {
 
   describe('where git puts another file in the place of a cart', () => {
     const name = '#include a.text.lua', now = cart(name, 'print("你好")', SCORE, 'x=2'), old = cart(name, 'print("你好")', SCORE, 'x=1');
+    beforeEach(() => { host.isTracked = path => [A.path, B.path].includes(path); });
     // The window in which git has put an older version there, as PICO-8 had saved it, in the place of a closed cart that was read.
     async function replaced() {
       onDisk(FILE, generated('你好').lua);
@@ -410,9 +442,16 @@ describe('the text after a save by PICO-8, written back', () => {
     // A colleague without the tool saved the game in PICO-8 and pushed it with its generated file, which alone tells the 是 that
     // stands by itself in a line.
     const game = cart('-- 云雀谷', '#include a.text.lua', 'print("你好，冒险者")', 'print("是",1,1)'), saved = asSaved(game);
-    const cloned = (file: typeof A) => {
+    // The carts that git tracks. isTracked: git tracks the cart, as in a clone; else it lies in a folder without a repository.
+    const clone = new Set<string>();
+    beforeEach(() => {
+      clone.clear();
+      host.isTracked = path => clone.has(path);
+    });
+    const cloned = (file: typeof A, isTracked = true) => {
       onDisk(stubUri(file.path.replace(/[^/]+$/, 'a.text.lua')), generated('云雀谷你好，冒险者是').lua);
       onDisk(file, saved);
+      if (isTracked) clone.add(file.path);
     };
 
     it('tells its text whole and leaves the file as it is, also where it is asked for, in this window and in the next', async () => {
@@ -469,9 +508,9 @@ describe('the text after a save by PICO-8, written back', () => {
       assert.deepStrictEqual([byPath(told), host.cartWrites], [[[added.path, game], [beside.path, game], [opens.path, cart('x=1')]], []]);
     });
 
-    it('leaves it so in PICO-8\'s own folder when that comes to hand, as the cart that PICO-8 saves there under another name', async () => {
+    it('writes it in PICO-8\'s own folder when that comes to hand, where no git tracks it, as the cart that PICO-8 saves there under another name', async () => {
       const kept = stubUri('/pico-8/carts/old.p8'), copy = stubUri('/pico-8/carts/copy.p8');
-      cloned(kept);
+      cloned(kept, false);
       // A cart at hand with a generated file, after which PICO-8's folder is watched.
       onDisk(FILE, generated('云雀谷你好，冒险者是').lua);
       onDisk(B, game);
@@ -479,17 +518,59 @@ describe('the text after a save by PICO-8, written back', () => {
       told.length = 0;
       writeInPlace(copy, saved);
       await clock.tick(5000);
-      assert.deepStrictEqual([host.cartWrites, byPath(told)], [[], [[copy.path, game], [kept.path, game]]]);
+      assert.deepStrictEqual([writes(copy), writes(kept), byPath(told)], [[game], [game], [[copy.path, game], [kept.path, game]]]);
+    });
+
+    // A cart that PICO-8 saves under a new name is not tracked, and a folder without a repository has nothing that git would
+    // see (m7 flow Ruling 64).
+    it('writes at once one that git does not track, also where there is no repository, and asks git only of a cart that it would leave as it is', async () => {
+      const open = stubUri('/ws/open.p8'), plain = stubUri('/ws/plain.p8');
+      cloned(A);
+      cloned(B, false);
+      cloned(open, false);
+      onDisk(plain, cart('x=1'));
+      openDocument(open, saved);
+      const { told } = await opened();
+      assert.deepStrictEqual([writes(A), writes(B), writes(open), host.gitAsks.sort()], [[], [game], [game], [A.path, B.path]]);
+      assert.deepStrictEqual(byPath(told).filter(([path]) => path !== plain.path), [[A.path, game], [B.path, game], [open.path, game]]);
     });
 
     it('leaves it so where a pull brings it as a new cart while the window is open', async () => {
       onDisk(B, cart('x=1'));
+      clone.add(A.path);
       const { told } = await opened();
       changeOnDisk(FILE, generated('云雀谷你好，冒险者是').lua);
       changeOnDisk(A, saved);
       await clock.tick(5000);
       assert.deepStrictEqual([told.filter(([path]) => path === A.path), writes(A)], [[[A.path, game]], []]);
     });
+
+    // git writes the files of a pull or a clone first and its index last, so that it cannot tell yet that it tracks a cart that it
+    // has just put there; nor can a git that does not answer in time (m7 flow Ruling 71). More carts wait than are worked at once.
+    for (const isTracked of [true, false]) {
+      it(`leaves it as it is while git cannot tell, holding up no other cart, and ${isTracked ? 'so' : 'writes it'} once git is done`, async () => {
+        let done = () => {};
+        const again = new Promise<void>(resolve => { done = resolve; });
+        const pulled = Array.from({ length: 9 }, (_, k) => stubUri(`/ws/level${k}.p8`)), fresh = stubUri('/ws/fresh.p8');
+        const open = cart('print("你好")'), next = cart('print("你好")', 'x=1');
+        onDisk(B, open);
+        openDocument(B, open);
+        await opened();
+        host.isTracked = path => (path === fresh.path ? false : { again });
+        changeOnDisk(FILE, generated('云雀谷你好，冒险者是').lua);
+        [...pulled, fresh].forEach(file => changeOnDisk(file, saved));
+        pico8Saves(B, next);
+        await clock.tick(STILL_MS);
+        const atOnce = writes(B).slice();
+        await clock.tick(5000);
+        const meanwhile = [...pulled, fresh].map(file => writes(file).length);
+        host.isTracked = () => isTracked;
+        done();
+        await clock.tick(1000);
+        assert.deepStrictEqual([atOnce, meanwhile], [[next], [...pulled.map(() => 0), 1]]);
+        assert.deepStrictEqual(pulled.map(file => writes(file)), pulled.map(() => (isTracked ? [] : [game])));
+      });
+    }
   });
 
   describe('from what is remembered of the cart', () => {
@@ -670,7 +751,7 @@ describe('the text after a save by PICO-8, written back', () => {
     const game = cart('-- 云雀谷', '#include lark.text.lua', 'print("是",1,1)', 'print("章")', KANA, 'print("はじめから")', 'print("森のおくへ")', 'print("café")');
 
     for (const [where, path] of [['beside it', '/ws/lark2.p8'], ['in a folder below', '/ws/old/lark2.p8'], ['in PICO-8\'s own folder', '/pico-8/carts/lark2.p8']]) {
-      it(`tells whole at once a cart that PICO-8 saves under another name ${where}, and writes it whole once it is opened`, async () => {
+      it(`tells whole and writes at once a cart that PICO-8 saves under another name ${where}, which git does not track`, async () => {
         const copy = stubUri(path);
         onDisk(LARK, game);
         onDisk(MADE, generated('章是').lua);
@@ -679,17 +760,14 @@ describe('the text after a save by PICO-8, written back', () => {
         told.length = 0;
         writeInPlace(copy, asSaved(game));
         await clock.tick(REPORT_MS + STILL_MS);
-        const atOnce = told.slice();
+        const atOnce = [told.slice(), writes(copy)];
         await clock.tick(5000);
-        const left = [writes(copy), told.length, writes(LARK).length];
-        openDocument(copy, asSaved(game));
-        await clock.tick(STILL_MS);
-        assert.deepStrictEqual([atOnce, left, writes(copy)], [[[copy.path, game]], [[], 1, 0], [game]]);
+        assert.deepStrictEqual([atOnce, told.length, writes(copy), writes(LARK).length], [[[[copy.path, game]], [game]], 1, [game], 0]);
       });
     }
 
     for (const reopens of [false, true]) {
-      it(`writes a cart that PICO-8 saved under another name once PICO-8 saves over it${reopens ? ', while VS Code is closed' : ''}`, async () => {
+      it(`writes a cart that PICO-8 saved under another name again once PICO-8 saves over it${reopens ? ', while VS Code is closed' : ''}`, async () => {
         const copy = stubUri('/ws/lark2.p8'), next = game.replace('-- 云雀谷', '-- 云雀谷\nx=1');
         onDisk(LARK, game);
         onDisk(MADE, generated('章是').lua);
@@ -707,7 +785,7 @@ describe('the text after a save by PICO-8, written back', () => {
           pico8Saves(copy, next);
           await clock.tick(5000);
         }
-        assert.deepStrictEqual([writes(copy), textOn(copy)], [[next], next]);
+        assert.deepStrictEqual([writes(copy), textOn(copy)], [[game, next], next]);
       });
     }
 
@@ -741,6 +819,8 @@ describe('the text after a save by PICO-8, written back', () => {
   });
 
   describe('by its bytes, where nothing is remembered', () => {
+    // As in a clone, git tracks every cart, which is then written only once a document holds it or PICO-8 saves over it.
+    beforeEach(() => { host.isTracked = () => true; });
     const whole = cart('#include a.text.lua', 'print("是")', 'print("はじめから")', 'print("森のおくへ")', 'print("café")', SCORE, '-- 云雀谷');
 
     for (const [form, name] of [['its code', undefined], ['the cart beside it', 'a.text.p8']] as const) {

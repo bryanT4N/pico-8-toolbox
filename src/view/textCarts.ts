@@ -104,7 +104,8 @@ export class TextCarts {
   constructor(private readonly atHand: Pick<CartFiles, 'knows'>, private readonly texts: Pick<CartTexts, 'read'>,
     private readonly log: Pick<vscode.LogOutputChannel, 'error'>) {}
 
-  // The text of a cart on the disk, undefined once it is gone. isSaved: as VS Code saved it.
+  // The text of a cart as CartTexts tells it, or as VS Code has just saved it; undefined once it is gone. isSaved: told after
+  // a save in VS Code.
   tell(cart: vscode.Uri, text: string | undefined, isSaved = false): void {
     const key = keyOf(cart.fsPath), included = this.included.get(key);
     if (included !== undefined) Object.assign(included, { text, reading: Promise.resolve(text), isUnread: false });

@@ -277,8 +277,8 @@ export function showCartView(panel: vscode.WebviewPanel, source: CartSource, dep
 
   // The first show of a view waits for the reading of the cart's code and for its generated files to be in step with it,
   // SOON_MS at most, and what comes later shows the cart again: the numbers of its text come by themselves (m5 palette
-  // Call 6, m7 flow Call 10). Only Run and an export make the record of its files the one used last (m7 flow Call 5). A
-  // change or a setting meanwhile shows nothing before it.
+  // Call 6, m7 flow Call 10). It does not make the record of its files the one used last: a change of the fonts, Run and an
+  // export do (m7 flow Call 5). A change or a setting meanwhile shows nothing before it.
   const firstShow = async () => {
     ready = false;
     if (readsCode) await Promise.all([deps.codePalettes.soon(source.uri), soon(deps.text.inStep(source.uri))]);

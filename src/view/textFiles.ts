@@ -75,7 +75,8 @@ export class TextFiles implements vscode.Disposable {
   private readonly changes: FontChanges;
   // The one wait of each file after a change of it, by its path key.
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
-  // The files that another program wrote and that are not taken up yet, by their path keys, with the end of the wait for them.
+  // The files that another program wrote and that are not taken up yet, by their path keys, and the wait for them, which ends
+  // TOLD_MS after the last of them.
   private readonly awaited = new Set<string>();
   private quiet: ReturnType<typeof setTimeout> | undefined;
   // The carts that VS Code has saved and that are not told again yet, by their path keys.
@@ -137,7 +138,7 @@ export class TextFiles implements vscode.Disposable {
       const used = await this.files.usedBy(cart, cartText);
       const read = used && await this.files.recordOf(used.file, used.lua);
       if (used === undefined || read === undefined) return none;
-      const { found, record } = await this.files.found(vscode.Uri.file(used.file), read), kept = this.files.find(keyOf(used.file));
+      const { found, record } = await this.files.found(vscode.Uri.file(used.file), read, true), kept = this.files.find(keyOf(used.file));
       const isFound = !found.includes(undefined);
       const content = isFound && kept?.content?.line === recordLine(record) ? kept.content : undefined;
       const numbers = content !== undefined ? { held: content, tokens: kept!.tokens }
@@ -373,7 +374,8 @@ export class TextFiles implements vscode.Disposable {
   }
 
   // One step of a generated file (m7 flow Call 6). A file that no cart uses, that the developer wrote or one of whose fonts is
-  // not found is left. false: the step is to be taken again.
+  // not found is left. false: the step is to be taken again. One that a person asked for waits for a font that is looked for
+  // by its name; any other does not, so that it holds up no step of another file (m7 flow Ruling 63).
   private async step(kept: KeptFile, isTouched: boolean, isAsked: boolean, isRun: boolean): Promise<boolean> {
     const there = await textsAt(kept.uri), users = this.carts.usersOf(kept.key);
     if (users.length === 0) {
@@ -390,14 +392,16 @@ export class TextFiles implements vscode.Disposable {
       return true;
     }
     // git puts the code and the generated file there together and takes them away together, so a file that another program wrote
-    // is not held against the code of before.
-    kept.isHeld = !isAsked && oneText(there) !== kept.followed?.own && (this.isReading || this.isCodeAwaited(kept));
+    // is not held against the code of before. Nor is a person's change, which makes the file exact: a cart renamed outside VS Code
+    // and saved at once under its new name still wants its characters under the old one until that is told gone (m7 flow
+    // Ruling 72).
+    kept.isHeld = !isAsked && (isTouched || oneText(there) !== kept.followed?.own) && (this.isReading || this.isCodeAwaited(kept));
     if (kept.isHeld) return false;
     // VS Code does not tell of the carts in a folder that is renamed or deleted, and nothing is made where they were.
     if (there.lua === undefined && !await isOneThere(users)) return true;
     const record = await this.files.recordOf(kept.uri.fsPath, there.lua);
     kept.line = record && recordLine(record);
-    const work = record && await this.files.work(kept, record, users, there, isTouched);
+    const work = record && await this.files.work(kept, record, users, there, isTouched, isAsked);
     if (this.isDisposed) return true;
     if (record !== undefined && work !== undefined) {
       // Without one of its fonts the file is not judged, so the change still counts once that is found.

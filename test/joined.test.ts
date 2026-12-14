@@ -63,8 +63,8 @@ describe('the restoration and the follow together', () => {
     assert.equal(await saves(A, lua(TEXT, 'x=2', 'print("世界")'), document), lua(TEXT, 'x=2', 'print("世界")'));
     told.length = 0;
     await saves(B, lua('print("世")', TEXT));
-    // Under another name: told at once and left as PICO-8 wrote it, as no document holds it (m7 flow Ruling 54).
-    assert.deepStrictEqual([textAt(B), told], [asSaved(lua('print("世")', TEXT)), [B.path]], 'under another name');
+    // Under another name: told and written at once, as no git tracks it (m7 flow Ruling 64).
+    assert.deepStrictEqual([textAt(B), told], [lua('print("世")', TEXT), [B.path]], 'under another name');
     assert.deepStrictEqual([textAt(OWN), changesSince()], [holding('你好世界'), []], 'the file is not touched');
     await remove();
     await clock.tick(1000);
@@ -73,16 +73,13 @@ describe('the restoration and the follow together', () => {
     assert.equal(await saves(A, lua(TEXT, 'x=3', 'print("世界")'), document), bare(TEXT, 'x=3', 'print("世界")'), 'the last font, a stale save');
   });
 
-  it('a cart that PICO-8 saves under another name into its own folder: told, its generated file made beside it, the cart written once opened', async () => {
+  it('a cart that PICO-8 saves under another name into its own folder: written at once, as no git tracks it, and its generated file made beside it', async () => {
     const { add } = await start(bare(TEXT), async () => '/pico-8/carts');
     await add();
     await clock.tick(1000);
     const copy = stubUri('/pico-8/carts/lark2.p8'), beside = stubUri('/pico-8/carts/lark.text.lua');
     await saves(copy, lua(TEXT, 'x=1'));
-    const left = [textAt(copy), textAt(beside)];
-    openDocument(copy, asSaved(lua(TEXT, 'x=1')));
-    await clock.tick(1000);
-    assert.deepStrictEqual([left, textAt(copy)], [[asSaved(lua(TEXT, 'x=1')), holding('你好')], lua(TEXT, 'x=1')]);
+    assert.deepStrictEqual([textAt(copy), textAt(beside)], [lua(TEXT, 'x=1'), holding('你好')]);
   });
 
   it('first font in a cart that PICO-8 had saved before', async () => {
@@ -96,6 +93,7 @@ describe('the restoration and the follow together', () => {
 
   it('git puts a colleague\'s version in the place of the closed cart, as PICO-8 rewrote it: the file holds its text, the cart stays as git put it', async () => {
     const { document, add, told } = await start(bare(TEXT));
+    host.isTracked = path => path === A.path;
     await add();
     await clock.tick(1000);
     closeDocument(document);

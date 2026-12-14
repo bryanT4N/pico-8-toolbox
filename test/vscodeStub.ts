@@ -1,7 +1,7 @@
 import Module = require('module');
 import * as path from 'path';
 import type { Memento } from 'vscode';
-import type { CartDisk } from '../src/view/cartDisk';
+import type { CartDisk, Tracked } from '../src/view/cartDisk';
 
 export class Disposable {
   constructor(private readonly callOnDispose: () => void) {}
@@ -228,6 +228,11 @@ export const cartDisk: CartDisk = {
     await host.cartWriting(uri);
     host.cartWrites.push({ path: uri.path, text: new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes) });
     writeInPlace(uri, bytes);
+  },
+  tracks: async file => {
+    const { path } = uriOfPath(file);
+    host.gitAsks.push(path);
+    return host.isTracked(path);
   },
   watch: (folder, recursive, changed, ended) => {
     const ends = () => {
@@ -531,6 +536,9 @@ export const host = {
   // Every watch that cartDisk.watch began, and whether one of the folder cannot begin.
   ownWatches: [] as OwnWatch[],
   watchFails: (folder: string): boolean => false,
+  // Whether git tracks the file of a path, which cartDisk.tracks answers, and the paths that it was asked of, in order.
+  isTracked: (path: string): Tracked => false,
+  gitAsks: [] as string[],
   // What workspace.applyEdit answers, and every edit it was given.
   applyResult: true,
   workspaceEdits: [] as WorkspaceEdit[],
@@ -595,6 +603,8 @@ export function resetHost(): void {
   host.cartWriting = () => undefined;
   host.ownWatches = [];
   host.watchFails = () => false;
+  host.isTracked = () => false;
+  host.gitAsks = [];
   host.applyResult = true;
   host.workspaceEdits = [];
   host.changed.dispose();

@@ -55,6 +55,17 @@ export function textServices(disk: CartDisk, storage: vscode.Uri, log: Pick<vsco
   return { cartFiles, restore, fonts, text };
 }
 
+// The git that VS Code's git extension uses, which tells whether git tracks a cart (m7 flow Ruling 64); none without that
+// extension, or where it is turned off or has found no git.
+async function gitPath(): Promise<string | undefined> {
+  const git = vscode.extensions.getExtension<{ getAPI(version: 1): { git: { path: string } } }>('vscode.git');
+  try {
+    return git && (git.isActive ? git.exports : await git.activate()).getAPI(1).git.path;
+  } catch {
+    return undefined;
+  }
+}
+
 export function activate(context: vscode.ExtensionContext): void {
   // The lines that a person may look for go to a channel of the Output panel, which the README names. The name is that
   // of the product and is not translated.
@@ -80,7 +91,7 @@ export function activate(context: vscode.ExtensionContext): void {
     store.onDidChange(uri => void context.workspaceState.update(store.keyOf(uri), undefined).then(undefined, notMoved));
   }
   const pico8Folder = () => cartsFolder(process.platform, process.env, os.homedir(), file => fs.promises.readFile(file, 'utf8'));
-  const { cartFiles, restore, fonts, text } = textServices(nodeDisk, context.globalStorageUri, log, pico8Folder);
+  const { cartFiles, restore, fonts, text } = textServices(nodeDisk(gitPath), context.globalStorageUri, log, pico8Folder);
   // How the colours of an image are mapped, the folder of the image chosen last, Show Transparency, the palette presets
   // and the folder of the font file given last hold for every workspace (import fixes brief 1, m6 Calls 9 and 15, m7
   // Call 8).

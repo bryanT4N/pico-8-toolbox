@@ -1,5 +1,5 @@
 // The stub goes first, so that the glue below finds it in place of the vscode module.
-import { disk, host, resetHost, stubUri } from './vscodeStub';
+import { changeOnDisk, disk, host, resetHost, stubUri } from './vscodeStub';
 import * as assert from 'assert';
 import { createHash } from 'crypto';
 import * as fs from 'fs';
@@ -172,16 +172,6 @@ describe('the fonts kept', () => {
       [`${ID10} 10`, undefined, `${ID12} 12`, `${ID10} 10`, undefined]);
   });
 
-  it('says where a font that it finds lies, and nothing of one of which only the copy is left', async () => {
-    put('/ws/fonts/a.bdf', TWELVE);
-    put('/fonts/b.bdf', TEN);
-    const fonts = store(), pathOf = async (file: string, id: string, folder: string) => (await fonts.find({ code: 1, file, id }, folder))?.path?.replace(/\\/g, '/');
-    await added(fonts, '/fonts/b.bdf');
-    const own = await pathOf('fonts/a.bdf', ID12, '/ws'), moved = await pathOf('fonts/a.bdf', ID12, '/ws/levels'), outside = await pathOf('b.bdf', ID10, '/ws');
-    disk.delete(keyOf('/fonts/b.bdf'));
-    assert.deepStrictEqual([own, moved, outside, await pathOf('b.bdf', ID10, '/ws')], ['/ws/fonts/a.bdf', '/ws/fonts/a.bdf', '/fonts/b.bdf', undefined]);
-  });
-
   it('gives the font that was picked where another one lies at its path in the project, and the one there where it is that font redrawn', async () => {
     put('/fonts/a.bdf', TWELVE);
     put('/ws/a.bdf', TEN);
@@ -212,6 +202,87 @@ describe('the fonts kept', () => {
     put('/fonts/c.bdf', EIGHT);
     await added(store(), '/fonts/c.bdf');
     assert.equal(await found(window, 'c.bdf', ID8), `${ID8} 8`);
+  });
+
+  describe('by its name in the workspace folder, where neither its path nor the store gives it (m7 flow Ruling 63)', () => {
+    // Files of the workspace folder /ws, which a search finds; how many searches there were.
+    const searches = { count: 0 };
+    function inWorkspace(...files: [string, Uint8Array][]): void {
+      host.workspaceFolders = ['/ws'];
+      host.searching = () => { searches.count++; };
+      for (const [file, bytes] of files) {
+        put(file, bytes);
+        host.files.push(uriOf(file));
+      }
+    }
+    beforeEach(() => { searches.count = 0; });
+    const told = (fonts: FontStore) => {
+      const times = { count: 0 };
+      fonts.onDidChange(() => { times.count++; });
+      return times;
+    };
+    const waited = async (fonts: FontStore, file: string, id: string, folder = '/ws/game') => {
+      const font = await fonts.find({ code: 1, file, id }, folder, true);
+      return font && `${font.id} ${font.font.size}`;
+    };
+
+    it('finds a font added from outside it on another computer, where it lies in the project, by its id, and never another font of its name', async () => {
+      put('/home/me/Downloads/sample-12.bdf', TWELVE);
+      await added(store(), '/home/me/Downloads/sample-12.bdf');
+      inWorkspace(['/ws/old/sample-12.bdf', TEN], ['/ws/fonts/sample-12.bdf', TWELVE], ['/ws/fonts/other.bdf', EIGHT]);
+      const other = store('/other-storage');
+      assert.deepStrictEqual([await waited(other, 'sample-12.bdf', ID12), await waited(other, '../fonts/sample-12.bdf', ID12), await waited(other, 'sample-12.bdf', ID8)],
+        [`${ID12} 12`, `${ID12} 12`, undefined]);
+    });
+
+    it('keeps the font that it found so as any font found, and no other font of the name', async () => {
+      inWorkspace(['/ws/old/sample-12.bdf', TEN], ['/ws/fonts/sample-12.bdf', TWELVE]);
+      const found = await waited(store(), 'sample-12.bdf', ID12), before = searches.count;
+      const later = await waited(store(), 'sample-12.bdf', ID12);
+      assert.deepStrictEqual([found, later, before, searches.count], [`${ID12} 12`, `${ID12} 12`, 1, 1]);
+      assert.deepStrictEqual([copies(), paths()], [[ID12], 1]);
+    });
+
+    it('searches nowhere without a workspace folder or an id, and for nothing that its path or the store gives', async () => {
+      put('/ws/fonts/sample-12.bdf', TWELVE);
+      host.files.push(uriOf('/ws/fonts/sample-12.bdf'));
+      host.searching = () => { searches.count++; };
+      const fonts = store();
+      const without = [await waited(fonts, 'sample-12.bdf', ID12), await fonts.find({ code: 1, file: 'sample-12.bdf' }, '/ws/game', true)];
+      host.workspaceFolders = ['/ws'];
+      const noId = await fonts.find({ code: 1, file: 'sample-12.bdf' }, '/ws/game', true), byPath = await waited(fonts, '../fonts/sample-12.bdf', ID12);
+      assert.deepStrictEqual([without, noId, byPath, searches.count], [[undefined, undefined], undefined, `${ID12} 12`, 0]);
+      assert.equal(await waited(fonts, 'sample-12.bdf', ID12), `${ID12} 12`);
+      assert.deepStrictEqual([searches.count, host.watchers.length], [0, 0]);
+    });
+
+    it('gives nothing at once to a step that does not wait, and tells once the search has found the font', async () => {
+      let release = () => {};
+      const held = new Promise<void>(resolve => { release = resolve; });
+      inWorkspace(['/ws/fonts/sample-12.bdf', TWELVE]);
+      host.searching = () => held;
+      const fonts = store(), times = told(fonts);
+      const first = await fonts.find({ code: 1, file: 'sample-12.bdf', id: ID12 }, '/ws/game');
+      release();
+      await held;
+      for (let k = 0; k < 20 && times.count === 0; k++) await new Promise(resolve => setImmediate(resolve));
+      assert.deepStrictEqual([first, times.count, await found(fonts, 'sample-12.bdf', ID12, '/ws/game')], [undefined, 1, `${ID12} 12`]);
+    });
+
+    it('searches once for an entry until a file of its name in the workspace folder changes, and tells then', async () => {
+      inWorkspace();
+      const fonts = store(), times = told(fonts);
+      const none = [await waited(fonts, 'sample-12.bdf', ID12), await waited(fonts, 'sample-12.bdf', ID12), await found(fonts, 'sample-12.bdf', ID12)];
+      const once = searches.count;
+      // Another file comes, of another name, then one of the name.
+      changeOnDisk(stubUri('/ws/fonts/other.bdf'), TEN);
+      const still = [times.count, await waited(fonts, 'sample-12.bdf', ID12), searches.count];
+      changeOnDisk(stubUri('/ws/fonts/sample-12.bdf'), TWELVE);
+      host.files.push(uriOf('/ws/fonts/sample-12.bdf'));
+      const then = times.count;
+      assert.deepStrictEqual([none, once, still, then, await waited(fonts, 'sample-12.bdf', ID12), searches.count],
+        [[undefined, undefined, undefined], 1, [0, undefined, 1], 1, `${ID12} 12`, 2]);
+    });
   });
 
   it('keeps 64 paths, those used last, and the copies that they name', async () => {
