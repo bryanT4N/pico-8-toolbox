@@ -30,5 +30,6 @@ This file lists the main changes in each version of PICO-8 Toolbox, in the style
 - Select PICO-8…, which sets the path of the PICO-8 executable.
 - An interface in English and Simplified Chinese. The Chinese is formal written Chinese in the register of VS Code's Simplified Chinese interface, with one term for each thing.
 - A Text tab for `.p8` carts, which gives a cart Chinese and any other text outside PICO-8's character set. Add Font… takes a pixel font as a BDF, PCF, TTF, OTF, WOFF or WOFF 2 file, up to nine a cart, each with a code from `\^f1` to `\^f9`. `print` then draws the text of the code's strings in the default font, `\^f2` in a text chooses another font, and `\^f0` PICO-8's own. The glyphs and the code that draws them lie in a generated file beside the cart, which the cart includes by one line and which follows the code by itself. Where they would not fit a cartridge with the code, the exports put them into the blank sprites, map cells and sound effects of the exported cart.
-- Text that a save by PICO-8 rewrote in a cart's code is written back at once.
+- Text that a save by PICO-8 rewrote in a cart's code comes back by itself, without a change that git would see in a cart that nobody has opened.
+- `.p8` and PICO-8 `.lua` files are read and written as UTF-8 by default.
 - The tab list spans its row once its tabs have left out their icons.
