@@ -11,18 +11,32 @@ describe('includes', () => {
     '__gfx__', '#include gfx.lua', '__lua__', '#include second.lua', ''].join('\n');
   it('reads the file names of the #include lines PICO-8 reads', () =>
     assert.deepEqual(includeNames(cart), ['lib.lua', 'other.p8', 'indented.lua', 'tabbed.lua', 'hex.p8', 'afterstring.lua', 'second.lua']));
-  it('gives each #include line PICO-8 reads with its name and the index of its line in the text, and none in a string or a comment', () => {
-    const lines = [['lib.lua', 3], ['other.p8', 4], ['indented.lua', 5], ['tabbed.lua', 6], ['hex.p8', 7], ['afterstring.lua', 19], ['second.lua', 23]]
-      .map(([name, line]) => ({ name, line }));
+  it('gives each #include line PICO-8 reads with its name, its tab and the index of its line in the text, and none in a string or a comment', () => {
+    const lines = [
+      { name: 'lib.lua', line: 3 }, { name: 'other.p8', line: 4, tab: '2' }, { name: 'indented.lua', line: 5 }, { name: 'tabbed.lua', line: 6, tab: '1' },
+      { name: 'hex.p8', line: 7, tab: 'a' }, { name: 'afterstring.lua', line: 19 }, { name: 'second.lua', line: 23 },
+    ];
     assert.deepEqual(includeLines(cart), lines);
     assert.deepEqual(includeLines('\ufeff' + cart.replace(/\n/g, '\r\n')), lines);
     assert.deepEqual(includeLines('__lua__\n#include lib.lua\n'), []);
+    // The tab is what follows the first colon.
+    assert.deepEqual(includeLines(cartText([['__lua__', ['#include a.p8:', '#include a.p8: 1:2 ']]])), [{ name: 'a.p8', line: 3, tab: '' }, { name: 'a.p8', line: 4, tab: ' 1:2' }]);
   });
-  it('names a font in the record by its path from the cart\'s folder with slashes, or by its base name outside that folder', () => {
+  it('reads an #include line after a short string that its line ends in \\z, which Lua would take on over that line, as PICO-8 does', () =>
+    assert.deepEqual(includeNames(cartText([['__lua__', ['s="a\\z', '#include lib.lua', '"']]])), ['lib.lua']));
+  it('names a font in the record by its path from the file\'s folder with slashes, or by its base name outside that folder', () => {
     assert.deepEqual(['C:\\g\\a.bdf', 'C:\\g\\fonts\\b.ttf', 'c:\\G\\Fonts\\b.ttf', 'C:\\g\\..x.bdf', 'C:\\h\\c.bdf', 'C:\\d.bdf', 'D:\\g\\e.bdf']
       .map(font => recordFile('C:\\g\\main.p8', font, 'win32')), ['a.bdf', 'fonts/b.ttf', 'Fonts/b.ttf', '..x.bdf', 'c.bdf', 'd.bdf', 'e.bdf']);
     assert.deepEqual(['/g/a.bdf', '/g/fonts/b.ttf', '/G/c.bdf', '/h/d.bdf', '/g/x\\e.bdf'].map(font => recordFile('/g/main.p8', font, 'linux')),
       ['a.bdf', 'fonts/b.ttf', 'c.bdf', 'd.bdf', 'x\\e.bdf']);
+  });
+  it('names a font outside the file\'s folder by its path with .. where both lie in the workspace folder given, else by its base name', () => {
+    const fonts = ['C:\\ws\\game\\a.bdf', 'C:\\ws\\game\\sub\\b.bdf', 'C:\\ws\\fonts\\a.bdf', 'c:\\WS\\c.ttf', 'C:\\fonts\\d.bdf', 'C:\\ws2\\e.bdf', 'D:\\ws\\fonts\\f.bdf'];
+    assert.deepEqual(fonts.map(font => recordFile('C:\\ws\\game\\a.text.lua', font, 'win32', 'C:\\ws')),
+      ['a.bdf', 'sub/b.bdf', '../fonts/a.bdf', '../c.ttf', 'd.bdf', 'e.bdf', 'f.bdf']);
+    assert.equal(recordFile('C:\\other\\a.text.lua', 'C:\\ws\\fonts\\a.bdf', 'win32', 'C:\\ws'), 'a.bdf');
+    assert.deepEqual(['/ws/b.bdf', '/ws/fonts/a.bdf', '/ws/game/x/c.bdf', '/fonts/d.bdf'].map(font => recordFile('/ws/game/x/a.text.lua', font, 'linux', '/ws')),
+      ['../../b.bdf', '../../fonts/a.bdf', 'c.bdf', 'd.bdf']);
   });
   it('resolves included files from the cart folder, a name that starts with a backslash included', () => {
     const text = cartText([['__lua__', ['#include sub/../lib.lua', '#include \\top.lua', '#include a\\b/c.lua:1']]]);

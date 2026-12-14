@@ -483,7 +483,7 @@ describe('the text after a save by PICO-8, written back', () => {
     const F12 = fontOf('sample-12.bdf');
     // The text of the generated file in step with the cart's text.
     function inStep(text: string): string {
-      const literals = stringsIn(A, text).map(({ raw, value }) => ({ raw, value }));
+      const literals = stringsIn(A, text).map(({ raw }) => raw);
       return fileText(recordLine(recordOf(SETTING, A.fsPath, process.platform)!), generate([{ code: 1, font: F12, only: false }], literals).code, '\n');
     }
 

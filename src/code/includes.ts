@@ -1,81 +1,41 @@
 import * as path from 'path';
 import { cartFormat } from '../cart/cart';
-import { readP8, sectionLines } from '../cart/p8';
-import { insertAfter } from '../cart/write';
+import { layoutOf, readP8, sectionLines } from '../cart/p8';
+import { insertAfter, TextReplace } from '../cart/write';
+import { lineEnd, nextToken } from './tokens';
 
 // PICO-8 0.2.7 reads #include lines in the code of the __lua__ sections, joined in file order, before Lua reads that
 // code: a line that starts with optional spaces or tabs, then "#include " in lower case with its space, outside the
 // strings and comments of the code.
 const CANDIDATE = /(?<=^|\n)[ \t]*(#include )/dg;
 
-const OPENS = /["'[]|--|\/\//g;
-
-function lineEnd(code: string, i: number): number {
-  const end = code.indexOf('\n', i);
-  return end < 0 ? code.length : end;
-}
-
-function shortStringEnd(code: string, i: number): number {
-  for (let j = i + 1; j < code.length; j++) {
-    if (code[j] === code[i]) return j + 1;
-    if (code[j] === '\n') return j;
-    if (code[j] === '\\') j++;
-  }
-  return code.length;
-}
-
-// The long bracket that opens at i, if one does: end is after its closing bracket, undefined when the code does not
-// close it.
-function longBracketAt(code: string, i: number): { end: number | undefined } | undefined {
-  let j = i + 1;
-  while (code[j] === '=') j++;
-  if (code[i] !== '[' || code[j] !== '[') return undefined;
-  const close = ']' + '='.repeat(j - i - 1) + ']';
-  const at = code.indexOf(close, j + 1);
-  return { end: at < 0 ? undefined : at + close.length };
-}
-
-// PICO-8 0.2.7 steps over strings and comments in its own way: a short string ends at a line break that no \
-// escapes, a long string that is not closed runs to the end of the code, a -- comment is long only when the code
-// closes the long bracket after it, else it runs to the end of its line, and so does a // comment, even when [[
-// follows.
-function skipOver(code: string, i: number, open: string): number {
-  if (open === '"' || open === '\'') return shortStringEnd(code, i);
-  if (open === '[') {
-    const bracket = longBracketAt(code, i);
-    return bracket ? bracket.end ?? code.length : i + 1;
-  }
-  if (open === '--') return longBracketAt(code, i + 2)?.end ?? lineEnd(code, i);
-  return lineEnd(code, i);
-}
-
-// Scans the code from `from`, stepping over strings and comments. Returns `to` when `to` lies outside them, else the
-// end of the string or comment that holds `to`.
+// Scans the code from `from`, stepping over strings and comments as PICO-8 does where it looks for #include lines.
+// Returns `to` when `to` lies outside them, else the end of the string or comment that holds `to`.
 function codeTo(code: string, from: number, to: number): number {
   let i = from;
   for (;;) {
-    OPENS.lastIndex = i;
-    const open = OPENS.exec(code);
-    if (!open || open.index >= to) return to;
-    i = skipOver(code, open.index, open[0]);
+    const token = nextToken(code, i, false);
+    if (token === undefined || token.start >= to) return to;
+    i = token.end;
     if (i > to) return i;
   }
 }
 
 // PICO-8 0.2.7 drops every character up to a space and every non-ASCII character from both ends of the name, and
 // takes the name up to its first colon as the file, whatever its extension; the rest is the tab.
-function fileName(written: string): string {
+function included(written: string): { name: string; tab?: string } {
   const name = written.replace(/^[^\x21-\x7f]+|[^\x21-\x7f]+$/g, '');
   const colon = name.indexOf(':');
-  return colon < 0 ? name : name.slice(0, colon);
+  return colon < 0 ? { name } : { name: name.slice(0, colon), tab: name.slice(colon + 1) };
 }
 
 // PICO-8 0.2.7 opens no file for a name that starts with /, ends with / or \, or has a character outside ASCII, whatever
 // is on the disk, and PICO-8-LS reads such a name in the same way.
 const opens = (name: string) => !name.startsWith('/') && !/[\\/]$/.test(name) && !/[^\0-\x7f]/.test(name);
 
-// An #include line that PICO-8 reads: the name of the file it opens, and the index of the line in the cart's text.
-export interface IncludeLine { name: string; line: number }
+// An #include line that PICO-8 reads: the name of the file it opens, the index of the line in the cart's text, and the
+// tab it names, which is what follows the first colon.
+export interface IncludeLine { name: string; line: number; tab?: string }
 
 export function includeLines(cartText: string): IncludeLine[] {
   // Every #include line holds this text, and a search for it costs far less than reading the cart, which a lookup of
@@ -96,10 +56,10 @@ export function includeLines(cartText: string): IncludeLine[] {
     if (at !== hash) continue;
     // PICO-8 0.2.7 takes the rest of an #include line as the name, so the scan goes on at the end of the line.
     at = lineEnd(code, hash);
-    const name = fileName(code.slice(nameStart, at));
-    if (name === '' || !opens(name)) continue;
+    const include = included(code.slice(nameStart, at));
+    if (include.name === '' || !opens(include.name)) continue;
     for (; counted < hash; counted++) if (code[counted] === '\n') row++;
-    found.push({ name, line: rows[row] });
+    found.push({ ...include, line: rows[row] });
   }
   return found;
 }
@@ -144,11 +104,27 @@ export function includeEdit(cartText: string, name: string, replace?: number): {
   return { ...insertAfter(layout, after, lines), line: after + lines.length };
 }
 
+// The replacements that take these lines, by their indexes, out of the cart's text, as its #include lines of a generated
+// file (m7 flow Call 5): a line goes with its line break, the last line of a text that ends without one with the break
+// before it, and lines in a row go in one replacement.
+export function includeRemoval(cartText: string, lines: readonly number[]): TextReplace[] {
+  const all = layoutOf(cartText)?.lines ?? [], gone = new Set(lines);
+  const replaces: TextReplace[] = [];
+  for (let i = 0; i < all.length; i++) {
+    if (!gone.has(i)) continue;
+    const first = i;
+    while (i + 1 < all.length && gone.has(i + 1)) i++;
+    const unbroken = all[i].next === all[i].end && first > 0;
+    replaces.push({ start: unbroken ? all[first - 1].end : all[first].start, end: all[i].next, text: '' });
+  }
+  return replaces;
+}
+
 const pathsOf = (platform: NodeJS.Platform) => platform === 'win32' ? path.win32 : path.posix;
 
 // PICO-8 0.2.7 finds an included file from the cart's folder, and a name that starts with \ stays in that folder,
 // as join keeps it there.
-function fileInFolderOf(cartPath: string, name: string, platform: NodeJS.Platform): string {
+export function fileInFolderOf(cartPath: string, name: string, platform: NodeJS.Platform): string {
   const paths = pathsOf(platform);
   return paths.join(paths.dirname(cartPath), name);
 }
@@ -160,17 +136,21 @@ export function includedFiles(cartPath: string, cartText: string, platform: Node
 // The file that an #include line of the cart names, from the name as written on the line; undefined for a name that
 // PICO-8 does not open.
 export function includedFile(cartPath: string, written: string, platform: NodeJS.Platform): string | undefined {
-  const name = fileName(written);
+  const { name } = included(written);
   return opens(name) ? fileInFolderOf(cartPath, name, platform) : undefined;
 }
 
-// A font's file as the record of the generated file names it: its path from the cart's folder with /, where the font lies
-// in that folder or under it, else its base name, since that file may be published (m7 Call 7).
-export function recordFile(cartPath: string, fontPath: string, platform: NodeJS.Platform): string {
-  const paths = pathsOf(platform);
-  const relative = paths.relative(paths.dirname(cartPath), fontPath);
-  const parts = relative.split(paths.sep);
-  return relative === '' || paths.isAbsolute(relative) || parts[0] === '..' ? paths.basename(fontPath) : parts.join('/');
+// A font's file as the record of the generated file at filePath names it: its path from that file's folder with /, where
+// the font lies in that folder or under it, and with .. where both lie in root, the workspace folder; else its base
+// name, since the generated file may be published (m7 flow Call 3).
+export function recordFile(filePath: string, fontPath: string, platform: NodeJS.Platform, root?: string): string {
+  const paths = pathsOf(platform), folder = paths.dirname(filePath);
+  const lies = (file: string, within: string) => {
+    const relative = paths.relative(within, file);
+    return !paths.isAbsolute(relative) && relative.split(paths.sep)[0] !== '..';
+  };
+  const named = lies(fontPath, folder) || (root !== undefined && lies(fontPath, root) && lies(folder, root));
+  return named ? paths.relative(folder, fontPath).split(paths.sep).join('/') : paths.basename(fontPath);
 }
 
 export function pathKey(file: string, platform: NodeJS.Platform): string {
