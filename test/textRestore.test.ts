@@ -1000,7 +1000,24 @@ describe('the text after a save by PICO-8, written back', () => {
         assert.equal(textOn(A), cart(FONT_LINE, 'x=1', 'y=1', ' print("你好")'));
       });
 
-      it('takes no line of a cart for one that Save As has just made, of which the service has read the empty file at most', async () => {
+      for (const [what, start] of [['the empty file of New File', ''], ['a new file with only a cart\'s header', cart('x=0')]]) {
+        for (const later of [false, true]) {
+          it(`leaves one typed and one pasted into ${what} and saved ${later ? 'after a save without them' : 'in its first save'}, when the first font comes later in the same window`, async () => {
+            onDisk(FILE, generated('世界').lua);
+            await opened();
+            changeOnDisk(B, start);
+            const document = openDocument(B, start);
+            await clock.tick(1000);
+            const head = ['-- my game', 'x=1'];
+            if (later) await edits(document, ...head);
+            await edits(document, ...head, SIGNS, COPIED);
+            await edits(document, FONT_LINE, ...head, SIGNS, COPIED);
+            assert.deepStrictEqual([textOn(B), writes(B)], [cart(FONT_LINE, ...head, SIGNS, COPIED), []]);
+          });
+        }
+      }
+
+      it('leaves as it stands the text of a copy by Save As, saved into the empty file that VS Code makes, whether or not that file was read first', async () => {
         for (const waits of [0, 1000]) {
           close();
           host.documents = [];
@@ -1012,7 +1029,7 @@ describe('the text after a save by PICO-8, written back', () => {
           await clock.tick(waits);
           await edits(document, 'x=1', COPIED);
           await edits(document, FONT_LINE, 'x=1', COPIED);
-          assert.equal(textOn(B), cart(FONT_LINE, 'x=1', 'print("你好")'), `read: ${waits > 0}`);
+          assert.equal(textOn(B), cart(FONT_LINE, 'x=1', COPIED), `read: ${waits > 0}`);
           changeOnDisk(B, undefined);
         }
       });

@@ -82,8 +82,8 @@ function rememberedOf(bytes: Uint8Array | undefined): Remembered | undefined {
 }
 
 // What a look makes of the code of a cart. file: the cart's file as the look before left it, undefined where nothing is
-// remembered of the cart. remember: to be called at the end of the look, with the file as that has left it, or without one
-// where it could not be written.
+// remembered of the cart or its code is ASCII. remember: to be called at the end of the look, with the file as that has left
+// it, or without one where it could not be written.
 export interface Restored { code: string; file?: FileState; remember(file?: FileState): Promise<void> }
 // The code as the quick steps make it, where they leave a line that the others may bring back.
 export interface Begun { code: string; rest(): Promise<Restored> }

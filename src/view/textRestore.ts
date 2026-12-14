@@ -67,7 +67,8 @@ interface Cart {
   told?: string;
   isSaved?: boolean;
   // The lines of its code that are not ASCII: those that the file held at the looks since a document held the cart, undefined
-  // before the first of these looks; and those that VS Code saved before any look had found them.
+  // before the first of these looks and empty where a reading found no cart; and those that VS Code saved before any look had
+  // found them.
   seen?: Set<string>;
   readonly typed: Set<string>;
 }
@@ -102,11 +103,12 @@ function withCode(text: string, layout: P8Layout, code: string): string {
 
 // The one reader of the carts at hand (m7 flow Call 8). PICO-8 writes each character outside its set, as Chinese, as two to
 // four of its own when it saves a cart, and it writes the cart that it loaded, without an #include line that came since.
-// This service reads each cart that CartFiles knows when it is found and after each change on the disk, puts the text and
-// the line back, and tells the cart as it then stands. An open cart is answered at once, within the time that VS Code takes
-// to look at a changed file, so that its editor never shows what PICO-8 wrote. The looks at one cart run one after the
-// other, and no open cart waits for another; the others are worked eight at a time, as a window can open on thousands, and git
-// can change as many at once.
+// This service reads each cart that CartFiles knows when it is found and after each change on the disk, and tells it with the
+// text and the line back. It writes them into the file where a document holds the cart, where the line was put in or taken
+// out, and where PICO-8 has saved over the file; any other cart is told and left as it is (Rulings 47 and 54). An open cart
+// is answered at once, within the time that VS Code takes to look at a changed file, so that its editor never shows what
+// PICO-8 wrote. The looks at one cart run one after the other, and no open cart waits for another; the others are worked
+// eight at a time, as a window can open on thousands, and git can change as many at once.
 export class TextRestore implements CartTexts, vscode.Disposable {
   private readonly documents = new CartDocuments();
   private readonly codes: CartCodes;
@@ -214,7 +216,8 @@ export class TextRestore implements CartTexts, vscode.Disposable {
   }
 
   // A line that VS Code saves and that the file held at no look before was typed there (m7 flow Ruling 46). One that was cut and
-  // is pasted after a save was held. A cart that was not looked at yet, as one that Save As has just made, has none.
+  // is pasted after a save was held. A cart that was not looked at yet has none; in one that was found empty, as New File and
+  // Save As make it, every line is typed (Ruling 58).
   private willSave(document: vscode.TextDocument): void {
     if (!this.cartFiles.knows(document.uri)) return;
     this.noteSave(document.uri);
@@ -323,9 +326,13 @@ export class TextRestore implements CartTexts, vscode.Disposable {
     }
   }
 
+  // An open cart that a reading finds without a cart in it, as the empty file that New File or Save As makes, has seen nothing yet,
+  // so that what is saved into it first was typed there (m7 flow Ruling 58), also where the save comes before the look is over.
   private async readingOf(cart: Cart): Promise<Reading | undefined> {
     const read = await this.disk.read(cart.uri.fsPath);
-    return read === undefined ? undefined : { ...read, digest: digestOf(read.bytes) };
+    if (read === undefined) return undefined;
+    if (cart.seen === undefined && this.cartFiles.isOpen(cart.uri) && layoutOf(latin1(read.bytes)) === undefined) cart.seen = new Set();
+    return { ...read, digest: digestOf(read.bytes) };
   }
 
   // The cart once two readings in a row are equal. One that looks cut short is given more time, and is then taken as it is.
