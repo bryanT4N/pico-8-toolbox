@@ -54,8 +54,10 @@ interface Cart {
   // The wait after a change that VS Code reported.
   timer?: ReturnType<typeof setTimeout>;
   isFound?: boolean;
-  // Its file as the last look left it, and whether it is as it is to be there: not where it could not be written, or where what
-  // git put there stays.
+  // Whether a report of a change brought the cart before it was told, or after it was told as gone.
+  isNew?: boolean;
+  // Its file as the last look left it, and whether it is as it is to be there: not where it could not be written, or where it
+  // stays, as what git put there.
   file?: FileState;
   isDone?: boolean;
   // As the last look left it: its sections; the generated files that its #include lines name; and, where there are some, the
@@ -203,8 +205,10 @@ export class TextRestore implements CartTexts, vscode.Disposable {
     if (!this.cartFiles.knows(file)) return;
     const cart = this.cartOf(file);
     clearTimeout(cart.timer);
-    if (cart.told === undefined) this.ask(cart, { answers: true });
-    else cart.timer = setTimeout(() => this.ask(cart, { answers: this.cartFiles.isOpen(file) }), WAIT_MS);
+    if (cart.told === undefined) {
+      cart.isNew = true;
+      this.ask(cart, { answers: true });
+    } else cart.timer = setTimeout(() => this.ask(cart, { answers: this.cartFiles.isOpen(file) }), WAIT_MS);
   }
 
   private noteSave(file: vscode.Uri): void {
@@ -298,12 +302,13 @@ export class TextRestore implements CartTexts, vscode.Disposable {
 
   // Whether the file stays as it is although its text could come back (m7 flow Ruling 47). PICO-8 saves a cart in place, while git
   // puts another file there, and would count a cart that is written then as changed by the developer, and refuse the next change
-  // of branch or pull. So where a code is remembered for the cart, its file stays if it is another one than the last look left,
-  // or still as that left it, until a document holds the cart or PICO-8 saves it there.
+  // of branch or pull. So what no document holds is written only where PICO-8 saved it here: where the file that a look left, in
+  // this window or one before, has changed in place since, or, where nothing is remembered of the cart, where a report of a change
+  // brought it as new, as PICO-8's save under another name does. A cart that came otherwise, as one found in a fresh clone, stays.
   private stays(cart: Cart, { id, digest }: Reading, { file, hasMark }: Outcome): boolean {
-    if (file === undefined || hasMark || this.cartFiles.isOpen(cart.uri)) return false;
+    if (hasMark || this.cartFiles.isOpen(cart.uri) || (file === undefined && cart.isNew)) return false;
     const left = cart.file ?? file;
-    return left.id !== id || left.digest === digest;
+    return left === undefined || left.id !== id || left.digest === digest;
   }
 
   // Writes the cart as it is to be over the file, and gives the file as it is then, the same where writing failed; undefined
@@ -356,7 +361,7 @@ export class TextRestore implements CartTexts, vscode.Disposable {
   }
 
   private goes(cart: Cart): undefined {
-    cart.file = cart.isDone = undefined;
+    cart.file = cart.isDone = cart.isNew = undefined;
     cart.sections = [];
     this.uses(cart, [], []);
     this.tell(cart, undefined);
