@@ -61,7 +61,7 @@ local function sc(k,m)
 end
 rawset(_ENV,"print",function(...)
  local s=...
- local o,i,j,c,g,z,q,r,w,m,h,f,a="",1,1,ord(s),g0,1,0,"",{},0,0
+ local o,i,j,c,g,z,q,r,w,m,y,h,f,a="",1,1,ord(s),g0,1,0,"",{},0,1
  while c do
   local n,k=u[c]
   if c<16 then
@@ -78,7 +78,6 @@ rawset(_ENV,"print",function(...)
      w[e or 35]=t
      if (e==45) w[x]=nil
      m=m&~b|(e==45 and 0 or b)
-     if (o=="") h=m
     end
    end
    if (n>20) n=#s
@@ -89,14 +88,14 @@ rawset(_ENV,"print",function(...)
     local t=ord("\255\1\2",(ord(s,i+2) or 0)-47)
     if f then
      a=t==255
-     if (G[t]) k=sc(Q[t][1]..P[z][1],h)..H[t] g,z=G[t],t
+     if (G[t]) k=(h and sc(Q[t][1]..P[z][1],h) or "")..H[t] g,z,y=G[t],t,h and y or t
     end
    end
   elseif n and (f or n>1) and (n>=2 or not a) then
    local t,v=sub(s,i,i+n-1),f and w[105]
    k=v and g[v..t] or g[t]
    if k then
-    q=max(q,z)
+    q,h=max(q,z),h or m
     k=sc(sub(k,1,24)..(w[117] and "\b"..P[z][13]..sub(k,10,13)..Q[z][13] or "")..(v or "")..sub(k,25)..(w[111] and "\^-o"..sub(k,25) or "")..r,m)
    elseif n>=2 then
     k=""
@@ -113,7 +112,7 @@ rawset(_ENV,"print",function(...)
    elseif f and c>15 then
     local t=(w[105] and 5 or w[35] and 3 or 1)+c\128+(w[117] and 6 or 0)
     o..=sub(s,j,i-1)..sc(P[z][t]..chr(c)..Q[z][t]..r,m)
-    j=i+1
+    j,h=i+1,h or m
    end
    i+=(n or 1)\1
   end
@@ -121,7 +120,7 @@ rawset(_ENV,"print",function(...)
  end
  if f then
   if (q<1) q=z
-  return _p(H[1]..sc(Q[1][1]..P[q][1],h)..o..sub(s,j)..sc(Q[q][1]..P[z][1],h),select(2,...))
+  return _p(H[1]..sc(Q[y][1]..P[q][1],h or m)..o..sub(s,j)..sc(Q[q][1]..P[z][1],h or m),select(2,...))
  end
  return _p(...)
 end)

@@ -383,9 +383,10 @@ function params(styled: boolean): string {
 // makes each move of what print hands on twice where the text scales it: a move across under wide, one down under tall.
 // The scale m has bit 1 for wide and bit 2 for tall; \^w, \^t and \^p set them and \^-w, \^-t and \^-p clear them, \^p
 // being both, as in PICO-8's print attributes. Only the codes of the text count. The moves from one font's line to
-// another's, at the start, at a change of font and at the end, take the scale h that the text has at its first output, a
-// glyph, one of PICO-8's characters or a change of font: so a text scaled from its start is the plain text scaled, and a
-// scale switched later leaves each font's line where it is, so that no font goes above the text's top.
+// another's, at the start, at a change of font and at the end, take the scale h that the text has at its first character,
+// a glyph or one of PICO-8's; a change of font before it moves nothing and is the font y that the text starts in. So a text
+// whose codes before its first character scale it is the plain text scaled, in whatever order the codes stand, and a scale
+// switched later leaves each font's line where it is, so that no font goes above the text's top.
 // SPANS: for each control code from 1 to 5, 4 times the bytes it takes with its parameters plus the bit of m that doubles
 // it, the head's \+ going down alone; a one-off character is 40, its 10 bytes doubled by none. SCALES: the bits of \^p, \^t
 // and \^w at their character code less 110, which print reads from the last byte of a code that it repeats, the letter of
@@ -424,8 +425,8 @@ function runtime(fonts: readonly Placed[], classes: readonly StreamClass[], id0:
   const decorate = S
     ? `    k=sc(sub(k,1,${HEAD})..(w[117] and "\\b"..${Pz}[13]..sub(k,${BLANK[0]},${BLANK[1]})..${Qz}[13] or "")..(v or "")..sub(k,${HEAD + 1})..(w[111] and "\\^-o"..sub(k,${HEAD + 1}) or "")..r,m)\n`
     : '';
-  // The way from the line of font a to that of font b.
-  const lines = (a: string, b: string) => S ? `sc(Q[${a}][1]..P[${b}][1],h)` : `Q[${a}]..P[${b}]`;
+  // The way from the line of font a to that of font b, styled at the scale given.
+  const way = (a: string, b: string, scale: string) => S ? `sc(Q[${a}][1]..P[${b}][1],${scale})` : `Q[${a}]..P[${b}]`;
   const before = `do
 local ${M ? `G,u,_p=${tab(() => '{}')}` : 'g,u,_p={}'},{},print
 `;
@@ -475,7 +476,7 @@ end
 local ${M ? 'g0,' : ''}H,P,Q=${M ? `G[${id0}],` : ''}${tab(m => `"\\^y${p(m.height)}"`)},${tab((_, a) => strings(a.before))},${tab((_, a) => strings(a.after))}
 ${S ? SCALED : ''}rawset(_ENV,"print",function(...)
  local s=...
- local o,i,j,c${M ? ',g,z,q' : ''}${S ? `,r,w,m${M ? ',h' : ''}` : ''},f,a="",1,1,ord(s)${M ? `,g0,${id0},0` : ''}${S ? `,"",{},0${M ? ',0' : ''}` : ''}
+ local o,i,j,c${M ? ',g,z,q' : ''}${S ? `,r,w,m${M ? ',y,h' : ''}` : ''},f,a="",1,1,ord(s)${M ? `,g0,${id0},0` : ''}${S ? `,"",{},0${M ? `,${id0}` : ''}` : ''}
  while c do
   local n,k=u[c]
   if c<16 then
@@ -492,7 +493,7 @@ ${S ? `   if n<0 then
      w[e or 35]=t
      if (e==45) w[x]=nil
      m=m&~b|(e==45 and 0 or b)
-${M ? '     if (o=="") h=m\n' : ''}    end
+    end
    end
 ` : ''}   if (n>20) n=#s
    if (c==7) repeat n+=1 until (ord(s,i+n) or 32)==32
@@ -502,7 +503,7 @@ ${M ? '     if (o=="") h=m\n' : ''}    end
 ${M ? `    local t=ord(${codes},(ord(s,i+2) or 0)-47)
     if f then
      a=t==255
-     if (G[t]) k=${lines('t', 'z')}..H[t] g,z=G[t],t
+     if (G[t]) k=${S ? `(h and ${way('t', 'z', 'h')} or "")` : way('t', 'z', '')}..H[t] g,z${S ? ',y' : ''}=G[t],t${S ? ',h and y or t' : ''}
     end
 ` : `    if (f) a=ord(s,i+2)==48
 `}   end
@@ -518,7 +519,7 @@ ${fallback ? `   if not k and n>=2 then
     end
    end
 ` : ''}${M || S ? `   if k then
-${M ? '    q=max(q,z)\n' : ''}${decorate}   elseif n>=2 then
+${M ? `    q${S ? ',h' : ''}=max(q,z)${S ? ',h or m' : ''}\n` : ''}${decorate}   elseif n>=2 then
 ` : `   if not k and n>=2 then
 `}    k=""
     n=1
@@ -534,7 +535,7 @@ ${M ? '    q=max(q,z)\n' : ''}${decorate}   elseif n>=2 then
    elseif f and c>15 then
 ${S ? `    local t=(w[105] and 5 or w[35] and 3 or 1)+c\\128+(w[117] and 6 or 0)
     o..=sub(s,j,i-1)..sc(${Pz}[t]..chr(c)..${Qz}[t]..r,m)
-` : `    o..=sub(s,j,i-1)..${Pz}..chr(c)..${Qz}\n`}    j=i+1
+` : `    o..=sub(s,j,i-1)..${Pz}..chr(c)..${Qz}\n`}    j${M && S ? ',h' : ''}=i+1${M && S ? ',h or m' : ''}
    end
    i+=(n or 1)\\1
   end
@@ -542,7 +543,7 @@ ${S ? `    local t=(w[105] and 5 or w[35] and 3 or 1)+c\\128+(w[117] and 6 or 0)
  end
  if f then
 ${M ? `  if (q<1) q=z
-  return _p(H[${id0}]..${lines(String(id0), 'q')}..o..sub(s,j)..${lines('q', 'z')},select(2,...))
+  return _p(H[${id0}]..${way(S ? 'y' : String(id0), 'q', 'h or m')}..o..sub(s,j)..${way('q', 'z', 'h or m')},select(2,...))
 ` : `  return _p(H..o..sub(s,j),select(2,...))
 `} end
  return _p(...)
