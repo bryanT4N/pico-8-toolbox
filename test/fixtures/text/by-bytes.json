@@ -481,6 +481,30 @@
   "back": "names={\"わに\",\"わし\"} print(\"score\")\n"
  },
  {
+  "name": "a word in hiragana beside PICO-8's own ♥ with a selector",
+  "code": "names={\"わに\"} print(\"♥ヤま◆\")\n",
+  "known": [],
+  "stays": [],
+  "saved": true,
+  "back": "names={\"わに\"} print(\"♥️\")\n"
+ },
+ {
+  "name": "a word in hiragana after one in ASCII, twice",
+  "code": "a=\"OK わに\" b=\"GO わし\" print(\"score\")\n",
+  "known": [],
+  "stays": [],
+  "saved": true,
+  "back": "a=\"OK わに\" b=\"GO わし\" print(\"score\")\n"
+ },
+ {
+  "name": "a key of an emoji",
+  "code": "a=\"1ヤま◆ヌ⬇️こ スタネ⬇️もト\" b=\"スコア\"\n",
+  "known": [],
+  "stays": [],
+  "saved": true,
+  "back": "a=\"1️⃣ スタート\" b=\"スコア\"\n"
+ },
+ {
   "name": "two texts in Italian",
   "code": "a=\"れ☉ finita\" b=\"Perchれた no?\" print(1)\n",
   "known": [],

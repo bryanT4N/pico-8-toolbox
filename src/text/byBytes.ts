@@ -45,11 +45,12 @@ function weigh(text: string): Weighed[] {
 // How many times its bytes a clear character weighs.
 const CLEAR = 8;
 // KANA: one kana, PICO-8's own or one that it lacks. CHINESE: one Chinese character. EAST: one character besides kana that
-// tells a text in Japanese or Chinese, as a Chinese one, 《 or ！. MARK: one of the other signs of Latin-1, as © or £. FORM:
-// U+200D, which joins two emoji, or U+FE0E or U+FE0F, which choose the form of one.
+// tells a text in Japanese or Chinese, as a Chinese one, 《 or ！. LATIN: one of Latin-1 beyond ASCII and the control
+// characters, so a letter with an accent or a sign. MARK: one of its signs other than the four of SIGN, as © or £. FORM:
+// U+200D, which joins two emoji, U+20E3, which puts a key around a digit, or U+FE0E or U+FE0F, which choose the form of one.
 const KANA = /^[\u3040-\u30ff]$/, CHINESE = /^[\u4e00-\u9fff]$/, EAST = /^[\u3000-\u303f\u3200-\u33ff\u4e00-\u9fff\uff00-\uffef]$/;
 const ASCII = /^[\x20-\x7e]$/, LETTER = /^[A-Za-z]$/, SIGN = /^[·×÷°]$/, MARK = /^[\u00a1-\u00af\u00b1-\u00b6\u00b8-\u00bf]$/;
-const FORM = /^[\u200d\ufe0e\ufe0f]$/;
+const LATIN = /^[\u00a0-\u00ff]$/, FORM = /^[\u200d\u20e3\ufe0e\ufe0f]$/;
 
 // The letters of everyday text in Greek, Cyrillic, Hebrew, Arabic and Armenian, as many as stand side by side.
 const ALPHABETS = [/[\u0386-\u03ce]+/g, /[\u0400-\u045f\u0490\u0491]+/g, /[\u05d0-\u05ea]+/g,
@@ -112,9 +113,9 @@ interface Judged { back: string; certain: boolean; kana: boolean; sequences: num
 // katakana and a hiragana a pair, as カか has those of џ; two hiragana a low pair, which starts below 0xcc, as れた has
 // those of é. PICO-8's signs after a katakana do too: ライフ♥♥ ends in the bytes of 燇, and ウ⬆️ has those of Δ. So:
 // - One is clear where it is known, and where it is a kana that PICO-8 lacks, as one with a voicing mark: its bytes are
-//   PICO-8's ネ and one of ▒, 🐱 and ⬇️, which no kana text and hardly any data hold one after the other. U+200D, U+FE0E
-//   and U+FE0F are clear too, as no text holds their ヌ█♪, ヤま🅾️ and ヤま◆, and no font holds them to make them known.
-//   A clear one counts.
+//   PICO-8's ネ and one of ▒, 🐱 and ⬇️, which no kana text and hardly any data hold one after the other. U+200D, U+20E3,
+//   U+FE0E and U+FE0F are clear too, as no text holds their ヌ█♪, ヌ⬇️こ, ヤま🅾️ and ヤま◆, and no font holds them to make
+//   them known. A clear one counts.
 // - Where no kana stands in the text, PICO-8's own outside a sequence or one that it lacks, one of three bytes or four
 //   counts, as in Chinese and Korean, and a pair where its alphabet makes a word in the text, as in Russian. カか キき
 //   and アは1 イは2, as tables and choices are written, make none.
@@ -156,21 +157,23 @@ function judge({ text, comment, cut }: Text, known: ReadonlySet<string>, plain: 
   const weight = weightOf(taken) + (CLEAR - 1) * weightOf(taken.filter(isClear)), rest = weightOf(cut) - weightOf(taken);
   const carried = weight >= rest && (plain || taken.length >= 2 || taken.some(isClear));
   const back = carried ? cut.map(piece => (characters.has(piece) ? piece.char : piece.text)).join('') : text;
-  // A katakana and two signs prove nothing, as ヘ♥♥ヘ♥♥ is a laugh, and do not tell either.
+  // A katakana and two signs prove nothing, as ヘ♥♥ヘ♥♥ is a laugh, nor do they tell.
   const holdsHiragana = ({ bytes }: Sequence) => bytes.length > 2 && bytes.slice(1).some(isKana);
   const proven = weightOf(taken.filter(({ bytes }) => bytes.length > 2)) >= 6 && taken.some(holdsHiragana);
-  // Whether a low pair is none that kana make, as わに and わし make ů and ť: two letters of ASCII stand side by side in the
-  // text, as in È finita, or the pair is a letter with an accent or one of · × ÷ ° and stands in its place.
-  const inLatin = /[A-Za-z]{2}/.test(text);
-  const lowTells = (piece: Sequence, i: number) => isLow(piece) && !isSigh(piece)
-    && (inLatin || (!MARK.test(piece.char) && isInPlace(piece, i)));
+  // Whether a sequence is none that a text in kana makes, as わに and わし make ů and ť. A low pair is none where it is of
+  // LATIN and two letters of ASCII stand side by side in the text, as in È finita and ¡Hola!, or where it is a letter with an
+  // accent or one of · × ÷ ° and stands in its place. One of FORM says nothing, as ♥️ stands beside わに in any game.
+  const inAscii = /[A-Za-z]{2}/.test(text);
+  const tells = (piece: Sequence, i: number) => (isLow(piece)
+    ? !isSigh(piece) && ((inAscii && LATIN.test(piece.char)) || (!MARK.test(piece.char) && isInPlace(piece, i)))
+    : holdsHiragana(piece) && !FORM.test(piece.char));
   return {
     // The bytes would change where an arrow came to stand before a U+FE0F.
     back: back === text || sameBytes(bytesOf(back), bytesOf(text)) ? back : text,
     certain: !cut.some(piece => piece.outside) && (plain || lacked || (!kana && (proven || long))),
     kana,
     sequences: sequences.filter(piece => !isSigh(piece)).length,
-    told: letters.size > 0 || cut.some((piece, i) => isSequence(piece) && (holdsHiragana(piece) || lowTells(piece, i))),
+    told: letters.size > 0 || cut.some((piece, i) => isSequence(piece) && tells(piece, i)),
   };
 }
 

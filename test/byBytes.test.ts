@@ -75,7 +75,7 @@ const IN_KANA_CODE: Told[] = [
 ];
 
 describe('the text that PICO-8 rewrote, told by its bytes', () => {
-  it('has the 59 expected outputs', () => assert.equal(CASES.length, 59));
+  it('has the 62 expected outputs', () => assert.equal(CASES.length, 62));
 
   for (const { name, code, known, stays, saved, back: expected } of CASES) {
     it(`gives the code expected for "${name}", with the same bytes`, () => {
@@ -131,15 +131,18 @@ describe('the text that PICO-8 rewrote, told by its bytes', () => {
   });
 
   it('reads a code that PICO-8 saved as one without kana where it holds two sequences, one of them none that kana make', () => {
-    // Told by a character with a hiragana among its bytes, a word, a letter among others of ASCII or beside one, and a sign in
-    // its place.
-    const codes = ['a="是" b="否"', 'a="剑×5" b="是"', 'a="Да" b="Я"', 'a="È finita" b="è"', 'a="È OK" b="è"', 'a="Sí" b="é"', 'a="5×3" b="½"'];
+    // Told by a character with a hiragana among its bytes, a word, a character from U+00A0 to ÿ among letters of ASCII, a
+    // letter beside one, and a sign in its place.
+    const codes = ['a="是" b="否"', 'a="剑×5" b="是"', 'a="Да" b="Я"', 'a="È finita" b="è"', 'a="È OK" b="è"',
+      'a="100\u{a0}000 points" b="50\u{a0}000 points"', 'a="OK ÿ" b="ÿ"', 'a="Sí" b="é"', 'a="5×3" b="½"'];
     assert.deepEqual(codes.map(asSaved).map(back), codes);
     assert.equal(back(asSaved('a="开始 café ©" b="是"')), `a="开始 ${asSaved('café ©')}" b="是"`);
   });
 
   it('leaves the few words in kana of a code that is else in ASCII', () => {
-    const codes = ['a="わに x2" b="わし"', 'a="るす" b="わに"', 'a="A わに B わし"', 'a="ハ♪♪" b="フ♥♥"', 'a="LEFT ア⬅️" b="RIGHT イ➡️"', 'a="OK れ…" b="わに" c="わし"', 'a="é" b="吐"'];
+    // るか and ろ█ have the bytes of U+009F and U+0100, on either side of the characters that tell among letters of ASCII.
+    const codes = ['a="OK るか" b="OK わに"', 'a="OK ろ█" b="OK わに"', 'a="れい x2" b="れつ"', 'a="るす" b="わに"', 'a="A れい B れつ"',
+      'a="ハ♪♪" b="フ♥♥"', 'a="Xケす" b="Zオく"', 'a="OK れ…" b="わに" c="わし"', 'a="é" b="吐"'];
     assert.deepEqual(codes.map(asSaved).map(back), codes.map(asSaved));
   });
 
