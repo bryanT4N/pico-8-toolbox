@@ -16,7 +16,7 @@ import { codeOf, hasTabs, pasted } from '../code/pasted';
 import type { Part } from '../code/pasted';
 import { mentions } from '../code/tokens';
 import { CODE_CHARACTERS, CODE_TOKENS } from '../text/codeSize';
-import { dataFileOf, packed, readForm } from '../text/forms';
+import { codeAfter, dataFileOf, packed, readForm } from '../text/forms';
 import type { TextCode } from '../text/forms';
 import { dataMemory, dataName, isGenerated, readRecord } from '../text/generated';
 import { bytesOf, sameBytes } from '../text/p8scii';
@@ -37,7 +37,7 @@ export type Packing =
   | { kind: 'unreadable'; file: string }
   | { kind: 'readable'; isWhole: boolean; copy: () => Promise<PackedCart | undefined>; cause: (fits: (copy: PackedCart) => Promise<boolean>) => Promise<Cause | undefined> };
 
-// What takes the room of a cart that is not exported (m7 review F3): its own code, without its generated files, which is longer
+// What takes the room of a cart that is not exported (m7 review F3): its own code, without its generated code, which is longer
 // (tooLong) or larger (tooLarge) than PICO-8 exports by itself, or else the text (noRoom). stores: the code calls cstore and the
 // cart has blank parts, which the text then does not take (blank.ts).
 export type Cause = { kind: 'tooLarge' } | { kind: 'tooLong' } | { kind: 'noRoom'; stores: boolean };
@@ -73,8 +73,9 @@ export async function packCart(cartPath: string, read: Read, platform: NodeJS.Pl
   const isTooLong = (code: string) => isCounted && bytesOf(code.replace(/\ufffd/g, ' ')).length > CODE_CHARACTERS;
 
   // The name of the cart's copy, the copies of the other files that its #include lines name, all in one folder, and the edits of
-  // these lines that name them; texts: the generated files, each with the name of its copy. bare: the line of a generated file
-  // is left out, as an empty line, and the file has no copy.
+  // these lines that name them; texts: the generated files, each with the name of its copy. bare: the generated code is left
+  // out, so that the copy of its file holds only the developer's code after it; where there is none, the file has no copy and
+  // its line is left out, as an empty line.
   const linked = async (bare: boolean) => {
     const cart = (platform === 'win32' ? path.win32 : path.posix).basename(cartPath), lines = includeLines(cartText), layout = layoutOf(cartText)!;
     const nameOf = copyNames([cart, ...lines.map(({ name }) => name)]), others = new Map<string, Uint8Array>(), copies = new Map<string, string>();
@@ -85,13 +86,15 @@ export async function packCart(cartPath: string, read: Read, platform: NodeJS.Pl
       const part = included[k], file = part.file!, key = pathKey(file, platform), text = generated.get(part);
       // Its line stays, so that PICO-8 names the file as the developer does.
       if (part.missing) continue;
-      if (text !== undefined && bare) {
+      const kept = text !== undefined && bare ? keptAfter(text) : undefined;
+      if (kept === '') {
         edits.push({ start: layout.lines[line].start, end: layout.lines[line].end, text: '' });
         continue;
       }
       // A generated file has a copy for each of its lines, since its code takes the data out of the memory as it runs.
       const name = (text === undefined ? copies.get(key) : undefined) ?? nameOf(file);
-      if (text !== undefined) texts.push({ name, text });
+      if (kept !== undefined) others.set(name, Buffer.from(kept));
+      else if (text !== undefined) texts.push({ name, text });
       else {
         copies.set(key, name);
         others.set(name, (await readBytes(file))!);
@@ -99,6 +102,11 @@ export async function packCart(cartPath: string, read: Read, platform: NodeJS.Pl
       edits.push(includeEdit(cartText, tab === undefined ? name : `${name}:${tab}`, line));
     }
     return { cart, others, edits, texts };
+  };
+  // The code that PICO-8 runs of a copy.
+  const codeIn = async ({ files, cart }: PackedCart) => {
+    const byPath = new Map([...files].map(([name, bytes]) => [pathKey(fileInFolderOf(cartPath, name, platform), platform), bytes]));
+    return codeOf(await partsOf(cartPath, byteText(files.get(cart)!), textsOf(async file => byPath.get(pathKey(file, platform))), platform));
   };
 
   const copy = async (): Promise<PackedCart | undefined> => {
@@ -123,28 +131,23 @@ export async function packCart(cartPath: string, read: Read, platform: NodeJS.Pl
       }
       return files.set(cart, Buffer.from(withMemory(renamed, room.memory, memory), 'latin1'));
     };
-    // The code that PICO-8 runs of the copy.
-    const codeIn = async (files: ReadonlyMap<string, Uint8Array>) => {
-      const byPath = new Map([...files].map(([name, bytes]) => [pathKey(fileInFolderOf(cartPath, name, platform), platform), bytes]));
-      return codeOf(await partsOf(cartPath, byteText(files.get(cart)!), textsOf(async file => byPath.get(pathKey(file, platform))), platform));
-    };
-    let files = filesWith(room.runs), pastedCode = await codeIn(files);
+    let files = filesWith(room.runs), pastedCode = await codeIn({ files, cart });
     if (isCounted && countTokens(pastedCode) > CODE_TOKENS && countTokens(codeOf(parts)) <= CODE_TOKENS) {
       // All of the data in the code takes the fewest tokens. A cart without data beside it is that already.
       if (!isBeside) return undefined;
       files = filesWith([]);
-      pastedCode = await codeIn(files);
+      pastedCode = await codeIn({ files, cart });
     }
     return isTooLong(pastedCode) ? undefined : { files, cart };
   };
-  // The cart's own code is the cause where it has more characters than PICO-8 exports without its generated files, as counted
-  // here, or where PICO-8 does not export a copy of the cart without them, by fits; the text otherwise (m7 review F3, Ruling 7).
+  // The cart's own code is the cause where the copy of the cart without its generated code has more characters than PICO-8
+  // exports, as counted here, or where PICO-8 does not export that copy, by fits; the text otherwise (m7 review F3, Ruling 7).
   const cause = async (fits: (copy: PackedCart) => Promise<boolean>): Promise<Cause | undefined> => {
     if (generated.size === 0) return undefined;
-    const code = codeOf(parts.filter(part => !generated.has(part)));
+    const { cart, others, edits } = await linked(true), judged = { files: others.set(cart, Buffer.from(applyReplaces(cartText, edits), 'latin1')), cart };
+    const code = await codeIn(judged);
     if (isTooLong(code)) return { kind: 'tooLong' };
-    const { cart, others, edits } = await linked(true);
-    if (!await fits({ files: others.set(cart, Buffer.from(applyReplaces(cartText, edits), 'latin1')), cart })) return { kind: 'tooLarge' };
+    if (!await fits(judged)) return { kind: 'tooLarge' };
     return { kind: 'noRoom', stores: mentions(code, 'cstore') && (roomIn(cartText, false)?.runs.length ?? 0) > 0 };
   };
   return { kind: 'readable', isWhole: !isBeside && !isTooLong(codeOf(parts)), copy, cause };
@@ -210,6 +213,14 @@ function copyNames(names: readonly string[]): (file: string) => string {
       if (!taken.has(pathKey(name, 'win32'))) return name;
     }
   };
+}
+
+// The developer's code after the generated code in its file, as the copy of the file without the generated code holds it.
+// Before a tab's mark the line break that ends the generated code stays, without which PICO-8 would not take the mark for one
+// (pasted.ts), so that each tab of the copy is that tab of the file without the generated code.
+function keptAfter(text: TextCode): string {
+  const after = codeAfter(text);
+  return /^-->8(?:\n|$)/.test(after) ? `\n${after}` : after;
 }
 
 // What is left of the runs after data that place has laid into the first of them.

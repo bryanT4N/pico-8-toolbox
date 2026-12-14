@@ -424,7 +424,7 @@ describe('the packed copy of a cart', () => {
 
 // Why neither a cart that has glyph data nor its packed copy is exported, where PICO-8 finds both too large or there is no copy
 // (m7 review F3, Ruling 7): the characters of the cart's own code, as counted, else PICO-8's answer for a copy of the cart
-// without its generated files, which the export gives cause as fits.
+// without its generated code, which the export gives cause as fits.
 describe('the cause where a cart with glyph data is not exported', () => {
   // The cause, with fits in the place of PICO-8, and the copies that it was given.
   async function causeOf(files: Files, fits = async (_copy: PackedCart) => true) {
@@ -457,6 +457,20 @@ describe('the cause where a cart with glyph data is not exported', () => {
     assert.equal(await codeOfCopy(copy), await ownCodeIn(files));
   });
 
+  it('keeps in that copy the developer\'s code after the generated code in its file, of which only the generated code is left out', async () => {
+    const lua = generatedFiles('game', ONE, 'code')['game.text.lua'];
+    // What PICO-8 runs of the copy: x=1, the two line breaks that it puts after a .lua and that of the cart's line; or, where
+    // x=1 is in a tab of its own, nothing of the first tab and that of the second, with the breaks of the cart's two lines.
+    const cases: [string, Files, string][] = [
+      ['after it', { 'game.p8': cartOf(['#include own.lua']), 'own.lua': `${lua}x=1\n` }, 'x=1\n\n\n\n'],
+      ['in a tab after it', { 'game.p8': cartOf(['#include own.lua:0', '#include own.lua:1']), 'own.lua': `${lua}-->8\nx=1\n` }, '\nx=1\n\n\n\n'],
+    ];
+    for (const [name, files, code] of cases) {
+      const { cause, judged: [copy, ...more] } = await causeOf(files);
+      assert.deepEqual([cause, more.length, await codeOfCopy(copy)], [{ kind: 'noRoom', stores: false }, 0, code], name);
+    }
+  });
+
   // F3's own case, where the estimate of the size cannot tell the code from the text.
   it('is the text where PICO-8 exports the cart\'s own code, also where that with the text in it would pass 15,616 bytes, and the code where it does not', async () => {
     // Some 14,000 compressed bytes of the cart's own code, to which the text in the code adds some 2,500.
@@ -481,10 +495,15 @@ describe('the cause where a cart with glyph data is not exported', () => {
 
   it('is the code where that alone has more than 65,535 characters, as counted, without asking PICO-8', async () => {
     // The cart's own code of so many characters: a comment in notes.lua, the two line breaks that PICO-8 puts after a .lua, and
-    // those of the cart's two lines.
-    const ownCode = (characters: number) => withNotes(`--${'a'.repeat(characters - 6)}`);
-    const [over, at] = await Promise.all([ownCode(65536), ownCode(65535)].map(files => causeOf(files)));
-    assert.deepEqual([over.cause, over.judged.length, at.cause, at.judged.length], [{ kind: 'tooLong' }, 0, { kind: 'noRoom', stores: false }, 1]);
+    // those of the cart's two lines; or a comment after the generated code in its file, with the breaks after the .lua and that
+    // of the cart's one line.
+    const lua = generatedFiles('game', ONE, 'code')['game.text.lua'];
+    const inNotes = (characters: number) => withNotes(`--${'a'.repeat(characters - 6)}`);
+    const afterText = (characters: number) => ({ 'game.p8': cartOf(['#include own.lua']), 'own.lua': `${lua}--${'a'.repeat(characters - 5)}` });
+    for (const ownCode of [inNotes, afterText]) {
+      const [over, at] = await Promise.all([ownCode(65536), ownCode(65535)].map(files => causeOf(files)));
+      assert.deepEqual([over.cause, over.judged.length, at.cause, at.judged.length], [{ kind: 'tooLong' }, 0, { kind: 'noRoom', stores: false }, 1], ownCode.name);
+    }
   });
 });
 

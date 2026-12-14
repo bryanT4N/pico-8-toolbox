@@ -83,6 +83,9 @@ const READS = '\nlocal n,d,p,r,c';
 // The end of the generated code: two lines that stand together nowhere else in it, which a code cut short lacks.
 const END = '\nend)\nend\n';
 
+// What follows the generated code in its file, after these two lines: code of the developer, as a .lua can have.
+export const codeAfter = ({ after }: TextCode): string => after.slice(after.indexOf(END) + END.length);
+
 // A code cut around the Lua of its data, whatever its line breaks; undefined for a text without that Lua, for a code cut
 // short, for one in which git left a conflict, wherever it is, and for one that holds the Lua twice, as where both versions
 // of a conflict were kept.
