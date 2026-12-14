@@ -1,11 +1,12 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
 import * as zlib from 'zlib';
-import { build } from '../src/text/build';
+import { build, heldBy } from '../src/text/build';
 import { PixelFont, readFont } from '../src/text/font';
-import { inCode } from '../src/text/forms';
+import { inCode, readForm } from '../src/text/forms';
+import type { TextCode } from '../src/text/forms';
 import { countTokens } from '../src/text/tokens';
-import { fixture, fontOf } from './helpers';
+import { fixture, fontOf, randomOf } from './helpers';
 
 // An expected output of the prototype: the fonts in the order build takes them, wanted and missing as one string each.
 interface GoldenFont { file: string; code: number; wanted: string; glyphs: number; missing: string; bytes: number }
@@ -88,6 +89,59 @@ describe('the stream and the code of text', () => {
     assert.deepEqual(built, alone);
     assert.deepEqual(built.glyphs, [1]);
     assert.deepEqual(built.missing, [[]]);
+  });
+});
+
+describe('the characters that a generated code holds', () => {
+  const textOf = (name: string): TextCode => readForm(UTF8.decode(bytesOf(`golden/${name}.lua`)))!;
+  const OWN: string[] = JSON.parse(UTF8.decode(bytesOf('p8scii.json')));
+  // The characters outside ASCII and PICO-8's set that a font of the case was asked for and has, by the fixture's own lists.
+  const expectedOf = (name: string) => [...new Set(goldenOf(name).fonts
+    .flatMap(({ wanted, missing }) => [...wanted].filter(ch => ![...missing].includes(ch) && ch.codePointAt(0)! >= 0x80 && !OWN.includes(ch))))].sort();
+  const heldIn = (text: TextCode) => [...heldBy(text)].sort();
+  // one-plain, whose second class has 5 by 11 pixels and 94 glyphs: its list with one of its numbers changed.
+  const ONE = textOf('one-plain'), [LIST] = /(?<=local q=split")[^"]*/.exec(ONE.after)!;
+  const withList = (list: string): TextCode => ({ ...ONE, after: ONE.after.replace(LIST, () => list) });
+  const withField = (at: number, field: string) => withList(LIST.split(',').map((value, i) => (i === at ? field : value)).join(','));
+
+  for (const name of CASES) {
+    it(`are the ones that the fonts of ${name} were asked for and have, without PICO-8's own`, () =>
+      assert.deepEqual(heldIn(textOf(name)), expectedOf(name)));
+  }
+
+  it('are 95 in a case with Chinese, one of them of two bytes, and one more where one has four', () =>
+    assert.deepEqual(['ascii-plain', 'one-plain', 'astral-plain'].map(name => expectedOf(name).length), [0, 95, 96]));
+
+  it('never are PICO-8\'s own, its control characters among them, whose glyphs a font may have', () => {
+    const chars = ['¹', 'ᶠ', 'A', '\u{1d622}', 'あ', '…', '你', 'é', '⬅', '\u{20bb7}'];
+    const { text, glyphs } = build([{ font: fontWith(chars.map(ch => [ch, 8])), chars, code: 1 }], false);
+    assert.deepEqual([glyphs, heldIn(text)], [[9], ['é', '⬅', '你', '\u{20bb7}'].sort()]);
+  });
+
+  it('are none in an empty code and in one whose list of classes is damaged', () => {
+    assert.deepEqual(LIST.split(',').slice(18, 21), ['5', '11', '94']);
+    assert.equal(heldIn(withField(20, '94')).length, 95);
+    const damaged = [
+      { stream: new Uint8Array(0), before: '', after: '' }, { ...ONE, after: '' }, { ...ONE, after: ONE.after.replace(`${LIST}"`, () => LIST) },
+      ...['0', '1', '17', '19', '-18'].map(step => ({ ...ONE, after: ONE.after.replace('#q,18 do', `#q,${step} do`) })),
+      withList(''), withList(LIST.slice(0, 200)), withList(LIST.split(',').slice(0, 36).join(',')), withList(`${LIST},${LIST}`),
+      ...['0', '17', '-5', '5.5', '1000000000', '', 'x', 'NaN', 'Infinity'].flatMap(size => [withField(18, size), withField(19, size)]),
+      ...['0', '93', '95', '-94', '94.5', '32768', '1000000000', '1e300', '', 'x', 'NaN', 'Infinity'].map(count => withField(20, count)),
+    ];
+    damaged.forEach((text, k) => assert.deepEqual(heldIn(text), [], `${k}: ${text.after.slice(0, 400)}`));
+  });
+
+  it('are none where the stream is cut short, is of random bytes or is that of another code', () => {
+    const random = randomOf(67);
+    for (let end = 0; end < ONE.stream.length; end++) assert.deepEqual(heldIn({ ...ONE, stream: ONE.stream.subarray(0, end) }), [], `${end} bytes`);
+    for (let length = 0; length < 3000; length += 7) assert.deepEqual(heldIn({ ...ONE, stream: Uint8Array.from({ length }, () => random.below(256)) }), []);
+    for (const name of ['edge-plain', 'kana-plain', 'two-plain', 'astral-plain']) assert.deepEqual(heldIn({ ...ONE, stream: textOf(name).stream }), [], name);
+  });
+
+  it('are found among as many glyphs as a number of PICO-8 counts, and none among more', () => {
+    const chars = Array.from({ length: 32768 }, (_, k) => String.fromCodePoint(0x3400 + k)), font = fontWith(chars.map(ch => [ch, 8]));
+    const heldOf = (count: number) => heldBy(build([{ font, chars: chars.slice(0, count), code: 1 }], false).text).size;
+    assert.deepEqual([heldOf(32767), heldOf(32768)], [32767, 0]);
   });
 });
 

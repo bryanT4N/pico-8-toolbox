@@ -20,8 +20,8 @@
 // than 16 counts as lacking, ink outside a glyph's cell is cut, and a line is 16 rows at most.
 import { cell, PixelFont } from './font';
 import type { TextCode } from './forms';
-import { read } from './p8scii';
-import { encode } from './rangeCoder';
+import { read, sameBytes } from './p8scii';
+import { decode, encode } from './rangeCoder';
 
 // chars: the characters wanted of the font, each one code point or one of PICO-8's own; code: from 1 to 9, each once.
 export interface FontChars { font: PixelFont; chars: readonly string[]; code: number }
@@ -299,6 +299,37 @@ const hex = (v: number) => Number.isInteger(v) ? String(v) : '0x.' + Math.round(
 // inverted copy, and its font's id where there are several.
 const row = (c: StreamClass, id: number | undefined) => [c.w, c.h, c.glyphs.length, hex(2 ** (c.w + 3 - 16)), 24 - 8 * c.keyBytes, c.t0, c.t1, c.tx,
   c.r0, c.r1, c.ry, c.oc, c.pre + c.first, c.gap, c.mid, c.post, c.trigger ? '.5' : 0, c.mask, ...(id === undefined ? [] : [id])].join(',');
+// That list as it stands in the code, and the count of its values for each class.
+const LIST = /^local q=split"([^"\n]*)"\nfor i=1,#q,(18|19) do\n/m;
+// The most glyphs of a code that are read. PICO-8 counts the glyphs of a class in a number, which ends at 32,767, and its
+// 2 MiB of memory, at some 100 bytes a glyph (findings 13), hold fewer than that in all.
+const MOST_GLYPHS = 32767;
+const CHARACTERS = new TextDecoder('utf-8', { ignoreBOM: true });
+
+// The characters outside PICO-8's set that have a glyph in the stream, so that the restoration knows them from the generated
+// file alone, as after a clone on another computer (m7 flow Call 8). None where the list or the stream is seen to be damaged,
+// or the two not to belong together: wrong bits read as characters too, and the restoration would turn a developer's kana
+// into those.
+export function heldBy(text: TextCode): Set<string> {
+  const held = new Set<string>(), list = LIST.exec(text.after);
+  if (list === null) return held;
+  const values = list[1].split(',').map(Number), each = Number(list[2]);
+  const classes: { w: number; h: number; count: number }[] = [];
+  const isCount = (value: number, most: number) => Number.isInteger(value) && value >= 1 && value <= most;
+  let left = MOST_GLYPHS;
+  for (let i = 0; i < values.length; i += each) {
+    const [w, h, count] = values.slice(i, i + 3);
+    if (!isCount(w, 16) || !isCount(h, 16) || !isCount(count, left)) return held;
+    left -= count;
+    classes.push({ w, h, count });
+  }
+  for (const key of decode(text.stream, classes)?.flat() ?? []) {
+    const bytes = keyBytes(key), char = CHARACTERS.decode(Uint8Array.from(bytes)), items = read(char);
+    if (bytes.length > 1 && items.length === 1 && sameBytes(items[0].bytes, bytes)) held.add(char);
+  }
+  return held;
+}
+
 // The parameters after each control code and each command of \^, as PICO-8 0.2.7 reads them, as one string: the
 // character at a code's number plus one, or at a command's character code plus one, is the count as a character
 // from '0' ('@' is 16, 'z' the rest of the text). A count under '0' marks a code that print repeats after each
