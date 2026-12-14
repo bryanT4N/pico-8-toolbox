@@ -46,7 +46,7 @@ for i=1,#q,19 do
  end
 end
 local g0,H,P,Q=G[1],{"\^y8","\^yc","\^yg"},{split("\|i|\|i|\|h \^d0\+ch\^-#|\|h\^x8 \^x4\^d0\+8h\^-#|\|h\^-i \^d0\^i\^y1\-c \^y7\+ch|\|h\^-i\^x8 \^x4\^d0\^i\^y1\-8\^x8 \^x4\^y7\+8h|\^-u \^d0\+ci\^y7\^u|\^-u\^x8 \^x4\^d0\+8i\^y7\^u|\^-u\|h \^d0\+ch\^-#\^y7\^u|\^-u\|h\^x8 \^x4\^d0\+8h\^-#\^y7\^u|\^-u\|h\^-i \^d0\^i\^y1\-c \^y7\+ch\^u|\^-u\|h\^-i\^x8 \^x4\^d0\^i\^y1\-8\^x8 \^x4\^y7\+8h\^u|\|i\^y7\^u","|",false),split("\|l|\|l|\|h \^d0\+ck\^-#|\|h\^x8 \^x4\^d0\+8k\^-#|\|h\^-i \^d0\^i\^y4\-c \^y8\+ck|\|h\^-i\^x8 \^x4\^d0\^i\^y4\-8\^x8 \^x4\^y8\+8k|\^-u \^d0\+cl\^y8\^u|\^-u\^x8 \^x4\^d0\+8l\^y8\^u|\^-u\|h \^d0\+ck\^-#\^y8\^u|\^-u\|h\^x8 \^x4\^d0\+8k\^-#\^y8\^u|\^-u\|h\^-i \^d0\^i\^y4\-c \^y8\+ck\^u|\^-u\|h\^-i\^x8 \^x4\^d0\^i\^y4\-8\^x8 \^x4\^y8\+8k\^u|\|l\^y8\^u","|",false),split("\|p|\|p|\^-b \^d0\+cp\^-#|\^-b\^x8 \^x4\^d0\+8p\^-#|\^-b\^-i \^d0\^i\^y8\-c \^y8\+ch \^y7\+co|\^-b\^-i\^x8 \^x4\^d0\^i\^y8\-8\^x8 \^x4\^y8\+8h\^x8 \^x4\^y7\+8o|\^-u \^d0\+cp\^y7\^u|\^-u\^x8 \^x4\^d0\+8p\^y7\^u|\^-u\^-b \^d0\+cp\^-#\^y7\^u|\^-u\^-b\^x8 \^x4\^d0\+8p\^-#\^b\^y7\^u|\^-u\^-b\^-i \^d0\^i\^y8\-c \^y8\+ch \^y7\+co\^u|\^-u\^-b\^-i\^x8 \^x4\^d0\^i\^y8\-8\^x8 \^x4\^y8\+8h\^x8 \^x4\^y7\+8o|\|p\^y7\^u","|",false)},{split("\|e|\|e|\^#\|e|\^#\|e|\^y8\|e|\^y8\|e|\^y8\|e|\^y8\|e|\^y8\^#\|e|\^y8\^#\|e|\^y8\|e|\^y8\|e|\^x4\^-u\^y8\|e","|",false),split("\|b|\|b|\^#\|b|\^#\|b|\^yc\|b|\^yc\|b|\^yc\|b|\^yc\|b|\^yc\^#\|b|\^yc\^#\|b|\^yc\|b|\^yc\|b|\^x4\^-u\^yc\|b","|",false),split("\|7|\|7|\^#\^b\|7|\^#\^b\|7|\^yg\^b\|7|\^yg\^b\|7|\^yg\|7|\^yg\|7|\^yg\^#\^b\|7|\^yg\^#\|7|\^yg\^b\|7|\^-i\^-#\^b\-8\^u\^x8 \^x4\^-u\^yg\|7|\^x4\^-u\^yg\|7","|",false)}
-function print(...)
+rawset(_ENV,"print",function(...)
  local s=...
  local o,i,j,c,g,z,q,r,w,f,a="",1,1,ord(s),g0,1,0,"",{}
  while c do
@@ -107,5 +107,5 @@ function print(...)
   return _p(H[1]..Q[1][1]..P[q][1]..o..sub(s,j)..Q[q][1]..P[z][1],select(2,...))
  end
  return _p(...)
-end
+end)
 end

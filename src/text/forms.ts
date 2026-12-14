@@ -22,9 +22,10 @@ export interface TextCode { stream: Uint8Array; before: string; after: string }
 const FILE: readonly Run[] = [{ address: 0, length: MUSIC }, { address: SFX, length: MEMORY_SIZE - SFX }];
 // What a game does where the file is not there, as in an export by PICO-8 itself.
 const ELSEWHERE = 'cls() stop"export this cart with the\\ncommands of pico-8 toolbox"';
-// m holds the runs of the data. A reload that names a file reads that cart, which has no data in its blank parts.
+// m holds the runs of the data. A reload that names a file reads that cart, which has no data in its blank parts. It is set
+// by rawset as print is (build.ts).
 const RELOAD = `local l=reload
-function reload(...)
+rawset(_ENV,"reload",function(...)
  local v,d,s,n,f=l(...),...
  if not f then
   d=d or 0 s=s or 0 n=n or 0x4300
@@ -34,7 +35,7 @@ function reload(...)
   end
  end
  return v
-end
+end)
 `;
 
 const around = ({ stream, before, after }: TextCode, data: string) => (stream.length === 0 ? '' : before + data + after);
@@ -74,11 +75,11 @@ export function packed(text: TextCode, runs: readonly Run[], reloads: boolean): 
 // The Lua of the data as inCode writes it, with the string of the stream, and as beside does, with the name of the file, the
 // bytes that each of its two runs holds, the string of what they do not take, and the reload of a cart that calls it.
 const IN_CODE = /^local n,d,p,r,c=\{\},(".*"),1,1>>>16,0\n/m;
-const BESIDE = /^if \(reload\(0,0,\d+,(".*")\)<\d+\) .*\nlocal n,d,p,r,c,m=.*"0,(\d+)(?:,\d+,(\d+))?"\n.*\n(?:d\.\.=(".*")\n)?reload\(.*\)\n(m=\{\}\n[^]*?\nend\n)?/m;
+const BESIDE = /^if \(reload\(0,0,\d+,(".*")\)<\d+\) .*\nlocal n,d,p,r,c,m=.*"0,(\d+)(?:,\d+,(\d+))?"\n.*\n(?:d\.\.=(".*")\n)?reload\(.*\)\n(m=\{\}\n[^]*?\nend\)\n)?/m;
 // The start of the line that reads the data, in every form.
 const READS = '\nlocal n,d,p,r,c';
 // The end of the generated code: two lines that stand together nowhere else in it, which a code cut short lacks.
-const END = '\nend\nend\n';
+const END = '\nend)\nend\n';
 
 // A code cut around the Lua of its data, whatever its line breaks; undefined for a text without that Lua, for a code cut
 // short, for one in which git left a conflict, wherever it is, and for one that holds the Lua twice, as where both versions

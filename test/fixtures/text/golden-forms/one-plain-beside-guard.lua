@@ -6,7 +6,7 @@ for i=1,#m,2 do d..=chr(peek(m[i],m[i+1])) end
 reload(0,0,1118)
 m={}
 local l=reload
-function reload(...)
+rawset(_ENV,"reload",function(...)
  local v,d,s,n,f=l(...),...
  if not f then
   d=d or 0 s=s or 0 n=n or 0x4300
@@ -16,7 +16,7 @@ function reload(...)
   end
  end
  return v
-end
+end)
 local function bit(k)
  while r<128 do r<<=8 c=c<<8|ord(d,p)>>>16 p+=1 end
  local a,b=n[k] or 1,n[k+2048] or 1
@@ -61,7 +61,7 @@ for i=1,#q,18 do
  end
 end
 local H,P,Q="\^yc","\|l","\|b"
-function print(...)
+rawset(_ENV,"print",function(...)
  local s=...
  local o,i,j,c,f,a="",1,1,ord(s)
  while c do
@@ -104,5 +104,5 @@ function print(...)
   return _p(H..o..sub(s,j),select(2,...))
  end
  return _p(...)
-end
+end)
 end

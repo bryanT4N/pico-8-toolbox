@@ -16,6 +16,8 @@
 //   invert, outline. The pieces are then windows of 8 by 8 over the font's band, so that PICO-8's own invert fills
 //   the band and leaves the ink out; the cell takes the background; print repeats after each glyph the codes that
 //   the glyph switched off.
+// - print is set by rawset, which PICO-8-LS does not take for a definition of the cart: in the developer's code the hover,
+//   the arguments and Go to Definition of print stay those of PICO-8's own.
 // The stops below cannot be met by a font that readFont gives (m7 Call 4): a glyph that advances by less than 1 or more
 // than 16 counts as lacking, ink outside a glyph's cell is cut, and a line is 16 rows at most.
 import { cell, PixelFont } from './font';
@@ -411,7 +413,7 @@ ${S ? `  if (mk>0) ${M ? 'G[z]' : 'g'}["\\^i"..ks]=pre..m..post\n` : ''}  u[ord(
  end
 end
 local ${M ? 'g0,' : ''}H,P,Q=${M ? `G[${id0}],` : ''}${tab(m => `"\\^y${p(m.height)}"`)},${tab((_, a) => strings(a.before))},${tab((_, a) => strings(a.after))}
-function print(...)
+rawset(_ENV,"print",function(...)
  local s=...
  local o,i,j,c${M ? ',g,z,q' : ''}${S ? ',r,w' : ''},f,a="",1,1,ord(s)${M ? `,g0,${id0},0` : ''}${S ? ',"",{}' : ''}
  while c do
@@ -481,7 +483,7 @@ ${M ? `  if (q<1) q=z
 ` : `  return _p(H..o..sub(s,j),select(2,...))
 `} end
  return _p(...)
-end
+end)
 end
 `;
   return { before, after };

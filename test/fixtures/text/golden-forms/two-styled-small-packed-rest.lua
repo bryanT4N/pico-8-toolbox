@@ -4,7 +4,7 @@ local n,d,p,r,c,m={},"",1,1>>>16,0,split"768,64,8832,64,6738,64"
 for i=1,#m,2 do d..=chr(peek(m[i],m[i+1])) memset(m[i],0,m[i+1]) end
 d..="せw}◆bャオリに゜∧	■▮あを2ヲEト5゜:?❎y|Gツ「N\"lッX:o⌂⁙フム⁷Fょ³(Hりふは⁘テ✽ナ5ナそンケお9を%ら(E◀れ>M`_[めタ6>🐱ておタうツゅZm●ち|mム\0ャf$3😐□~yへ¥Rタ…ムウッ⬆️ᵉi⌂Nろ>まメc○]•へn@SW」テむ▥やをQvoヌユvQせE:たaせp⬇️^ア「ˇま&tヌらんつm★ˇカとYPE。フ³;\r#え	?ぬらᵉヲpョ、($゛ᶠ▶🅾️➡️ナミCッ⁙'り,³ニ◜シHゅ◝•f\"M ハ>%웃Rヌふmゃ.¹わヨ★+ンもム▶•◀ャ▮+ハ🅾️⧗░き★jヨ-⁶(やえミfᵇイ7_∧、シちフᵇけロPコuゅシケ゜dみけo'?ウBm#キケVzoノ)☉Bp😐れテIカ\0ュhル?っスれ\"ハヘ\\\"は0³み▥ト#ょE▒ネ、<、れ²nん23_⬆️9え]す⁸U[^さxふあWヲ░³」pュC…q|c@\rg('▶♪か5‖コu%メ○Qミᵇ5'いg!D;⁙◝ゅOう。セ!(マ7■ン_かvえなeョをム¹FOわもへ⁶くかめ2あ◝f_ ミ⬆️ゃEワ³シつハL▒	ᵉ▥_ノPる\nス⬇️ノTなヲ\n⬆️¥ャ⬅️2ᵉあ:◀]わ웃n♪Q「ぬうXめNホヘS5テ[れもれz⬅️Hとょろワw~ま⧗5v⧗%kBc∧る⁷Wウらたひョサm☉3h♥タゆVツ[🅾️xルᶜPっいエ⁶uHたᶠl7ッ•~やアュ➡️フそᵉ(=Suxᶠ#カ5よ‖i5◜シをとlHヤ\r⁴GZゃ⬆️を⁸ネ,ヌレ◝UW◜く+웃¥▒ᶜ\"웃…やるa6ルャ0웃➡️っ웃gんT▤ワ。IBnミBJ❎⁵TキO‖ウY⁸¥ヨおルs、ソのコの3Hさヤ4クgyツもトコˇHcLR'hレキ):ツう⌂▶y◜⬅️yeR゜ねヘス⬅️ま∧リ2▮と'ロウKマゃマアクHp▒8、*y⬇️ムむ.yユひ¹▤Yュ3jsモ~3ハGノヘq\nウつb]うサ,CニすO!ツ▮A、フ⁵$タ⁙なˇナコp^-こ◆0▥¥[Oクける😐アフほX)8せぬsウぬ⁷R⁴え⧗や>□ゆ*お9⬇️ˇムカ、♥ツヨ;ュヘrチ、&ᵇサ]9|⁴マヒbレ' Fわ\\ヲ★…ᵇ3ワゅょ⁸Oミえ⬅️ユか$tゆホˇれᵇ~☉>ˇ²j!@■ト~j🅾️チふ゛ニT|+こタnᵉふxそ\rキ¹nミリあKをqmカ^>#hGなFてキレユはいYシをユr◀NミNキ&□ᵇリアけム「シ²%ュき‖nン⬆️UBq7ぬぬ{²\0Dしエp⁶⁶゜あャトゃっsてzzdコ」⧗サt';チfj^の@44◝ょかヤI⬇️フま⌂6Wえ◝▮⁙ハ▮e❎³#ふ9フ4Db,tT9_N○Iq&オ\0"
 local l=reload
-function reload(...)
+rawset(_ENV,"reload",function(...)
  local v,d,s,n,f=l(...),...
  if not f then
   d=d or 0 s=s or 0 n=n or 0x4300
@@ -14,7 +14,7 @@ function reload(...)
   end
  end
  return v
-end
+end)
 local function bit(k)
  while r<128 do r<<=8 c=c<<8|ord(d,p)>>>16 p+=1 end
  local a,b=n[k] or 1,n[k+2048] or 1
@@ -60,7 +60,7 @@ for i=1,#q,19 do
  end
 end
 local g0,H,P,Q=G[2],{"\^ya","\^yc"},{split("\|j|\|j|\|h \^d0\+ci\^-#|\|h\^x8 \^x4\^d0\+8i\^-#|\|h\^-i \^d0\^i\^y2\-c \^y8\+ci|\|h\^-i\^x8 \^x4\^d0\^i\^y2\-8\^x8 \^x4\^y8\+8i|\^-u \^d0\+cj\^y8\^u|\^-u\^x8 \^x4\^d0\+8j\^y8\^u|\^-u\|h \^d0\+ci\^-#\^y8\^u|\^-u\|h\^x8 \^x4\^d0\+8i\^-#\^y8\^u|\^-u\|h\^-i \^d0\^i\^y2\-c \^y8\+ci\^u|\^-u\|h\^-i\^x8 \^x4\^d0\^i\^y2\-8\^x8 \^x4\^y8\+8i\^u|\|j\^y8\^u","|",false),split("\|l|\|l|\|h \^d0\+ck\^-#|\|h\^x8 \^x4\^d0\+8k\^-#|\|h\^-i \^d0\^i\^y4\-c \^y8\+ck|\|h\^-i\^x8 \^x4\^d0\^i\^y4\-8\^x8 \^x4\^y8\+8k|\^-u \^d0\+cl\^y8\^u|\^-u\^x8 \^x4\^d0\+8l\^y8\^u|\^-u\|h \^d0\+ck\^-#\^y8\^u|\^-u\|h\^x8 \^x4\^d0\+8k\^-#\^y8\^u|\^-u\|h\^-i \^d0\^i\^y4\-c \^y8\+ck\^u|\^-u\|h\^-i\^x8 \^x4\^d0\^i\^y4\-8\^x8 \^x4\^y8\+8k\^u|\|l\^y8\^u","|",false)},{split("\|d|\|d|\^#\|d|\^#\|d|\^ya\|d|\^ya\|d|\^ya\|d|\^ya\|d|\^ya\^#\|d|\^ya\^#\|d|\^ya\|d|\^ya\|d|\^x4\^-u\^ya\|d","|",false),split("\|b|\|b|\^#\|b|\^#\|b|\^yc\|b|\^yc\|b|\^yc\|b|\^yc\|b|\^yc\^#\|b|\^yc\^#\|b|\^yc\|b|\^yc\|b|\^x4\^-u\^yc\|b","|",false)}
-function print(...)
+rawset(_ENV,"print",function(...)
  local s=...
  local o,i,j,c,g,z,q,r,w,f,a="",1,1,ord(s),g0,2,0,"",{}
  while c do
@@ -121,5 +121,5 @@ function print(...)
   return _p(H[2]..Q[2][1]..P[q][1]..o..sub(s,j)..Q[q][1]..P[z][1],select(2,...))
  end
  return _p(...)
-end
+end)
 end

@@ -45,7 +45,7 @@ for i=1,#q,18 do
  end
 end
 local H,P,Q="\^yc","\|l","\|b"
-function print(...)
+rawset(_ENV,"print",function(...)
  local s=...
  local o,i,j,c,f,a="",1,1,ord(s)
  while c do
@@ -88,5 +88,5 @@ function print(...)
   return _p(H..o..sub(s,j),select(2,...))
  end
  return _p(...)
-end
+end)
 end

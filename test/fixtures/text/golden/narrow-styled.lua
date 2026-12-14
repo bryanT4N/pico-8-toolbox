@@ -46,7 +46,7 @@ for i=1,#q,18 do
  end
 end
 local H,P,Q="\^y8",split("\|i|\|i|\|h \^d0\+ch\^-#|\|h\^x8 \^x4\^d0\+8h\^-#|\|h\^-i \^d0\^i\^y1\-c \^y7\+ch|\|h\^-i\^x8 \^x4\^d0\^i\^y1\-8\^x8 \^x4\^y7\+8h|\^-u \^d0\+ci\^y7\^u|\^-u\^x8 \^x4\^d0\+8i\^y7\^u|\^-u\|h \^d0\+ch\^-#\^y7\^u|\^-u\|h\^x8 \^x4\^d0\+8h\^-#\^y7\^u|\^-u\|h\^-i \^d0\^i\^y1\-c \^y7\+ch\^u|\^-u\|h\^-i\^x8 \^x4\^d0\^i\^y1\-8\^x8 \^x4\^y7\+8h\^u|\|i\^y7\^u","|",false),split("\|e|\|e|\^#\|e|\^#\|e|\^y8\|e|\^y8\|e|\^y8\|e|\^y8\|e|\^y8\^#\|e|\^y8\^#\|e|\^y8\|e|\^y8\|e|\^x4\^-u\^y8\|e","|",false)
-function print(...)
+rawset(_ENV,"print",function(...)
  local s=...
  local o,i,j,c,r,w,f,a="",1,1,ord(s),"",{}
  while c do
@@ -101,5 +101,5 @@ function print(...)
   return _p(H..o..sub(s,j),select(2,...))
  end
  return _p(...)
-end
+end)
 end

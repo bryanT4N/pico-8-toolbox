@@ -4,7 +4,7 @@ local n,d,p,r,c,m={},"",1,1>>>16,0,split"768,64,8832,64,6738,64"
 for i=1,#m,2 do d..=chr(peek(m[i],m[i+1])) memset(m[i],0,m[i+1]) end
 d..="せw}◆bャオリに゜∧	■▮あを2ヲEト5゜:?❎y|Gツ「N\"lッX:o⌂⁙フム⁷Fょ³(Hりふは⁘テ✽ナ5ナそンケお9を%ら(E◀れ>M`_[めタ6>🐱ておタうツゅZm●ち|mム\0ャf$3😐□~yへ¥Rタ…ムウッ⬆️ᵉi⌂Nろ>まメc○]•へn@SW」テむ▥やをQvoヌユvQせE:たaせp⬇️^ア「ˇま&tヌらんつm★ˇカとYPE。フ³;\r#え	?ぬらᵉヲpョ、($゛ᶠ▶🅾️➡️ナミCッ⁙'り,³ニ◜シHゅ◝•f\"M ハ>%웃Rヌふmゃ.¹わヨ★+ンもム▶•◀ャ▮+ハ🅾️⧗░き★jヨ-⁶(やえミfᵇイ7_∧、シちフᵇけロPコuゅシケ゜dみけo'?ウBm#キケVzoノ)☉Bp😐れテIカ\0ュhル?っスれ\"ハヘ\\\"は0³み▥ト#ょE▒ネ、b゜ヲひマ█\n∧Yむこモ⁸▤⁶ョあラ゜へ▮ヒU]ミT∧キb'B\rらま✽du*>あ⁙k²W⬅️?も⁷■M7シ◝⁶さ;ゃケやとコヘJbQヒちᵇGV⬇️<らゆお'ix3R⁶b▮░웃9っQᵉヒス7◜サ\0\rZめ、えK🅾️○jかG★ツZ¥	サᶜ-イロ◀ロる♥³wMレnツ。フ$>8⁴'っょあ/ゅレチ❎な▶L😐sょゆせlっツDる!めK?06ャけ☉アVま■HA⬆️Mん¹チ⌂Hᶠカkp…っへさま゛-オ*さュいルユuSレ‖オけしそ◀🐱웃そす9¹た9{5^ナfaS_b[▤るjツPCャちpe+っ☉Z\\`8エ♪ハQ⁶,●ヒ7aっYハ⧗\0イて□チXワて+Eく9⬅️⬅️t-⌂QᶜwD$うモmチサヌヌヤイ∧#Vる]_<もそ⌂ッdそツw•,せrA❎RU<、+コゆ2そラチぬ:60なヘテ\n3ゅさは[なU▶\n~トpGナヤ‖モヤ⁙kり%\nてwすoセHみおQAP゜fわL?Aチ•ゆシな9•⧗\\ネ「ヘ0~チ3エ○Y/$yさKlWうま1r♥は+セふLtいY5ト\rぬチほニコスkサをンンを⁙✽けpヤスRスFワゆら'て,い⁙んヒふ1E7なレY◀ャ♪🅾️ル▒²ヌ8ヤ*ヨ▒*U「e22‖O6vイ웃◝♥ᵇ=bかッ◜きK⁙⁴゜/⁙ナ+F☉=Y⬇️ねあつすvヨ:うい⁙Hラカロ▤>り1웃]?98⁶#FtみクかょEeYFvャe「●▒◜ゃ5◝Jくえ%!⬇️Q4「⁙なソ.2こp…✽ゅす▶qす~よqof2ウ。テ…o➡️Uけ⬅️\"●フx⬆️へ‖⁸•サコきGのoノ?マ「サ2@Jヲp⁙ト%zた\rス◀Hやっ"
 local l=reload
-function reload(...)
+rawset(_ENV,"reload",function(...)
  local v,d,s,n,f=l(...),...
  if not f then
   d=d or 0 s=s or 0 n=n or 0x4300
@@ -14,7 +14,7 @@ function reload(...)
   end
  end
  return v
-end
+end)
 local function bit(k)
  while r<128 do r<<=8 c=c<<8|ord(d,p)>>>16 p+=1 end
  local a,b=n[k] or 1,n[k+2048] or 1
@@ -59,7 +59,7 @@ for i=1,#q,18 do
  end
 end
 local H,P,Q="\^yc","\|l","\|b"
-function print(...)
+rawset(_ENV,"print",function(...)
  local s=...
  local o,i,j,c,f,a="",1,1,ord(s)
  while c do
@@ -102,5 +102,5 @@ function print(...)
   return _p(H..o..sub(s,j),select(2,...))
  end
  return _p(...)
-end
+end)
 end

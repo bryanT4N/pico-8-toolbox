@@ -3,7 +3,7 @@ local g,u,_p={},{},print
 local n,d,p,r,c,m={},"",1,1>>>16,0,split"768,64,8832,64,6738,64,12328,64,13004,64,13208,64,13276,64,13344,64,13480,64,13548,64,13616,64,13684,64,13752,64,13820,64,13888,64,13956,64,14024,64,14092,30"
 for i=1,#m,2 do d..=chr(peek(m[i],m[i+1])) memset(m[i],0,m[i+1]) end
 local l=reload
-function reload(...)
+rawset(_ENV,"reload",function(...)
  local v,d,s,n,f=l(...),...
  if not f then
   d=d or 0 s=s or 0 n=n or 0x4300
@@ -13,7 +13,7 @@ function reload(...)
   end
  end
  return v
-end
+end)
 local function bit(k)
  while r<128 do r<<=8 c=c<<8|ord(d,p)>>>16 p+=1 end
  local a,b=n[k] or 1,n[k+2048] or 1
@@ -58,7 +58,7 @@ for i=1,#q,18 do
  end
 end
 local H,P,Q="\^yc","\|l","\|b"
-function print(...)
+rawset(_ENV,"print",function(...)
  local s=...
  local o,i,j,c,f,a="",1,1,ord(s)
  while c do
@@ -101,5 +101,5 @@ function print(...)
   return _p(H..o..sub(s,j),select(2,...))
  end
  return _p(...)
-end
+end)
 end

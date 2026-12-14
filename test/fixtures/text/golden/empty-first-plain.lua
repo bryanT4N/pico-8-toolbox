@@ -45,7 +45,7 @@ for i=1,#q,19 do
  end
 end
 local g0,H,P,Q=G[1],{"\^ya","\^yc"},{"\|j","\|l"},{"\|d","\|b"}
-function print(...)
+rawset(_ENV,"print",function(...)
  local s=...
  local o,i,j,c,g,z,q,f,a="",1,1,ord(s),g0,1,0
  while c do
@@ -95,5 +95,5 @@ function print(...)
   return _p(H[1]..Q[1]..P[q]..o..sub(s,j)..Q[q]..P[z],select(2,...))
  end
  return _p(...)
-end
+end)
 end
