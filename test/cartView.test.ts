@@ -408,8 +408,7 @@ describe('a cart view when its window gets the focus (m7 flow Ruling 8)', () => 
     }
   });
 
-  // A show closes an open menu, and can replace a button between the press and the release of the click that gave the
-  // focus.
+  // A show closes an open menu.
   it('is left alone where its settings are those that it shows, and while the window loses the focus', async () => {
     const { world, after } = await twoCarts();
     const unchanged = await after(() => focus(true));
@@ -421,6 +420,16 @@ describe('a cart view when its window gets the focus (m7 flow Ruling 8)', () => 
       focus(false);
     });
     assert.deepStrictEqual([unchanged, own, lost], [[[], []], [[], []], [[], []]]);
+  });
+
+  it('is left alone while it shows a notice, which no setting changes, as that of a file that is not a cart', async () => {
+    const world = harness.world(), { posted } = harness.open(world.deps, harness.A, 'hello\n');
+    await harness.waitFor(() => posted.find(m => m.type === 'notCart'));
+    posted.length = 0;
+    world.settings.set(ELSEWHERE.shared.key, ELSEWHERE.shared.value);
+    focus(true);
+    await settle();
+    assert.deepStrictEqual(posted, []);
   });
 });
 

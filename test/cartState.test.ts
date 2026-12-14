@@ -70,8 +70,9 @@ describe('moving the settings of carts from the workspace state to the global st
     const held = [...workspace.stored];
     const moving = movedToGlobal(workspace.state, global.state, PREFIXES);
     await settle();
-    // Node runs a timer that is overdue before it takes up what waits in its queue.
-    setTimeout(() => global.stored.clear(), 2000);
+    // Once the host is free again, Node runs the timers that are overdue before it takes up what waits in its queue, so
+    // the news comes after the end of any one wait, also one of 2.1 s, and before that of a second.
+    setTimeout(() => global.stored.clear(), 2100);
     await clock.tick(4200);
     await moving;
     assert.deepStrictEqual([[...workspace.stored], [...global.stored]], [[], held]);

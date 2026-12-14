@@ -29,7 +29,10 @@ export function panelFrame(title: string, toggle: () => void, ...inToggle: HTMLE
     toggle: button,
     controls,
     body,
+    // The chevron is put in only where the panel opens or closes, since a show that put it in anew between the press
+    // and the release of a click on it would lose the click (main.ts).
     show(expanded) {
+      if (button.getAttribute('aria-expanded') === String(expanded)) return;
       button.setAttribute('aria-expanded', String(expanded));
       chevron.replaceChildren(icon(expanded ? 'chevronDown' : 'chevronRight'));
       body.hidden = !expanded;
