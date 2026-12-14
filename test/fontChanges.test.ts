@@ -418,6 +418,17 @@ describe('the changes of a cart\'s fonts', () => {
       assert.deepStrictEqual([window.text.holds(third), await window.text.undo(asDocument(document), third)], [false, isAnother]);
     });
 
+    it('leaves a file that the developer wrote in the place of the generated one', async () => {
+      const { window, document } = await started({ 'lark.p8': bare(TEXT) });
+      const change = made(await add(window, document, '/fonts/sample-12.bdf')), byHand = '-- the text of the game\n';
+      changeOnDisk(OWN, byHand);
+      const refused = await window.text.undo(asDocument(document), change);
+      await clock.tick(300);
+      const later = await window.text.undo(asDocument(document), change);
+      assert.deepStrictEqual([refused, later, texts()],
+        [...Array.from({ length: 2 }, () => ({ refusal: { kind: 'changedMeanwhile', file: A.toString() } })), [lua(TEXT), byHand, undefined]]);
+    });
+
     it('works where VS Code took spaces off the ends of lines as it saved the document, and not where the save changed more', async () => {
       const spaced = bare(`${TEXT}  `, '\tx=1 \t', ''), tidy = (text: string) => text.replace(/[ \t]+$/gm, '');
       for (const [tidied, works] of [[tidy, true], [(text: string) => tidy(text).replace('x=1', 'x = 1'), false]] as const) {
