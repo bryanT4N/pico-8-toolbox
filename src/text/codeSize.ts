@@ -7,6 +7,8 @@
 
 // What PICO-8 exports at most: the bytes of the compressed code, and the characters of the code.
 export const CODE_BYTES = 15616, CODE_CHARACTERS = 65535;
+// The most tokens of a program that PICO-8 runs. It exports one with more without a word (findings 59).
+export const CODE_TOKENS = 8192;
 
 const REACH = 32768;
 // The places with the same hash of three bytes that are tried for a match, the last first.

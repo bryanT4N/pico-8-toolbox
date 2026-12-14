@@ -187,6 +187,18 @@ describe('runtime strings', () => {
     ];
     assert.deepStrictEqual(rows.map(([english]) => bundleZh[english]), rows.map(([, chinese]) => chinese));
   });
+  it('gives the Chinese of the strings of the token bar, the over line and the export\'s cause as the String table has them (m7 review)', () => {
+    const rows: [string, string][] = [
+      ['Tokens', '标记'],
+      ['{0} tokens over PICO-8\'s limit', '超出标记上限 {0} 个'],
+      ['{0} characters over PICO-8\'s limit', '超出字符上限 {0} 个'],
+      ['{0} bytes over the cart\'s capacity', '超出卡带容量 {0} 字节'],
+      ['The text does not fit in the cart, so the cart cannot be exported.', '文字超出卡带容量，无法导出。'],
+      ['The text does not fit in the cart, so the cart cannot be exported. The code calls cstore, so blank sprites, map and sound effects are not used for glyph data.',
+        '文字超出卡带容量，无法导出。代码调用了 cstore，因此空白的精灵、地图和音效不用于存放字形数据。'],
+    ];
+    assert.deepStrictEqual(rows.map(([english]) => bundleZh[english]), rows.map(([, chinese]) => chinese));
+  });
   it('gives formal Chinese for the words the user named', () => {
     assert.equal(bundleZh['Song at pattern {0}'], '起始于模式 {0} 的歌曲');
     assert.equal(bundleZh['Songs'], '歌曲');

@@ -27,8 +27,9 @@ export interface Pico8ActionsOptions {
 type Job = 'export' | 'convert';
 
 // What comes of an export. PICO-8 is not started where the code has more characters than it exports, nor where the glyphs
-// cannot be read, with the name of the file that they lack: it would export a broken game without a word.
-type CartOutcome = ExportOutcome | { kind: 'unreadable'; file: string } | { kind: 'tooLong' };
+// cannot be read, with the name of the file that they lack: it would export a broken game without a word. noRoom: the cart's
+// own code fits, but its text does not (m7 review F3); stores: as Cause of pack.ts has it.
+type CartOutcome = ExportOutcome | { kind: 'unreadable'; file: string } | { kind: 'tooLong' } | { kind: 'noRoom'; stores: boolean };
 
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 
@@ -72,6 +73,10 @@ function problemMessage(outcome: Exclude<CartOutcome, { kind: 'ok' }>, name: str
       return vscode.l10n.t('The cart\'s code is over PICO-8\'s limit of 15,616 compressed bytes, so it cannot be exported.');
     case 'tooLong':
       return vscode.l10n.t('The cart\'s code is over PICO-8\'s limit of 65,535 characters, so it cannot be exported.');
+    case 'noRoom':
+      return outcome.stores
+        ? vscode.l10n.t('The text does not fit in the cart, so the cart cannot be exported. The code calls cstore, so blank sprites, map and sound effects are not used for glyph data.')
+        : vscode.l10n.t('The text does not fit in the cart, so the cart cannot be exported.');
     case 'unreadable':
       return vscode.l10n.t('{0} cannot be read, so the cart cannot be exported.', outcome.file);
     case 'failed':
@@ -354,7 +359,9 @@ export class Pico8Actions {
   }
 
   // PICO-8 exports the cart itself wherever it can, and else its packed copy (m7 flow Call 11): where the glyph data lies
-  // beside the cart, where the code is too long, or where PICO-8 finds it too large.
+  // beside the cart, where the code is too long, or where PICO-8 finds it too large. Where neither is exported, the message
+  // of a cart with glyph data names what takes the room, its own code or its text (m7 review F3); that of a cart without
+  // them is what PICO-8 found.
   private async exportCart(cart: Pick<CartSource, 'uri' | 'format'>, request: ExportRequest): Promise<CartOutcome> {
     const { cartPath, format } = request;
     if (cart.format !== 'p8' || !holdsCode(format)) return exportWithPico8(request);
@@ -365,8 +372,9 @@ export class Pico8Actions {
     const outcome: CartOutcome = packing.isWhole ? await exportWithPico8(request) : { kind: 'tooLong' };
     if (outcome.kind !== 'tooLarge' && outcome.kind !== 'tooLong') return outcome;
     const copy = await packing.copy();
-    if (copy === undefined) return outcome;
-    return exportWithPico8({ ...request, cartPath: `${PACKED_FOLDER}/${copy.cart}`, files: copy.files, platform: this.platform });
+    const copied = copy && await exportWithPico8({ ...request, cartPath: `${PACKED_FOLDER}/${copy.cart}`, files: copy.files, platform: this.platform });
+    if (copied !== undefined && copied.kind !== 'tooLarge') return copied;
+    return packing.cause() ?? copied ?? outcome;
   }
 
   private withPico8(title: string, work: () => Promise<CartOutcome>): Thenable<CartOutcome> {

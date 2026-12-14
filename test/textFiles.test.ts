@@ -817,7 +817,7 @@ describe('the generated files in step with the code', () => {
       const before = await shown(window), none = await window.text.shown(uriOf(A), cartText([['__lua__', ['x=1']]]));
       assert.deepStrictEqual([before, none], [
         { fonts: [{ code: 1, name: 'sample-12.bdf', size: 12, only: false, missing: [] }], default: 1, canAdd: true, file: { name: 'lark.text.lua', line: 5 } },
-        { fonts: [], canAdd: true, room: { own: sizeOf('x=1').bytes, text: 0, runs: [] } },
+        { fonts: [], canAdd: true, room: { own: sizeOf('x=1').bytes, text: 0, runs: [], tokens: { own: countTokens('x=1'), text: 0 }, stores: false } },
       ]);
     });
 
@@ -830,6 +830,26 @@ describe('the generated files in step with the code', () => {
       await clock.tick(1000);
       const after = (await window.text.shown(uriOf(A), cart)).room!;
       assert.deepStrictEqual([told, again, [before.text, after.text], after.own > before.own], [[A.path], before, [0, 0], true]);
+    });
+
+    it('give in the room the tokens of the cart\'s own code and of the generated code, and of the own code alone without a font', async () => {
+      const window = await started({ 'lark.p8': lua('print("你好")', 'x=1'), 'lark.text.lua': holding('你好') });
+      const { tokens, room } = await window.text.shown(uriOf(A), textAt(A)!);
+      const none = await window.text.shown(uriOf('/ws/other.p8'), cartText([['__lua__', ['-- other', 'print("你好")', 'x=1']]]));
+      const own = countTokens('print("你好")\nx=1');
+      assert.deepStrictEqual([tokens, room!.tokens, none.room!.tokens], [countTokens(holding('你好')), { own, text: tokens }, { own, text: 0 }]);
+    });
+
+    it('tell a cart over 8,192 tokens with its text over in tokens alone, by as many as it is', async () => {
+      const text = countTokens(holding('你好')), print = countTokens('print("你好")');
+      // A line has three tokens: with the most lines that fit, the cart is at most two under the limit, and one line more is over.
+      const most = Math.floor((8192 - text - print) / 3), cart = (lines: number) => lua('print("你好")', ...Array<string>(lines).fill('x=1'));
+      const window = await started({ 'lark.p8': cart(most), 'lark.text.lua': holding('你好') });
+      const fits = (await window.text.shown(uriOf(A), textAt(A)!)).over;
+      writeCart(window, A, cart(most + 1));
+      await clock.tick(1000);
+      const { over, room } = await window.text.shown(uriOf(A), textAt(A)!);
+      assert.deepStrictEqual([fits, over, room!.tokens], [undefined, { tokens: print + 3 * (most + 1) + text - 8192 }, { own: print + 3 * (most + 1), text }]);
     });
 
     it('can take no more than nine fonts', async () => {
@@ -1036,10 +1056,13 @@ describe('the two forms of the generated files', () => {
       ['__map__', Array.from({ length: 32 }, () => '01'.repeat(128))], ['__sfx__', Array.from({ length: 64 }, () => `00100000${'18050'.repeat(32)}`)],
     ];
     const withSections = (cart: string, sections: [string, string[]][]) => cart + sections.flatMap(([name, rows]) => [name, ...rows]).join('\n') + '\n';
+    // The blank part of a cart without sections that takes the data, the first of its sheet.
+    const blank = [{ address: 0, length: text.stream.length }];
+    const bytes = (over: number) => ({ bytes: over });
 
     it('are told where its blank parts do not take the data, and not where they do or where the code has room', async () => {
       assert.ok(inside - outside > 500, `${inside - outside}`);
-      const window = await started(large(1000), besideForm(CHARACTERS)), document = opened(A), told: (number | undefined)[][] = [];
+      const window = await started(large(1000), besideForm(CHARACTERS)), document = opened(A), told: unknown[][] = [];
       // With the data in the code the cart takes: less than it can; a byte more; as much as fits without it; 7 bytes more.
       for (const own of [CODE_BYTES - inside, CODE_BYTES - inside + 1, CODE_BYTES - outside, CODE_BYTES - outside + 7]) {
         const cart = large(own);
@@ -1047,32 +1070,47 @@ describe('the two forms of the generated files', () => {
         await clock.tick(300);
         told.push(await Promise.all([cart, withSections(cart, FULL)].map(async shown => (await window.text.shown(uriOf(A), shown)).over)));
       }
-      assert.deepStrictEqual(told, [[undefined, undefined], [undefined, 1], [undefined, inside - outside], [7, inside - outside + 7]]);
+      assert.deepStrictEqual(told, [[undefined, undefined], [undefined, bytes(1)], [undefined, bytes(inside - outside)], [bytes(7), bytes(inside - outside + 7)]]);
     });
 
     it('give the room that the text takes: in the code where it has room, else in the blank parts that the export fills', async () => {
-      const window = await started(large(1000), besideForm(CHARACTERS)), document = opened(A), rooms: unknown[] = [];
-      for (const own of [CODE_BYTES - inside, CODE_BYTES - inside + 1]) {
+      const window = await started(large(1000), [holding(CHARACTERS), undefined]), document = opened(A), rooms: unknown[] = [];
+      // With the data in the code the cart takes 200 bytes less than it can, under 15,460, where the data stays in the code, and a
+      // byte more than it can.
+      for (const own of [CODE_BYTES - inside - 200, CODE_BYTES - inside + 1]) {
         const cart = large(own);
         type(document, cart);
         await clock.tick(300);
         for (const shown of [cart, withSections(cart, FULL)]) {
           const { room, over } = await window.text.shown(uriOf(A), shown);
-          rooms.push([room, over]);
+          rooms.push([room!.own, room!.text, room!.runs, over]);
         }
       }
-      const blank = [{ address: 0, length: text.stream.length }], own = CODE_BYTES - inside;
+      const own = CODE_BYTES - inside - 200;
+      assert.deepStrictEqual(rooms, [[own, inside, [], undefined], [own, inside, [], undefined], [own + 201, outside, blank, undefined], [own + 201, inside, [], bytes(1)]]);
+    });
+
+    it('show a file beside the cart packed, where its data would fit the code, as the export packs it (m7 review F6)', async () => {
+      const window = await started(large(1000), [holding(CHARACTERS), undefined]), document = opened(A), rooms: unknown[] = [];
+      // With the data in the code the cart takes 50 bytes less than it can, over 15,460, where the data goes beside the code; 15,200,
+      // where it stays there; and 14,999, where it comes back.
+      for (const sum of [CODE_BYTES - 50, 15200, 14999]) {
+        const cart = large(sum - inside);
+        type(document, cart);
+        await clock.tick(300);
+        const { room, over } = await window.text.shown(uriOf(A), cart);
+        rooms.push([there(), room!.text, room!.runs, over]);
+      }
       assert.deepStrictEqual(rooms, [
-        [{ own, text: inside, runs: [] }, undefined], [{ own, text: inside, runs: [] }, undefined],
-        [{ own: own + 1, text: outside, runs: blank }, undefined], [{ own: own + 1, text: inside, runs: [] }, 1],
+        [besideForm(CHARACTERS), outside, blank, undefined], [besideForm(CHARACTERS), outside, blank, undefined], [[holding(CHARACTERS), undefined], inside, [], undefined],
       ]);
     });
 
     it('are counted with what the file holds, as its bytes and tokens are, where that is more than the cart wants', async () => {
       const window = await started(large(CODE_BYTES - outside + 7, TEXT), besideForm(CHARACTERS));
       opened(A);
-      const { bytes, tokens, over } = await window.text.shown(uriOf(A), textAt(A)!), [code] = besideForm(CHARACTERS);
-      assert.deepStrictEqual([there(), bytes, tokens, over], [besideForm(CHARACTERS), text.stream.length, countTokens(code!), 7]);
+      const { bytes: held, tokens, over } = await window.text.shown(uriOf(A), textAt(A)!), [code] = besideForm(CHARACTERS);
+      assert.deepStrictEqual([there(), held, tokens, over], [besideForm(CHARACTERS), text.stream.length, countTokens(code!), bytes(7)]);
     });
 
     // The file is not worked out again on a computer without its font, and is counted as it stands there (m7 flow Ruling 59).
@@ -1083,8 +1121,16 @@ describe('the two forms of the generated files', () => {
       window.tell(A, DATA);
       await clock.tick(1000);
       opened(A);
-      const { fonts, bytes, tokens, over } = await window.text.shown(uriOf(A), textAt(A)!);
-      assert.deepStrictEqual([there(), fonts.map(({ size }) => size), bytes, tokens, over], [[code, data], [undefined], text.stream.length, countTokens(code!), 7]);
+      const { fonts, bytes: held, tokens, over } = await window.text.shown(uriOf(A), textAt(A)!);
+      assert.deepStrictEqual([there(), fonts.map(({ size }) => size), held, tokens, over], [[code, data], [undefined], text.stream.length, countTokens(code!), bytes(7)]);
+    });
+
+    it('give a cart whose code names cstore no blank part, and say so, as of a cart without a font', async () => {
+      const window = await started(large(CODE_BYTES - outside - 50, [...LINES, 'cstore(0,0,64)']), besideForm(CHARACTERS));
+      opened(A);
+      const { room } = await window.text.shown(uriOf(A), textAt(A)!);
+      const none = (await window.text.shown(uriOf('/ws/other.p8'), cartText([['__lua__', ['cstore(0,0,64)']]]))).room;
+      assert.deepStrictEqual([room!.runs, room!.stores, none!.runs, none!.stores], [[], true, [], true]);
     });
 
     it('are those without a blank part where the code names cstore, and are told again as code is typed', async () => {
@@ -1098,14 +1144,14 @@ describe('the two forms of the generated files', () => {
       };
       const own = CODE_BYTES - outside - 50, saves = [...LINES, 'cstore(0,0,64)'], commented = [...LINES, '-- cstore(0,0,64)'];
       assert.deepStrictEqual([await after(own, saves), await after(own + 20, saves), await after(own + 20, commented)],
-        [[inside - outside - 50, [A.path]], [inside - outside - 30, [A.path]], [undefined, [A.path]]]);
+        [[bytes(inside - outside - 50), [A.path]], [bytes(inside - outside - 30), [A.path]], [undefined, [A.path]]]);
     });
 
     it('count the function that a cart whose code names reload gets', async () => {
       const lines = [...LINES, 'reload(0,0,64)'], window = await started(large(CODE_BYTES - outside, lines), besideForm(CHARACTERS, true));
       opened(A);
       const { over } = await window.text.shown(uriOf(A), textAt(A)!);
-      assert.ok(over !== undefined && over > 100 && over < 400, `${over}`);
+      assert.ok(over?.bytes !== undefined && over.bytes > 100 && over.bytes < 400 && over.tokens === undefined, JSON.stringify(over));
     });
   });
 });

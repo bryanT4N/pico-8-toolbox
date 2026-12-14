@@ -12,12 +12,13 @@ import { Pico8Actions, Pico8ActionsOptions } from '../src/pico8/actions';
 import { ExportFormat } from '../src/pico8/export';
 import { defaultPico8Paths } from '../src/pico8/locate';
 import { packCart } from '../src/pico8/pack';
+import { sizeOf } from '../src/text/fileTexts';
 import { bytesOf } from '../src/text/p8scii';
 import { countTokens } from '../src/text/tokens';
 import { LoadedCart } from '../src/view/cartView';
 import { loadP8 } from '../src/view/providers';
 import { RecentCarts } from '../src/view/recent';
-import { cartText, codeOf, delay, fixture, generatedFiles, goldenText, lsApi, repoFile } from './helpers';
+import { cartText, codeOf, delay, fixture, generatedFiles, goldenText, lsApi, randomOf, repoFile } from './helpers';
 import childProcess = require('child_process');
 
 const FAKE = repoFile('test', 'fake-pico8.js');
@@ -430,6 +431,8 @@ describe('PICO-8 actions', () => {
   describe('a cart that includes a generated file', () => {
     const TOO_LARGE = ['error', 'The cart\'s code is over PICO-8\'s limit of 15,616 compressed bytes, so it cannot be exported.'];
     const TOO_LONG = ['error', 'The cart\'s code is over PICO-8\'s limit of 65,535 characters, so it cannot be exported.'];
+    const NO_ROOM = ['error', 'The text does not fit in the cart, so the cart cannot be exported.'];
+    const NO_ROOM_STORES = ['error', 'The text does not fit in the cart, so the cart cannot be exported. The code calls cstore, so blank sprites, map and sound effects are not used for glyph data.'];
     const ONE = goldenText('one-plain');
     const OUTPUTS = { html: 'game.html', bin: 'game.bin', p8png: 'game.p8.png', sheet: 'game.png' };
     const WITH_CODE = ['html', 'bin', 'p8png'] as const;
@@ -562,9 +565,12 @@ describe('PICO-8 actions', () => {
         assert.deepEqual(await exported(p8Source(whole), format), [[whole, undefined]]);
         assert.deepEqual(await exported(p8Source(long), format), [['in/game.p8', await packedOf(long)]]);
         assert.deepEqual(said(), done(format));
+        // The message names the text where the cart's own code has room for the notes, and the code where it has not.
         for (const form of ['code', 'beside'] as const) {
-          assert.deepEqual(await exported(p8Source(cartWith(65000, generatedFiles('game', ONE, form))), format), []);
-          assert.deepEqual([said(), fs.readdirSync(out)], [[TOO_LONG], []]);
+          for (const [notes, message] of [[65000, NO_ROOM], [65536, TOO_LONG]] as const) {
+            assert.deepEqual(await exported(p8Source(cartWith(notes, generatedFiles('game', ONE, form))), format), []);
+            assert.deepEqual([said(), fs.readdirSync(out)], [[message], []]);
+          }
         }
       }
     });
@@ -577,18 +583,54 @@ describe('PICO-8 actions', () => {
       assert.deepEqual([spawned.map(({ args }) => args[1]), given], [['in/game.p8'], [await packedOf(cart)]]);
     });
 
-    it('reports code that is too large in the packed copy too, or in a cart without glyphs to pack or whose copy would have more tokens than PICO-8 runs', async () => {
+    it('reports code that is too large in a cart without glyphs to pack, as PICO-8 says', async function () {
+      this.timeout(10000);
       process.env.FAKE_LIMIT = '100';
-      const own = { 'game.text.lua': `print("${'a'.repeat(100)}")\n` };
+      const own = textCart({ 'game.text.lua': `print("${'a'.repeat(100)}")\n` });
+      for (const format of WITH_CODE) {
+        assert.equal((await exported(p8Source(own), format)).length, 1);
+        assert.deepEqual([said(), fs.readdirSync(out)], [[TOO_LARGE], []]);
+      }
+    });
+
+    // PICO-8 finds the cart too large as it is, and its packed copy as well, or there is none, as one that would have more tokens than
+    // PICO-8 runs (m7 review F3).
+    it('an export whose own code fits but whose text does not names the text', async function () {
+      this.timeout(20000);
+      process.env.FAKE_LIMIT = '100';
       const files = generatedFiles('game', ONE, 'code'), lines = Math.floor((8192 - countTokens(files['game.text.lua'])) / 3);
       const full = textCart(files, ...Array(lines).fill('x=1'));
       assert.deepEqual(await exported(p8Source(full), 'html'), [[full, undefined]]);
-      assert.deepEqual([said(), fs.readdirSync(out)], [[TOO_LARGE], []]);
-      for (const [files, starts] of [[generatedFiles('game', ONE, 'code'), 2], [generatedFiles('game', ONE, 'beside'), 1], [own, 1]] as const) {
+      assert.deepEqual([said(), fs.readdirSync(out)], [[NO_ROOM], []]);
+      for (const [cart, starts] of [[textCart(files), 2], [textCart(generatedFiles('game', ONE, 'beside')), 1]] as const) {
         for (const format of WITH_CODE) {
-          assert.equal((await exported(p8Source(textCart(files)), format)).length, starts);
-          assert.deepEqual([said(), fs.readdirSync(out)], [[TOO_LARGE], []]);
+          assert.equal((await exported(p8Source(cart), format)).length, starts);
+          assert.deepEqual([said(), fs.readdirSync(out)], [[NO_ROOM], []]);
         }
+      }
+    });
+
+    it('an export whose own code fits but whose text does not names cstore where it keeps blank parts out', async function () {
+      this.timeout(10000);
+      process.env.FAKE_LIMIT = '100';
+      // A cart without sections has every part blank.
+      const cart = textCart(generatedFiles('game', ONE, 'beside'), 'cstore(0,0,64)');
+      for (const format of WITH_CODE) {
+        assert.equal((await exported(p8Source(cart), format)).length, 1);
+        assert.deepEqual([said(), fs.readdirSync(out)], [[NO_ROOM_STORES], []]);
+      }
+    });
+
+    it('an export whose own code is over the limit keeps the code\'s message', async function () {
+      this.timeout(10000);
+      process.env.FAKE_LIMIT = '100';
+      // A comment of letters and digits that nothing shortens, some 0.9 compressed bytes each.
+      const random = randomOf(1), notes = `--${Array.from({ length: 20000 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[random.below(36)]).join('')}`;
+      assert.ok(sizeOf(notes).bytes > 15616, `${sizeOf(notes).bytes}`);
+      const cart = textCart({ ...generatedFiles('game', ONE, 'code'), 'notes.lua': notes }, '#include notes.lua');
+      for (const format of WITH_CODE) {
+        assert.equal((await exported(p8Source(cart), format)).length, 2);
+        assert.deepEqual([said(), fs.readdirSync(out)], [[TOO_LARGE], []]);
       }
     });
 

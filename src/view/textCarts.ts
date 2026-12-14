@@ -7,6 +7,7 @@ import { tellingStrings, wanted } from '../text/characters';
 import { sizeOf } from '../text/fileTexts';
 import type { CodeSize } from '../text/fileTexts';
 import { FONT_CODES, isCutShort, isGenerated } from '../text/generated';
+import { countTokens } from '../text/tokens';
 import { isTextFile, keyOf } from './cartFiles';
 import type { CartFiles } from './cartFiles';
 import type { CartTexts } from './textRestore';
@@ -15,11 +16,12 @@ import type { CartTexts } from './textRestore';
 const mayInclude = (cartText: string): boolean => /#include [^\r\n]*\.text\.lua/i.test(cartText);
 
 // The code of a cart as PICO-8 runs it, without its generated files, and what these take from it: the strings that want
-// something of a font, and whether it names reload and cstore. size: once it was asked for, since that of a large game takes
-// 20 ms to work out.
-export interface Code { text: string; strings: readonly string[]; reloads: boolean; stores: boolean; size?: CodeSize }
+// something of a font, and whether it names reload and cstore. size and tokens: once they were asked for, since the size of a
+// large game takes 20 ms to work out, and the room of each cart that a view shows has both (m7 room, m7 review F4).
+export interface Code { text: string; strings: readonly string[]; reloads: boolean; stores: boolean; size?: CodeSize; tokens?: number }
 
 export const sizeIn = (code: Code): CodeSize => code.size ??= sizeOf(code.text);
+export const tokensIn = (code: Code): number => code.tokens ??= countTokens(code.text);
 
 // A generated file that a cart includes, or a file of such a name that is not there. isBlank: there is no file, or one cut short.
 export interface UsedFile { key: string; path: string; isBlank: boolean }

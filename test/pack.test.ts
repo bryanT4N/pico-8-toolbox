@@ -9,11 +9,13 @@ import { includeLines } from '../src/code/includes';
 import { codeOf, pasted } from '../src/code/pasted';
 import { packCart } from '../src/pico8/pack';
 import type { PackedCart, Packing } from '../src/pico8/pack';
+import { CODE_BYTES } from '../src/text/codeSize';
+import { sizeOf } from '../src/text/fileTexts';
 import { packed, readForm } from '../src/text/forms';
 import { dataMemory } from '../src/text/generated';
 import { bytesOf, literalBytes } from '../src/text/p8scii';
 import { countTokens } from '../src/text/tokens';
-import { firstDiff, fixture, generatedFiles, gffRows, gfxRows, goldenText, mapRows, sfxLine, span } from './helpers';
+import { firstDiff, fixture, generatedFiles, gffRows, gfxRows, goldenText, mapRows, randomOf, sfxLine, span } from './helpers';
 
 // The files of the folder /g, by their paths from there.
 type Files = Record<string, string | Uint8Array>;
@@ -393,7 +395,7 @@ describe('the packed copy of a cart', () => {
     for (const [name, files] of cases) {
       const made = await packing(files);
       assert.ok(made.kind === 'readable' && made.isWhole, name);
-      assert.equal(await made.copy(), undefined, name);
+      assert.deepEqual([await made.copy(), made.cause()], [undefined, undefined], name);
     }
   });
 
@@ -417,6 +419,44 @@ describe('the packed copy of a cart', () => {
       const files = { 'game.p8': cartOf(lines), ...beside, 'menu.text.lua': generatedFiles('menu', TWO, 'beside')['menu.text.lua'] };
       assert.deepEqual(await packing(files), { kind: 'unreadable', file: 'menu.text.p8' });
     }
+  });
+});
+
+// Why neither a cart that has glyph data nor its packed copy is exported, where PICO-8 finds both too large or there is no copy
+// (m7 review F3).
+describe('the cause where a cart with glyph data is not exported', () => {
+  async function causeOf(files: Files) {
+    const made = await packing(files);
+    if (made.kind === 'unreadable') throw new Error(`${made.file} cannot be read`);
+    return made.cause();
+  }
+  // A comment of letters and digits that nothing shortens, some 0.9 compressed bytes each.
+  const random = randomOf(1), noise = `--${Array.from({ length: 20000 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[random.below(36)]).join('')}`;
+  const withNotes = (notes: string): Files => ({ 'game.p8': cartOf(['#include game.text.lua', '#include notes.lua']), ...generatedFiles('game', ONE, 'code'), 'notes.lua': notes });
+
+  it('is the text where the cart\'s own code fits without its generated files, in either form, however large these are', async () => {
+    for (const [name, text] of Object.entries({ ONE, TWO, KANA })) {
+      for (const form of FORMS) assert.deepEqual(await causeOf({ 'game.p8': cartOf(CODE), ...generatedFiles('game', text, form) }), { kind: 'noRoom', stores: false }, `${name} ${form}`);
+    }
+  });
+
+  it('names cstore where the code calls it and the cart has blank parts, which it keeps out, and not where it has none or where a comment names it', async () => {
+    const cases: [string, string[], Uint8Array, Files, boolean][] = [
+      ['a call', ['cstore(0,0,64)'], OWN, {}, true], ['a call in an included file', ['#include a.lua'], OWN, { 'a.lua': 'function save() cstore() end' }, true],
+      ['a cart without a blank part', ['cstore(0,0,64)'], memoryWith(), {}, false], ['a comment', ['-- cstore(0,0,64)'], OWN, {}, false],
+    ];
+    for (const [name, code, memory, more, stores] of cases) {
+      const files = { 'game.p8': cartOf([...CODE, ...code], memory), ...generatedFiles('game', ONE, 'beside'), ...more };
+      assert.deepEqual(await causeOf(files), { kind: 'noRoom', stores }, name);
+    }
+  });
+
+  it('is the code where that alone has more than 65,535 characters, else where it alone is over 15,616 compressed bytes', async () => {
+    assert.ok(sizeOf(noise).bytes > CODE_BYTES && sizeOf(noise).characters < 65535, `${JSON.stringify(sizeOf(noise))}`);
+    // The cart's own code of so many characters: a comment in notes.lua, the two line breaks that PICO-8 puts after a .lua, and
+    // those of the cart's two lines.
+    const ownCode = (characters: number) => withNotes(`--${'a'.repeat(characters - 6)}`);
+    assert.deepEqual(await Promise.all([ownCode(65536), ownCode(65535), withNotes(noise)].map(causeOf)), [{ kind: 'tooLong' }, { kind: 'noRoom', stores: false }, { kind: 'tooLarge' }]);
   });
 });
 

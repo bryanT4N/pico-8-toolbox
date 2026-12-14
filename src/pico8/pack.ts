@@ -14,7 +14,8 @@ import { fileInFolderOf, includeEdit, includeLines, pathKey } from '../code/incl
 import { codeOf, hasTabs, pasted } from '../code/pasted';
 import type { Part } from '../code/pasted';
 import { mentions } from '../code/tokens';
-import { CODE_CHARACTERS } from '../text/codeSize';
+import { CODE_BYTES, CODE_CHARACTERS, CODE_TOKENS } from '../text/codeSize';
+import { sizeOf } from '../text/fileTexts';
 import { dataFileOf, packed, readForm } from '../text/forms';
 import type { TextCode } from '../text/forms';
 import { dataMemory, dataName, isGenerated, readRecord } from '../text/generated';
@@ -30,15 +31,20 @@ export interface PackedCart { files: Map<string, Uint8Array>; cart: string }
 //   glyphs, that is not there or not whole.
 // - readable: isWhole: the cart as it is has its glyphs in it, if it has any, and is no longer than PICO-8 exports. copy
 //   gives the packed copy: none of a cart without glyphs, nor one that is longer than that, nor one with more tokens than
-//   PICO-8 runs, unless the cart as it is has more too.
-export type Packing = { kind: 'unreadable'; file: string } | { kind: 'readable'; isWhole: boolean; copy: () => Promise<PackedCart | undefined> };
+//   PICO-8 runs, unless the cart as it is has more too. cause gives why a cart with glyphs is exported neither as it is nor
+//   as its copy, none for a cart without them.
+export type Packing =
+  | { kind: 'unreadable'; file: string }
+  | { kind: 'readable'; isWhole: boolean; copy: () => Promise<PackedCart | undefined>; cause: () => Cause | undefined };
+
+// What takes the room of a cart that is not exported (m7 review F3): its own code, without its generated files, which is longer
+// (tooLong) or larger (tooLarge) than PICO-8 exports by itself, or else the text (noRoom). stores: the code calls cstore and the
+// cart has blank parts, which the text then does not take (blank.ts).
+export type Cause = { kind: 'tooLarge' } | { kind: 'tooLong' } | { kind: 'noRoom'; stores: boolean };
 
 // Gives the bytes of a file by its path, undefined where it cannot be read; and its text so.
 type Read = (file: string) => Promise<Uint8Array | undefined>;
 type ReadText = (file: string) => Promise<string | undefined>;
-
-// The most tokens of a program that PICO-8 runs. It exports one with more without a word (findings 59).
-const TOKENS = 8192;
 
 // The text of a cart with a character for each byte, which gives every byte back whatever the game's own text is.
 const byteText = (bytes: Uint8Array) => Buffer.from(bytes).toString('latin1');
@@ -48,7 +54,7 @@ const baseName = (file: string) => /[^\\/]*$/.exec(file)![0];
 export async function packCart(cartPath: string, read: Read, platform: NodeJS.Platform): Promise<Packing> {
   const readBytes = readOnce(read, platform), textOf = textsOf(readBytes), own = await readBytes(cartPath);
   // PICO-8 says itself that a cart cannot be read.
-  if (own === undefined) return { kind: 'readable', isWhole: true, copy: async () => undefined };
+  if (own === undefined) return { kind: 'readable', isWhole: true, copy: async () => undefined, cause: () => undefined };
   const cartText = byteText(own), parts = await partsOf(cartPath, cartText, textOf, platform), generated = new Map<Part, TextCode>();
   let isBeside = false;
   for (const part of parts) {
@@ -62,9 +68,10 @@ export async function packCart(cartPath: string, read: Read, platform: NodeJS.Pl
   // Where a file or a tab is not there, PICO-8 says so, which the length of the rest must not hide, and what it makes of a
   // file that is no text, as of the image of a cart, is not known here.
   const isCounted = parts.every(part => !part.missing && !part.text.includes('\0'));
-  // PICO-8 exports a code over the limit without a word, as a broken game (findings 59). It takes a byte that is no UTF-8
-  // for one character.
-  const isTooLong = (code: string) => isCounted && bytesOf(code.replace(/\ufffd/g, ' ')).length > CODE_CHARACTERS;
+  // The code as PICO-8 takes it, a byte that is no UTF-8 as one character.
+  const asTaken = (code: string) => code.replace(/\ufffd/g, ' ');
+  // PICO-8 exports a code over the limit without a word, as a broken game (findings 59).
+  const isTooLong = (code: string) => isCounted && bytesOf(asTaken(code)).length > CODE_CHARACTERS;
 
   const copy = async (): Promise<PackedCart | undefined> => {
     if (generated.size === 0) return undefined;
@@ -112,7 +119,7 @@ export async function packCart(cartPath: string, read: Read, platform: NodeJS.Pl
       return codeOf(await partsOf(cartPath, byteText(files.get(cart)!), textsOf(async file => byPath.get(pathKey(file, platform))), platform));
     };
     let files = filesWith(room.runs), pastedCode = await codeIn(files);
-    if (isCounted && countTokens(pastedCode) > TOKENS && countTokens(codeOf(parts)) <= TOKENS) {
+    if (isCounted && countTokens(pastedCode) > CODE_TOKENS && countTokens(codeOf(parts)) <= CODE_TOKENS) {
       // All of the data in the code takes the fewest tokens. A cart without data beside it is that already.
       if (!isBeside) return undefined;
       files = filesWith([]);
@@ -120,7 +127,16 @@ export async function packCart(cartPath: string, read: Read, platform: NodeJS.Pl
     }
     return isTooLong(pastedCode) ? undefined : { files, cart };
   };
-  return { kind: 'readable', isWhole: !isBeside && !isTooLong(codeOf(parts)), copy };
+  // The code is the cause where it is over a limit without its generated files, by the estimate of the size for the bytes, and
+  // the text otherwise (m7 review F3).
+  const cause = (): Cause | undefined => {
+    if (generated.size === 0) return undefined;
+    const code = codeOf(parts.filter(part => !generated.has(part)));
+    if (isTooLong(code)) return { kind: 'tooLong' };
+    if (sizeOf(asTaken(code)).bytes > CODE_BYTES) return { kind: 'tooLarge' };
+    return { kind: 'noRoom', stores: mentions(code, 'cstore') && (roomIn(cartText, false)?.runs.length ?? 0) > 0 };
+  };
+  return { kind: 'readable', isWhole: !isBeside && !isTooLong(codeOf(parts)), copy, cause };
 }
 
 // Reads each file once, so that the copy of a file is what was judged of it, also where the file is saved meanwhile.
