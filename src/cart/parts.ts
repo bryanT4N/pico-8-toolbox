@@ -28,9 +28,9 @@ export function isPartUse(value: unknown): value is PartUse {
   return USES.includes(value);
 }
 
-// What the workspace state holds for a cart, as uses (m5 Call 2): eight uses as they are; 'map', which milestone 4
-// stored for a cart whose shared memory is the map, as all map; and anything else, such as nothing for a cart that was
-// never set, the 'sprites' or 'undecided' of milestone 4 or a damaged value, as all sprites.
+// What is stored for a cart, as uses (m5 Call 2): eight uses as they are; 'map', which milestone 4 stored for a cart
+// whose shared memory is the map, as all map; and anything else, such as nothing for a cart that was never set, the
+// 'sprites' or 'undecided' of milestone 4 or a damaged value, as all sprites.
 export function usesFrom(stored: unknown): PartUses {
   if (stored === 'map') return ALL_MAP;
   if (Array.isArray(stored) && stored.length === PART_COUNT && stored.every(isPartUse)) return [...stored];

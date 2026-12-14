@@ -261,14 +261,17 @@ export function textDocument(uri: StubUri, initial: string) {
   return document;
 }
 
-// A Memento that keeps its values in stored, and whose update can fail.
+// A Memento that keeps its values in stored, and whose update can fail. As in VS Code, a value can be read as soon as
+// update was called with it, before its promise settles, and undefined takes the key away.
 export function memento(values: Record<string, unknown> = {}, options: { failUpdate?: boolean } = {}) {
   const stored = new Map(Object.entries(values));
   const state = {
+    keys: () => [...stored.keys()],
     get: (key: string) => stored.get(key),
     update: async (key: string, value: unknown) => {
       if (options.failUpdate) throw new Error('storage full');
-      stored.set(key, value);
+      if (value === undefined) stored.delete(key);
+      else stored.set(key, value);
     },
   };
   return { stored, state: state as unknown as Memento };

@@ -2,6 +2,8 @@ import type * as vscode from 'vscode';
 import { CartSetting } from './cartSetting';
 import { isIndex } from './protocol';
 
+export const PICKS_KEY = 'pico-8-toolbox.picks:';
+
 // A colour of 24 bits.
 export const isRgb = (value: unknown): value is number => isIndex(value, 0x1000000);
 
@@ -18,6 +20,6 @@ const picksFrom = (stored: unknown): [number, number][] | undefined =>
 // no list of pairs, is none.
 export class PicksStore extends CartSetting<[number, number][] | undefined> {
   constructor(state: vscode.Memento) {
-    super(state, 'pico-8-toolbox.picks:', picksFrom);
+    super(state, PICKS_KEY, picksFrom);
   }
 }

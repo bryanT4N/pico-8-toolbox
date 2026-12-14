@@ -563,8 +563,8 @@ describe('the palette of a cart view', () => {
   it('stores which panels a view expands, for the cart, and shows it in every view of it', async () => {
     const { deps, settings } = harness.world();
     const views = await viewsOfA(deps, 2);
-    // What the workspace state holds under the key of the cart's panels after the message that the second view posts,
-    // and the panels that each view shows then (m5 palette Call 10).
+    // What is stored under the key of the cart's panels after the message that the second view posts, and the panels
+    // that each view shows then (m5 palette Call 10).
     const after = async (message: ViewMessage) => {
       views.forEach(view => { view.posted.length = 0; });
       views[1].receive.fire(message);
@@ -586,8 +586,7 @@ describe('the palette of a cart view', () => {
     const [view] = await viewsOfA(deps, 1);
     await deps.sheetPanels.set(cart, ['palette', 'image']);
     await flush();
-    // What the workspace state holds under the key of the cart's panels after the message, and the panels of the show
-    // that it brings.
+    // What is stored under the key of the cart's panels after the message, and the panels of the show that it brings.
     const after = async (message: ViewMessage) => {
       view.posted.length = 0;
       view.receive.fire(message);
