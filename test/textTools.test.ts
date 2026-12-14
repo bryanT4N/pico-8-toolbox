@@ -77,7 +77,7 @@ async function viewOf(deps: CartViewDeps, uri: StubUri, text: string, setting: T
 // The text that Generate writes for the cart's text and these fonts, the first the default, recorded by their files.
 function expectedFile(text: string, record: TextRecord, eol = '\n', uri: StubUri = A): string {
   const literals = stringsIn(uri, text).map(({ raw }) => raw);
-  const code = generate(record.fonts.map(font => ({ code: font.code, font: F12, only: false })), literals).code;
+  const code = generate(record.fonts.map(font => ({ code: font.code, font: F12, only: false })), literals, new Set()).code;
   return fileText(recordLine(record), code, eol);
 }
 const RECORD12: TextRecord = { fonts: [{ code: 1, file: 'sample-12.bdf' }], default: 1 };
@@ -490,8 +490,6 @@ describe('the text tools in the host', () => {
   describe('Restore Text Rewritten by PICO-8', () => {
     // A cart before and after PICO-8 0.2.7 saved it.
     const BEFORE = decode(bytesOf('saved-before.p8'))!, AFTER = decode(bytesOf('saved-after.p8'))!;
-    // The line of PICO-8's own kana holds one character outside its set, which its bytes do not tell from the kana.
-    const RESTORED = BEFORE.split('\n').map((line, k) => (line.startsWith('t=') ? AFTER.split('\n')[k] : line)).join('\n');
 
     it('restores the text that PICO-8 rewrote by the bytes alone as one edit that Undo undoes, with the count of lines it changed, which lists them', async () => {
       answering();
@@ -499,13 +497,13 @@ describe('the text tools in the host', () => {
       const view = await viewOf(deps, A, AFTER, null);
       await view.act({ type: 'restoreText' });
       const result = lastResult(view.posted)!;
-      assert.deepStrictEqual([view.document.getText() === RESTORED, host.workspaceEdits.length, host.fileWrites], [true, 1, []]);
-      assert.deepStrictEqual([lines(result), result.tab, result.outcome, result.undo], [['Restored the text rewritten by PICO-8', '4 places in code', ''], 'text', 'done', true]);
+      assert.deepStrictEqual([view.document.getText() === BEFORE, host.workspaceEdits.length, host.fileWrites], [true, 1, []]);
+      assert.deepStrictEqual([lines(result), result.tab, result.outcome, result.undo], [['Restored the text rewritten by PICO-8', '5 places in code', ''], 'text', 'done', true]);
       assert.deepStrictEqual([host.messages, undoables(view.posted).at(-1)], [[NOTICE], result.id]);
       await view.act({ type: 'showPlaces', id: result.id });
       const [listed] = host.quickPicks;
       assert.deepStrictEqual([(listed.items as { label: string }[]).map(item => item.label), listed.options],
-        [['a.p8, line 4', 'a.p8, line 5', 'a.p8, line 7', 'a.p8, line 9'], { title: 'Places in code that changed' }]);
+        [['a.p8, line 4', 'a.p8, line 5', 'a.p8, line 6', 'a.p8, line 7', 'a.p8, line 9'], { title: 'Places in code that changed' }]);
       await view.act({ type: 'undo', id: result.id });
       assert.deepStrictEqual([view.document.getText() === AFTER, lines(lastResult(view.posted)!), lastResult(view.posted)!.tab], [true, ['Undid the change', '', ''], 'text']);
     });

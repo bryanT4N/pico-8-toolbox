@@ -22,8 +22,6 @@ const STYLES: ReadonlySet<number> = new Set([...'dui#ox'].map(c => c.charCodeAt(
 const shapeless = (code: number) => (code >= 0x200b && code <= 0x200f) || code === 0x2060 || (code >= 0xfe00 && code <= 0xfe0f)
   || code === 0xfeff || (code >= 0xe0100 && code <= 0xe01ef);
 
-const NONE: ReadonlySet<string> = new Set();
-
 // The string literals of the code, as they are written, that may want more of a font than ASCII, which every font holds
 // (m7 flow Call 1): those with a backslash, a character under 0x20 or one over 0x7e.
 export function tellingStrings(code: string): string[] {
@@ -61,9 +59,9 @@ interface LiteralItem extends Item { guessed?: true }
 
 // The items of a literal's body as the text that it stands for, also where PICO-8 rewrote it (m7 flow Call 1): those of
 // the text where the literal's bytes tell it, else each sequence that may be a character as that character, guessed.
-function itemsOf(raw: string): LiteralItem[] {
-  const text = restoreToken(raw, NONE), items = read(bodyOf(text));
-  const guesses = text === raw ? new Set(perhaps(raw)) : NONE;
+function itemsOf(raw: string, known: ReadonlySet<string>): LiteralItem[] {
+  const text = restoreToken(raw, known), items = read(bodyOf(text));
+  const guesses = new Set(text === raw ? perhaps(raw, known) : []);
   if (guesses.size === 0) return items;
   return pieces(items).flatMap((piece): LiteralItem[] => {
     const char = rewritten(piece);
@@ -79,9 +77,9 @@ const BACKSLASH = 92, CARET = 94, F = 102, CONTROL = 6;
 // The characters of a literal with the font current where each is written. A code \^f1 to \^f9 in a quoted literal, or
 // the character of byte 6 then f and a digit in any literal, makes the font of that code current to the literal's end
 // or the next code; \^f0 and a code of no font change nothing (m7 Call 6). A code written \6f1 is not seen.
-function writtenIn(raw: string, codes: readonly number[]): Written[] {
+function writtenIn(raw: string, codes: readonly number[], known: ReadonlySet<string>): Written[] {
   const quoted = isQuoted(raw);
-  const items = itemsOf(raw);
+  const items = itemsOf(raw, known);
   const written: Written[] = [];
   let font: number | undefined;
   const take = (code: number | undefined) => { if (code !== undefined && code > 0 && codes.includes(code)) font = code; };
@@ -129,10 +127,11 @@ const isStyled = (raw: string) => literalBytes(raw).some((byte, i, bytes) => byt
 
 const byCodePoint = (chars: Iterable<string>) => [...chars].sort((a, b) => a.codePointAt(0)! - b.codePointAt(0)!);
 
-// What the strings want of the fonts of the codes. Carts that include one file hold the same strings, so each is read
-// once.
-export function wanted(strings: readonly string[], codes: readonly number[]): Wanted {
-  const literals = [...new Set(strings)], written = literals.map(raw => writtenIn(raw, codes));
+// What the strings want of the fonts of the codes. known: the characters outside PICO-8's set that the generated file
+// holds, by which more of a text that PICO-8 rewrote is told (m7 flow Call 1). Carts that include one file hold the same
+// strings, so each is read once.
+export function wanted(strings: readonly string[], codes: readonly number[], known: ReadonlySet<string>): Wanted {
+  const literals = [...new Set(strings)], written = literals.map(raw => writtenIn(raw, codes, known));
   // A string of binary data holds every byte, and would bring a hundred kana into a Chinese game (m7 design).
   const kanaWanted = written.some(chars => chars.some(c => c.kind === 'kana')
     && chars.some(c => c.kind === 'outside' || c.kind === 'shapeless'));

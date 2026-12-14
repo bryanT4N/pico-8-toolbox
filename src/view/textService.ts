@@ -185,7 +185,7 @@ export function followedText(follow: Follow): string | undefined {
     inputs.push({ code: font.code, font: state, only: font.only === true });
   }
   const eol = /\r\n|\r|\n/.exec(generated)?.[0] ?? '\n';
-  return fileText(line, generate(inputs, literalsOf(reading, follow.other === undefined ? undefined : keyOf(follow.other))).code, eol);
+  return fileText(line, generate(inputs, literalsOf(reading, follow.other === undefined ? undefined : keyOf(follow.other)), new Set()).code, eol);
 }
 
 // What a step of the keeping in step does with the text that it works out and the file's text, and what it keeps of the
@@ -374,7 +374,7 @@ export class TextService extends CodeReads<TextReading, Kept> {
     const left = includes.other === undefined ? undefined : keyOf(includes.other.path);
     const kept = entry.generated;
     if (kept !== undefined && kept.reading === reading && kept.left === left && sameInputs(kept.fonts, inputs)) return kept.result;
-    const result = generate(inputs, literalsOf(reading, left));
+    const result = generate(inputs, literalsOf(reading, left), new Set());
     entry.generated = { reading, left, fonts: inputs, result };
     return result;
   }

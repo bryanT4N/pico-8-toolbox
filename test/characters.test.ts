@@ -8,15 +8,15 @@ const byCodePoint = (a: string, b: string) => a.codePointAt(0)! - b.codePointAt(
 
 interface Expected { more: string[]; after: [number, string[]][]; outside: string[]; styled?: boolean }
 
-// What the literals want, with outside by code point.
-function wants(strings: string[], codes: number[]) {
-  const { styled, all, after, outside } = wanted(strings, codes);
+// What the literals want, with outside by code point. known: the characters that the generated file holds.
+function wants(strings: string[], codes: number[], known = '') {
+  const { styled, all, after, outside } = wanted(strings, codes, new Set(known));
   return { styled, all, after: [...after], outside: [...outside].sort(byCodePoint) };
 }
 
 // strings: the literals as they are written. more: the characters of all after the 95 of ASCII.
-function check(strings: string[], codes: number[], expected: Expected): void {
-  assert.deepEqual(wants(strings, codes),
+function check(strings: string[], codes: number[], expected: Expected, known = ''): void {
+  assert.deepEqual(wants(strings, codes, known),
     { styled: expected.styled ?? false, all: [...ASCII, ...expected.more], after: expected.after, outside: expected.outside }, strings.join(' '));
 }
 
@@ -84,7 +84,7 @@ describe('the characters a cart wants', () => {
   it('is styled where the bytes of a literal, its escapes read, hold 2, or 6 and one of d u i # o x', () => {
     const styled = ['"\\^d1"', '"\\^#"', '"\\#8"', '"\\^i"', '"\\^u"', '"\\^o8ff"', '"\\^x4"', '"\\6i"', '"\\006i"', '"\\x06i"', '"\\z \n \\^i"', '\'\\^\\x69\'', '"⁶i"', '[[⁶i]]', '[=[\n²7]=]', '"\\^i'];
     const plain = ['"\\^f2"', '"\\^w"', '"\\a"', '"\\^-i"', '"\\^c7"', '"\\\\^i"', '"\\x6 i"', '"\\^\\"i"', '[[\\^i]]', '[[\\#8]]'];
-    assert.deepEqual([styled, plain].map(strings => strings.map(raw => wanted(['"a"', raw], []).styled)), [styled.map(() => true), plain.map(() => false)]);
+    assert.deepEqual([styled, plain].map(strings => strings.map(raw => wants(['"a"', raw], []).styled)), [styled.map(() => true), plain.map(() => false)]);
   });
 
   describe('of a text that PICO-8 rewrote', () => {
@@ -97,11 +97,11 @@ describe('the characters a cart wants', () => {
         { more: ['世', '你', '好', '界', '，'], after: [[2, ['世', '你', '好', '界', '，']]], outside: ['世', '你', '好', '界', '，'] });
     });
 
-    it('are a single character as well, and none of PICO-8\'s own that make it up, but that one is not among those outside the set', () => {
+    it('are a single character as well, and none of PICO-8\'s own that make it up, but that one is among those outside the set only where the developer wrote it too or the generated file holds it', () => {
       check([asSaved('"是"')], [2], { more: ['是'], after: [[2, []]], outside: [] });
       check([asSaved('"a\\^f2是"')], [2], { more: ['是'], after: [[2, ['是']]], outside: [] });
-      // Where the developer wrote it too, it is outside the set by that string.
       check([asSaved('"是"'), '"是"', `"是${asSaved('是')}"`], [], { more: ['是'], after: [], outside: ['是'] });
+      check([asSaved('"a\\^f2是"')], [2], { more: ['是'], after: [[2, ['是']]], outside: ['是'] }, '是');
     });
 
     it('are those of the text in all and after where the text holds kana of PICO-8\'s set, whose rule counts such a character', () => {
@@ -110,6 +110,13 @@ describe('the characters a cart wants', () => {
         const { all, after } = wants(strings, [2]), saved = wants(strings.map(asSaved), [2]);
         assert.deepEqual([saved.all, saved.after], [all, after], strings.join(' '));
       }
+    });
+
+    it('are those of the text among many of PICO-8\'s kana, where it holds a kana that PICO-8 lacks or a character that the generated file holds', () => {
+      const start = ['"はじめから"', '"\\^f2おかねがない"'], forest = ['"\\^f2森のおくへ"'];
+      check(start, [2], { more: [...'いおかがじなねはめら'], after: [[2, [...'いおかがなね']]], outside: ['が', 'じ'] });
+      check(forest, [2], { more: [...'おくのへ森'], after: [[2, [...'おくのへ森']]], outside: ['森'] });
+      assert.deepEqual([wants(start.map(asSaved), [2]), wants(forest.map(asSaved), [2], '森')], [wants(start, [2]), wants(forest, [2])]);
     });
 
     it('leave out such a character that has no shape of its own', () =>

@@ -8,7 +8,7 @@ import { asSaved, fixture, randomOf } from './helpers';
 // the cart is known to hold; stays, the lines that stay. perhaps: the characters of a string that restoreToken leaves.
 interface Fixture {
   cases: { name: string; code: string; known: string[]; stays: number[]; back: string }[];
-  perhaps: { text: string; chars: string[] }[];
+  perhaps: { text: string; known: string[]; chars: string[] }[];
 }
 const { cases: CASES, perhaps: PERHAPS }: Fixture = JSON.parse(fs.readFileSync(fixture('text/by-bytes.json'), 'utf8'));
 
@@ -16,7 +16,7 @@ const NONE: ReadonlySet<string> = new Set();
 const back = (code: string) => restoreTokens(code, NONE, () => false);
 
 describe('the text that PICO-8 rewrote, told by its bytes', () => {
-  it('has the 11 expected outputs for code and the 6 for strings', () => assert.deepEqual([CASES.length, PERHAPS.length], [11, 6]));
+  it('has the 17 expected outputs for code and the 12 for strings', () => assert.deepEqual([CASES.length, PERHAPS.length], [17, 12]));
 
   for (const { name, code, known, stays, back: expected } of CASES) {
     it(`gives the code expected for "${name}", with the same bytes`, () => {
@@ -27,27 +27,26 @@ describe('the text that PICO-8 rewrote, told by its bytes', () => {
   }
 
   it('gives the characters that a string may hold where its bytes alone do not settle it, and none where they do', () => {
-    for (const { text, chars } of PERHAPS) {
-      assert.deepEqual(perhaps(text), chars, text);
-      assert.deepEqual(bytesOf(restoreToken(text, NONE)), bytesOf(text), text);
+    for (const { text, known, chars } of PERHAPS) {
+      assert.deepEqual(perhaps(text, new Set(known)), chars, `${text} ${known}`);
+      assert.deepEqual(bytesOf(restoreToken(text, new Set(known))), bytesOf(text), `${text} ${known}`);
     }
   });
 
-  it('restores the code that PICO-8 saved, but for a line of its own kana with one character outside its set, and changes nothing of the code before the save', () => {
+  it('restores the whole code that PICO-8 saved, and changes nothing of the code before the save', () => {
     const luaOf = (name: string) => {
       const lines = fs.readFileSync(fixture(`text/${name}`), 'utf8').split('\n');
-      return lines.slice(lines.indexOf('__lua__') + 1);
+      return lines.slice(lines.indexOf('__lua__') + 1).join('\n');
     };
-    const before = luaOf('saved-before.p8'), after = luaOf('saved-after.p8');
-    assert.deepEqual(back(after.join('\n')).split('\n'), before.map((line, k) => (line.startsWith('t=') ? after[k] : line)));
-    assert.equal(back(before.join('\n')), before.join('\n'));
+    const before = luaOf('saved-before.p8');
+    assert.deepEqual([back(luaOf('saved-after.p8')), back(before)], [before, before]);
   });
 
   it('leaves a string in which an arrow and a U+FE0F would join into one of PICO-8\'s characters, and says that it may hold the two', () => {
     // Each of these, followed by U+FE0F, is one character of PICO-8's set, whose one byte would stand for six or seven.
     for (const arrow of ['\u{2b05}', '\u{2b06}', '\u{2b07}', '\u{27a1}', '\u{1f17e}']) {
       const joined = `"${asSaved(arrow)}${asSaved('\u{fe0f}')}"`, code = `x=${joined} y=${asSaved('"你好"')}`;
-      assert.deepEqual([back(code), perhaps(joined)], [`x=${joined} y="你好"`, [arrow, '\u{fe0f}']]);
+      assert.deepEqual([back(code), perhaps(joined, NONE)], [`x=${joined} y="你好"`, [arrow, '\u{fe0f}']]);
     }
   });
 

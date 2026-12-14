@@ -1,12 +1,12 @@
-// The text of code that PICO-8 rewrote, told by the bytes of each string and comment alone (m7 flow Call 8, findings
-// 48). PICO-8 reads the same bytes whether or not a piece is written as its character, so a wrong guess changes no game;
-// what it must not do is make odd characters of PICO-8's own kana or of data in the developer's source.
+// The text of code that PICO-8 rewrote, told by the bytes of each string and comment alone (m7 flow Call 8, findings 48
+// and 52). PICO-8 reads the same bytes whether or not a piece is written as its character, so a wrong guess changes no
+// game; what it must not do is make odd characters of PICO-8's own kana or of data in the developer's source. known, in
+// every function here: the characters outside PICO-8's set that the cart is known to hold, as its generated file does.
 import { tokensOf } from '../code/tokens';
 import { bytesOf, read, sameBytes } from './p8scii';
 import { Piece, pieces } from './restore';
 
 const UTF8 = new TextDecoder();
-const NONE: ReadonlySet<string> = new Set();
 
 // The character whose UTF-8 the bytes of a piece of PICO-8's own characters are, where PICO-8 holds it as those bytes
 // and not as one of its own; undefined for any other piece.
@@ -16,10 +16,10 @@ export function rewritten(piece: Piece): string | undefined {
   return sameBytes(bytesOf(char), piece.bytes) ? char : undefined;
 }
 
-// A piece as the rules weigh it. char: the character that it may be. weak: a pair of bytes that starts below 0xcc, as
-// that of a Latin letter with an accent, which PICO-8's hiragana make by themselves. weight: the count of the bytes of
-// the character, else of those from 0x9a up, PICO-8's kana, which speak against a text that PICO-8 rewrote.
-interface Weighed { text: string; char: string | undefined; weak: boolean; weight: number }
+// A piece as judge weighs it. char: the character that it may be, strong by three bytes or four, weak by two that start
+// below 0xcc. weight: the count of the bytes of the character, else of those from 0x9a up, PICO-8's kana, which speak
+// against a text that PICO-8 rewrote.
+interface Weighed { text: string; char: string | undefined; strong: boolean; weak: boolean; weight: number }
 
 // The pieces of a text, weighed; none of a text of ASCII alone, as most comments are, in which PICO-8 rewrote nothing.
 function weigh(text: string): Weighed[] {
@@ -27,34 +27,50 @@ function weigh(text: string): Weighed[] {
   return pieces(read(text)).map(piece => {
     const char = rewritten(piece), bytes = piece.bytes;
     const strays = piece.char ? 0 : bytes.filter(byte => byte >= 0x9a).length;
-    return { text: piece.text, char, weak: bytes.length === 2 && bytes[0] < 0xcc, weight: char === undefined ? strays : bytes.length };
+    const strong = bytes.length > 2, weak = bytes.length === 2 && bytes[0] < 0xcc;
+    return { text: piece.text, char, strong, weak, weight: char === undefined ? strays : bytes.length };
   });
 }
-const weightOf = (cut: readonly Weighed[]) => cut.reduce((sum, piece) => sum + piece.weight, 0);
-const isStrong = (piece: Weighed): piece is Weighed & { char: string } => piece.char !== undefined && !piece.weak;
 
-// A string or comment with its characters back where it is a text that PICO-8 rewrote: where the characters weigh at
-// least as much as the rest, and there are two of them or one that is known. known: the characters outside PICO-8's set
-// that the cart is known to hold. A weak one counts, and comes back, where it is known, and where the text holds two
-// strong ones and nothing that speaks against them, as a middle dot among Chinese. A text whose bytes would change, as
-// where an arrow comes to stand before a U+FE0F, stays.
-export function restoreToken(text: string, known: ReadonlySet<string>): string {
+// How many times its bytes a clear character weighs.
+const CLEAR = 8;
+
+// Which pieces of a text are its characters (taken), whether they weigh at least as much as the rest (carried), and
+// whether one of them is clear or known (sure).
+// - A strong one is always a character: PICO-8's kana and data make such a sequence too, but seldom.
+// - Two bytes are a pair that PICO-8's kana make by themselves, as トす, so they are a character only where no other kana
+//   stands in the text, as in Russian. A weak pair, where Latin letters with accents lie, is made of hiragana alone, as
+//   れた; it must besides be known, or stand beside two others, as a middle dot among Chinese.
+// - A strong one is clear where it is known, and where it is a kana that PICO-8 lacks, as one with a voicing mark: its
+//   bytes are PICO-8's ネ and one of ▒, 🐱 and ⬇️, which no kana text and hardly any data hold one after the other.
+function judge(text: string, known: ReadonlySet<string>) {
   const cut = weigh(text);
-  const plain = cut.filter(isStrong).length >= 2 && cut.every(piece => piece.char !== undefined || piece.weight === 0);
-  const isTaken = ({ char, weak }: Weighed) => char !== undefined && (!weak || plain || known.has(char));
+  const alone = cut.every(piece => piece.char !== undefined || piece.weight === 0);
+  const many = cut.filter(piece => piece.char !== undefined && !piece.weak).length >= 2;
+  const isTaken = ({ char, strong, weak }: Weighed) => char !== undefined && (strong || (alone && (!weak || many || known.has(char))));
+  const isClear = ({ char, strong }: Weighed) => char !== undefined && strong && (known.has(char) || (char >= '\u3040' && char <= '\u30ff'));
   const taken = cut.filter(isTaken);
-  if (taken.length < 2 && !taken.some(({ char }) => known.has(char!))) return text;
-  if (weightOf(taken) < weightOf(cut.filter(piece => !isTaken(piece)))) return text;
+  const weight = taken.reduce((sum, piece) => sum + piece.weight * (isClear(piece) ? CLEAR : 1), 0);
+  const rest = cut.reduce((sum, piece) => sum + (isTaken(piece) ? 0 : piece.weight), 0);
+  return { cut, isTaken, taken, carried: weight >= rest, sure: taken.some(piece => isClear(piece) || known.has(piece.char!)) };
+}
+
+// A string or comment with its characters back where it is a text that PICO-8 rewrote: where they carry it, and there
+// are two of them or a sure one. A text whose bytes would change, as where an arrow comes to stand before a U+FE0F,
+// stays.
+export function restoreToken(text: string, known: ReadonlySet<string>): string {
+  const { cut, isTaken, taken, carried, sure } = judge(text, known);
+  if (!carried || (taken.length < 2 && !sure)) return text;
   const back = cut.map(piece => (isTaken(piece) ? piece.char : piece.text)).join('');
   return sameBytes(bytesOf(back), bytesOf(text)) ? back : text;
 }
 
-// The characters that a text may hold though restoreToken, with none known, leaves it as it is, as a string of one
-// Chinese character, which nothing else tells of: its strong ones, where they weigh at least as much as the rest.
-export function perhaps(text: string): string[] {
-  const cut = weigh(text), strong = cut.filter(isStrong);
-  if (strong.length === 0 || weightOf(strong) < weightOf(cut.filter(piece => !isStrong(piece)))) return [];
-  return restoreToken(text, NONE) === text ? strong.map(piece => piece.char) : [];
+// The characters that a text may hold though restoreToken leaves it as it is, as a string of one Chinese character,
+// which nothing else tells of: the strong ones, as PICO-8's kana make a pair by themselves.
+export function perhaps(text: string, known: ReadonlySet<string>): string[] {
+  const { taken, carried } = judge(text, known);
+  if (!carried || restoreToken(text, known) !== text) return [];
+  return taken.filter(piece => piece.strong).map(piece => piece.char!);
 }
 
 // The code with each string and comment restored as a whole. stays: whether the line of that index in the code is left
