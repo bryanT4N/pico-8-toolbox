@@ -6,6 +6,10 @@ import type * as vscode from 'vscode';
 // No cart file is larger; a larger file is not read (m7 Call 14).
 const MAX_BYTES = 1_048_576;
 
+// A cart's file at one time, by which it is told whether it is another one since, or the same one written again: its id, and the
+// digest of its bytes.
+export interface FileState { id: string; digest: string }
+
 // The disk as the services that answer a save by PICO-8 need it (m7 flow Call 8): a file with the id by which one written in
 // place is told from another under its name, a write in place, and a watch that tells a change before VS Code looks at the
 // file. workspace.fs has none of the three. Every file is named by its whole path.

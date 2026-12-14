@@ -1,13 +1,14 @@
 import * as path from 'path';
 import type * as vscode from 'vscode';
 import { heldBy } from '../text/build';
-import { isSaved, restoreTokens } from '../text/byBytes';
+import { isSaved, restoreTokens, stateOf } from '../text/byBytes';
 import { readForm } from '../text/forms';
 import { dataMemory, dataName, isGenerated } from '../text/generated';
-import { read } from '../text/p8scii';
-import { merge, pieces, wholeLines } from '../text/restore';
+import { textOf } from '../text/p8scii';
+import { lineOf, merge, wholeLines } from '../text/restore';
+import type { Line as LineOfCode } from '../text/restore';
 import { digestOf } from './cartDisk';
-import type { CartDisk } from './cartDisk';
+import type { CartDisk, FileState } from './cartDisk';
 import { keyOf } from './codeReads';
 import { Shelf } from './shelf';
 
@@ -15,7 +16,7 @@ import { Shelf } from './shelf';
 const KEPT = 512;
 // Of as many lines that a cart holds no more.
 const EARLIER = 500;
-// How long the remembered codes are gone through before what else waits in the extension host has its turn.
+// How long a work goes on before what else waits in the extension host has its turn.
 const TURN_MS = 10;
 
 const folderOf = (file: string) => keyOf(path.dirname(file));
@@ -23,51 +24,32 @@ const folderOf = (file: string) => keyOf(path.dirname(file));
 const nameOf = (file: string) => path.basename(file).toLowerCase();
 
 const isAscii = (text: string) => !/[^\0-\x7f]/.test(text);
+const notAscii = (lines: readonly string[]) => lines.filter(line => !isAscii(line));
 // isSaved of a code by those of its lines that can tell it, which costs a tenth of the whole.
-export const isSavedCode = (lines: readonly string[]) => isSaved(lines.filter(line => !isAscii(line)).join('\n'));
+export const isSavedCode = (lines: readonly string[]) => isSaved(notAscii(lines).join('\n'));
 
-// What a line that is not ASCII is to PICO-8. key: its bytes, the same for two lines that PICO-8 holds as one. characters:
-// those outside PICO-8's set, which make it a line of text. mayBeRewritten: some of PICO-8's own characters in it have the
-// bytes of one outside its set.
-interface Line { text: string; key: string; characters: readonly string[]; mayBeRewritten: boolean }
-const isText = (line: Line) => line.characters.length > 0;
+// A line of a code as PICO-8 holds it. characters: those outside PICO-8's set, which make it a line of text. mayBeRewritten:
+// some of PICO-8's own characters in it have the bytes of one outside its set.
+interface Line extends LineOfCode { characters: readonly string[]; mayBeRewritten: boolean }
+const isText = ({ characters }: Pick<Line, 'characters'>) => characters.length > 0;
 
-// Lines by their texts, each worked out once, since a code is gone through several times and copies of a cart share most of
-// their lines.
-class Lines {
-  private readonly known = new Map<string, Line>();
-
-  // undefined for a line of ASCII, as most are.
-  at(text: string): Line | undefined {
-    if (isAscii(text)) return undefined;
-    const line = this.known.get(text) ?? this.read(text);
-    this.known.set(text, line);
-    return line;
-  }
-
-  of(texts: readonly string[]): Line[] {
-    return texts.flatMap(text => this.at(text) ?? []);
-  }
-
-  private read(text: string): Line {
-    const cut = pieces(read(text)), key = Buffer.from(cut.flatMap(piece => piece.bytes)).toString('latin1');
-    const characters = cut.filter(piece => piece.char).map(piece => piece.text);
-    return { text, key, characters, mayBeRewritten: cut.some(piece => !piece.char && piece.bytes.length > 1) };
-  }
+function readLine(text: string): Line {
+  const line = lineOf(text), characters = line.cut.filter(piece => piece.char).map(piece => piece.text);
+  return { ...line, characters, mayBeRewritten: line.cut.some(piece => !piece.char && piece.bytes.length > 1) };
 }
 
-// merge of the two codes, by their lines. merge goes through every line of both, which would take half of the time in which
-// an open cart is answered. A line that has the bytes of one before comes back as a line with those bytes was written there;
-// so where this holds for every line that PICO-8 may have rewritten, and all with the same bytes were written alike, as after
-// nearly every save, the pairing of the lines decides nothing.
-function asRemembered(before: string, now: readonly string[], lines: Lines): string[] {
-  const written = new Map<string, Set<string>>();
-  for (const { key, text } of lines.of(before.split('\n'))) written.set(key, (written.get(key) ?? new Set()).add(text));
-  const out = now.map(text => {
-    const line = lines.at(text), [was, other] = written.get(line?.key ?? '') ?? [];
-    return line?.mayBeRewritten !== true ? text : was === undefined || other !== undefined ? undefined : wholeLines(was, text);
-  });
-  return out.every(line => line !== undefined) ? out : merge(before, now.join('\n')).split('\n');
+// What a line gives, worked out once for each text, since a code is gone through several times and copies of a cart share most
+// of their lines.
+class Once<T> {
+  private readonly known = new Map<string, T>();
+
+  constructor(private readonly of: (text: string) => T) {}
+
+  readonly at = (text: string): T => {
+    const found = this.known.get(text) ?? this.of(text);
+    this.known.set(text, found);
+    return found;
+  };
 }
 
 // What is remembered of a cart.
@@ -80,26 +62,98 @@ interface Remembered {
   // The lines of text that it held before and holds no more, the one that went last first.
   earlier: readonly string[];
   // Its lines, also earlier ones, that have the bytes of characters outside PICO-8's set and stayed as they are when they
-  // were judged by those.
+  // were judged by those. A line counts as one of them whatever space stands around it, since its author can indent it.
   judged: readonly string[];
+  // Its file as the last look left it.
+  file?: FileState;
 }
 
 // undefined for a file that is not whole, as one that another window is writing.
 function rememberedOf(bytes: Uint8Array | undefined): Remembered | undefined {
-  const areLines = (value: unknown) => Array.isArray(value) && value.every(line => typeof line === 'string');
+  const areTexts = (value: unknown) => Array.isArray(value) && value.every(text => typeof text === 'string');
   if (bytes === undefined) return undefined;
   try {
-    const { cart, code, files, earlier, judged } = JSON.parse(new TextDecoder().decode(bytes));
-    const isWhole = typeof cart === 'string' && typeof code === 'string' && [files, earlier, judged].every(areLines);
-    return isWhole ? { cart, code, files, earlier, judged } : undefined;
+    const { cart, code, files, earlier, judged, file } = JSON.parse(new TextDecoder().decode(bytes));
+    const isWhole = typeof cart === 'string' && typeof code === 'string' && [files, earlier, judged].every(areTexts);
+    return isWhole ? { cart, code, files, earlier, judged, file: areTexts([file?.id, file?.digest]) ? file : undefined } : undefined;
   } catch {
     return undefined;
   }
 }
 
+// What a look makes of the code of a cart. file: the cart's file as the look before left it, undefined where nothing is
+// remembered of the cart. remember: to be called at the end of the look, with the file as that has left it, or without one
+// where it could not be written.
+export interface Restored { code: string; file?: FileState; remember(file?: FileState): Promise<void> }
+// The code as the quick steps make it, where they leave a line that the others may bring back.
+export interface Begun { code: string; rest(): Promise<Restored> }
+
+// A code on its way back from a save by PICO-8: as it was read, and as the steps so far have made it.
+class WayBack {
+  private lines: readonly string[];
+  private settled?: Set<string>;
+
+  // First step: the code as the remembered one of the cart has it. line: reads a line.
+  constructor(readonly given: readonly string[], private readonly last: Remembered | undefined, readonly line: (text: string) => Line) {
+    this.lines = last === undefined ? given : merge(last.code, given.join('\n'), this.line).split('\n');
+  }
+
+  // Each step keeps the bytes that PICO-8 holds, and a line that does not stays as it was read: this is the last look before a
+  // developer's source is written.
+  code(): string {
+    return this.given.map((text, i) => (text === this.lines[i] || this.line(text).key === this.line(this.lines[i]).key ? this.lines[i] : text)).join('\n');
+  }
+
+  // The lines that the steps so far may have left as PICO-8 wrote them, but for those with the bytes of one that was judged.
+  open(): { i: number; key: string; text: string }[] {
+    const left = this.lines.flatMap((text, i) => (!isAscii(text) && this.line(text).mayBeRewritten ? [{ i, ...this.line(text) }] : []));
+    return left.length === 0 ? [] : left.filter(({ text }) => !this.judged().has(this.line(text.trim()).key));
+  }
+
+  // Lines that were judged in other carts, by their bytes without the space around them.
+  settle(keys: Iterable<string>): void {
+    for (const key of keys) this.judged().add(key);
+  }
+
+  private judged(): Set<string> {
+    return this.settled ??= new Set((this.last?.judged ?? []).map(text => this.line(text.trim()).key));
+  }
+
+  // Takes each open line that stands among these lines of text, by their bytes, as it stands there.
+  take(known: ReadonlyMap<string, string>): void {
+    const lines = [...this.lines];
+    for (const { i, key, text } of this.open()) if (known.has(key)) lines[i] = wholeLines(known.get(key)!, text, this.line);
+    this.lines = lines;
+  }
+
+  // The lines that the cart had earlier. The first of two with the same bytes counts.
+  takeEarlier(): void {
+    if (this.last === undefined || this.last.earlier.length === 0 || this.open().length === 0) return;
+    this.take(new Map(this.last.earlier.map((text): [string, string] => [this.line(text).key, text]).reverse()));
+  }
+
+  // The open lines by their bytes alone, but for those that were typed in VS Code. known: the characters that the cart is known
+  // to hold besides its own. What the whole code tells is asked of it as it was read, without the typed lines (m7 flow Ruling
+  // 41): what the steps before have put back no longer tells what PICO-8 wrote.
+  judge(known: ReadonlySet<string>, typed: ReadonlySet<string>): void {
+    const isTyped = (text: string) => typed.has(text.trim()), open = new Set(this.open().flatMap(({ i }) => (isTyped(this.given[i]) ? [] : [i])));
+    if (open.size === 0) return;
+    const own = [this.last?.code.split('\n') ?? [], this.last?.earlier ?? [], this.lines].flatMap(notAscii).flatMap(text => this.line(text).characters);
+    const all = new Set([...known, ...own]), state = stateOf(this.given.filter(text => !isTyped(text)).join('\n'), all);
+    this.lines = restoreTokens(this.lines.join('\n'), all, i => !open.has(i), state).split('\n');
+  }
+}
+
+// A line as other carts need it, without its pieces, which would take the memory of all the codes many times over.
+type Told = Pick<Line, 'text' | 'key' | 'characters'>;
+const toldLine = (text: string): Told => {
+  const { key, characters } = readLine(text);
+  return { text, key, characters };
+};
+
 // What a cart tells the others that use a generated file of the same name: its lines of text, earlier ones too, and those that
-// were judged.
-interface Teller { cart: string; files: readonly string[]; lines: readonly Line[]; judged: readonly Line[] }
+// were judged, by their bytes without the space around them.
+interface Teller { cart: string; files: readonly string[]; lines: readonly Told[]; judged: readonly string[] }
 
 // What the carts tell that used a generated file of one name: each line by its bytes, as the first of them writes it; the keys
 // of the lines that were judged; and the characters outside PICO-8's set.
@@ -109,11 +163,11 @@ class Kin {
   readonly characters = new Set<string>();
 
   add({ lines, judged }: Teller): void {
-    for (const { key, text, characters } of [...lines, ...judged]) {
+    for (const { key, text, characters } of lines) {
       if (!this.lines.has(key)) this.lines.set(key, text);
       characters.forEach(character => this.characters.add(character));
     }
-    judged.forEach(({ key }) => this.judged.add(key));
+    judged.forEach(key => this.judged.add(key));
   }
 }
 
@@ -121,11 +175,13 @@ class Kin {
 // a code from a save by PICO-8 (m7 flow Call 8).
 export class CartCodes {
   private readonly shelf: Shelf;
+  // The lines of the open cart that was looked at last, as they stand there and as PICO-8 will write them.
+  private ahead: ReadonlyMap<string, Line> = new Map();
   // What is kept while codes are worked, which are hundreds where a project with many copies of a cart is opened: what every
   // remembered code tells, what those of one generated file tell the carts of one folder, and what the generated files hold,
   // by the digests of their texts. It goes with the last of those codes, since another window remembers more.
   private working = 0;
-  private lines = new Lines();
+  private told = new Once(toldLine);
   private tellers?: Promise<Teller[]>;
   private readonly kin = new Map<string, Promise<Kin>>();
   private readonly held = new Map<string, ReadonlySet<string>>();
@@ -142,83 +198,106 @@ export class CartCodes {
 
   private rests(): void {
     if (--this.working > 0) return;
-    this.lines = new Lines();
+    this.told = new Once(toldLine);
     this.tellers = undefined;
     this.kin.clear();
     this.held.clear();
   }
 
-  // The code with the text back that PICO-8 rewrote in it. files: the generated files that the cart uses, in the order of their
-  // lines. typed: its lines that were typed in VS Code. remember: to be called once the cart has the code.
-  async restored(cart: vscode.Uri, code: string, files: readonly string[], typed: ReadonlySet<string>): Promise<{ code: string; remember: () => Promise<void> }> {
-    const last = isAscii(code) ? undefined : rememberedOf(await this.shelf.read(keyOf(cart.fsPath))), names = [...new Set(files.map(nameOf))];
+  // The code with the text back that PICO-8 rewrote in it, in three steps, the surer first: as the remembered code of the cart
+  // has it; a whole line as the cart had it earlier, or as the carts have it that used a generated file of the same name; and
+  // what is left by its bytes alone. The other carts and the bytes are asked only for a cart that uses a generated file, and
+  // only once the code as the quick steps make it is given, since they can take longer than an open cart has time.
+  // files: the generated files that the cart uses, in the order of their lines. typed: the lines that VS Code saved first,
+  // without the space around them.
+  async restored(cart: vscode.Uri, code: string, files: readonly string[], typed: ReadonlySet<string>): Promise<Restored | Begun> {
+    // PICO-8 may still have the cart as it was before its text went, so what is remembered stays.
+    if (isAscii(code)) return { code, remember: async () => undefined };
+    const last = rememberedOf(await this.shelf.read(keyOf(cart.fsPath))), names = [...new Set(files.map(nameOf))];
     // Most carts are as they were when the window closed.
-    if (isAscii(code) || (code === last?.code && names.every(name => last.files.includes(name)))) return { code, remember: async () => undefined };
-    this.working++;
-    try {
-      const lines = new Lines(), { back, judged } = await this.judge(cart, code.split('\n'), last, files, typed, lines);
-      return { code: back.join('\n'), remember: () => this.remember(cart.fsPath, last, back, names, judged, lines) };
-    } finally {
-      this.rests();
-    }
-  }
-
-  // Three steps, the surer first: the code as the remembered one of the cart has it; a whole line as the cart had it earlier, or
-  // as the carts have it that used a generated file of the same name; and what is left by its bytes alone. The carts and the
-  // bytes are asked only for a cart that uses a generated file. What was judged already, in this cart or in one of those
-  // others, stays as it is: so the kana that its author wrote stay whatever the generated file holds later, while text that
-  // PICO-8 rewrote before the cart's first font, where nothing is judged, comes back with that font. The bytes do not judge
-  // the lines typed in VS Code, and judge the others as if those were not there: what PICO-8 saved is still that where its
-  // author has added lines since. judged: the lines that were judged now and stay as they are.
-  private async judge(cart: vscode.Uri, given: readonly string[], last: Remembered | undefined, files: readonly string[], typed: ReadonlySet<string>,
-    lines: Lines): Promise<{ back: string[]; judged: string[] }> {
-    if (!lines.of(given).some(line => line.mayBeRewritten)) return { back: [...given], judged: [] };
-    const earlier = lines.of(last?.earlier ?? []), settled = new Set(lines.of(last?.judged ?? []).map(line => line.key));
-    let out = last === undefined ? [...given] : asRemembered(last.code, given, lines), isJudged = false;
-    const open = () => out.flatMap((text, i) => {
-      const line = lines.at(text);
-      return line?.mayBeRewritten === true && !settled.has(line.key) ? [{ i, ...line }] : [];
-    });
-    const takeFrom = (known: ReadonlyMap<string, string>) => {
-      for (const { i, key, text } of open()) if (known.has(key)) out[i] = wholeLines(known.get(key)!, text);
+    if (code === last?.code && names.every(name => last.files.includes(name))) return { code, file: last.file, remember: file => this.follow(last, file) };
+    const { ahead } = this, back = new WayBack(code.split('\n'), last, new Once(text => ahead.get(text) ?? readLine(text)).at);
+    back.takeEarlier();
+    const done = (isJudged: boolean): Restored => {
+      const now = back.code();
+      return { code: now, file: last?.file, remember: file => this.remember(cart.fsPath, last, now.split('\n'), names, isJudged, back.line, file) };
     };
-    // The first of two with the same bytes counts.
-    takeFrom(new Map(earlier.map(({ key, text }): [string, string] => [key, text]).reverse()));
-    const used = open().length === 0 ? undefined : await this.used(files);
-    if (used !== undefined) {
-      const kin = await this.kinOf(cart.fsPath, used.name);
-      takeFrom(kin.lines);
-      kin.judged.forEach(key => settled.add(key));
-      const own = [...lines.of(last?.code.split('\n') ?? []), ...earlier, ...lines.of(out)].flatMap(line => line.characters);
-      const known = new Set([...used.characters, ...kin.characters, ...own]), left = new Set(open().map(({ i }) => i));
-      const isTyped = given.map(line => typed.has(line)), others = out.map((line, i) => (isTyped[i] ? '' : line));
-      const back = restoreTokens(others.join('\n'), known, i => !left.has(i), isSavedCode(given.filter((_, i) => !isTyped[i]))).split('\n');
-      out = out.map((line, i) => (isTyped[i] ? line : back[i]));
-      isJudged = true;
-    }
-    // Each step keeps the bytes that PICO-8 holds. This is the last look before a developer's source is written.
-    const back = given.map((line, i) => (lines.at(line) !== undefined && lines.at(out[i])?.key === lines.at(line)?.key ? out[i] : line));
-    return { back, judged: isJudged ? lines.of(back).filter(line => line.mayBeRewritten).map(line => line.text) : [] };
+    if (files.length === 0 || back.open().length === 0) return done(false);
+    return {
+      code: back.code(),
+      rest: async () => {
+        this.working++;
+        try {
+          return done(await this.judged(cart.fsPath, back, files, typed));
+        } finally {
+          this.rests();
+        }
+      },
+    };
   }
 
-  // A code without text and without judged lines leaves what is remembered as it is, since PICO-8 may still have the older
+  // Reads the lines of an open cart before PICO-8 saves it again, which is most of the work of an answer. The first save would
+  // else take several times as long as those after it, as JavaScript that has not run yet does.
+  async readAhead(code: string): Promise<void> {
+    const ahead = new Map<string, Line>(), othersTurn = turns();
+    const read = (text: string): Line => {
+      const line = this.ahead.get(text) ?? readLine(text);
+      ahead.set(text, line);
+      return line;
+    };
+    for (const text of notAscii(code.split('\n'))) {
+      await othersTurn();
+      read(read(text).cut.map(piece => (piece.char ? textOf(piece.bytes) : piece.text)).join(''));
+    }
+    this.ahead = ahead;
+  }
+
+  // Whether the cart uses a generated file, so that its lines are judged now. What was judged already, in this cart or in one of
+  // those others, stays as it is: so the kana that its author wrote stay whatever the generated file holds later, while text
+  // that PICO-8 rewrote before the cart's first font, where nothing is judged, comes back with that font.
+  private async judged(cart: string, back: WayBack, files: readonly string[], typed: ReadonlySet<string>): Promise<boolean> {
+    const used = await this.used(files);
+    if (used === undefined) return false;
+    const kin = await this.kinOf(cart, used.name);
+    back.take(kin.lines);
+    back.settle(kin.judged);
+    back.judge(new Set([...used.characters, ...kin.characters]), typed);
+    return true;
+  }
+
+  // A code without text and without judged lines leaves the remembered one as it is, since PICO-8 may still have the older
   // cart, whose next save brings its lines back. For the same reason the lines are kept that go.
-  private async remember(cart: string, last: Remembered | undefined, code: readonly string[], names: readonly string[], judged: readonly string[],
-    lines: Lines): Promise<void> {
-    if (judged.length === 0 && !lines.of(code).some(isText)) return;
+  private async remember(cart: string, last: Remembered | undefined, code: readonly string[], names: readonly string[], isJudged: boolean,
+    line: (text: string) => Line, file: FileState | undefined): Promise<void> {
+    const judged = isJudged ? notAscii(code).filter(text => line(text).mayBeRewritten) : [];
+    if (judged.length === 0 && !notAscii(code).some(text => isText(line(text)))) {
+      if (last !== undefined) await this.follow(last, file);
+      return;
+    }
     const now = new Set(code), gone = (texts: readonly string[]) => [...new Set(texts)].filter(text => !now.has(text)).slice(0, EARLIER);
     const next: Remembered = {
       cart, code: code.join('\n'),
       // When the window opens, a cart can be read before the one that includes it, whose file it uses too.
       files: names.length > 0 ? names : last?.files ?? [],
-      earlier: gone([...lines.of(last?.code.split('\n') ?? []).filter(isText).map(line => line.text), ...(last?.earlier ?? [])]),
+      earlier: gone([...notAscii(last?.code.split('\n') ?? []).filter(text => isText(line(text))), ...(last?.earlier ?? [])]),
       judged: [...new Set([...judged, ...(last?.judged.filter(text => now.has(text)) ?? []), ...gone(last?.judged ?? [])])],
+      file: file ?? last?.file,
     };
-    await this.shelf.write(keyOf(cart), new TextEncoder().encode(JSON.stringify(next)));
+    await this.write(next);
     if (this.tellers === undefined || next.files.length === 0) return;
     const teller = this.tellerOf(next), tellers = await this.tellers;
     tellers.push(teller);
     for (const [key, kin] of this.kin) if (next.files.some(name => key.startsWith(`${name}\n`))) (await kin).add(teller);
+  }
+
+  // The remembered code, with the file as it is now: another one than before with the same code, as git puts it there where the
+  // sheet alone has changed, or changed by another save.
+  private async follow(last: Remembered, file: FileState | undefined): Promise<void> {
+    if (file !== undefined && (file.id !== last.file?.id || file.digest !== last.file.digest)) await this.write({ ...last, file });
+  }
+
+  private write(next: Remembered): Promise<void> {
+    return this.shelf.write(keyOf(next.cart), new TextEncoder().encode(JSON.stringify(next)));
   }
 
   // The generated file that counts for the cart, by its name and the characters that are known to be in it: the first that
@@ -235,13 +314,13 @@ export class CartCodes {
   // cannot be read; undefined for one that the developer wrote.
   private async charactersIn(file: string): Promise<ReadonlySet<string> | undefined> {
     const [lua, data] = await Promise.all([file, dataName(file)].map(name => this.disk.read(name).then(found => found?.bytes, () => undefined)));
-    const textOf = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+    const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
     if (lua === undefined) return new Set();
-    if (!isGenerated(textOf(lua))) return undefined;
+    if (!isGenerated(decode(lua))) return undefined;
     const key = [lua, data].map(bytes => bytes && digestOf(bytes)).join();
     let held = this.held.get(key);
     if (held === undefined) {
-      const form = readForm(textOf(lua), data === undefined ? undefined : dataMemory(textOf(data)));
+      const form = readForm(decode(lua), data === undefined ? undefined : dataMemory(decode(data)));
       held = form === undefined ? new Set() : heldBy(form);
       this.held.set(key, held);
     }
@@ -276,7 +355,8 @@ export class CartCodes {
   }
 
   private tellerOf({ cart, code, files, earlier, judged }: Remembered): Teller {
-    return { cart, files, lines: [...this.lines.of(code.split('\n')).filter(isText), ...this.lines.of(earlier)], judged: this.lines.of(judged) };
+    const told = (lines: readonly string[]) => notAscii(lines).map(this.told.at);
+    return { cart, files, lines: [...told(code.split('\n')).filter(isText), ...told(earlier)], judged: told(judged.map(text => text.trim())).map(({ key }) => key) };
   }
 }
 

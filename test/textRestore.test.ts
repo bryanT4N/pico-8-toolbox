@@ -5,7 +5,7 @@ import {
 } from './vscodeStub';
 import * as assert from 'assert';
 import * as fs from 'fs';
-import { isSaved, restoreTokens } from '../src/text/byBytes';
+import { isSaved, restoreTokens, stateOf } from '../src/text/byBytes';
 import { bytesOf, textOf } from '../src/text/p8scii';
 import { cart, cartHooks, codeOf, decode, encode, generated, onDisk, pico8Saves, textOn, uriOf, writes } from './cartHarness';
 import { asSaved, cartText, fixture, randomOf } from './helpers';
@@ -177,6 +177,24 @@ describe('the text after a save by PICO-8, written back', () => {
       assert.deepStrictEqual([writes(A), textOn(A), told], [[first, second], second, 2]);
     });
 
+    it('first with what is remembered of the cart, before it asks what the generated file and other carts tell of a new line', async () => {
+      const known = ['#include a.text.lua', 'print("你好")', SCORE], line = 'print("森のおくへ")';
+      onDisk(FILE, generated('你好').lua);
+      onDisk(B, cart('#include a.text.lua', line));
+      const { told } = await open(cart(...known));
+      // The storage takes its time over the codes of all the carts, which are asked after that of the cart.
+      let answer = () => undefined as void, asked = 0;
+      const slow = new Promise<void>(resolve => { answer = resolve; });
+      host.reading = file => (file.path.startsWith('/storage/codes/') && asked++ > 0 ? slow : undefined) as void;
+      pico8Saves(A, cart(...known, line, KANA));
+      await clock.tick(STILL_MS);
+      const first = [writes(A).slice(), told.length];
+      answer();
+      await clock.tick(0);
+      const whole = cart(...known, line, KANA);
+      assert.deepStrictEqual([first, writes(A).slice(1), told], [[[cart(...known, asSaved(line), KANA)], 0], [whole], [[A.path, whole]]]);
+    });
+
     it('without waiting for the thousands of carts that are read at the start, and so does a cart that is opened among them', async () => {
       const many = Array.from({ length: 30 }, (_, k) => stubUri(`/ws/many/${k}.p8`));
       many.forEach(file => onDisk(file, AFTER));
@@ -225,8 +243,30 @@ describe('the text after a save by PICO-8, written back', () => {
       await clock.tick(5000);
       changeOnDisk(A, asSaved(text));
       await clock.tick(STILL_MS);
-      assert.deepStrictEqual([waiting, answered, writes(A).length], [0, [text], 2]);
+      // The cart is another file now, as git puts one there, which stays.
+      assert.deepStrictEqual([waiting, answered, writes(A).length], [0, [text], 1]);
       assert.deepStrictEqual(told, [[A.path, text], [A.path, undefined], [A.path, text]]);
+    });
+
+    it('eight at a time, changed ones and new ones, where git changes many at once', async () => {
+      const carts = Array.from({ length: 40 }, (_, k) => stubUri(`/ws/many/${k}.p8`)), [old, added] = [carts.slice(0, 20), carts.slice(20)];
+      old.forEach(file => onDisk(file, cart('x=1')));
+      const { told } = await opened();
+      told.length = 0;
+      const seen = [];
+      for (const [files, text] of [[old, cart('x=2')], [added, cart('x=3')]] as const) {
+        // No reading ends before all the changes are told.
+        const readings: (() => void)[] = [];
+        host.cartReading = () => new Promise<void>(resolve => { readings.push(resolve); });
+        files.forEach(file => changeOnDisk(file, text));
+        await clock.tick(WAIT_MS);
+        const begun = readings.length;
+        host.cartReading = () => undefined;
+        readings.forEach(end => end());
+        await clock.tick(1000);
+        seen.push([begun, told.splice(0).length]);
+      }
+      assert.deepStrictEqual(seen, [[8, 20], [8, 20]]);
     });
 
     it('outside the workspace folders while a cart of its folder is open', async () => {
@@ -254,6 +294,114 @@ describe('the text after a save by PICO-8, written back', () => {
       const { told } = window();
       await clock.tick(STILL_MS);
       assert.deepStrictEqual([writes(A), told], [[BEFORE], [[A.path, BEFORE]]]);
+    });
+  });
+
+  describe('where git puts another file in the place of a cart', () => {
+    const name = '#include a.text.lua', now = cart(name, 'print("你好")', SCORE, 'x=2'), old = cart(name, 'print("你好")', SCORE, 'x=1');
+    // The window in which git has put an older version there, as PICO-8 had saved it, in the place of a closed cart that was read.
+    async function replaced() {
+      onDisk(FILE, generated('你好').lua);
+      onDisk(A, now);
+      const made = await opened();
+      made.told.length = 0;
+      replaceOnDisk(A, asSaved(old));
+      await clock.tick(1000);
+      return made;
+    }
+
+    it('tells its text restored and leaves the file as it is, in this window and in the next', async () => {
+      const { told, restore } = await replaced();
+      const first = told.splice(0);
+      // Reported once more, as it stands.
+      changeOnDisk(A, asSaved(old));
+      const read = restore.read(uriOf(A));
+      await clock.tick(1000);
+      const again = [told.length, decode((await read)!)];
+      close();
+      const next = await opened();
+      assert.deepStrictEqual([first, again, next.told], [[[A.path, old]], [0, old], [[A.path, old]]]);
+      assert.deepStrictEqual([writes(A), textOn(A)], [[], asSaved(old)]);
+    });
+
+    for (const reopens of [false, true]) {
+      const when = reopens ? ', in the next window' : '';
+      it(`writes it back once a document holds the cart${when}`, async () => {
+        await replaced();
+        if (reopens) {
+          close();
+          await opened();
+        }
+        openDocument(A, asSaved(old));
+        await clock.tick(STILL_MS);
+        assert.deepStrictEqual([writes(A), textOn(A)], [[old], old]);
+      });
+
+      it(`writes it back once PICO-8 saves it there${reopens ? ', while VS Code is closed' : ''}`, async () => {
+        await replaced();
+        const next = old.replace('x=1', 'x=3');
+        if (reopens) {
+          close();
+          disk.set(A.toString(), encode(asSaved(next)));
+          await opened();
+        } else {
+          pico8Saves(A, next);
+          await clock.tick(5000);
+        }
+        assert.deepStrictEqual([writes(A), textOn(A)], [[next], next]);
+      });
+
+      it(`follows a file with the same code, as with another sheet, so that a save by PICO-8 after it is written back${when}`, async () => {
+        const painted = now + cartText([['__gfx__', ['1'.repeat(128)]]]).split('\n').slice(2).join('\n');
+        onDisk(A, now);
+        await opened();
+        // The second time the bytes are the same, in another file.
+        for (const text of [painted, painted]) {
+          replaceOnDisk(A, text);
+          await clock.tick(1000);
+        }
+        if (reopens) {
+          close();
+          await opened();
+        }
+        pico8Saves(A, painted.replace('x=2', 'x=3'));
+        await clock.tick(5000);
+        assert.deepStrictEqual(writes(A), [painted.replace('x=2', 'x=3')]);
+      });
+    }
+
+    it('follows one whose code is ASCII too, over which PICO-8 then saves the cart that it has still open', async () => {
+      onDisk(A, now);
+      await opened();
+      replaceOnDisk(A, cart('x=0'));
+      await clock.tick(1000);
+      pico8Saves(A, now);
+      await clock.tick(5000);
+      assert.deepStrictEqual(writes(A), [now]);
+    });
+
+    it('writes back at once a cart that a document holds, and one of which nothing is remembered', async () => {
+      onDisk(FILE, generated('你好').lua);
+      onDisk(A, now);
+      openDocument(A, now);
+      await opened();
+      replaceOnDisk(A, asSaved(old));
+      replaceOnDisk(B, asSaved(old));
+      await clock.tick(5000);
+      assert.deepStrictEqual([writes(A), writes(B)], [[old], [old]]);
+    });
+
+    it('tries a write that failed again, also in the next window', async () => {
+      onDisk(A, now);
+      await opened();
+      host.cartWriting = () => { throw new Error('locked'); };
+      pico8Saves(A, old);
+      await clock.tick(5000);
+      close();
+      host.cartWriting = () => undefined;
+      const failed = logged.splice(0).length;
+      await opened();
+      assert.deepStrictEqual([failed, writes(A)], [1, [old]]);
     });
   });
 
@@ -492,7 +640,7 @@ describe('the text after a save by PICO-8, written back', () => {
     }
 
     it('with a generated file that is not there or cannot be read, what its bytes alone tell', async () => {
-      const alone = cart(...restoreTokens(codeOf(asSaved(whole)), new Set(), () => false, true).split('\n'));
+      const saved = codeOf(asSaved(whole)), none = new Set<string>(), alone = cart(...restoreTokens(saved, none, () => false, stateOf(saved, none)).split('\n'));
       const { lua } = generated('是森é'), beside = generated('是森é', 'a.text.p8').lua;
       onDisk(A, '');
       for (const text of [undefined, '', lua.slice(0, -200), lua.replace('\n', '\n<<<<<<< HEAD\n'), beside]) {
@@ -532,7 +680,7 @@ describe('the text after a save by PICO-8, written back', () => {
       // Two texts that PICO-8 rewrote, of which the second alone can be nothing else, and one that its author wrote since.
       const [unsure, sure, typed] = ['print("森のおくへ")', 'print("你好")', 'print("世界森")'];
       const now = ['#include a.text.lua', asSaved(unsure), asSaved(sure), typed, SCORE].join('\n');
-      const back = restoreTokens(now, new Set('世界森'), () => false, false);
+      const known = new Set('世界森'), back = restoreTokens(now, known, () => false, stateOf(now, known));
       onDisk(A, cart(now));
       onDisk(FILE, generated('森').lua);
       await opened();
@@ -555,6 +703,17 @@ describe('the text after a save by PICO-8, written back', () => {
       changeOnDisk(C, cart(name, asSaved(own), asSaved(other), asSaved('print("森の国へ")'), 'print("新")', SCORE));
       await clock.tick(1000);
       assert.deepStrictEqual([writes(A), writes(C)], [[all], [cart(name, own, other, asSaved('print("森の国へ")'), 'print("新")', SCORE)]]);
+    });
+
+    it('asks it too whether its text is in a language with kana, so that a character alone in a new line comes back to a Chinese cart that is remembered', async () => {
+      // 是 has no glyph yet and stands in no code that is remembered.
+      const known = ['-- 云雀谷', '#include a.text.lua', 'print("你好，冒险者")', 'print("欢迎来到云雀谷")'], text = cart(...known, 'print("是",1,1)');
+      onDisk(FILE, generated('你好').lua);
+      onDisk(A, cart(...known));
+      await opened();
+      changeOnDisk(A, asSaved(text));
+      await clock.tick(1000);
+      assert.deepStrictEqual(writes(A), [text]);
     });
 
     describe('but for the lines of a remembered code that includes a generated file itself', () => {
@@ -623,27 +782,27 @@ describe('the text after a save by PICO-8, written back', () => {
       });
     });
 
-    for (const early of [false, true]) describe(`but for the lines typed in VS Code, in a document open ${early ? 'before' : 'since'} the extension host began`, () => {
-      const edit = (document: ReturnType<typeof textDocument>, text: string) => editDocument(document, text, early);
+    describe('but for the lines typed in VS Code', () => {
       const FONT_LINE = '#include a.text.lua';
       // What has the bytes of 卍卍, and a text that PICO-8 rewrote, as one copied out of its editor, which comes back wherever
       // it is judged.
       const SIGNS = 'print("ハ♪♪ハ♪♪")', COPIED = asSaved('print("你好")');
-      // An open cart of these lines, read, whose document is then changed to others, and saved where that is said.
+      const edits = async (document: ReturnType<typeof textDocument>, ...lines: string[]) => {
+        editDocument(document, cart(...lines));
+        await saveDocument(document);
+        await clock.tick(1000);
+      };
+      // An open cart of these lines, read, whose document is then changed to others and saved.
       async function open(...lines: string[]) {
         onDisk(FILE, generated('世界').lua);
         onDisk(A, cart(...lines));
         const document = openDocument(A, cart(...lines)), made = await opened();
-        const change = async (...next: string[]) => {
-          edit(document, cart(...next));
-          await saveDocument(document);
-          await clock.tick(1000);
-        };
-        return { ...made, document, change };
+        return { ...made, document, change: (...next: string[]) => edits(document, ...next) };
       }
 
       it('leaves one that is saved to a cart with a font, then and at every later save, also in a window opened since', async () => {
-        assert.notEqual(restoreTokens(COPIED, new Set(), () => false, true), COPIED);
+        const none = new Set<string>();
+        assert.notEqual(restoreTokens(COPIED, none, () => false, stateOf(COPIED, none)), COPIED);
         for (const line of [SIGNS, COPIED]) {
           close();
           host.documents = [];
@@ -659,7 +818,7 @@ describe('the text after a save by PICO-8, written back', () => {
         }
       });
 
-      it('leaves one that was typed before the first font, and judges what the document held when it was opened as if that were not there', async () => {
+      it('leaves one that was typed before the first font, and judges what the file held before as if that were not there', async () => {
         // PICO-8 saved the cart before it had a font. Kana or Chinese beside a single character would keep it from coming back.
         const rewritten = ['print("是")', 'print("菜单")'], typed = [SIGNS, COPIED, 'print("スコア")', 'print("世界")'];
         const { change } = await open(...rewritten.map(asSaved));
@@ -669,7 +828,7 @@ describe('the text after a save by PICO-8, written back', () => {
         assert.deepStrictEqual([before, textOn(A)], [0, cart(FONT_LINE, ...rewritten, ...typed)]);
       });
 
-      it('counts them as opened once VS Code has read the document again from the disk, or has closed and opened it', async () => {
+      it('leaves one whoever writes the cart after that, also once its document is closed and opened again', async () => {
         for (const closes of [false, true]) {
           close();
           host.documents = [];
@@ -685,77 +844,73 @@ describe('the text after a save by PICO-8, written back', () => {
             readAgain(document);
           }
           await clock.tick(1000);
-          edit(again, cart(FONT_LINE, 'x=1', COPIED));
-          await saveDocument(again);
-          await clock.tick(1000);
-          assert.equal(textOn(A), cart(FONT_LINE, 'x=1', 'print("你好")'), `closed: ${closes}`);
+          await edits(again, FONT_LINE, 'x=1', COPIED);
+          assert.equal(textOn(A), cart(FONT_LINE, 'x=1', COPIED), `closed: ${closes}`);
         }
       });
 
-      it('takes neither the first key typed after a save, nor an undo to what was saved, for a reading from the disk', async () => {
-        const { document, change } = await open('x=1');
-        await change('x=1', COPIED);
-        edit(document, cart('x=12', COPIED));
-        await clock.tick(1000);
-        // VS Code tells the text of the undo, and that there are no unsaved changes any more, in either order too.
-        document.setText(cart('x=1', COPIED));
-        document.isDirty = !early;
-        host.changed.fire({ document, contentChanges: [{}], reason: 1 });
-        document.isDirty = false;
-        host.changed.fire({ document, contentChanges: [] });
-        await clock.tick(1000);
-        await change(FONT_LINE, 'x=1', COPIED);
-        assert.deepStrictEqual([textOn(A), writes(A)], [cart(FONT_LINE, 'x=1', COPIED), []]);
+      it('judges what the file held before also where VS Code opened the document with unsaved changes, and leaves what was typed there', async () => {
+        onDisk(FILE, generated('世界').lua);
+        onDisk(A, cart('x=1', COPIED));
+        const document = textDocument(A, cart('x=12', COPIED, SIGNS));
+        document.isDirty = true;
+        host.documents.push(document);
+        await opened();
+        await edits(document, FONT_LINE, 'x=12', COPIED, SIGNS);
+        assert.equal(textOn(A), cart(FONT_LINE, 'x=12', 'print("你好")', SIGNS));
       });
 
-      it('takes a text that VS Code reads while the cart is being worked for no typed one', async () => {
-        // No watch tells the save, and VS Code reads the cart while the service has just read it too.
-        host.watchFails = () => true;
-        const { document } = await open(FONT_LINE, 'print("スコア")');
-        const rewritten = cart(FONT_LINE, 'print("スコア")', COPIED);
-        let isRead = false;
-        host.reading = () => {
-          if (isRead) return;
-          isRead = true;
-          readAgain(document);
-        };
-        changeOnDisk(A, rewritten);
-        await clock.tick(1000);
-        assert.deepStrictEqual([isRead, textOn(A)], [true, cart(FONT_LINE, 'print("スコア")', 'print("你好")')]);
+      it('leaves one whose author indents it later, in the same window and in the next, where nothing has it typed any more', async () => {
+        for (const line of [SIGNS, COPIED]) {
+          close();
+          host.documents = [];
+          const { document, change } = await open(FONT_LINE, 'x=1');
+          await change(FONT_LINE, 'x=1', line);
+          await change(FONT_LINE, 'x=1', ` ${line}`);
+          const first = textOn(A);
+          close();
+          await opened();
+          await edits(document, FONT_LINE, 'x=1', `  ${line}`);
+          assert.deepStrictEqual([first, textOn(A)], [cart(FONT_LINE, 'x=1', ` ${line}`), cart(FONT_LINE, 'x=1', `  ${line}`)]);
+        }
       });
 
-      it('counts every line of a document so that VS Code opens with unsaved changes, also where it says so a moment later', async () => {
-        for (const isDirty of [true, false]) {
+      it('takes a line for none that the file held at any look before, as one that is cut and pasted with a save between, or indented', async () => {
+        const { change } = await open('x=1', COPIED, 'y=1');
+        await change('x=1', 'y=1');
+        await change('x=1', 'y=1', ` ${COPIED}`);
+        await change(FONT_LINE, 'x=1', 'y=1', ` ${COPIED}`);
+        assert.equal(textOn(A), cart(FONT_LINE, 'x=1', 'y=1', ' print("你好")'));
+      });
+
+      it('takes no line of a cart for one that Save As has just made, of which the service has read the empty file at most', async () => {
+        for (const waits of [0, 1000]) {
           close();
           host.documents = [];
           onDisk(FILE, generated('世界').lua);
-          onDisk(A, cart('x=1', COPIED));
           await opened();
-          const document = textDocument(A, cart('x=12', COPIED));
-          host.documents.push(document);
-          document.isDirty = isDirty;
-          host.opened.fire(document);
-          document.isDirty = true;
-          host.changed.fire({ document, contentChanges: [] });
-          await clock.tick(1000);
-          edit(document, cart(FONT_LINE, 'x=12', COPIED));
-          await saveDocument(document);
-          await clock.tick(1000);
-          assert.equal(textOn(A), cart(FONT_LINE, 'x=12', COPIED), `unsaved: ${isDirty}`);
+          // VS Code makes an empty file and opens it, and then saves the text of the other cart into it.
+          changeOnDisk(B, '');
+          const document = openDocument(B, '');
+          await clock.tick(waits);
+          await edits(document, 'x=1', COPIED);
+          await edits(document, FONT_LINE, 'x=1', COPIED);
+          assert.equal(textOn(B), cart(FONT_LINE, 'x=1', 'print("你好")'), `read: ${waits > 0}`);
+          changeOnDisk(B, undefined);
         }
       });
 
       it('leaves one that its author types on while VS Code saves it', async () => {
         const { document } = await open(FONT_LINE, 'x=1');
-        edit(document, cart(FONT_LINE, 'x=1', COPIED));
-        await saveDocument(document, () => edit(document, cart(FONT_LINE, 'x=1', `${COPIED} -- `)));
+        editDocument(document, cart(FONT_LINE, 'x=1', COPIED));
+        await saveDocument(document, () => editDocument(document, cart(FONT_LINE, 'x=1', `${COPIED} -- `)));
         await clock.tick(1000);
         assert.equal(textOn(A), cart(FONT_LINE, 'x=1', COPIED));
       });
 
       it('leaves one whose document is closed as soon as it is saved', async () => {
         const { document } = await open(FONT_LINE, 'x=1');
-        edit(document, cart(FONT_LINE, 'x=1', COPIED));
+        editDocument(document, cart(FONT_LINE, 'x=1', COPIED));
         await saveDocument(document);
         closeDocument(document);
         await clock.tick(1000);
@@ -886,6 +1041,19 @@ describe('the text after a save by PICO-8, written back', () => {
         [[[A.path, BEFORE], [B.path, cart('x=1')]], [], [[A.path, `${BEFORE}x=2\n`], [B.path, cart('x=2')]]]);
     });
 
+    it('again after each save in VS Code, also where the cart is then as it was told', async () => {
+      onDisk(A, BEFORE);
+      const document = openDocument(A, BEFORE), { told } = await opened(), seen: unknown[] = [];
+      for (const text of [`${BEFORE}x=1\n`, `${BEFORE}x=1\n`, asSaved(`${BEFORE}x=1\n`)]) {
+        told.length = 0;
+        editDocument(document, text);
+        await saveDocument(document);
+        await clock.tick(1000);
+        seen.push(told.slice());
+      }
+      assert.deepStrictEqual(seen, Array(3).fill([[A.path, `${BEFORE}x=1\n`]]));
+    });
+
     it('at once where it is open, before the search of the workspace comes to it, and not again then', async () => {
       let found = () => undefined as void;
       host.searching = () => new Promise<void>(resolve => { found = resolve; });
@@ -966,6 +1134,42 @@ describe('the text after a save by PICO-8, written back', () => {
       changeOnDisk(A, `${AFTER}x=2\n`);
       await clock.tick(1000);
       assert.deepStrictEqual([failed, told], [[['/ws/a.p8 could not be read: Error: locked'], 0], [[A.path, `${BEFORE}x=2\n`]]]);
+    });
+
+    it('and given when it is asked for, read then by two equal readings, also a cart that PICO-8 is just writing and one that waits with thousands', async () => {
+      const many = Array.from({ length: 30 }, (_, k) => stubUri(`/ws/many/${k}.p8`));
+      many.forEach(file => onDisk(file, cart('x=1')));
+      onDisk(A, BEFORE);
+      await opened();
+      // No cart of the folder is read to its end, and what lies on the disk of the other at each reading: part of it, then all.
+      const parts = [AFTER.slice(0, 200), AFTER, AFTER];
+      host.cartReading = file => {
+        if (file.path.startsWith('/ws/many/')) return new Promise(() => undefined);
+        const part = parts.shift();
+        if (part !== undefined) disk.set(A.toString(), encode(part));
+        return undefined;
+      };
+      many.forEach(file => changeOnDisk(file, cart('x=2')));
+      await clock.tick(WAIT_MS);
+      const { restore, told } = window();
+      const given = restore.read(uriOf(A)).then(bytes => bytes && decode(bytes));
+      await clock.tick(2 * STILL_MS);
+      assert.deepStrictEqual([await given, writes(A), told], [BEFORE, [BEFORE], [[A.path, BEFORE]]]);
+    });
+
+    it('and given as gone where it is gone or not at hand, while the giving rejects where the cart cannot be read', async () => {
+      onDisk(A, BEFORE);
+      onDisk(stubUri('/out/d.p8'), BEFORE);
+      const { restore } = await opened(), read = async (path: string) => {
+        const given = restore.read(uriOf(stubUri(path))).then(bytes => bytes && decode(bytes), (error: Error) => error.message);
+        await clock.tick(1000);
+        return given;
+      };
+      disk.delete(A.toString());
+      const gone = [await read(A.path), await read('/ws/none.p8'), await read('/out/d.p8'), await read('/ws/a.lua')];
+      host.cartReading = () => { throw new Error('locked'); };
+      const locked = await read(A.path);
+      assert.deepStrictEqual([gone, locked, logged.splice(0)], [[undefined, undefined, undefined, undefined], 'locked', ['/ws/a.p8 could not be read: Error: locked']]);
     });
 
     it('anew when it comes to hand again, and no more once the window has closed', async () => {

@@ -34,7 +34,8 @@ describe('the files of carts on the disk', () => {
     const fourth = await nodeDisk.read(file);
     assert.deepEqual([first, second, third, fourth].map(read => read && Buffer.from(read.bytes).toString()), ['one', 'two, longer', 'three', 'four']);
     assert.ok(first!.bytes.constructor === Uint8Array);
-    assert.deepEqual([second!.id === first!.id, third!.id === first!.id], [true, false]);
+    // On NTFS a file that is made in the place of a deleted one has the time of birth of that one.
+    assert.deepEqual([second!.id === first!.id, third!.id === first!.id, fourth!.id === third!.id], [true, false, false]);
   });
 
   it('gives nothing for a file that is not there, that is no file, or that is larger than any cart', async () => {
