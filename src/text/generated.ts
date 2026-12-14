@@ -56,6 +56,30 @@ function fontOf(value: unknown): RecordFont | undefined {
   return { code, file, ...(id === undefined ? {} : { id }), ...(only === undefined ? {} : { only }) };
 }
 
+// The record without the font of the code; the default goes to the lowest code left, which then holds every character.
+// undefined: no font is left (m7 flow Call 10).
+export function withoutFont(record: TextRecord, code: number): TextRecord | undefined {
+  const fonts = record.fonts.filter(font => font.code !== code);
+  if (fonts.length === record.fonts.length) return record;
+  if (fonts.length === 0) return undefined;
+  const lowest = Math.min(...fonts.map(font => font.code));
+  return record.default === code ? withDefault({ ...record, fonts }, lowest) : { ...record, fonts };
+}
+
+const withAll = ({ only, ...font }: RecordFont): RecordFont => font;
+
+// The record with the font of the code as the default, which holds every character.
+export function withDefault(record: TextRecord, code: number): TextRecord {
+  if (!record.fonts.some(font => font.code === code)) return record;
+  return { fonts: record.fonts.map(font => (font.code === code ? withAll(font) : font)), default: code };
+}
+
+// The record with only set or cleared on the font of the code, which is not the default.
+export function withOnly(record: TextRecord, code: number, only: boolean): TextRecord {
+  if (code === record.default || !record.fonts.some(font => font.code === code)) return record;
+  return { ...record, fonts: record.fonts.map(font => (font.code !== code ? font : only ? { ...font, only: true } : withAll(font))) };
+}
+
 // The record of a line: the prefix and fonts of the codes 1 to 9, each once, with a default among them.
 function recordIn(line: string): TextRecord | undefined {
   if (!line.startsWith(RECORD)) return undefined;
@@ -84,9 +108,9 @@ export function readRecord(text: string): { record: TextRecord; line: string } |
 }
 
 // Whether a file of the generated file's name is PICO-8 Toolbox's to write over (m7 Call 7): its text holds nothing but
-// blank lines, as a file left empty by a write cut short, which must not block Generate for ever; its first line,
-// whatever the line breaks, is the mark; or it has a record, as a generated file whose first line was edited by hand or
-// has git's line of a conflict before it. A file of that name written by hand is the developer's.
+// blank lines, as a file left empty by a write cut short, which must not keep a font from the cart for ever; its first
+// line, whatever the line breaks, is the mark; or it has a record, as a generated file whose first line was edited by
+// hand or has git's line of a conflict before it. A file of that name written by hand is the developer's.
 export function isGenerated(text: string): boolean {
   return text.trim() === '' || text.split(/\r\n|\r|\n/, 1)[0] === MARK || readRecord(text) !== undefined;
 }

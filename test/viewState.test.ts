@@ -413,10 +413,9 @@ describe('selections the cart no longer has', () => {
   // A font is selected while the text that the cart shows has it, as after Remove Font it no longer does.
   it('drops a selected font that the text of the cart does not show', () => {
     const font = (code: number) => ({ code, name: `font-${code}.bdf`, size: 12, only: false, missing: [] });
-    const fonts = (...codes: number[]): TextShown => ({ kind: 'fonts', fonts: codes.map(font), canAdd: true, code: 'read', generate: false });
+    const fonts = (...codes: number[]): TextShown => ({ fonts: codes.map(font), canAdd: true });
     const selected = (text: TextShown | undefined) => after(ALL_SPRITES, s => { s.text.font = 3; }, designCart(), ['palette'], text).text;
-    assert.deepStrictEqual([selected(fonts(1, 3)), selected(fonts(1, 2)), selected(fonts()), selected({ kind: 'needsLs', install: false }), selected(undefined)],
-      [{ font: 3 }, {}, {}, {}, {}]);
+    assert.deepStrictEqual([selected(fonts(1, 3)), selected(fonts(1, 2)), selected(fonts()), selected(undefined)], [{ font: 3 }, {}, {}, {}]);
   });
 
   it('drops a song past the last song of the cart, and keeps the songs and patterns it has', () => {

@@ -10,11 +10,13 @@ import { cartsFolder } from './pico8/cartsFolder';
 import { Player } from './pico8/player';
 import { CartClipboard } from './view/cartClipboard';
 import { nodeDisk } from './view/cartDisk';
+import type { CartDisk } from './view/cartDisk';
 import { CartFiles } from './view/cartFiles';
 import { movedToGlobal } from './view/cartState';
 import { CartViewDeps, refreshOnSettings } from './view/cartView';
 import { CodePalettes } from './view/codePalettes';
-import { FontFiles } from './view/fontFiles';
+import { FontFolderStore } from './view/fontFolder';
+import { FontStore } from './view/fontStore';
 import { ImageFolderStore } from './view/imageFolder';
 import { MAP_FOLLOWS_KEY, MapFollowsStore } from './view/mapFollows';
 import { MatchingStore } from './view/matching';
@@ -28,14 +30,30 @@ import { RecentCarts } from './view/recent';
 import { ReloadNotice } from './view/reloadNotice';
 import { SHEET_PANELS_KEY, SheetPanelsStore } from './view/sheetPanels';
 import { ShowTransparencyStore } from './view/showTransparency';
+import { TextFiles } from './view/textFiles';
 import { TextRestore } from './view/textRestore';
-import { TextService } from './view/textService';
-import { FontFolderStore, TextSettingStore } from './view/textSettings';
 import { TRANSPARENCY_KEY, TransparencyStore } from './view/transparencyStore';
 
 // The one player of the window (Call 15). It is not among the subscriptions: VS Code disposes those without waiting,
 // and PICO-8's folder can go only after PICO-8 has exited, so deactivate ends it (Call 16).
 let player: Player | undefined;
+
+// The services of the text of the carts at hand, on the disk and with the global storage of the extension (m7 flow Calls 4
+// to 9). PICO-8 writes a character that it lacks as several of its own, and a cart without the #include line that came
+// after it had loaded the cart: TextRestore puts both back at once, from what the storage remembers, the same in every
+// window, and tells the carts as they then stand. TextFiles keeps the generated file of every cart in step with the code
+// of the carts that include it, from the record that it holds and the fonts of which FontStore keeps a copy. They are made
+// in one turn, and the carts are found once all of them listen, since none is told twice; nothing waits for that. pico8Folder
+// gives the folder in which PICO-8 keeps its carts.
+export function textServices(disk: CartDisk, storage: vscode.Uri, log: Pick<vscode.LogOutputChannel, 'error' | 'warn'>,
+  pico8Folder?: () => Promise<string>, platform: NodeJS.Platform = process.platform) {
+  const cartFiles = new CartFiles(disk, pico8Folder, platform);
+  const restore = new TextRestore(cartFiles, disk, storage, log);
+  const fonts = new FontStore(storage, log);
+  const text = new TextFiles(restore, cartFiles, fonts, storage, log);
+  cartFiles.start();
+  return { cartFiles, restore, fonts, text };
+}
 
 export function activate(context: vscode.ExtensionContext): void {
   // The lines that a person may look for go to a channel of the Output panel, which the README names. The name is that
@@ -61,17 +79,8 @@ export function activate(context: vscode.ExtensionContext): void {
   for (const store of [shared, mapFollows, palette, transparency, sheetPanels, picks]) {
     store.onDidChange(uri => void context.workspaceState.update(store.keyOf(uri), undefined).then(undefined, notMoved));
   }
-  const cartFiles = new CartFiles(nodeDisk, () => cartsFolder(process.platform, process.env, os.homedir(), file => fs.promises.readFile(file, 'utf8')));
-  // The fonts of each cart are kept in the global state, the same in every window, as the state of a workspace does not
-  // outlive a window without a folder, which would lose the path of every font outside the folder of a cart opened
-  // alone (m7 Call 8, Ruling 22).
-  const textSettings = new TextSettingStore(context.globalState);
-  const text = new TextService(textSettings, new FontFiles(), cartFiles, log);
-  // PICO-8 writes a character that it lacks as several of its own, and a cart without the #include line that came after it
-  // had loaded the cart. Both are put back at once, from what the global storage remembers, the same in every window (m7
-  // flow Calls 5, 8 and 9).
-  const restore = new TextRestore(cartFiles, nodeDisk, context.globalStorageUri, log);
-  text.settled = restore.settled;
+  const pico8Folder = () => cartsFolder(process.platform, process.env, os.homedir(), file => fs.promises.readFile(file, 'utf8'));
+  const { cartFiles, restore, fonts, text } = textServices(nodeDisk, context.globalStorageUri, log, pico8Folder);
   // How the colours of an image are mapped, the folder of the image chosen last, Show Transparency, the palette presets
   // and the folder of the font file given last hold for every workspace (import fixes brief 1, m6 Calls 9 and 15, m7
   // Call 8).
@@ -81,7 +90,9 @@ export function activate(context: vscode.ExtensionContext): void {
   const imageFolder = new ImageFolderStore(context.globalState);
   const fontFolder = new FontFolderStore(context.globalState);
   const recent = new RecentCarts();
-  const actions = new Pico8Actions();
+  // Run and the exports bring the generated files of the cart in step first, which makes their records the ones used last
+  // (m7 flow Calls 5 and 11).
+  const actions = new Pico8Actions({ inStep: cart => text.inStep(cart, true) });
   const clipboard = new CartClipboard();
   // The notice's Don't Show Again holds for every workspace (design 6.2).
   const notice = new ReloadNotice(context.globalState);
@@ -93,7 +104,7 @@ export function activate(context: vscode.ExtensionContext): void {
   });
   const deps: CartViewDeps = {
     extensionUri: context.extensionUri, panels, shared, mapFollows, palette, transparency, codePalettes, sheetPanels, matching, picks,
-    showTransparency, presets, imageFolder, text, fontFolder, recent, actions, clipboard, notice, player, log,
+    showTransparency, presets, imageFolder, text, fonts, fontFolder, recent, actions, clipboard, notice, player, log,
   };
   context.subscriptions.push(
     log,
@@ -110,9 +121,9 @@ export function activate(context: vscode.ExtensionContext): void {
     presets,
     imageFolder,
     cartFiles,
-    textSettings,
-    text,
     restore,
+    fonts,
+    text,
     fontFolder,
     clipboard,
     refreshOnSettings(deps),
@@ -130,8 +141,6 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('pico-8-toolbox.selectPico8', () => actions.selectPico8()),
     vscode.languages.registerHoverProvider(HOVER_SELECTOR, new CartHoverProvider({ shared, palette, transparency, showTransparency, codePalettes, recent })),
   );
-  // The carts are found once the services that act on them listen (m7 Calls 11 and 14); activation does not wait for it.
-  cartFiles.start();
   // Open Cart View and Run on a .lua file wait for this key, so that Lua projects without carts, which do not activate
   // the extension, do not get the buttons.
   void vscode.commands.executeCommand('setContext', 'pico-8-toolbox.active', true);

@@ -1,6 +1,5 @@
 import * as vscode from 'vscode';
-import { isCart } from './cartFiles';
-import { keyOf } from './codeReads';
+import { isCart, keyOf } from './cartFiles';
 
 // An edit that a person or a tool made in a document of a cart, with the whole text before and after.
 export interface CartEdit { cart: vscode.Uri; before: string; after: string }

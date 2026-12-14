@@ -1324,10 +1324,5 @@ describe('the text after a save by PICO-8, written back', () => {
       const both = [[D.path, BEFORE], [E.path, cart('x=1')]];
       assert.deepStrictEqual([first, again, told, writes(D)], [both, both, [], []]);
     });
-
-    it('never holds up the old follow of a cart\'s text, which is there until the new one is wired', async () => {
-      const { restore } = window();
-      assert.equal(await restore.settled(uriOf(A), codeOf(AFTER)), true);
-    });
   });
 });

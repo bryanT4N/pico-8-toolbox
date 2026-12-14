@@ -15,6 +15,7 @@ import { sfxPng, spritePng } from '../src/hover/preview';
 import type { PlayerOptions } from '../src/pico8/player';
 import type { CartViewDeps } from '../src/view/cartView';
 import { CodePalettes } from '../src/view/codePalettes';
+import { FontStore } from '../src/view/fontStore';
 import { PaletteStore } from '../src/view/paletteStore';
 import { CartPanels } from '../src/view/panels';
 import { HostMessage, RevealTarget } from '../src/view/protocol';
@@ -22,7 +23,7 @@ import { ALL_MAP, ALL_SPRITES } from '../src/cart/parts';
 import { PartUsesStore } from '../src/view/partUses';
 import { RecentCarts } from '../src/view/recent';
 import { ShowTransparencyStore } from '../src/view/showTransparency';
-import { TextRestore } from '../src/view/textRestore';
+import { TextFiles } from '../src/view/textFiles';
 import { TransparencyStore } from '../src/view/transparencyStore';
 import { SPLIT } from './artHelpers';
 import { basicCart, cartText, codeOf, delay, fakeClock, fixture, lsApi, repoFile, sfxLine, sfxRows } from './helpers';
@@ -582,21 +583,16 @@ describe('activation', () => {
     await deactivate();
   });
 
-  it('gives the keeping in step of generated files the restoration of the text after a save by PICO-8, which is disposed with the extension (m7 Call 14)', async () => {
+  it('gives Run the follow of its cart as a run, which makes the records of its files the ones used last, and the views the services of the text', async () => {
     const context = contextOf();
     activate(context as unknown as vscode.ExtensionContext);
     const { deps } = host.customEditorProviders[0] as { deps: CartViewDeps };
-    const restore = context.subscriptions.find((subscription): subscription is TextRestore => subscription instanceof TextRestore);
-    assert.equal(restore !== undefined && deps.text.settled === restore.settled, true);
+    const asked: unknown[][] = [];
+    deps.text.inStep = async (...args) => { asked.push(args); };
+    await (deps.actions as unknown as { inStep(cart: vscode.Uri): Promise<void> }).inStep(ALONE);
+    assert.deepStrictEqual([asked, deps.text instanceof TextFiles, deps.fonts instanceof FontStore], [[[ALONE, true]], true, true]);
     for (const subscription of context.subscriptions) subscription.dispose();
     await deactivate();
-  });
-
-  it('keeps the fonts of a cart in the global state, which a window without a folder shares with every other (Ruling 22)', async () => {
-    const workspace = stateOf(), global = stateOf(), setting = { fonts: [{ code: 1, file: '/fonts/a.bdf' }], default: 1 };
-    await inWindow({ workspace: workspace.state, global: global.state }, async deps => { await deps.text.settings.set(ALONE, setting); });
-    const second = await inWindow({ global: global.state }, deps => deps.text.setting(ALONE));
-    assert.deepStrictEqual([[...workspace.stored.keys()], global.stored.get('pico-8-toolbox.text:file:///carts/alone.p8'), second], [[], setting, setting]);
   });
 
   describe('the settings that each cart keeps (m7 flow Call 12)', () => {

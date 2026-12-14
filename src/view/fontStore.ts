@@ -5,12 +5,12 @@ import * as zlib from 'zlib';
 import { readFont } from '../text/font';
 import type { FontRefusal, PixelFont, Unpack } from '../text/font';
 import type { RecordFont } from '../text/generated';
-import { keyOf } from './codeReads';
+import { keyOf } from './cartFiles';
 import { Shelf } from './shelf';
 
 // A font file of more bytes is refused unread (m7 Call 8), and what is packed in one unpacks to no more, so that a small
 // file cannot take the memory of the extension host.
-export const MAX_FONT_BYTES = 64 * 1024 * 1024;
+const MAX_FONT_BYTES = 64 * 1024 * 1024;
 // As many paths are kept, those used last, and for each as many of the ids that its file had before (m7 flow Call 4).
 const KEPT_PATHS = 64;
 const KEPT_IDS = 1000;
@@ -19,7 +19,7 @@ const LOOK_MS = 2000;
 
 // Node's zlib for the reading of one font, which gives so many bytes in all. A limit for each call would not do: a WOFF
 // inflates its tables one by one, and any number of them can stand for the same few bytes of the file.
-export function unpackWithin(bytes: number): Unpack {
+function unpackWithin(bytes: number): Unpack {
   let left = bytes;
   const limited = (unpack: (data: Uint8Array, options: { maxOutputLength: number }) => Uint8Array) => (data: Uint8Array) => {
     const unpacked = unpack(data, { maxOutputLength: left });

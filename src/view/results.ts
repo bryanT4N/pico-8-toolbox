@@ -13,6 +13,7 @@ import { ascending, span } from '../sound/slots';
 import type { FontRefusal } from '../text/font';
 import { format, imageSelectionTitle, list, listItems, ranges, runText, songsTarget, text } from './describe';
 import type { InfoPart, InfoTarget, ListItem } from './describe';
+import type { FontChange } from './fontChanges';
 import type { Clip, EditTab, OperationResult, ResultTab, SoundTarget } from './protocol';
 import type { resultStrings } from './strings';
 
@@ -466,31 +467,22 @@ export function wordFontRefusal(id: number, why: FontFileRefusal, strings: Resul
   return { id, tab: 'text', outcome: 'refused', summary, changed: [], notes: [], undo: false };
 }
 
-// Generate leaves a file of the generated file's name that PICO-8 Toolbox did not generate as it is: a result of the
-// Text tab whose sentence, with the file's name, is line 1 and nothing else (m7 Call 10).
-export function wordNotGenerated(id: number, file: string, strings: ResultStrings): OperationResult {
-  return { id, tab: 'text', outcome: 'refused', summary: format(strings.fileNotGenerated, file), changed: [], notes: [], undo: false };
+// The result of Add Font… or Remove Font, on the Text tab (m7 flow Call 10): line 1 says that the font was added, or
+// removed where the cart has fewer fonts after the change; line 2 that the #include line was added, as the link to it,
+// with cart, the cart's name, and its line, or removed, where either was. It can be undone.
+export function wordFontChange(id: number, change: Pick<FontChange, 'before' | 'after' | 'include'>, cart: string, strings: ResultStrings): OperationResult {
+  const { before, after, include } = change;
+  const removed = (after?.fonts.length ?? 0) < (before?.fonts.length ?? 0);
+  const changed: InfoPart[] = include === undefined ? []
+    : include.kind === 'added' ? [{ kind: 'include', text: format(strings.fileLine, cart, include.line), template: strings.addedInclude }]
+    : [text(format(strings.removedInclude, cart))];
+  return { id, tab: 'text', outcome: 'done', summary: removed ? strings.removedFont : strings.addedFont, changed, notes: [], undo: true };
 }
 
-// What Generate did to the cart: the #include line that it added, or the line of another generated file whose name it
-// changed, with the cart's name and the line, counted from 1; none where the cart included its own generated file.
-export interface IncludeOutcome { kind: 'added' | 'changed'; cart: string; line: number }
-
-// The result of Generate, on the Text tab (m7 Call 10): line 1 names the generated file, and line 2 says what Generate
-// did to the cart around the link to the line that includes the file. It can be undone.
-export function wordGenerated(id: number, file: string, include: IncludeOutcome | undefined, strings: ResultStrings): OperationResult {
-  const template = include?.kind === 'added' ? strings.addedInclude : strings.changedInclude;
-  const changed: InfoPart[] = include === undefined ? [] : [{ kind: 'include', text: format(strings.fileLine, include.cart, include.line), template }];
-  return { id, tab: 'text', outcome: 'done', summary: format(strings.generatedText, file), changed, notes: [], undo: true };
-}
-
-// The result of Restore Text Rewritten by PICO-8, on the Text tab (m7 Call 14): line 1 says that the text was restored,
-// and line 2 is the count of the lines that changed as the link that lists them; it can be undone. Where no line
-// changed, line 1 says that nothing was found, with nothing to undo.
-export function wordRestored(id: number, lines: number, strings: ResultStrings): OperationResult {
-  return lines === 0
-    ? { id, tab: 'text', outcome: 'done', summary: strings.nothingToRestore, changed: [], notes: [], undo: false }
-    : { id, tab: 'text', outcome: 'done', summary: strings.restoredText, changed: placesInCode(id, lines, strings), notes: [], undo: true };
+// A change of a cart's fonts, or its Undo, that would leave the cart a font whose file is not found is refused with the
+// name of that file, on the Text tab, since that font's glyphs could not be drawn again (m7 flow Call 10).
+export function wordFontMissing(id: number, file: string, strings: ResultStrings): OperationResult {
+  return { id, tab: 'text', outcome: 'refused', summary: format(strings.fontMissing, file), changed: [], notes: [], undo: false };
 }
 
 // The song that starts at first after the operation, as the view selects it.

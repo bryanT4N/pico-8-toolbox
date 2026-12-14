@@ -7,7 +7,7 @@ import { oneText } from '../text/fileTexts';
 import type { FileTexts } from '../text/fileTexts';
 import { FONT_CODES, generatedName, readRecord, recordLine } from '../text/generated';
 import type { RecordFont, TextRecord } from '../text/generated';
-import { keyOf } from './codeReads';
+import { keyOf } from './cartFiles';
 import { applyReplacements, stillApplied } from './edits';
 import type { AppliedEdit, Replacement } from './edits';
 import type { FoundFont } from './fontStore';
@@ -15,7 +15,7 @@ import { isByHand, linesOf, textsAt, writeTexts } from './generatedFiles';
 import type { GeneratedFiles, KeptFile } from './generatedFiles';
 import { textAt } from './textCarts';
 import type { TextCarts } from './textCarts';
-import type { CartTexts } from './textFiles';
+import type { CartTexts } from './textRestore';
 
 // What a change of a cart's fonts did. file: the path of the generated file; before and after: its record, undefined where the
 // cart has no font. edit: of the cart's document, with nothing to invert where no line changed. include: what became of the

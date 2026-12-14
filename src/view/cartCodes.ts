@@ -9,7 +9,7 @@ import { lineOf, merge, wholeLines } from '../text/restore';
 import type { Line as LineOfCode } from '../text/restore';
 import { digestOf } from './cartDisk';
 import type { CartDisk, FileState } from './cartDisk';
-import { keyOf } from './codeReads';
+import { keyOf } from './cartFiles';
 import { Shelf } from './shelf';
 
 // Of as many carts the code is remembered (m7 Call 14).

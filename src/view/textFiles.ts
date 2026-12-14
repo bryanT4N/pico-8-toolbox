@@ -7,38 +7,19 @@ import type { CodeSize, Content, FileTexts } from '../text/fileTexts';
 import { formOf } from '../text/forms';
 import { dataName, FONT_CODES, isDataCart, recordLine } from '../text/generated';
 import type { TextRecord } from '../text/generated';
+import { keyOf } from './cartFiles';
 import type { CartFiles } from './cartFiles';
-import { keyOf } from './codeReads';
 import { FontChanges } from './fontChanges';
 import type { FontChange, FontRefused } from './fontChanges';
 import type { FontStore, FoundFont } from './fontStore';
 import { GeneratedFiles, isBlank, isByHand, isThere, textsAt } from './generatedFiles';
 import type { KeptFile, Work } from './generatedFiles';
+import type { TextFontShown, TextShown } from './protocol';
 import { decoded, documentOf, sizeIn, TextCarts } from './textCarts';
 import type { CartUse, TextCart } from './textCarts';
+import type { CartTexts } from './textRestore';
 
 export type { FontChange, FontRefused } from './fontChanges';
-
-// What tells the carts at hand, as TextRestore does (m7 flow Call 8).
-export interface CartTexts {
-  // A cart at hand as it stands on the disk once its text is restored: found, changed, saved in VS Code, or gone (bytes undefined).
-  readonly onDidRead: vscode.Event<{ cart: vscode.Uri; bytes: Uint8Array | undefined }>;
-  // The cart as onDidRead tells it, read now; undefined where it is gone or not at hand. Rejects where it cannot be read.
-  read(cart: vscode.Uri): Promise<Uint8Array | undefined>;
-  // The tool has put the line that includes the file into the document of the cart (on), or has taken it out (m7 flow Call 9).
-  // To be awaited before the document is saved.
-  included(cart: vscode.Uri, name: string, on: boolean): Promise<void>;
-}
-
-// A font as a view shows it. size: none where the font is not found. bytes: its share of the glyph data, and missing: the
-// characters that it lacks, once they are worked out.
-export interface TextFontShown { code: number; name: string; size?: number; only: boolean; bytes?: number; missing: string[] }
-// The text of a cart as a view shows it (m7 flow Call 10). file: the generated file, with the line, from 1, that includes it.
-// bytes: those of the glyph data; tokens: those of the generated code; over: the bytes that the cart has too many in an export.
-export interface ShownText {
-  fonts: TextFontShown[]; default?: number; canAdd: boolean;
-  file?: { name: string; line: number }; bytes?: number; tokens?: number; over?: number;
-}
 
 // What the follow keeps of a generated file between its steps (m7 Call 11). worked: the text that it worked out at its last
 // step; own: the text of the file that it counts as its own, its last write or the text that it last found in step, whichever
@@ -148,8 +129,8 @@ export class TextFiles implements vscode.Disposable {
   }
 
   // The text of the cart for its text as given, with the numbers of the last step of its generated file.
-  async shown(cart: vscode.Uri, cartText: string): Promise<ShownText> {
-    const none: ShownText = { fonts: [], canAdd: true };
+  async shown(cart: vscode.Uri, cartText: string): Promise<TextShown> {
+    const none: TextShown = { fonts: [], canAdd: true };
     try {
       const used = await this.files.usedBy(cart, cartText);
       const read = used && await this.files.recordOf(used.file, used.lua);

@@ -437,7 +437,7 @@ export function dropStaleSelections(
   state: ViewState, { sound }: CartAnalysis, uses: PartUses, expanded: readonly SheetPanel[], text: TextShown | undefined,
 ): void {
   const { sprites, map, sfx, music, image } = state;
-  if (state.text.font !== undefined && !(text?.kind === 'fonts' && text.fonts.some(font => font.code === state.text.font))) delete state.text.font;
+  if (state.text.font !== undefined && !text?.fonts.some(font => font.code === state.text.font)) delete state.text.font;
   if (sprites.entry !== undefined && !expanded.includes('palette')) {
     delete sprites.entry;
     if (sprites.latest === 'entry') sprites.latest = 'sprites';

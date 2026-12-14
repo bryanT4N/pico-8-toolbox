@@ -8,10 +8,10 @@ import { formOf } from '../text/forms';
 import { dataName, isDataCart, isGenerated, readRecord, recordLine } from '../text/generated';
 import type { TextRecord } from '../text/generated';
 import { countTokens } from '../text/tokens';
-import { keyOf } from './codeReads';
+import { isTextFile, keyOf } from './cartFiles';
 import type { FontStore, KnownFont } from './fontStore';
 import { Shelf } from './shelf';
-import { decoded, isTextFile, sizeIn, textAt } from './textCarts';
+import { decoded, sizeIn, textAt } from './textCarts';
 import type { CartUse, Code } from './textCarts';
 import type { Followed } from './textFiles';
 

@@ -5,7 +5,7 @@ import { includedFile, includeEdit, includeRemoval } from '../code/includes';
 import { digestOf } from './cartDisk';
 import type { FileState } from './cartDisk';
 import type { CartDocuments, CartEdit } from './cartDocuments';
-import { keyOf } from './codeReads';
+import { keyOf } from './cartFiles';
 import { Shelf } from './shelf';
 
 // Of as many carts the last change of the line is remembered.

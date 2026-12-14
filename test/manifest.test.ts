@@ -91,6 +91,13 @@ describe('manifest', () => {
     const names = (field: unknown) => /pico-?8-ls/i.test(JSON.stringify(field ?? {}));
     assert.deepEqual([pkg.extensionPack, pkg.extensionDependencies, [pkg.dependencies, pkg.devDependencies].some(names)], [[PICO8_LS], undefined, false]);
   });
+  // A developer whose own setting reads files as GBK, as is common for C++ projects on Chinese Windows, still reads and
+  // writes a cart and its Lua files in UTF-8, as PICO-8 does; the defaults hold for the two languages of PICO-8-LS alone
+  // (m7 flow Ruling 5).
+  it('reads and writes the files of the languages of PICO-8-LS in UTF-8 by default, whatever encoding is set or guessed elsewhere', () => {
+    const utf8 = { 'files.encoding': 'utf8', 'files.autoGuessEncoding': false };
+    assert.deepStrictEqual(pkg.contributes.configurationDefaults, { '[pico-8]': utf8, '[pico-8-lua]': utf8 });
+  });
   it('contributes no language and no grammar', () => {
     assert.equal(pkg.contributes.languages, undefined); assert.equal(pkg.contributes.grammars, undefined);
   });
