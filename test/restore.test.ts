@@ -1,7 +1,8 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
+import { restoreTokens } from '../src/text/byBytes';
 import { bytesOf, read, textOf } from '../src/text/p8scii';
-import { merge, restore, wholeLines } from '../src/text/restore';
+import { merge, wholeLines } from '../src/text/restore';
 import { asSaved, fixture, randomOf } from './helpers';
 import type { Random } from './helpers';
 
@@ -39,17 +40,13 @@ describe('the text after a save by PICO-8', () => {
     assert.equal(asSaved(before), saved);
   });
 
-  it('restores by the bytes alone the code that PICO-8 saved, and changes nothing in the code before the save', () => {
-    assert.deepStrictEqual([restore(saved) === before, restore(before) === before], [true, true]);
-  });
-
   it('brings the text back whole after a save without a change in PICO-8', () => {
     assert.equal(merge(before, saved), before);
   });
 
   it('brings binary data and kana back as written, where the bytes alone cannot tell them', () => {
     const savedCart = asSaved(CART);
-    const byBytes = restore(savedCart).split('\n'), written = CART.split('\n');
+    const byBytes = restoreTokens(savedCart, new Set(), () => false).split('\n'), written = CART.split('\n');
     assert.equal(merge(CART, savedCart), CART);
     assert.deepStrictEqual([byBytes[1] === written[1], byBytes[2] === written[2]], [false, false]);
   });
@@ -96,13 +93,7 @@ describe('the text after a save by PICO-8', () => {
     const arrows = 's="你好"\nprint("\u{2b05}\u{2764}\u{fe0f}")', arrowsNow = asSaved(arrows).replace(asSaved('\u{2764}'), '');
     const arrowsWant = `s="你好"\n${arrowsNow.split('\n')[1]}`;
     assert.deepStrictEqual(bytesOf(arrowsNow.split('\n')[1]).slice(7, 13), [0xe2, 0xac, 0x85, 0xef, 0xb8, 0x8f]);
-    assert.deepStrictEqual([merge(arrows, arrowsNow), restore(arrowsNow)], [arrowsWant, arrowsWant]);
-  });
-
-  it('keeps the 6 or 7 bytes of each arrow and of U+1F17E before a U+FE0F', () => {
-    const joined = ARROWS.map(first => asSaved(first) + asSaved('\u{fe0f}'));
-    assert.deepStrictEqual(joined.map(text => bytesOf(text).length), [6, 6, 6, 6, 7]);
-    assert.deepStrictEqual(joined.map(text => bytesOf(restore(text))), joined.map(text => bytesOf(text)));
+    assert.equal(merge(arrows, arrowsNow), arrowsWant);
   });
 
   describe('a long line and a long text', () => {
@@ -558,7 +549,7 @@ describe('the text after a save by PICO-8', () => {
     assert.ok(restored > 100, `${restored} pairs changed`);
   });
 
-  it('keeps the bytes of 2,000 random texts through merge and restore, many of which hold an arrow alone before a U+FE0F', () => {
+  it('keeps the bytes of 2,000 random texts, many of which hold an arrow alone before a U+FE0F', () => {
     // As q9e.js: before, the pieces as characters, half the time with a heart between each two; now, what PICO-8 holds
     // of the pieces alone, each piece by its own bytes, as after the hearts were deleted in PICO-8's editor, and a third
     // of the time with one to three more bytes cut out.
@@ -575,25 +566,9 @@ describe('the text after a save by PICO-8', () => {
       }
       const now = textOf(bytes);
       if (joinsArrow(bytes)) joins++;
-      const kept = [bytesOf(now), bytesOf(merge(text, now)), bytesOf(restore(now))].every(held => sameBytes(held, bytes));
+      const kept = [bytesOf(now), bytesOf(merge(text, now))].every(held => sameBytes(held, bytes));
       assert.ok(kept, `round ${round}: ${JSON.stringify([text, now])}`);
     }
     assert.ok(joins > 100, `${joins} texts hold an arrow alone before a U+FE0F`);
-  });
-
-  it('keeps the bytes of 200 random texts of bytes in PICO-8\'s saved form', () => {
-    const random = randomOf(15);
-    // The UTF-8 of characters outside PICO-8's set alone, the arrows and U+FE0F among them, a line feed, two of PICO-8's
-    // buttons, and any byte.
-    const chunks = [...['你', '字', 'ゲ', 'é', ...ARROWS, '\u{fe0f}'].map(char => bytesOf(char)), [10], [0x8b], [0x83]];
-    let restored = 0, joins = 0;
-    for (let k = 0; k < 200; k++) {
-      const bytes = Array.from({ length: random.below(30) }, () => (random.chance(0.3) ? [random.below(256)] : chunks[random.below(chunks.length)])).flat();
-      const text = textOf(bytes), back = restore(text);
-      assert.deepStrictEqual([bytesOf(text), bytesOf(back)], [bytes, bytes], `text ${k}: ${JSON.stringify(text)}`);
-      if (back !== text) restored++;
-      if (joinsArrow(bytes)) joins++;
-    }
-    assert.ok(restored > 100 && joins > 20, `${restored} texts changed, ${joins} hold an arrow alone before a U+FE0F`);
   });
 });

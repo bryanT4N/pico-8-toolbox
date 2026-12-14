@@ -6,7 +6,6 @@ import { layoutOf, luaCode } from '../cart/p8';
 import { includedFile } from '../code/includes';
 import { lsApiVersion, lsCartStrings, lsPresent } from '../code/ls';
 import type { CartStrings } from '../code/ls';
-import type { Literal } from '../text/characters';
 import { generate } from '../text/generate';
 import type { FontInput, Generated } from '../text/generate';
 import { fileText, generatedName, isGenerated, readRecord, recordLine } from '../text/generated';
@@ -19,8 +18,8 @@ import type { TextFontShown, TextShown } from './protocol';
 import { generatedFile, generatedIncludes, MAX_FONTS, ownInclude, recordOf, settingOf } from './textSettings';
 import type { GeneratedIncludes, TextFont, TextSetting, TextSettingStore } from './textSettings';
 
-// A string literal of the cart's code: file, the uri of the file it starts in, as PICO-8-LS gives it; raw and value, as
-// the characters that the cart wants are told by them (m7 Call 6).
+// A string literal of the cart's code as PICO-8-LS gives it: file, the uri of the file it starts in; raw, the literal as
+// it is written, by which the characters that the cart wants are told (m7 flow Call 1); value, the text of its bytes.
 export interface TextString { file: string; raw: string; value: string }
 
 // The reading of the strings of a cart's code (m7 Call 9). read: the literals in reading order, without those of the
@@ -64,8 +63,8 @@ const uriKey = (uri: string) => keyOf(vscode.Uri.parse(uri).fsPath);
 
 // The literals of a reading that generate is given, without those of the file of the path key left, the first included
 // generated file of another name: they are that file's stream and code, which no text of the cart writes (m7 Call 9).
-const literalsOf = (reading: { strings: TextString[] }, left: string | undefined): Literal[] =>
-  reading.strings.filter(s => left === undefined || uriKey(s.file) !== left).map(({ raw, value }) => ({ raw, value }));
+const literalsOf = (reading: { strings: TextString[] }, left: string | undefined): string[] =>
+  reading.strings.filter(s => left === undefined || uriKey(s.file) !== left).map(({ raw }) => raw);
 
 const UNREADABLE: TextReading = { kind: 'unreadable' };
 
@@ -185,8 +184,8 @@ export function followedText(follow: Follow): string | undefined {
     if (state === undefined || typeof state === 'string') return undefined;
     inputs.push({ code: font.code, font: state, only: font.only === true });
   }
-  const eol = /\r\n|\r|\n/.exec(generated)![0];
-  return fileText(line, generate(inputs, literalsOf(reading, follow.other === undefined ? undefined : keyOf(follow.other))).code, eol);
+  const eol = /\r\n|\r|\n/.exec(generated)?.[0] ?? '\n';
+  return fileText(line, generate(inputs, literalsOf(reading, follow.other === undefined ? undefined : keyOf(follow.other)), new Set()).code, eol);
 }
 
 // What a step of the keeping in step does with the text that it works out and the file's text, and what it keeps of the
@@ -375,7 +374,7 @@ export class TextService extends CodeReads<TextReading, Kept> {
     const left = includes.other === undefined ? undefined : keyOf(includes.other.path);
     const kept = entry.generated;
     if (kept !== undefined && kept.reading === reading && kept.left === left && sameInputs(kept.fonts, inputs)) return kept.result;
-    const result = generate(inputs, literalsOf(reading, left));
+    const result = generate(inputs, literalsOf(reading, left), new Set());
     entry.generated = { reading, left, fonts: inputs, result };
     return result;
   }

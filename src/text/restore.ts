@@ -1,12 +1,12 @@
 // The way back from a save by PICO-8 (m7 Call 14). PICO-8 writes every byte from 0x80 up as a character of its own set,
 // so a character that it holds as UTF-8, as Chinese, comes back as two to four of its own. merge takes the text before
-// the save, wholeLines the code of another cart that holds the same lines, restore the bytes alone (q9e.js, q9c.js,
-// findings 32). All three keep the bytes of the text they are given, by construction: a line whose result would hold
-// other bytes is left as given. Five of PICO-8's characters are two code points, an arrow or U+1F17E and U+FE0F, so an
-// arrow brought back before a U+FE0F would read as one byte. merge pairs the lines by their bytes and brings back
-// pieces, not bytes: what is left of a character cut in PICO-8's editor is pieces of its own and never takes a byte of
-// the character after it (Ruling 24), what PICO-8 left alone comes back wherever the editor moved or copied it (Ruling
-// 26), and PICO-8's own characters that stood between the same neighbours before the save stay (m7 Ruling 28).
+// the save, wholeLines the code of another cart that holds the same lines; byBytes.ts goes by the bytes alone for what
+// these two leave (m7 flow Call 8). Both keep the bytes of the text they are given, by construction: a line whose result
+// would hold other bytes is left as given. Five of PICO-8's characters are two code points, an arrow or U+1F17E and
+// U+FE0F, so an arrow brought back before a U+FE0F would read as one byte. merge pairs the lines by their bytes and
+// brings back pieces, not bytes: what is left of a character cut in PICO-8's editor is pieces of its own and never takes
+// a byte of the character after it (Ruling 24), what PICO-8 left alone comes back wherever the editor moved or copied it
+// (Ruling 26), and PICO-8's own characters that stood between the same neighbours before the save stay (m7 Ruling 28).
 
 import { bytesOf, read, sameBytes } from './p8scii';
 import type { Item } from './p8scii';
@@ -16,8 +16,6 @@ import type { Item } from './p8scii';
 // script, which gives up past this many comparisons or numbers kept; so both ways are bounded by it in time and in
 // memory, and a text that changed at a few places pairs whatever its length (final review, Important 1, Ruling 23).
 const MOST = 4_000_000;
-
-const UTF8 = new TextDecoder();
 
 // The length of the UTF-8 sequence that starts at bytes[0], 0 where there is none: shortest form only, no surrogates,
 // nothing over U+10FFFF.
@@ -31,13 +29,13 @@ function utf8Length(bytes: readonly number[]): number {
 
 // A piece of a text: its text and its bytes, key those bytes as one string; char: it is one character outside
 // PICO-8's set.
-interface Piece { text: string; bytes: number[]; key: string; char: boolean }
+export interface Piece { text: string; bytes: number[]; key: string; char: boolean }
 
-// The pieces of a text, the cut that restore and merge both walk (Ruling 24): each character that is not one of
+// The pieces of a text, the cut that merge, wholeLines and byBytes.ts walk (Ruling 24): each character that is not one of
 // PICO-8's own from 0x80 up is a piece, and a run of PICO-8's own from 0x80 up is cut into the UTF-8 sequences that its
 // bytes form, one byte where they form none. So a character that PICO-8 rewrote is one piece with the bytes of the
 // character that it was, and what is left of one that was cut in PICO-8's editor is pieces of its own.
-function pieces(items: readonly Item[]): Piece[] {
+export function pieces(items: readonly Item[]): Piece[] {
   const high = (item: Item | undefined) => item !== undefined && item.own && item.bytes[0] >= 0x80;
   const out: Piece[] = [];
   for (let i = 0; i < items.length;) {
@@ -49,24 +47,6 @@ function pieces(items: readonly Item[]): Piece[] {
     i += length;
   }
   return out;
-}
-
-// Every piece of PICO-8's own characters whose bytes are the UTF-8 of a character that PICO-8 holds as those same bytes
-// becomes that character. Kana of PICO-8's set and binary data whose bytes happen to be such UTF-8 become it too: the
-// bytes alone cannot tell them (q9c.js).
-function restoreLine(line: string): string {
-  const items = read(line);
-  const out = pieces(items).map(piece => {
-    if (piece.char || piece.bytes.length === 1) return piece.text;
-    const char = UTF8.decode(new Uint8Array(piece.bytes));
-    return sameBytes(bytesOf(char), piece.bytes) ? char : piece.text;
-  }).join('');
-  return sameBytes(bytesOf(out), items.flatMap(item => item.bytes)) ? out : line;
-}
-
-// Line by line, as a character of PICO-8's set never spans a line feed.
-export function restore(text: string): string {
-  return text.split('\n').map(restoreLine).join('\n');
 }
 
 // The pairs of a longest common subsequence of n items of a and m items of b from s, by its table of lengths, one array

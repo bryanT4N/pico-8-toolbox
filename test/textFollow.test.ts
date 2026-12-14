@@ -6,7 +6,6 @@ import * as path from 'path';
 import type * as vscode from 'vscode';
 import { includeLines } from '../src/code/includes';
 import type { Incomplete } from '../src/code/ls';
-import type { Literal } from '../src/text/characters';
 import { generate } from '../src/text/generate';
 import type { FontInput } from '../src/text/generate';
 import { fileText, generatedName, recordLine } from '../src/text/generated';
@@ -39,9 +38,9 @@ const RECORD = recordLine(recordOf(SETTING, A.fsPath, process.platform)!);
 const STALE = `${MARK}\n${RECORD}\nprint("old")\n`;
 const ONE: FontInput[] = [{ code: 1, font: F12, only: false }];
 
-const literalsIn = (file: StubUri, text: string): Literal[] => stringsIn(file, text).map(({ raw, value }) => ({ raw, value }));
+const literalsIn = (file: StubUri, text: string): string[] => stringsIn(file, text).map(({ raw }) => raw);
 // The text of a generated file in step: the record's line, the code of the fonts for the literals, the line break.
-const inStep = (literals: Literal[], fonts = ONE, line = RECORD, eol = '\n') => fileText(line, generate(fonts, literals).code, eol);
+const inStep = (literals: string[], fonts = ONE, line = RECORD, eol = '\n') => fileText(line, generate(fonts, literals, new Set()).code, eol);
 
 describe('what the keeping in step writes into a generated file', () => {
   const TEXT = lua('print("你好")', 'print("\\^f2蛳字")');
@@ -56,6 +55,8 @@ describe('what the keeping in step writes into a generated file', () => {
     const crlf = `${MARK}\r\n${RECORD}\nprint("old")\n`;
     assert.equal(followedText(follow()), inStep(LITERALS));
     assert.equal(followedText(follow({ generated: crlf })), inStep(LITERALS, ONE, RECORD, '\r\n'));
+    // A file of which only its record's line is left.
+    assert.equal(followedText(follow({ generated: RECORD })), inStep(LITERALS));
   });
 
   it('writes the record\'s line back as it was', () => {

@@ -1,9 +1,9 @@
 import { isDeepStrictEqual } from 'util';
 import * as vscode from 'vscode';
-import { readP8, sectionRows } from '../cart/p8';
+import { luaCode, readP8, sectionRows } from '../cart/p8';
 import { includeEdit } from '../code/includes';
+import { restoreTokens } from '../text/byBytes';
 import { fileText, isFontCode, isGenerated, recordLine } from '../text/generated';
-import { restore } from '../text/restore';
 import { showCode } from './cartView';
 import type { CartSource, CartViewDeps } from './cartView';
 import { dialogFolder } from './dialogFolder';
@@ -201,17 +201,19 @@ export class TextTools {
     }
   }
 
-  // Restore Text Rewritten by PICO-8 (m7 Call 14): each line of __lua__ restored by the bytes alone, as one edit of the
-  // cart that Undo undoes as any edit. The text that the restoration after a save remembers has no part in it.
+  // Restore Text Rewritten by PICO-8 (m7 Call 14): the strings and comments of __lua__ restored by their bytes alone, as
+  // one edit of the cart that Undo undoes as any edit. The text that the restoration after a save remembers has no part
+  // in it.
   private async restoreText(): Promise<void> {
     const document = this.source.document!;
     const text = document.getText(), version = document.version;
     const read = readP8(text);
     if (read.kind !== 'cart') return;
     const layout = read.cart.layout!;
-    const replaces = sectionRows(layout, 'lua').flatMap(row => {
-      const { start, end } = layout.lines[row], line = text.slice(start, end), restored = restore(line);
-      return restored === line ? [] : [{ start, end, text: restored }];
+    const restored = restoreTokens(luaCode(text, layout), new Set(), () => false).split('\n');
+    const replaces = sectionRows(layout, 'lua').flatMap((row, k) => {
+      const { start, end } = layout.lines[row];
+      return restored[k] === text.slice(start, end) ? [] : [{ start, end, text: restored[k] }];
     });
     await this.operations.replaceText('text', version, replaces, (id, count) => wordRestored(id, count, resultStrings()));
   }

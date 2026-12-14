@@ -153,8 +153,8 @@ describe('the state of a cart\'s text', () => {
     answering(() => stringsAnswer([A, OLD], [...stringsIn(A, text), ...old]));
     await service.read(a);
     const state = await service.state(a, text);
-    const literals = stringsIn(A, text).map(({ raw, value }) => ({ raw, value }));
-    assert.deepStrictEqual(state.generated, generate([{ code: 1, font: F12, only: false }], literals));
+    const literals = stringsIn(A, text).map(({ raw }) => raw);
+    assert.deepStrictEqual(state.generated, generate([{ code: 1, font: F12, only: false }], literals, new Set()));
     assert.equal(state.generate, true);
   });
 
@@ -169,9 +169,9 @@ describe('the state of a cart\'s text', () => {
     answering(() => stringsAnswer([A, OLD, OWN], [...stringsIn(A, text), ...stringsIn(OLD, 'local d="游戏"'), ...stringsIn(OWN, 'print("x")')]));
     await service.read(a);
     const state = await service.state(a, text);
-    const literals = stringsIn(A, text).map(({ raw, value }) => ({ raw, value }));
+    const literals = stringsIn(A, text).map(({ raw }) => raw);
     assert.deepStrictEqual([state.includes.own?.line, state.includes.other?.line], [5, 4]);
-    assert.deepStrictEqual(state.generated, generate([{ code: 1, font: F12, only: false }], literals));
+    assert.deepStrictEqual(state.generated, generate([{ code: 1, font: F12, only: false }], literals, new Set()));
   });
 
   describe('as a view shows it', () => {
@@ -184,7 +184,7 @@ describe('the state of a cart\'s text', () => {
       return service.shown(a, text);
     }
     const generated = (fonts: { code: number; font: PixelFont; only?: boolean }[], text = CODE) =>
-      generate(fonts.map(font => ({ only: false, ...font })), stringsIn(A, text).map(({ raw, value }) => ({ raw, value })));
+      generate(fonts.map(font => ({ only: false, ...font })), stringsIn(A, text).map(({ raw }) => raw), new Set());
 
     it('says that reading the text needs PICO-8-LS, and offers to install it only where VS Code does not give it', async () => {
       const service = texts();

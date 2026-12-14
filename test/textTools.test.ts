@@ -76,8 +76,8 @@ async function viewOf(deps: CartViewDeps, uri: StubUri, text: string, setting: T
 
 // The text that Generate writes for the cart's text and these fonts, the first the default, recorded by their files.
 function expectedFile(text: string, record: TextRecord, eol = '\n', uri: StubUri = A): string {
-  const literals = stringsIn(uri, text).map(({ raw, value }) => ({ raw, value }));
-  const code = generate(record.fonts.map(font => ({ code: font.code, font: F12, only: false })), literals).code;
+  const literals = stringsIn(uri, text).map(({ raw }) => raw);
+  const code = generate(record.fonts.map(font => ({ code: font.code, font: F12, only: false })), literals, new Set()).code;
   return fileText(recordLine(record), code, eol);
 }
 const RECORD12: TextRecord = { fonts: [{ code: 1, file: 'sample-12.bdf' }], default: 1 };

@@ -1,7 +1,7 @@
 // What Generate gives for a cart's fonts and the string literals of its code: the stream of glyphs and the code that
 // draws text from it, with their sizes and what each font lacks (m7 Call 9).
 import { build } from './build';
-import { Literal, wanted } from './characters';
+import { wanted } from './characters';
 import type { PixelFont } from './font';
 import { inCode } from './forms';
 import type { TextCode } from './forms';
@@ -15,9 +15,10 @@ export interface FontInput { code: number; font: PixelFont; only: boolean }
 // draws those of its own set that a font lacks.
 export interface Generated { text: TextCode; code: string; bytes: number; tokens: number; fonts: { code: number; bytes: number; missing: string[] }[] }
 
-// fonts: the default first, as a text starts in the first font, then the others by code.
-export function generate(fonts: readonly FontInput[], literals: readonly Literal[]): Generated {
-  const want = wanted(literals, fonts.map(font => font.code));
+// fonts: the default first, as a text starts in the first font, then the others by code. strings: the literals as they
+// are written. known: the characters outside PICO-8's set that the generated file holds.
+export function generate(fonts: readonly FontInput[], strings: readonly string[], known: ReadonlySet<string>): Generated {
+  const want = wanted(strings, fonts.map(font => font.code), known);
   const built = build(fonts.map(({ code, font, only }) => ({ font, code, chars: only ? want.after.get(code) ?? [] : want.all })), want.styled);
   const lua = inCode(built.text);
   return {
