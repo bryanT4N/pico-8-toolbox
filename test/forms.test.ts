@@ -9,9 +9,9 @@ import { literal } from '../src/text/p8scii';
 import { countTokens } from '../src/text/tokens';
 import { firstDiff, fixture, randomOf } from './helpers';
 
-// An expected output of the two further forms, which PICO-8 drew as it draws the form with the data in the code: the case
-// of golden/ that it is made of; the name of the file beside the cart, or the runs of the cart, each its address and its
-// length; and whether the cart calls reload.
+// An expected output of the two further forms, which differ from the form with the data in the code in the Lua of the data
+// alone, which PICO-8 drew as that form (q17a.js): the case of golden/ that it is made of; the name of the file beside the
+// cart, or the runs of the cart, each its address and its length; and whether the cart calls reload.
 type Pairs = [number, number][];
 type Expected = { golden: string; guard: boolean; tokens: number } & ({ form: 'beside'; file: string } | { form: 'packed'; runs: Pairs });
 
@@ -134,7 +134,7 @@ describe('the generated code read back', () => {
   it('gives the path of the data file that the form beside reads, and none for any other code', () => {
     const text = textOfCase('one-plain'), name = '../shared/my "game".text.p8', { code } = beside(text, name, true);
     assert.deepEqual([code, code.replace(/\n/g, '\r\n'), fileText('-- the first lines', code, '\n')].map(dataFileOf), [name, name, name]);
-    assert.deepEqual([inCode(text), packed(text, runsOf([[768, 1118]]), true), code.slice(0, -20), ''].map(dataFileOf), Array(4).fill(undefined));
+    assert.deepEqual([inCode(text), packed(text, runsOf([[768, text.stream.length]]), true), code.slice(0, -20), ''].map(dataFileOf), Array(4).fill(undefined));
   });
 
   it('gives the text without a glyph from an empty code and from a generated file without code', () => {
@@ -157,7 +157,7 @@ describe('the generated code read back', () => {
     const text = textOfCase('one-plain'), { code, memory } = beside(text, 'a.text.p8', true);
     assert.equal(readForm(code), undefined);
     assert.equal(readForm(code, memory.subarray(0, 1000)), undefined);
-    const changed = [['split"0,1118"', 'split"0,1117"'], ['reload(0,0,1118)', 'reload(0,0,1117)'], ['\n  d=d or 0 ', '\n  d=d or 1 ']];
+    const n = text.stream.length, changed = [[`split"0,${n}"`, `split"0,${n - 1}"`], [`reload(0,0,${n})`, `reload(0,0,${n - 1})`], ['\n  d=d or 0 ', '\n  d=d or 1 ']];
     for (const [from, to] of changed) {
       assert.ok(code.includes(from), from);
       assert.equal(readForm(code.replace(from, to), memory), undefined, to);
@@ -167,7 +167,7 @@ describe('the generated code read back', () => {
   it('gives nothing for another Lua file and for a packed code', () => {
     const text = textOfCase('one-plain'), { memory } = beside(text, 'a.text.p8', false);
     const others = ['x=1\nprint("你好")\n', '-- the text of the game\n', '-- the text of the game\n-- in two lines\n', 'do\nlocal g,u,_p={},{},print\nend\nend\n',
-      fileText('-- pico-8 toolbox text: {}', 'x=1\n', '\n'), packed(text, runsOf([[768, 1118]]), true)];
+      fileText('-- pico-8 toolbox text: {}', 'x=1\n', '\n'), packed(text, runsOf([[768, text.stream.length]]), true)];
     for (const written of others) assert.deepEqual([formOf(written), readForm(written, memory)], [undefined, undefined], written.slice(0, 80));
   });
 

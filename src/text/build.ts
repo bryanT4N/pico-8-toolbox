@@ -10,12 +10,12 @@
 //   so the greatest number drawn is that font, and one string leads from a code to the number. Where the cursor goes
 //   from one font's line to another's it moves up before it moves down: print returns the largest y the cursor
 //   reached, and the other order reaches under the line that follows when it leaves a font far taller than the next.
-// - A text is the font's if it holds a character that only a font draws, one of PICO-8's that belongs to a script
+// - A text is the font's if it holds a character that only a font draws, a kana of PICO-8's set that a font has
 //   (TRIGGER), or a font code. Any other text is handed to PICO-8 as it came.
 // - styled: what PICO-8 does with a character at a time also holds for glyphs: delay, underline, solid background,
-//   invert, outline. The pieces are then windows of 8 by 8 over the font's band, so that PICO-8's own invert fills
-//   the band and leaves the ink out; the cell takes the background; print repeats after each glyph the codes that
-//   the glyph switched off.
+//   invert, outline, and wide, tall and pinball print. The pieces are then windows of 8 by 8 over the font's band, so
+//   that PICO-8's own invert fills the band and leaves the ink out; the cell takes the background; print repeats after
+//   each glyph the codes that the glyph switched off, and doubles its moves where the text scales it (SCALED).
 // - print is set by rawset, which PICO-8-LS does not take for a definition of the cart: in the developer's code the hover,
 //   the arguments and Go to Definition of print stay those of PICO-8's own.
 // The stops below cannot be met by a font that readFont gives (m7 Call 4): a glyph that advances by less than 1 or more
@@ -50,6 +50,9 @@ function move(dx: number, dy: number): string {
   return s;
 }
 
+// A move as a move across and then one down, which the styled form doubles each on its own under wide and tall print.
+const axes = (dx: number, dy: number) => move(dx, 0) + move(0, dy);
+
 const UTF8 = new TextEncoder();
 // The bytes PICO-8 holds for a character, as one number: one of its own from 16 up is its byte, any other character
 // its UTF-8. One of its own under 16 is a control code, which print never looks up.
@@ -65,9 +68,10 @@ function keyBytes(key: number): number[] {
   return bytes;
 }
 
-// The characters of PICO-8's own set that make a text the font's: its corner brackets, comma, full stop and sound
-// marks, the ellipsis and the kana.
-const TRIGGER = (b: number) => b === 24 || b === 25 || (b >= 28 && b <= 31) || b === 144 || (b >= 154 && b <= 253);
+// The characters of PICO-8's own set that make a text the font's: its kana. Its corner brackets, comma, full stop, sound
+// marks and ellipsis do not, so that an English text with … stays PICO-8's; in a text of the font they are the font's as
+// any other character (m7 review F8).
+const TRIGGER = (b: number) => b >= 154 && b <= 253;
 // A styled glyph's string starts with HEAD bytes that draw the cell; its blank is the bytes BLANK.
 const HEAD = 24, BLANK = [10, 13];
 
@@ -136,7 +140,7 @@ function measure(font: PixelFont, chars: readonly string[]): Measure {
 // Where the pieces of a class go, from the cell's end on the line's top and back to it. Plain: against the right
 // and the bottom of the ink box, so that the cursor never passes the cell. Styled: windows over the band, the last
 // of a row and of a column set against the band's end; a window wider than the band has the bits before the band
-// set in the copy that is drawn inverted, so that nothing is filled there.
+// set in the copy that is drawn inverted, so that nothing is filled there. The styled moves go across and down apart.
 function pieces(c: Box, m: Measure, styled: boolean): Pieces {
   const { advance, x0, y0, w, h } = c;
   let lefts: number[], tops: number[], oc = 46, mask = 0;   // lefts in columns of the cell, tops in rows of the line
@@ -161,17 +165,18 @@ function pieces(c: Box, m: Measure, styled: boolean): Pieces {
   }
   const shifts = lefts.map(l => 16 - (l - x0)), rows = tops.map(t => t - m.top0 - y0 + 1);
   const gapX = lefts.length > 1 ? lefts[1] - lefts[0] - 8 : 0, endX = lefts[lefts.length - 1] + 8 + gapX;
-  const stepY = tops.length > 1 ? tops[1] - tops[0] : 8;
+  const stepY = tops.length > 1 ? tops[1] - tops[0] : 8, go = styled ? axes : move;
   return {
     oc, mask, t0: shifts[0], t1: shifts[shifts.length - 1], tx: shifts.length > 1 ? shifts[1] - shifts[0] : -8,
     r0: rows[0], r1: rows[rows.length - 1], ry: stepY,
-    first: move(lefts[0] - advance, tops[0]), gap: move(gapX, 0),
-    mid: tops.length > 1 ? move(lefts[0] - endX, stepY) : '', post: move(advance - endX, -tops[tops.length - 1]),
+    first: go(lefts[0] - advance, tops[0]), gap: go(gapX, 0),
+    mid: tops.length > 1 ? go(lefts[0] - endX, stepY) : '', post: go(advance - endX, -tops[tops.length - 1]),
   };
 }
 
 // What draws the cell. Styled, it is HEAD bytes whatever the font: invert and underline off, the way to the cell's
-// row or the border off, the blank, the way back or the border on, background and delay off.
+// row or the border off, the blank, the way back or the border on, background and delay off. The way to the row is a \+
+// that goes down alone, which sc of the code takes as a move down.
 function head(advance: number, m: Measure, styled: boolean): string {
   const blank = `\\^x${p(advance)} \\^x4`;
   if (!styled) return blank;
@@ -223,7 +228,7 @@ function classesOf(font: PixelFont, chars: readonly string[], styled: boolean): 
 // 8 at most, so an underlined character is drawn at the height that puts the line right under the band, and the
 // blanks are drawn without it. The first blank is the one a delay holds: the rest and the character follow without
 // one, and print repeats the text's codes after the character. The thirteenth pair stands around the blank that
-// underlines a glyph.
+// underlines a glyph. The styled moves go across and down apart.
 function around(m: Measure, styled: boolean): Around {
   const down = move(0, m.nat), up = move(0, -m.nat);
   if (!styled) return { before: [down], after: [up] };
@@ -237,7 +242,7 @@ function around(m: Measure, styled: boolean): Around {
   const blanks = (rows: [number, number][], w: number, blank: string, row: number): [string, number] => {
     let s = '';
     for (const [r, h] of rows) {
-      s += `\\^y${p(h)}${move(-w, r - row)}${blank}`;
+      s += `\\^y${p(h)}${axes(-w, r - row)}${blank}`;
       row = r;
     }
     return [s, row];
@@ -257,7 +262,7 @@ function around(m: Measure, styled: boolean): Around {
     const before: string[] = [], after: string[] = [];
     for (const wide of [false, true]) {
       const w = wide ? 8 : 4, blank = wide ? '\\^x8 \\^x4' : ' ';
-      before.push(under ? `${u0}${blank}\\^d0${move(-w, m.nat)}${u1}` : down);
+      before.push(under ? `${u0}${blank}\\^d0${axes(-w, m.nat)}${u1}` : down);
       after.push(u2 + up);
     }
     for (const wide of [false, true]) {
@@ -265,7 +270,7 @@ function around(m: Measure, styled: boolean): Around {
       // Without the border PICO-8 underlines a character 8 wide one column to the right, so such a character, which
       // has no fill of its own here, is drawn with the border back on.
       const edge = under && wide;
-      before.push(`${u0}${on}${move(0, B.d)}${blank}\\^d0${move(-w, m.nat - B.d)}\\^-#${edge ? off : ''}${u1}`);
+      before.push(`${u0}${on}${move(0, B.d)}${blank}\\^d0${axes(-w, m.nat - B.d)}\\^-#${edge ? off : ''}${u1}`);
       after.push(`${u2}\\^#${edge ? '' : off}${up}`);
     }
     for (const wide of [false, true]) {
@@ -276,8 +281,8 @@ function around(m: Measure, styled: boolean): Around {
       // the line under a character 8 wide is therefore drawn after it, under a blank with the border on and nothing
       // else switched on; print repeats the text's codes after the character.
       const apart = under && wide && exact;
-      before.push(`${u0}${on}${move(0, B.d)}\\^-i${blank}\\^d0\\^i${above}${low}${move(-w, m.nat - row)}${under && !apart ? '\\^u' : ''}`);
-      after.push(apart ? `${below}\\^-i\\^-#${off}${move(-w, m.nat - last)}\\^u${blank}\\^-u${line}${up}`
+      before.push(`${u0}${on}${move(0, B.d)}\\^-i${blank}\\^d0\\^i${above}${low}${axes(-w, m.nat - row)}${under && !apart ? '\\^u' : ''}`);
+      after.push(apart ? `${below}\\^-i\\^-#${off}${axes(-w, m.nat - last)}\\^u${blank}\\^-u${line}${up}`
         : `${under && below ? '\\^-u' : ''}${below}${under && below ? '\\^u' : ''}${line}${off}${move(0, -last)}`);
     }
     return { before, after };
@@ -364,7 +369,7 @@ export function drawnFrom(text: TextCode, fonts: readonly PixelFont[]): string[]
 // glyph: '/' none, '.' one, ',' three parameters.
 const CODES: Record<string, string> = { 0: 'z', 1: '2', 2: '1', 3: '1', 4: '1', 5: '2', 11: '2', 12: '1' };
 const COMMANDS: Record<string, string> = { c: '1', d: '1', f: '1', j: '2', r: '1', s: '1', x: '1', y: '1', '-': '1', o: '3', '.': '8', ',': '8', ':': '@', ';': '@', '@': 'z', '!': 'z' };
-const REPEATED: Record<string, string> = { 2: '.', d: '.', x: '.', '-': '.', o: ',', u: '/', i: '/', '#': '/', b: '/' };
+const REPEATED: Record<string, string> = { 2: '.', d: '.', x: '.', '-': '.', o: ',', u: '/', i: '/', '#': '/', b: '/', w: '/', t: '/', p: '/' };
 function params(styled: boolean): string {
   const t = new Array<string>(123).fill('0');
   const set = (k: string, v: string) => { t[/^\d+$/.test(k) ? Number(k) : k.charCodeAt(0)] = v; };
@@ -373,6 +378,33 @@ function params(styled: boolean): string {
   if (styled) for (const [k, v] of Object.entries(REPEATED)) set(k, v);
   return t.join('');
 }
+
+// Wide and tall print (m7 review F7). PICO-8 scales what it draws and never a move (findings 62), so sc of the styled code
+// makes each move of what print hands on twice where the text scales it: a move across under wide, one down under tall.
+// The scale m has bit 1 for wide and bit 2 for tall; \^w, \^t and \^p set them and \^-w, \^-t and \^-p clear them, \^p
+// being both, as in PICO-8's print attributes. Only the codes of the text count. The moves from one font's line to
+// another's, at the start, at a change of font and at the end, take the scale h that the text has at its first output, a
+// glyph, one of PICO-8's characters or a change of font: so a text scaled from its start is the plain text scaled, and a
+// scale switched later leaves each font's line where it is, so that no font goes above the text's top.
+// SPANS: for each control code from 1 to 5, 4 times the bytes it takes with its parameters plus the bit of m that doubles
+// it, the head's \+ going down alone; a one-off character is 40, its 10 bytes doubled by none. SCALES: the bits of \^p, \^t
+// and \^w at their character code less 110, which print reads from the last byte of a code that it repeats, the letter of
+// \^w and of \^-w alike; the zero before them stands at the index 0 of \^-n.
+const SPANS = '"\\4\\4\\9\\10\\14"', SCALES = '"\\0\\3\\0\\0\\0\\2\\0\\0\\1"';
+const SCALED = `local function sc(k,m)
+ if (m<1) return k
+ local o,i,c="",1,ord(k)
+ while c do
+  local v=c==6 and (ord(k,i+1)|2)==46 and 40 or ord(${SPANS},c) or 4
+  local t=sub(k,i,i+v\\4-1)
+  o..=t
+  if ((m&v)>0) o..=t
+  i+=v\\4
+  c=ord(k,i)
+ end
+ return o
+end
+`;
 
 // fonts: in the order of their ids, which count from 1; id0 is the font a text starts in. classes: those of all fonts
 // in the stream's order, each with its font's id. The code is given in two parts, before and after the Lua that declares
@@ -387,11 +419,13 @@ function runtime(fonts: readonly Placed[], classes: readonly StreamClass[], id0:
   const ids = Array.from({ length: Math.max(...fonts.map(f => f.code)) }, (_, k) => fonts.find(f => f.code === k + 1)?.id ?? 0);
   const codes = `"\\255${ids.map(id => '\\' + id).join('')}"`;
   const strings = (l: string[]) => S ? `split("${l.join('|')}","|",false)` : `"${l[0]}"`;
-  const Pz = M ? 'P[z]' : 'P', Qz = M ? 'Q[z]' : 'Q', one = S ? '[1]' : '';
+  const Pz = M ? 'P[z]' : 'P', Qz = M ? 'Q[z]' : 'Q';
   const look = S ? 'v and g[v..t] or g[t]' : 'g[t]';
   const decorate = S
-    ? `    k=sub(k,1,${HEAD})..(w[117] and "\\b"..${Pz}[13]..sub(k,${BLANK[0]},${BLANK[1]})..${Qz}[13] or "")..(v or "")..sub(k,${HEAD + 1})..(w[111] and "\\^-o"..sub(k,${HEAD + 1}) or "")..r\n`
+    ? `    k=sc(sub(k,1,${HEAD})..(w[117] and "\\b"..${Pz}[13]..sub(k,${BLANK[0]},${BLANK[1]})..${Qz}[13] or "")..(v or "")..sub(k,${HEAD + 1})..(w[111] and "\\^-o"..sub(k,${HEAD + 1}) or "")..r,m)\n`
     : '';
+  // The way from the line of font a to that of font b.
+  const lines = (a: string, b: string) => S ? `sc(Q[${a}][1]..P[${b}][1],h)` : `Q[${a}]..P[${b}]`;
   const before = `do
 local ${M ? `G,u,_p=${tab(() => '{}')}` : 'g,u,_p={}'},{},print
 `;
@@ -439,9 +473,9 @@ ${S ? `  if (mk>0) ${M ? 'G[z]' : 'g'}["\\^i"..ks]=pre..m..post\n` : ''}  u[ord(
  end
 end
 local ${M ? 'g0,' : ''}H,P,Q=${M ? `G[${id0}],` : ''}${tab(m => `"\\^y${p(m.height)}"`)},${tab((_, a) => strings(a.before))},${tab((_, a) => strings(a.after))}
-rawset(_ENV,"print",function(...)
+${S ? SCALED : ''}rawset(_ENV,"print",function(...)
  local s=...
- local o,i,j,c${M ? ',g,z,q' : ''}${S ? ',r,w' : ''},f,a="",1,1,ord(s)${M ? `,g0,${id0},0` : ''}${S ? ',"",{}' : ''}
+ local o,i,j,c${M ? ',g,z,q' : ''}${S ? `,r,w,m${M ? ',h' : ''}` : ''},f,a="",1,1,ord(s)${M ? `,g0,${id0},0` : ''}${S ? `,"",{},0${M ? ',0' : ''}` : ''}
  while c do
   local n,k=u[c]
   if c<16 then
@@ -452,10 +486,13 @@ ${S ? `   if n<0 then
     n=-n-1
     if f then
      local t=sub(s,i,i+n+l)
+     local x=ord(t,#t)
+     local b=ord(${SCALES},x-110) or 0
      r..=t
      w[e or 35]=t
-     if (e==45) w[ord(s,i+2)]=nil
-    end
+     if (e==45) w[x]=nil
+     m=m&~b|(e==45 and 0 or b)
+${M ? '     if (o=="") h=m\n' : ''}    end
    end
 ` : ''}   if (n>20) n=#s
    if (c==7) repeat n+=1 until (ord(s,i+n) or 32)==32
@@ -465,7 +502,7 @@ ${S ? `   if n<0 then
 ${M ? `    local t=ord(${codes},(ord(s,i+2) or 0)-47)
     if f then
      a=t==255
-     if (G[t]) k=Q[t]${one}..P[z]${one}..H[t] g,z=G[t],t
+     if (G[t]) k=${lines('t', 'z')}..H[t] g,z=G[t],t
     end
 ` : `    if (f) a=ord(s,i+2)==48
 `}   end
@@ -496,7 +533,7 @@ ${M ? '    q=max(q,z)\n' : ''}${decorate}   elseif n>=2 then
     j=i+n\\1
    elseif f and c>15 then
 ${S ? `    local t=(w[105] and 5 or w[35] and 3 or 1)+c\\128+(w[117] and 6 or 0)
-    o..=sub(s,j,i-1)..${Pz}[t]..chr(c)..${Qz}[t]..r
+    o..=sub(s,j,i-1)..sc(${Pz}[t]..chr(c)..${Qz}[t]..r,m)
 ` : `    o..=sub(s,j,i-1)..${Pz}..chr(c)..${Qz}\n`}    j=i+1
    end
    i+=(n or 1)\\1
@@ -505,7 +542,7 @@ ${S ? `    local t=(w[105] and 5 or w[35] and 3 or 1)+c\\128+(w[117] and 6 or 0)
  end
  if f then
 ${M ? `  if (q<1) q=z
-  return _p(H[${id0}]..Q[${id0}]${one}..P[q]${one}..o..sub(s,j)..Q[q]${one}..P[z]${one},select(2,...))
+  return _p(H[${id0}]..${lines(String(id0), 'q')}..o..sub(s,j)..${lines('q', 'z')},select(2,...))
 ` : `  return _p(H..o..sub(s,j),select(2,...))
 `} end
  return _p(...)
