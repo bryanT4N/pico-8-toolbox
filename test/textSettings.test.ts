@@ -4,11 +4,13 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
 import type * as vscode from 'vscode';
+import * as zlib from 'zlib';
 import { recordLine, TextRecord } from '../src/text/generated';
 import { FontFiles } from '../src/view/fontFiles';
 import {
   generatedIncludes, recordOf, settingOf, textSettingOf, TextSetting, TextSettingStore, withDefault, withFont, withOnly, withoutFont,
 } from '../src/view/textSettings';
+import { storedTables, woff2File } from './fontHelpers';
 import { cartText, fixture } from './helpers';
 import { A, B, hostHooks, texts } from './hostHarness';
 
@@ -126,10 +128,36 @@ describe('the fonts of a cart', () => {
       assert.ok(first === again && first !== changed);
       // Read first, after the time, after the size and for the broken file; a file that is gone is not read.
       assert.deepStrictEqual([reads(), typeof other === 'object' && other.size, broken, gone], [4, 10, 'unreadable', 'notFound']);
-      // The tables of a WOFF are inflated.
-      disk.set('file:///fonts/sample-12.woff', new Uint8Array(fs.readFileSync(fixture('text/sample-12.woff'))));
-      const woff = await files.state('/fonts/sample-12.woff');
-      assert.equal(typeof woff === 'object' && woff.size, 12);
+    });
+
+    it('unpacks a WOFF, a WOFF 2 and a font in gzip, each to 64 MB in all at most', async () => {
+      const files = new FontFiles();
+      const sizeOf = async (name: string, bytes: Uint8Array) => {
+        disk.set(`file:///fonts/${name}`, new Uint8Array(bytes));
+        const state = await files.state(`/fonts/${name}`);
+        return typeof state === 'object' ? state.size : state;
+      };
+      const sample = (name: string) => new Uint8Array(fs.readFileSync(fixture(`text/${name}`)));
+      for (const name of ['sample-12.woff', 'sample-12.woff2', 'sample-12.pcf.gz']) assert.equal(await sizeOf(name, sample(name)), 12, name);
+      // A BDF with so many blank lines after it.
+      const bdf = (lines: number) => zlib.gzipSync(Buffer.concat([sample('sample-12.bdf'), Buffer.alloc(lines, '\n')]), { level: 1 });
+      assert.deepEqual([await sizeOf('a.bdf.gz', bdf(1 << 20)), await sizeOf('b.bdf.gz', bdf(1 << 26))], [12, 'unreadable']);
+      // sample-12.woff with so many tables more, which are all the same 2 MB in the file.
+      const woff = (more: number) => {
+        const font = sample('sample-12.woff'), count = new DataView(font.buffer).getUint16(12), end = 44 + count * 20;
+        const zeros = zlib.deflateSync(new Uint8Array(1 << 21)), bytes = new Uint8Array(font.length + more * 20 + zeros.length), view = new DataView(bytes.buffer);
+        bytes.set(font.subarray(0, end));
+        bytes.set(font.subarray(end), end + more * 20);
+        bytes.set(zeros, font.length + more * 20);
+        view.setUint16(12, count + more);
+        for (let i = 0; i < count; i++) view.setUint32(48 + i * 20, view.getUint32(48 + i * 20) + more * 20);
+        for (let i = 0; i < more; i++) [0x78000000 + i, font.length + more * 20, zeros.length, 1 << 21].forEach((v, k) => view.setUint32(end + i * 20 + k * 4, v));
+        return bytes;
+      };
+      assert.deepEqual([await sizeOf('a.woff', woff(10)), await sizeOf('b.woff', woff(40))], [12, 'unreadable']);
+      // sample-12.ttf as a WOFF 2 with a table of so many bytes more.
+      const woff2 = (more: number) => woff2File([...storedTables(sample('sample-12.ttf')), { tag: 'more', data: new Uint8Array(more) }]);
+      assert.deepEqual([await sizeOf('a.woff2', woff2(1 << 20)), await sizeOf('b.woff2', woff2(1 << 26))], [12, 'unreadable']);
     });
   });
 

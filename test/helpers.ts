@@ -9,7 +9,7 @@ import type { Call, CartCode, Incomplete, LsRange } from '../src/code/ls';
 import type { PlayListener } from '../src/pico8/player';
 import type { PlayItem } from '../src/sound/playable';
 import { readFont } from '../src/text/font';
-import type { PixelFont } from '../src/text/font';
+import type { PixelFont, Unpack } from '../src/text/font';
 import { read, textOf } from '../src/text/p8scii';
 import type { AuditionPlayer } from '../src/view/audition';
 
@@ -19,9 +19,12 @@ export function fixture(name: string): string {
   return path.join(ROOT, 'test', 'fixtures', name);
 }
 
+// Node's zlib as readFont takes it, without a limit.
+export const unpack: Unpack = { inflate: zlib.inflateSync, brotli: zlib.brotliDecompressSync, gunzip: zlib.gunzipSync };
+
 // The font of a file of test/fixtures/text/, read as Add Font reads it; a file that it refuses fails the test.
 export function fontOf(name: string): PixelFont {
-  const font = readFont(new Uint8Array(fs.readFileSync(fixture(`text/${name}`))), zlib.inflateSync);
+  const font = readFont(new Uint8Array(fs.readFileSync(fixture(`text/${name}`))), unpack);
   if ('refusal' in font) throw new Error(`${name} refused as ${font.refusal}`);
   return font;
 }

@@ -7,6 +7,10 @@ import type { Cmap } from './truetype';
 interface Strike { ppem: number; ascent: number; descent: number; array: number; count: number }
 interface Metrics { h: number; w: number; bx: number; by: number; advance: number }
 
+// A glyph id has 16 bits, so an index has no more tables, and a table no more glyphs, than this. A larger count is damaged
+// data and would make the search for a glyph long.
+const MAX_GLYPHS = 0x10000;
+
 // The font of the smallest strike of 1 bit, undefined where there is none.
 export function strikeFont(tables: Tables, cmap: Cmap): PixelFont | 'unreadable' | undefined {
   const index = tables.get('EBLC') ?? tables.get('CBLC'), data = tables.get('EBDT') ?? tables.get('CBDT');
@@ -16,27 +20,26 @@ export function strikeFont(tables: Tables, cmap: Cmap): PixelFont | 'unreadable'
     for (let s = 0; s < index.getUint32(4); s++) {
       const o = 8 + s * 48, ppem = index.getUint8(o + 45);
       if (index.getUint8(o + 46) !== 1 || (strike && strike.ppem <= ppem)) continue;
-      strike = { ppem, ascent: index.getInt8(o + 16), descent: 0 - index.getInt8(o + 17), array: index.getUint32(o), count: index.getUint32(o + 8) };
+      strike = {
+        ppem, ascent: index.getInt8(o + 16), descent: 0 - index.getInt8(o + 17),
+        array: index.getUint32(o), count: Math.min(index.getUint32(o + 8), MAX_GLYPHS),
+      };
     }
   } catch {
     return 'unreadable';
   }
   if (!strike) return undefined;
-  const chosen = strike, glyphs = new Map<number, Glyph | undefined>();
-  const read = (codePoint: number): Glyph | undefined => {
-    const gid = cmap(codePoint);
-    if (gid <= 0) return undefined;
-    try {
-      return strikeGlyph(index, data, chosen, gid);
-    } catch {
-      return undefined;
-    }
-  };
+  const chosen = strike;
   return {
     size: chosen.ppem, ascent: chosen.ascent, descent: chosen.descent,
     glyph: codePoint => {
-      if (!glyphs.has(codePoint)) glyphs.set(codePoint, read(codePoint));
-      return glyphs.get(codePoint);
+      const gid = cmap(codePoint);
+      if (gid <= 0) return undefined;
+      try {
+        return strikeGlyph(index, data, chosen, gid);
+      } catch {
+        return undefined;
+      }
     },
   };
 }
@@ -59,14 +62,14 @@ function locate(index: DataView, strike: Strike, gid: number): { format: number;
     }
     if (indexFormat === 2) return { format, offset: base + k * index.getUint32(t + 8), metrics: metricsAt(index, t + 12) };
     if (indexFormat === 4) {
-      for (let j = 0; j < index.getUint32(t + 8); j++) {
+      for (let j = 0; j < Math.min(index.getUint32(t + 8), MAX_GLYPHS); j++) {
         if (index.getUint16(t + 12 + j * 4) === gid) return { format, offset: base + index.getUint16(t + 14 + j * 4) };
       }
       return undefined;
     }
     if (indexFormat === 5) {
       const size = index.getUint32(t + 8);
-      for (let j = 0; j < index.getUint32(t + 20); j++) {
+      for (let j = 0; j < Math.min(index.getUint32(t + 20), MAX_GLYPHS); j++) {
         if (index.getUint16(t + 24 + j * 2) === gid) return { format, offset: base + j * size, metrics: metricsAt(index, t + 12) };
       }
       return undefined;

@@ -18,9 +18,9 @@ import { resultStrings } from './strings';
 import { hasFile, MAX_FONTS, ownInclude, withDefault, withFont, withOnly, withoutFont } from './textSettings';
 import type { TextSetting } from './textSettings';
 
-// The extensions of the font files that the dialog of Add Font… offers, those that are read and those that are refused
-// with a sentence that names the format (m7 Call 8).
-const FONT_EXTENSIONS = ['bdf', 'ttf', 'otf', 'otb', 'woff', 'woff2', 'pcf', 'ttc'];
+// The extensions of the font files that the dialog of Add Font… offers: those that are read, gz for a BDF or PCF in gzip
+// (m7 flow Call 14), and ttc, which is refused with a sentence that says why (m7 Call 8).
+const FONT_EXTENSIONS = ['bdf', 'ttf', 'otf', 'otb', 'woff', 'woff2', 'pcf', 'gz', 'ttc'];
 
 const TEXT_MESSAGES: ReadonlySet<ViewMessage['type']> = new Set<ViewMessage['type']>([
   'addFont', 'removeFont', 'setDefaultFont', 'setFontOnly', 'generateText', 'restoreText', 'showInclude',

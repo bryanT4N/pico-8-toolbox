@@ -483,7 +483,7 @@
   "changed the #include in {0}": "已改写 {0} 的 #include",
   "Fonts": "字体",
   "Add Font": "添加字体",
-  "This font format cannot be read; use a TTF or BDF file of the font": "无法读取这种格式的字体，请使用该字体的 TTF 或 BDF 文件",
+  "This font format cannot be read": "无法读取这种格式的字体",
   "The font is not a pixel font": "该字体不是像素字体",
   "The font's line is higher than 16 pixels": "字体的行高超过 16 像素",
   "The font file is larger than 64 MB": "字体文件超过 64 MB",

@@ -401,7 +401,7 @@ describe('the text tools in the host', () => {
       assert.deepStrictEqual(dialogs.map(options => options.defaultUri.path), ['/carts', '/fonts']);
       assert.deepStrictEqual(dialogs[0], {
         canSelectMany: false, defaultUri: dialogs[0].defaultUri, openLabel: 'Add Font',
-        filters: { Fonts: ['bdf', 'ttf', 'otf', 'otb', 'woff', 'woff2', 'pcf', 'ttc'] },
+        filters: { Fonts: ['bdf', 'ttf', 'otf', 'otb', 'woff', 'woff2', 'pcf', 'gz', 'ttc'] },
       });
       assert.deepStrictEqual([stored(settings), global.get('pico-8-toolbox.fontFolder'), results(view.posted)],
         [{ fonts: [{ code: 1, file: '/fonts/sample-12.bdf' }, { code: 2, file: '/fonts/sample-10.bdf' }], default: 1 }, 'file:///fonts', []]);
@@ -416,12 +416,12 @@ describe('the text tools in the host', () => {
       disk.set('file:///fonts/notes.txt', encode('not a font'));
       disk.set('file:///fonts/huge.bdf', bytesOf('sample-12.bdf'));
       host.sizes.set('file:///fonts/huge.bdf', 64 * 1024 * 1024 + 1);
-      const names = ['start-woff2.woff2', 'sample-12.offgrid.ttf', 'sample-20.bdf', 'notes.txt', 'gone.bdf', 'huge.bdf'];
+      const names = ['start-collection.ttc', 'sample-12.offgrid.ttf', 'sample-20.bdf', 'notes.txt', 'gone.bdf', 'huge.bdf'];
       choosing(...names);
       for (const _ of names) await view.act({ type: 'addFont' });
       const refused = results(view.posted);
       assert.deepStrictEqual(refused.map(result => [lines(result)[0], result.tab, result.outcome, result.undo]), [
-        ['This font format cannot be read; use a TTF or BDF file of the font', 'text', 'refused', false],
+        ['This font format cannot be read', 'text', 'refused', false],
         ['The font is not a pixel font', 'text', 'refused', false],
         ['The font\'s line is higher than 16 pixels', 'text', 'refused', false],
         ['The font file cannot be read', 'text', 'refused', false],
