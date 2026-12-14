@@ -1,7 +1,10 @@
+// The stub goes first, so that ls.ts finds it in place of the vscode module.
+import './vscodeStub';
 import * as assert from 'assert';
 import * as fs from 'fs';
 import { listFiles, PackageManager } from '@vscode/vsce';
 import { cartFormat } from '../src/cart/cart';
+import { PICO8_LS } from '../src/code/ls';
 import { repoFile } from './helpers';
 
 const json = (name: string) => JSON.parse(fs.readFileSync(repoFile(name), 'utf8'));
@@ -84,9 +87,9 @@ describe('manifest', () => {
       ['pico-8-toolbox.convert', 'pico-8-toolbox@2', `${P8PNG} && ${FILE}`],
       ['pico-8-toolbox.openCartView', 'pico-8-toolbox@3', `${P8} && ${FILE}`]]);
   });
-  it('never depends on PICO-8-LS, which it finds at run time', () => {
+  it('names PICO-8-LS as the one member of its extension pack, so that the marketplace installs it along, and never depends on it, so that it can be turned off (m7 flow Call 13)', () => {
     const names = (field: unknown) => /pico-?8-ls/i.test(JSON.stringify(field ?? {}));
-    assert.deepEqual([pkg.extensionDependencies, pkg.extensionPack, [pkg.dependencies, pkg.devDependencies].some(names)], [undefined, undefined, false]);
+    assert.deepEqual([pkg.extensionPack, pkg.extensionDependencies, [pkg.dependencies, pkg.devDependencies].some(names)], [[PICO8_LS], undefined, false]);
   });
   it('contributes no language and no grammar', () => {
     assert.equal(pkg.contributes.languages, undefined); assert.equal(pkg.contributes.grammars, undefined);

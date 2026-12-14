@@ -16,6 +16,9 @@
     "Visualization",
     "Other"
   ],
+  "extensionPack": [
+    "bryanT4N.pico-8-ls"
+  ],
   "activationEvents": [
     "onLanguage:pico-8",
     "onLanguage:pico-8-lua",
