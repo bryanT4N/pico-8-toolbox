@@ -9,6 +9,7 @@ import { wordArtResult } from './artResults';
 import type { ArtWords } from './artResults';
 import type { ArtTools } from './artTools';
 import type { CartSource, CartViewDeps } from './cartView';
+import { dialogFolder } from './dialogFolder';
 import { isSquares } from './imageSelect';
 import { nextId, sourceMapping, sourcePalette, sourceTransparency, writable } from './operations';
 import type { Operations } from './operations';
@@ -126,7 +127,7 @@ export class ImageTools {
   private async choose(): Promise<void> {
     const uri = (await vscode.window.showOpenDialog({
       canSelectMany: false,
-      defaultUri: await this.dialogFolder(),
+      defaultUri: await dialogFolder(this.source.uri, this.deps.imageFolder.get()),
       filters: { [vscode.l10n.t('Images')]: ['png', 'gif', 'bmp'] },
     }))?.[0];
     if (uri === undefined) return;
@@ -143,19 +144,6 @@ export class ImageTools {
     const id = randomInt(1, 2 ** 48);
     this.image = { id, name: path.posix.basename(uri.path), data: base64(read.bytes), width: read.width, height: read.height };
     this.post(imageMessage(this.image));
-  }
-
-  // The folder of the image chosen last, from any cart, where it is still a folder, and else the cart's folder (import
-  // fixes brief 1). A stored value that is no uri counts as a folder that is gone.
-  private async dialogFolder(): Promise<vscode.Uri> {
-    const cart = vscode.Uri.joinPath(this.source.uri, '..'), stored = this.deps.imageFolder.get();
-    if (stored === undefined) return cart;
-    try {
-      const folder = vscode.Uri.parse(stored);
-      return ((await vscode.workspace.fs.stat(folder)).type & vscode.FileType.Directory) !== 0 ? folder : cart;
-    } catch {
-      return cart;
-    }
   }
 
   private refuse(why: ImageRefusal): void {

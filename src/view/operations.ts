@@ -14,6 +14,7 @@ import { currentPalette } from '../code/palette';
 import type { CodePalette } from '../code/palette';
 import { currentTransparency } from '../code/transparency';
 import type { CodeTransparency } from '../code/transparency';
+import { isDataCart } from '../text/generated';
 import { showCode } from './cartView';
 import type { CartSource, CartViewDeps } from './cartView';
 import type { CodePalettes } from './codePalettes';
@@ -21,10 +22,12 @@ import { applyReplacements, stillApplied } from './edits';
 import type { AppliedEdit } from './edits';
 import { samePreset, withPreset } from './presets';
 import type { Preset } from './presets';
-import type { EditTab, HostMessage, OperationResult } from './protocol';
-import { fileName, wordEditRefusal, wordPresetResult, wordResult } from './results';
+import type { EditTab, HostMessage, OperationResult, ResultTab } from './protocol';
+import { fileName, wordEditRefusal, wordFontChange, wordPresetResult, wordResult } from './results';
 import type { CodeNote } from './results';
 import { resultStrings } from './strings';
+import { textAt } from './textCarts';
+import type { FontChange } from './textFiles';
 
 // Every operation of every view has an id of its own, so that a view never takes the id of another view's result, as
 // the clipboard's id, for one of its own.
@@ -183,24 +186,28 @@ function sectionInRange(edits: readonly CodeEdit[], documentOf: (file: string) =
 
 interface CartItem extends vscode.QuickPickItem { uri?: vscode.Uri }
 
-// The last change that Undo can undo, with the id of its result: an edit of the cart, with the tab of its result, or a
-// change of a palette preset, with its slot and what the slot held before and after it (m6 Call 16).
+// The last change that Undo can undo, with the id of its result: an edit of the cart, with the tab of its result; a
+// change of a palette preset, with its slot and what the slot held before and after it (m6 Call 16); or a change of the
+// cart's fonts on the Text page, as the service of the generated files gave it, which takes it back only as that very
+// object (m7 flow Call 10).
 type LastChange =
-  | { kind: 'edit'; id: number; tab: EditTab; edit: AppliedEdit }
-  | { kind: 'preset'; id: number; slot: number; before: Preset; after: Preset };
+  | { kind: 'edit'; id: number; tab: ResultTab; edit: AppliedEdit }
+  | { kind: 'preset'; id: number; slot: number; before: Preset; after: Preset }
+  | { kind: 'fonts'; id: number; change: FontChange };
 
 // What the operations of every tab of one cart view share (m4 Call 21): each reads the cart's text when its message
 // arrives (Call 17), and one that writes makes one WorkspaceEdit of the rows that change and of the arguments of calls
 // in code that it rewrites, which its result can undo (design 6). The operations run one at a time, so that each reads
-// what the one before wrote, and Undo undoes the last edit, whichever tab its operation came from, or the last change of
-// a palette preset, whichever came later (m6 Call 16).
+// what the one before wrote, and Undo undoes the last edit, whichever tab its operation came from, the last change of a
+// palette preset (m6 Call 16) or the last change of the fonts of the Text page that showed a result (m7 flow Call 10),
+// whichever came later.
 export class Operations implements vscode.Disposable {
   private readonly key: string;
   private queue: Promise<unknown> = Promise.resolve();
   private last: LastChange | undefined;
   // The lists of places of each result that the view can still show, the last of each tab, by id.
   private readonly places = new Map<number, PlaceList[]>();
-  private readonly latest = new Map<EditTab, number>();
+  private readonly latest = new Map<ResultTab, number>();
   private disposed = false;
   private readonly subscription: vscode.Disposable;
 
@@ -218,12 +225,14 @@ export class Operations implements vscode.Disposable {
     return this.disposed;
   }
 
-  // An edit can be undone while the documents are as it left them, and a change of a preset while its slot holds what the
-  // change stored, which a change of the slot in another view ends (m6 Call 16).
+  // An edit can be undone while the documents are as it left them, a change of a preset while its slot holds what the
+  // change stored, which a change of the slot in another view ends (m6 Call 16), and a change of the fonts while the record
+  // and the cart are as it left them (m7 flow Call 10).
   undoable(): number | null {
     const last = this.last;
     if (last === undefined) return null;
-    const holds = last.kind === 'edit' ? stillApplied(last.edit) : samePreset(this.deps.presets.get()[last.slot], last.after);
+    const holds = last.kind === 'preset' ? samePreset(this.deps.presets.get()[last.slot], last.after)
+      : last.kind === 'fonts' ? this.deps.text.holds(last.change) : stillApplied(last.edit);
     return holds ? last.id : null;
   }
 
@@ -239,7 +248,7 @@ export class Operations implements vscode.Disposable {
   }
 
   // tab: where the failure of the operation shows, and action: what it was, a copy or a change of the cart.
-  queued(run: () => Promise<void>, tab?: EditTab, action: 'copy' | 'change' = 'change'): Promise<void> {
+  queued(run: () => Promise<void>, tab?: ResultTab, action: 'copy' | 'change' = 'change'): Promise<void> {
     const done = this.queue.then(run).then(undefined, error => {
       this.report(error);
       if (tab !== undefined && !this.closed) this.refuse(tab, action, { kind: 'unexpected' });
@@ -251,7 +260,7 @@ export class Operations implements vscode.Disposable {
   // A message that writes names what it acts on as the view showed it at version. When its turn comes, an edit since,
   // such as that of an earlier move sent before the view showed it, has moved what it names, and the message does
   // nothing, with no result; an operation that ended without an edit leaves the version, and the next message acts.
-  written(version: number | undefined, tab: EditTab | undefined, run: () => Promise<void>): Promise<void> {
+  written(version: number | undefined, tab: ResultTab | undefined, run: () => Promise<void>): Promise<void> {
     return this.queued(async () => {
       if (version !== undefined && this.source.document?.version === version) await run();
     }, tab);
@@ -269,11 +278,11 @@ export class Operations implements vscode.Disposable {
   }
 
   // The tab whose last result has this id, where an operation started from a button of that result shows its failure.
-  resultTab(id: number): EditTab | undefined {
+  resultTab(id: number): ResultTab | undefined {
     return [...this.latest].find(([, latest]) => latest === id)?.[0];
   }
 
-  refuse(tab: EditTab, action: Action, refusal: EditRefusal): number {
+  refuse(tab: ResultTab, action: Action, refusal: EditRefusal): number {
     const id = nextId();
     this.show(wordEditRefusal(id, tab, action, refusal, resultStrings()));
     return id;
@@ -433,11 +442,21 @@ export class Operations implements vscode.Disposable {
     this.show(wordPresetResult(id, { kind, slot }, resultStrings(), changes));
   }
 
-  // Undo waits for the operations before it, and where an Undo of an edit fails unexpectedly, says so where the result
-  // of the edit showed; one of a preset that fails is written to the log, as its change is (m6 Call 16).
+  // A change of the cart's fonts on the Text page is the last change, and shows its result, with Undo (m7 flow Call 10).
+  fontsChanged(change: FontChange): void {
+    const id = nextId();
+    this.last = { kind: 'fonts', id, change };
+    this.post({ type: 'undoable', id: this.undoable() });
+    this.show(wordFontChange(id, change, fileName(this.key), resultStrings()));
+  }
+
+  // Undo waits for the operations before it, and where an Undo of an edit or of a change of the fonts fails unexpectedly,
+  // says so where the result of the operation showed; one of a preset that fails is written to the log, as its change is
+  // (m6 Call 16).
   undo(id: number): Promise<void> {
     const last = this.last;
-    return this.queued(() => this.undoLast(id), last?.kind === 'edit' && last.id === id ? last.tab : undefined);
+    const tab = last?.id !== id ? undefined : last.kind === 'edit' ? last.tab : last.kind === 'fonts' ? 'text' : undefined;
+    return this.queued(() => this.undoLast(id), tab);
   }
 
   // Undo applies only while the documents are as the edit left them (Call 21): applyReplacements checks each against
@@ -452,6 +471,10 @@ export class Operations implements vscode.Disposable {
     }
     if (last.kind === 'preset') {
       await this.undoPreset(last);
+      return;
+    }
+    if (last.kind === 'fonts') {
+      await this.undoFonts(last);
       return;
     }
     this.last = undefined;
@@ -482,6 +505,22 @@ export class Operations implements vscode.Disposable {
     this.post({ type: 'undoable', id: this.undoable() });
   }
 
+  // The Undo of a change of the fonts gives the cart and the generated files what they held before it, while they are as it
+  // left them, and its result shows on the Text tab (m7 flow Call 10). One that is refused leaves Undo as it was: where the
+  // cart or the record changed meanwhile, which ends the Undo, it says nothing more; else its refusal shows, as where VS Code
+  // did not make the edit. It writes back what the files held, so a font that is not found refuses none.
+  private async undoFonts(last: Extract<LastChange, { kind: 'fonts' }>): Promise<void> {
+    const refused = await this.deps.text.undo(this.source.document!, last.change);
+    if (refused !== undefined) {
+      if (refused.refusal.kind !== 'changedMeanwhile') this.refuse('text', 'change', refused.refusal);
+      this.post({ type: 'undoable', id: this.undoable() });
+      return;
+    }
+    this.last = undefined;
+    this.show(wordResult(nextId(), { kind: 'undone', tab: 'text' }, resultStrings()));
+    this.post({ type: 'undoable', id: this.undoable() });
+  }
+
   // One list shows as it is; two show in one quick pick, each under a separator with its title (m4 move Call 8).
   async showPlaces(id: number): Promise<void> {
     const lists = this.places.get(id);
@@ -504,7 +543,9 @@ export class Operations implements vscode.Disposable {
     await vscode.commands.executeCommand('extension.open', PICO8_LS);
   }
 
-  // The .p8 files of the workspace but this one, those viewed most recently first and the rest by path, then Browse….
+  // The .p8 files of the workspace but this one and the data files of the text tool, those viewed most recently first and
+  // the rest by path, then Browse…. A data file is a cart that the tool writes by itself (m7 flow Call 7), told by its text,
+  // which only a file of such a name is read for.
   async pickCart(): Promise<vscode.Uri | undefined> {
     const platform = process.platform;
     const own = pathKey(this.source.uri.fsPath, platform);
@@ -513,8 +554,12 @@ export class Operations implements vscode.Disposable {
       const at = recent.indexOf(pathKey(uri.fsPath, platform));
       return at < 0 ? recent.length : at;
     };
-    const carts = (await vscode.workspace.findFiles('**/*.p8'))
-      .filter(uri => pathKey(uri.fsPath, platform) !== own)
+    const found = (await vscode.workspace.findFiles('**/*.p8')).filter(uri => pathKey(uri.fsPath, platform) !== own);
+    const isData = await Promise.all(found.map(async uri => {
+      const text = /\.text\.p8$/i.test(uri.path) ? await textAt(uri).catch(() => undefined) : undefined;
+      return text !== undefined && isDataCart(text);
+    }));
+    const carts = found.filter((_, k) => !isData[k])
       .sort((a, b) => rank(a) - rank(b) || (a.fsPath < b.fsPath ? -1 : a.fsPath > b.fsPath ? 1 : 0));
     const items: CartItem[] = carts.map(uri => {
       const folder = path.posix.dirname(vscode.workspace.asRelativePath(uri).replace(/\\/g, '/'));

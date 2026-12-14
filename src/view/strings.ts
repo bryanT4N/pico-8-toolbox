@@ -11,6 +11,7 @@ export function webviewStrings(): WebviewStrings {
     tabSfx: vscode.l10n.t('SFX'),
     tabMusic: vscode.l10n.t('Music'),
     tabLabel: vscode.l10n.t('Label'),
+    tabText: vscode.l10n.t('Text'),
     zoom: vscode.l10n.t('Zoom'),
     flags: vscode.l10n.t('Flags'),
     sprite: vscode.l10n.t('Sprite {0}'),
@@ -247,6 +248,26 @@ export function webviewStrings(): WebviewStrings {
     imageSprites: vscode.l10n.t('{0}: {1} × {2} sprites from pixel {3}, {4}'),
     allTransparent: vscode.l10n.t('all pixels are transparent'),
     transparentTo: vscode.l10n.t('transparent pixels become colour {0}'),
+    // The Text page (m7 Call 12, m7 flow Call 10): its tool and the notice of a cart without a font; a font's tile, with
+    // its size and PICO-8's own font last; the info lines, with nothing selected and of a font, whose numbers {0} the page
+    // groups by thousands; and the menu of a font.
+    addFont: vscode.l10n.t('Add Font…'),
+    noFont: vscode.l10n.t('No font'),
+    noFontText: vscode.l10n.t('With a pixel font added, print draws Chinese and other text outside PICO-8\'s character set.'),
+    fontDefault: vscode.l10n.t('Default'),
+    fontPixels: vscode.l10n.t('{0} px'),
+    pico8Font: vscode.l10n.t('PICO-8\'s font'),
+    glyphData: vscode.l10n.t('Glyph data {0} bytes'),
+    tokenCount: vscode.l10n.t('{0} tokens'),
+    overCart: vscode.l10n.t('{0} bytes over the cart\'s capacity'),
+    includedIn: vscode.l10n.t('included in {0}, line {1}'),
+    byteCount: vscode.l10n.t('{0} bytes'),
+    onlyAfter: vscode.l10n.t('only the characters written after {0}'),
+    onlyAfterItem: vscode.l10n.t('Only the Characters Written After {0}'),
+    notInFont: vscode.l10n.t('not in the font: {0}'),
+    fontNotFound: vscode.l10n.t('The font file cannot be found'),
+    setDefaultFont: vscode.l10n.t('Set as Default Font'),
+    removeFont: vscode.l10n.t('Remove Font'),
   };
 }
 
@@ -490,6 +511,22 @@ export function resultStrings() {
     savedPreset: vscode.l10n.t('Saved the current palette to Preset {0}'),
     replacedPreset: vscode.l10n.t('Replaced Preset {0} with the current palette'),
     clearedPreset: vscode.l10n.t('Cleared Preset {0}'),
+    // Add Font… and Remove Font of the Text page: line 1, and line 2 where the #include line was added, with the link to
+    // it at {0}, which is the cart's name and the line, or removed, with the cart's name (m7 flow Call 10).
+    addedFont: vscode.l10n.t('Added the font'),
+    removedFont: vscode.l10n.t('Removed the font'),
+    fileLine: vscode.l10n.t('{0}, line {1}'),
+    addedInclude: vscode.l10n.t('added #include to {0}'),
+    removedInclude: vscode.l10n.t('removed the #include from {0}'),
+    // A change of the fonts that would leave the cart a font that is not found, with the name of its file (m7 flow Call
+    // 10).
+    fontMissing: vscode.l10n.t('The font file {0} cannot be found'),
+    // Why Add Font refuses a file (m7 Call 8, m7 flow Call 14).
+    fontFormat: vscode.l10n.t('This font format cannot be read'),
+    fontNotPixel: vscode.l10n.t('The font is not a pixel font'),
+    fontTooTall: vscode.l10n.t('The font\'s line is higher than 16 pixels'),
+    fontTooLarge: vscode.l10n.t('The font file is larger than 64 MB'),
+    fontUnreadable: vscode.l10n.t('The font file cannot be read'),
   };
 }
 

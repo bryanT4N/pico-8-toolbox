@@ -3,10 +3,11 @@ import type { Song } from '../analysis/music';
 import type { CartAnalysis, SfxState } from '../analysis/usage';
 import type { InfoTarget } from './describe';
 import type { ImageSelection } from './imageSelect';
-import type { MusicSelection, Rect, RevealTarget, SheetPanel, TabId } from './protocol';
+import type { MusicSelection, Rect, RevealTarget, SheetPanel, TabId, TextShown } from './protocol';
 import { blankSprite, spriteFlags } from '../cart/memory';
 import { isMapRow, isSpritePlace, isSpriteRow, MAP_ROWS, PART_COUNT, partRun, partsOfMapRows, partsOfSheetRows } from '../cart/parts';
 import { songIndexOf } from '../analysis/music';
+import { isFontCode } from '../text/generated';
 import { isSquares } from './imageSelect';
 import { fields, isIndex, musicSelection } from './protocol';
 import { MAP_LEVELS, MAX_ZOOM } from './zoom';
@@ -26,7 +27,8 @@ export type SfxFilter = 'all' | SfxState;
 // sprite sheet, whose cells the map marks. image holds the settings of the image last chosen in the view, with id, the
 // id of its choice: the scale set by hand, absent while it is the one found, the switches Snap to the 8-Pixel Grid and
 // Show in the Cart's Palette, the zoom, the scroll in source pixels, the origin of the grid, 0–7 each way, and the
-// selection, which a new image sets back, but the two switches (m5 image Call 3).
+// selection, which a new image sets back, but the two switches (m5 image Call 3). text holds the font selected on the
+// Text page, by its code (m7 Call 12).
 export interface ViewState {
   tab: TabId;
   flag: number | null;
@@ -38,9 +40,10 @@ export interface ViewState {
   image: {
     id?: number; scale?: number; snap: boolean; fitted: boolean; zoom: ZoomSetting; scroll: { x: number; y: number }; origin: Cell; selection?: ImageSelection;
   };
+  text: { font?: number };
 }
 
-const TABS: readonly TabId[] = ['sprites', 'map', 'sfx', 'music', 'label'];
+const TABS: readonly TabId[] = ['sprites', 'map', 'sfx', 'music', 'label', 'text'];
 export const SFX_FILTERS: readonly SfxFilter[] = ['all', 'music', 'instrument', 'unused', 'empty'];
 
 export function defaultViewState(): ViewState {
@@ -53,6 +56,7 @@ export function defaultViewState(): ViewState {
     music: {},
     label: { zoom: 'fit', scroll: { x: 0, y: 0 } },
     image: { snap: true, fitted: true, zoom: 'fit', scroll: { x: 0, y: 0 }, origin: { x: 0, y: 0 } },
+    text: {},
   };
 }
 
@@ -141,6 +145,9 @@ export function parseViewState(saved: unknown): ViewState {
   if (isIndex(origin.x, 8) && isIndex(origin.y, 8)) parsed.image.origin = { x: origin.x, y: origin.y };
   const imageSelected = imageSelection(image.selection);
   if (imageSelected) parsed.image.selection = imageSelected;
+
+  const font = fields(state.text).font;
+  if (isFontCode(font)) parsed.text.font = font;
   return parsed;
 }
 
@@ -424,9 +431,13 @@ export function openTarget(state: ViewState, target: InfoTarget | RevealTarget):
 // goes with its panel, once the cart shows the panel collapsed; where the cell was the latest selection the sprites
 // are then, and where the image was, it stays the latest, so that the bar keeps showing it (m5 palette Call 12, m5
 // image Call 10). The selection in the image goes with its panel too, and the image is then no longer the latest (m5
-// image Call 10).
-export function dropStaleSelections(state: ViewState, { sound }: CartAnalysis, uses: PartUses, expanded: readonly SheetPanel[]): void {
+// image Call 10). A font stays selected while the text that the cart shows has it, so that a font removed is not
+// selected again when another takes its code (m7 Call 12).
+export function dropStaleSelections(
+  state: ViewState, { sound }: CartAnalysis, uses: PartUses, expanded: readonly SheetPanel[], text: TextShown | undefined,
+): void {
   const { sprites, map, sfx, music, image } = state;
+  if (state.text.font !== undefined && !text?.fonts.some(font => font.code === state.text.font)) delete state.text.font;
   if (sprites.entry !== undefined && !expanded.includes('palette')) {
     delete sprites.entry;
     if (sprites.latest === 'entry') sprites.latest = 'sprites';

@@ -11,6 +11,8 @@ export class CartPanels implements vscode.Disposable {
   private readonly cartTools = new Map<string, CartTools>();
   private readonly refreshed = new vscode.EventEmitter<string>();
   readonly onDidRefresh: vscode.Event<string> = this.refreshed.event;
+  private readonly staleRefreshed = new vscode.EventEmitter<void>();
+  readonly onDidRefreshStale: vscode.Event<void> = this.staleRefreshed.event;
 
   register(key: string, panel: vscode.WebviewPanel): vscode.Disposable {
     const panels = this.byKey.get(key) ?? new Set();
@@ -41,6 +43,12 @@ export class CartPanels implements vscode.Disposable {
   // Every cart that has a view, as for a setting of the whole extension.
   refreshAll(): void {
     [...this.byKey.keys()].forEach(key => this.refreshed.fire(key));
+  }
+
+  // Each view whose settings are no longer those that it shows, as after a write of another window, of which no store
+  // of this one tells. Every other view has nothing new to show and is left alone (m7 flow Ruling 8).
+  refreshStale(): void {
+    this.staleRefreshed.fire();
   }
 
   // Both reveal methods ignore a target that is not a RevealTarget in range, since a command can pass any value.
@@ -94,5 +102,6 @@ export class CartPanels implements vscode.Disposable {
 
   dispose(): void {
     this.refreshed.dispose();
+    this.staleRefreshed.dispose();
   }
 }

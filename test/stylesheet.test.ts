@@ -79,6 +79,33 @@ describe('the stylesheet', () => {
     assert.deepStrictEqual(playRulesThatTakeRoom(fs.readFileSync(repoFile('media', 'cart.css'), 'utf8')), []);
   });
 
+  // Once the tabs leave out their icons the list spans its row and the tabs share what is left over, each centred, and
+  // in a view wide enough for the icons nothing of this applies (m7 Call 13).
+  it('spans the row with the tab list only once the tabs have left out their icons', () => {
+    const rules = styleRules(fs.readFileSync(repoFile('media', 'cart.css'), 'utf8'));
+    const declared = (selector: string) => rules.filter(rule => rule.selectors.includes(selector)).flatMap(rule => [...rule.declarations]);
+    assert.deepStrictEqual(declared('.tabs-compact .tabs'), [['width', '100%']]);
+    assert.deepStrictEqual(declared('.tabs-compact .tab').sort(), [['flex', '1 1 auto'], ['justify-content', 'center']]);
+    const spanning = rules.filter(rule => rule.selectors.some(s => /\.tabs?\b/.test(s) && !s.startsWith('.tabs-compact'))
+      && (rule.declarations.get('width') === '100%' || /^1\b/.test(rule.declarations.get('flex') ?? '')));
+    assert.deepStrictEqual(spanning.map(rule => rule.selectors.join(', ')), []);
+  });
+
+  // A selected font of the Text page has the ring of a selected tile of the SFX tab (m7 Call 12).
+  it('rings a selected font as a selected tile', () => {
+    const rules = styleRules(fs.readFileSync(repoFile('media', 'cart.css'), 'utf8'));
+    const shadow = (selector: string) => rules.find(rule => rule.selectors.includes(selector))?.declarations.get('box-shadow');
+    assert.equal(shadow('.tx-font[aria-selected="true"]'), shadow('.tile[aria-selected="true"]::before'));
+    assert.notEqual(shadow('.tile[aria-selected="true"]::before'), undefined);
+  });
+
+  // PICO-8's tile, which is never selected and opens no menu, has no frame under the pointer that would promise a click.
+  it('frames under the pointer only a font that can be selected', () => {
+    const rules = styleRules(fs.readFileSync(repoFile('media', 'cart.css'), 'utf8'));
+    const hovers = rules.flatMap(rule => rule.selectors).filter(selector => selector.startsWith('.tx-font') && selector.includes(':hover'));
+    assert.deepStrictEqual(hovers, ['.tx-font:not([aria-disabled="true"]):hover']);
+  });
+
   it('finds a scrolling rule without either way of hiding, also inside an at-rule and a selector list', () => {
     const css = `
       /* .gone { overflow: auto; } */

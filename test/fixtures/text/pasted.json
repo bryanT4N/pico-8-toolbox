@@ -1,0 +1,63 @@
+{
+ "files": {
+  "a.lua": "a=1\n-- the last line without a break",
+  "b.lua": "\r\nb=2\r\n\r\n",
+  "c.lua": "c=\"\\\"x\"\n",
+  "empty.lua": "",
+  "tail.lua": "z=26   \n\n\n",
+  "zh.lua": "says={\"你好\",\"スタート\"} -- 说明\n",
+  "d.p8": "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\nd=4\n-->8\ne=5\n-->8\nf=6\n__gfx__\n11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111\n"
+ },
+ "cases": [
+  {
+   "name": "a file without a last line break",
+   "cart": "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\nx=1\n#include a.lua\ny=2\n",
+   "code": "eD0xCmE9MQotLSB0aGUgbGFzdCBsaW5lIHdpdGhvdXQgYSBicmVhawoKCnk9Mg=="
+  },
+  {
+   "name": "line breaks of Windows",
+   "cart": "pico-8 cartridge // http://www.pico-8.com\r\nversion 43\r\n__lua__\r\nx=1\r\n#include b.lua\r\ny=2\r\n",
+   "code": "eD0xCgpiPTIKCgoKCnk9Mg=="
+  },
+  {
+   "name": "three files in a row",
+   "cart": "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\n#include a.lua\n#include c.lua\n#include empty.lua\nq=1\n",
+   "code": "YT0xCi0tIHRoZSBsYXN0IGxpbmUgd2l0aG91dCBhIGJyZWFrCgoKYz0iXCJ4IgoKCgoKCgpxPTE="
+  },
+  {
+   "name": "a cart of three tabs",
+   "cart": "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\n#include d.p8\nq=1\n",
+   "code": "ZD00ZT01Zj02CnE9MQ=="
+  },
+  {
+   "name": "one tab of it",
+   "cart": "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\n#include d.p8:1\nq=1\n",
+   "code": "ZT01CnE9MQ=="
+  },
+  {
+   "name": "lines that are no #include lines",
+   "cart": "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\np=1\n#include d.p8:1\n-- #include a.lua\ns=\"#include a.lua\"\nq=1\n",
+   "code": "cD0xCmU9NQotLSAjaW5jbHVkZSBhLmx1YQpzPSIjaW5jbHVkZSBhLmx1YSIKcT0x"
+  },
+  {
+   "name": "tabs of the cart",
+   "cart": "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\np=1\n-->8\n#include a.lua\n-->8\nq=1\n\n\n",
+   "code": "cD0xCi0tPjgKYT0xCi0tIHRoZSBsYXN0IGxpbmUgd2l0aG91dCBhIGJyZWFrCgoKLS0+OApxPTEKCg=="
+  },
+  {
+   "name": "a file as the last line",
+   "cart": "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\nq=1\n#include tail.lua\n",
+   "code": "cT0xCno9MjYgICAKCgoKCgo="
+  },
+  {
+   "name": "an indented line",
+   "cart": "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\n \t#include a.lua  \nq=1\n",
+   "code": "YT0xCi0tIHRoZSBsYXN0IGxpbmUgd2l0aG91dCBhIGJyZWFrCgoKcT0x"
+  },
+  {
+   "name": "text",
+   "cart": "pico-8 cartridge // http://www.pico-8.com\nversion 43\n__lua__\nx=\"世界\"\n#include zh.lua\n",
+   "code": "eD0i5LiW55WMIgpzYXlzPXsi5L2g5aW9Iiwi2Nvjg7zfIn0gLS0g6K+05piOCgoKCg=="
+  }
+ ]
+}

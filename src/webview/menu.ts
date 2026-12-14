@@ -94,6 +94,11 @@ export class PopupMenu {
 // with choice one of a group of choices, of which the checked one is in force (import fixes brief 1).
 export interface MenuAction { label: string; keys?: string; enabled: boolean; checked?: boolean; choice?: boolean; run(): void }
 
+// The items of a menu, in groups with a line between two; and what opens it, a button, the button whose list it is, or a
+// right-click at a point in CSS px of the window.
+type MenuGroups = readonly (readonly MenuAction[])[];
+type MenuOpener = HTMLElement | { listOf: HTMLElement } | { x: number; y: number };
+
 // The room in CSS px that a layer keeps from the window's edges, and the popup of a colour of an image from the strips
 // (m6 design 3.4).
 export const MARGIN = 4;
@@ -184,6 +189,9 @@ export class Layer {
 export class ActionMenu extends Layer {
   private readonly label: string;
   private items: HTMLButtonElement[] = [];
+  // What show was last given, and the name and the items as the menu shows them.
+  private given: { groups: () => MenuGroups; at: MenuOpener; name: () => string } | undefined;
+  private look = '';
 
   constructor(label: string) {
     super(element('div', 'menu actions'));
@@ -192,15 +200,43 @@ export class ActionMenu extends Layer {
     this.element.addEventListener('keydown', event => this.key(event));
   }
 
-  // at is the button that opens the menu, as its list where listOf names it, or the point of a right-click in CSS px of
-  // the window; back takes the focus when the menu closes; label names the menu, which is that of the tabs' menus
-  // unless given.
-  show(groups: readonly (readonly MenuAction[])[], at: HTMLElement | { listOf: HTMLElement } | { x: number; y: number }, back: HTMLElement, label = this.label): void {
-    this.element.setAttribute('aria-label', label);
+  // groups and name give the items and the name of the menu, the name of the tabs' menus unless given, when it opens and
+  // at each refresh; back takes the focus when the menu closes.
+  show(groups: () => MenuGroups, at: MenuOpener, back: HTMLElement, name = () => this.label): void {
+    this.given = { groups, at, name };
+    this.look = '';
     this.showFrom(at instanceof HTMLElement ? at : 'listOf' in at ? at.listOf : undefined, back);
+    this.refresh();
+    const inForce = this.items.find(item => item.matches('[role="menuitemradio"][aria-checked="true"]'));
+    (inForce ?? this.items[0] ?? this.element).focus({ preventScroll: true });
+  }
+
+  // Brings an open menu up to date after the cart was shown again, and places it anew, as its button may have moved.
+  // Items that read as before stay, since the browser sends no click where what was pressed has left the page. A menu
+  // that has no items any more, as that of a panel which has collapsed, closes (m7 flow Ruling 8).
+  refresh(): void {
+    if (!this.open || !this.given) return;
+    const { groups, at, name } = this.given, made = groups(), label = name(), look = JSON.stringify([label, made]);
+    if (made.length === 0) {
+      this.close();
+      return;
+    }
+    if (look !== this.look) {
+      this.look = look;
+      this.element.setAttribute('aria-label', label);
+      this.fill(made);
+    }
+    this.put(at);
+  }
+
+  // Where the focus is on an item, it goes to the new item at the same place, or to the menu itself where that one
+  // cannot be picked: the menu closes once the focus leaves it.
+  private fill(groups: MenuGroups): void {
+    const all = () => Array.from(this.element.querySelectorAll<HTMLButtonElement>('.mitem'));
+    const focused = all().findIndex(item => item === document.activeElement);
+    if (focused >= 0) this.element.focus({ preventScroll: true });
     const nodes: HTMLElement[] = [];
     this.items = [];
-    let inForce: HTMLButtonElement | undefined;
     // A menu with a switch keeps a column for its check at the left of every item, as VS Code's menus do.
     const checks = groups.some(group => group.some(action => action.checked !== undefined));
     this.element.classList.toggle('checks', checks);
@@ -220,7 +256,6 @@ export class ActionMenu extends Layer {
         item.tabIndex = -1;
         if (action.enabled) this.items.push(item);
         else item.setAttribute('aria-disabled', 'true');
-        if (action.enabled && action.choice && action.checked) inForce = item;
         item.addEventListener('click', () => {
           if (!action.enabled) return;
           this.close();
@@ -230,6 +265,13 @@ export class ActionMenu extends Layer {
       }
     });
     this.element.replaceChildren(...nodes);
+    const same = all()[focused];
+    if (same && this.items.includes(same)) same.focus({ preventScroll: true });
+  }
+
+  // A menu whose button is hidden by now, as More is once a sound has ended (Call 10), stays where it is.
+  private put(at: MenuOpener): void {
+    if (at instanceof HTMLElement && at.getClientRects().length === 0) return;
     this.place((width, height) => {
       if (at instanceof HTMLElement) {
         const r = at.getBoundingClientRect();
@@ -246,7 +288,6 @@ export class ActionMenu extends Layer {
       if (label.scrollWidth > label.clientWidth + 0.5) label.title = label.dataset.text ?? '';
       else label.removeAttribute('title');
     });
-    (inForce ?? this.items[0] ?? this.element).focus({ preventScroll: true });
   }
 
   private key(event: KeyboardEvent): void {

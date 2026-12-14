@@ -1,5 +1,5 @@
 // The stub goes first, so that the glue below finds it in place of the vscode module.
-import { disk, EventEmitter, Hover, host, installLs, ProgressLocation, resetHost, stubUri, TabInputCustom, tabGroup, uninstallLs } from './vscodeStub';
+import { disk, EventEmitter, Hover, host, installLs, memento as stateOf, ProgressLocation, resetHost, stubUri, TabInputCustom, tabGroup, uninstallLs } from './vscodeStub';
 import * as assert from 'assert';
 import * as fs from 'fs';
 import { PNG } from 'pngjs';
@@ -15,16 +15,19 @@ import { sfxPng, spritePng } from '../src/hover/preview';
 import type { PlayerOptions } from '../src/pico8/player';
 import type { CartViewDeps } from '../src/view/cartView';
 import { CodePalettes } from '../src/view/codePalettes';
+import { FontStore } from '../src/view/fontStore';
 import { PaletteStore } from '../src/view/paletteStore';
 import { CartPanels } from '../src/view/panels';
 import { HostMessage, RevealTarget } from '../src/view/protocol';
-import { ALL_MAP } from '../src/cart/parts';
+import { ALL_MAP, ALL_SPRITES } from '../src/cart/parts';
 import { PartUsesStore } from '../src/view/partUses';
 import { RecentCarts } from '../src/view/recent';
 import { ShowTransparencyStore } from '../src/view/showTransparency';
+import { TextFiles } from '../src/view/textFiles';
 import { TransparencyStore } from '../src/view/transparencyStore';
 import { SPLIT } from './artHelpers';
-import { basicCart, cartText, codeOf, delay, fixture, lsApi, repoFile, sfxLine, sfxRows } from './helpers';
+import { basicCart, cartText, codeOf, delay, fakeClock, fixture, lsApi, repoFile, sfxLine, sfxRows } from './helpers';
+import { open as openView } from './hostHarness';
 import { A, GARDEN, lit, pal, palt, tbl } from './paletteHelpers';
 
 const BASIC = fs.readFileSync(fixture('basic.p8'), 'latin1');
@@ -33,15 +36,15 @@ const SHOW = 'pico-8-toolbox.showInCartView';
 const WAITING = 'Waiting for PICO-8-LS to read the workspace…';
 const LINK = /^\[Show in Cart View\]\(command:pico-8-toolbox\.showInCartView\?([^()\s]*)\)$/;
 
+// A cart that a window without a folder has open.
+const ALONE = stubUri('/carts/alone.p8') as unknown as vscode.Uri;
+
 function textDocument(path: string, text: string) {
   const lines = text.split(/\r?\n/);
   return { uri: stubUri(path), getText: () => text, lineAt: (line: number) => ({ text: lines[line] }) };
 }
 
-function memento(values: Record<string, unknown> = {}): vscode.Memento {
-  const stored = new Map(Object.entries(values));
-  return { get: (key: string) => stored.get(key), update: async (key: string, value: unknown) => { stored.set(key, value); } } as unknown as vscode.Memento;
-}
+const memento = (values: Record<string, unknown> = {}): vscode.Memento => stateOf(values).state;
 
 // The hover's paragraphs with the backslash escapes taken out, so that a test reads the text as it shows.
 const shown = (hover: Hover) => hover.contents.value.split('\n\n').map(p => (LINK.test(p) ? p : p.replace(/\\(.)/g, '$1')));
@@ -524,8 +527,26 @@ describe('the carts of a .lua with PICO-8-LS', () => {
 describe('activation', () => {
   afterEach(resetHost);
 
+  // What VS Code gives activate in a window with these states, each empty unless it is given.
+  interface States { workspace?: vscode.Memento; global?: vscode.Memento }
+  const contextOf = ({ workspace = memento(), global = memento() }: States = {}) => ({
+    subscriptions: [] as { dispose(): void }[], workspaceState: workspace, globalState: global, extensionUri: stubUri('/extension'), globalStorageUri: stubUri('/storage'),
+  });
+
+  // What use gives for the deps of the cart views right after the activation of a window with these states, which then
+  // closes.
+  async function inWindow<T>(states: States, use: (deps: CartViewDeps) => T | Promise<T>): Promise<T> {
+    const context = contextOf(states);
+    activate(context as unknown as vscode.ExtensionContext);
+    const given = await use((host.customEditorProviders[0] as { deps: CartViewDeps }).deps);
+    for (const subscription of context.subscriptions) subscription.dispose();
+    await deactivate();
+    resetHost();
+    return given;
+  }
+
   it('registers the hover once for the documents of PICO-8-LS and for .p8 and .lua files, and the commands that the manifest contributes', async () => {
-    const context = { subscriptions: [] as { dispose(): void }[], workspaceState: memento(), extensionUri: stubUri('/extension') };
+    const context = contextOf();
     activate(context as unknown as vscode.ExtensionContext);
     // The context key shows Open Cart View and Run on .lua files only where the extension is active.
     assert.deepEqual(host.executed, [['setContext', 'pico-8-toolbox.active', true]]);
@@ -544,7 +565,7 @@ describe('activation', () => {
   });
 
   it('writes why PICO-8 is started directly, and why a sound operation failed, to the log channel PICO-8 Toolbox, disposed with the extension', async () => {
-    const context = { subscriptions: [] as { dispose(): void }[], workspaceState: memento(), extensionUri: stubUri('/extension') };
+    const context = contextOf();
     activate(context as unknown as vscode.ExtensionContext);
     assert.deepEqual(host.outputChannels.map(channel => [channel.name, channel.options]), [['PICO-8 Toolbox', { log: true }]]);
     const [channel] = host.outputChannels;
@@ -560,5 +581,104 @@ describe('activation', () => {
     for (const subscription of context.subscriptions) subscription.dispose();
     assert.equal(channel.disposed, true);
     await deactivate();
+  });
+
+  it('gives Run the follow of its cart as a run, which makes the records of its files the ones used last, and the views the services of the text', async () => {
+    const context = contextOf();
+    activate(context as unknown as vscode.ExtensionContext);
+    const { deps } = host.customEditorProviders[0] as { deps: CartViewDeps };
+    const asked: unknown[][] = [];
+    deps.text.inStep = async (...args) => { asked.push(args); };
+    await (deps.actions as unknown as { inStep(cart: vscode.Uri): Promise<void> }).inStep(ALONE);
+    assert.deepStrictEqual([asked, deps.text instanceof TextFiles, deps.fonts instanceof FontStore], [[[ALONE, true]], true, true]);
+    for (const subscription of context.subscriptions) subscription.dispose();
+    await deactivate();
+  });
+
+  describe('the settings that each cart keeps (m7 flow Call 12)', () => {
+    // Each under the key where earlier builds kept it in the workspace state, and other than for a cart that was never
+    // set.
+    const SETTINGS = {
+      'pico-8-toolbox.sharedRegion:file:///carts/alone.p8': [...SPLIT],
+      'pico-8-toolbox.mapFollows:file:///carts/alone.p8': false,
+      'pico-8-toolbox.palette:file:///carts/alone.p8': [...GARDEN],
+      'pico-8-toolbox.transparency:file:///carts/alone.p8': GARDEN.map((_, entry) => entry === 3),
+      'pico-8-toolbox.sheetPanels:file:///carts/alone.p8': ['image'],
+      'pico-8-toolbox.picks:file:///carts/alone.p8': [[0xff004d, 9]],
+    };
+    const settingsIn = ({ shared, mapFollows, palette, transparency, sheetPanels, picks }: CartViewDeps) =>
+      [shared, mapFollows, palette, transparency, sheetPanels, picks].map(store => store.get(ALONE));
+    const clock = fakeClock();
+    beforeEach(clock.install);
+    afterEach(clock.uninstall);
+
+    it('moves them from the workspace state to the global state, where the views find them at once, and so does every later window', async () => {
+      const workspace = stateOf(SETTINGS), global = stateOf();
+      const atOnce = await inWindow({ workspace: workspace.state, global: global.state }, async deps => {
+        const found = settingsIn(deps);
+        await clock.tick(2100);
+        return found;
+      });
+      const later = await inWindow({ global: global.state }, settingsIn);
+      assert.deepStrictEqual([atOnce, later, [...workspace.stored]], [Object.values(SETTINGS), Object.values(SETTINGS), []]);
+    });
+
+    it('shows a cart again at the end of the move whose view came while the write of another window had taken the settings out, and leaves the other views alone', async () => {
+      const global = stateOf();
+      const shown = await inWindow({ workspace: memento(SETTINGS), global: global.state }, async deps => {
+        const view = () => openView(deps, stubUri('/carts/alone.p8'), cartText([]));
+        const before = view();
+        await clock.tick(300);
+        global.stored.clear();
+        const meanwhile = view();
+        await clock.tick(5000);
+        return [before, meanwhile].map(({ posted, close }) => {
+          close();
+          return posted.flatMap(m => (m.type === 'show' ? [m.data.uses] : []));
+        });
+      });
+      assert.deepStrictEqual(shown, [[SPLIT], [ALL_SPRITES, SPLIT]]);
+    });
+
+    it('moves nothing over what a person sets before the move is done, and does not bring back what a person reverts', async () => {
+      const workspace = stateOf(SETTINGS);
+      const [left, later] = await inWindow({ workspace: workspace.state }, async deps => {
+        await clock.tick(800);
+        await deps.shared.set(ALONE, ALL_MAP);
+        await deps.mapFollows.set(ALONE, true);
+        await deps.palette.set(ALONE, undefined);
+        await deps.transparency.set(ALONE, undefined);
+        await deps.sheetPanels.set(ALONE, []);
+        await deps.picks.set(ALONE, undefined);
+        const held = [...workspace.stored.keys()];
+        await clock.tick(5000);
+        return [held, settingsIn(deps)];
+      });
+      assert.deepStrictEqual([left, later], [[], [ALL_MAP, true, undefined, undefined, [], undefined]]);
+    });
+
+    it('keeps them in the global state when they are set, which a window without a folder shares with every other', async () => {
+      const workspace = stateOf(), global = stateOf();
+      await inWindow({ workspace: workspace.state, global: global.state }, async ({ shared, mapFollows, palette, transparency, sheetPanels, picks }) => {
+        await shared.set(ALONE, SPLIT);
+        await mapFollows.set(ALONE, false);
+        await palette.set(ALONE, [...GARDEN]);
+        await transparency.set(ALONE, GARDEN.map((_, entry) => entry === 3));
+        await sheetPanels.set(ALONE, ['image']);
+        await picks.set(ALONE, [[0xff004d, 9]]);
+      });
+      const later = await inWindow({ global: global.state }, settingsIn);
+      assert.deepStrictEqual([[...workspace.stored], Object.fromEntries(global.stored), later], [[], SETTINGS, Object.values(SETTINGS)]);
+    });
+
+    it('leaves them in the workspace state where they cannot be stored in the global state, and writes the failure to the log', async () => {
+      const workspace = stateOf(SETTINGS);
+      const lines = await inWindow({ workspace: workspace.state, global: stateOf({}, { failUpdate: true }).state }, async () => {
+        await clock.tick(0);
+        return host.outputChannels.flatMap(channel => channel.lines).map(line => line.map(String));
+      });
+      assert.deepStrictEqual([lines, Object.fromEntries(workspace.stored)],
+        [[['error', 'The settings of the carts could not be moved out of the workspace state:', 'Error: storage full']], SETTINGS]);
+    });
   });
 });

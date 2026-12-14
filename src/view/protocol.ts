@@ -9,10 +9,15 @@ import type { InfoPart } from './describe';
 export type { ArtTarget, Rect } from '../art/target';
 export type { MusicSelection, SoundTarget } from '../sound/target';
 
-export type TabId = 'sprites' | 'map' | 'sfx' | 'music' | 'label';
+// The Text page is a sixth tab, which a view of a .p8.png has not (m7 Call 12).
+export type TabId = 'sprites' | 'map' | 'sfx' | 'music' | 'label' | 'text';
 
 // The tabs whose content the operations copy, paste, replace and clear.
 export type EditTab = 'sprites' | 'map' | 'sfx' | 'music';
+
+// The tab where a result shows: one whose content the operations change, or the Text page, where Add Font… and Remove
+// Font show theirs (m7 flow Call 10).
+export type ResultTab = EditTab | 'text';
 
 export type RevealTarget = { tab: 'sprites'; sprite: number } | { tab: 'sfx'; sfx: number } | { tab: 'music'; selection: MusicSelection };
 
@@ -120,7 +125,8 @@ export type Notice = { text: string; line: number };
 // and how the colours of an image are mapped, which holds for every cart (import fixes brief 1), with the picks of the
 // cart, each a colour of 24 bits and the entry set by hand for it (m6 brief 9), whether the transparent
 // colours show as a chequered ground, for every cart as well (m6 Call 9), and the four palette presets of the machine,
-// each the 16 values of a palette or null for an empty slot (m6 Call 15).
+// each the 16 values of a palette or null for an empty slot (m6 Call 15). text is the text of the cart, which a .p8.png
+// has not (m7 flow Call 10).
 export interface ViewData {
   fileName: string;
   format: 'p8' | 'p8png';
@@ -136,6 +142,21 @@ export interface ViewData {
   picks: [number, number][];
   showTransparency: boolean;
   presets: (number[] | null)[];
+  text?: TextShown;
+}
+
+// A font of the cart as a view shows it (m7 flow Call 10): its code, the name of its file, its size in pixels, which a
+// font that is not found has not, and whether it holds only the characters written after its code; once they are worked
+// out, its share of the glyph data in bytes and the characters outside PICO-8's set that it lacks.
+export interface TextFontShown { code: number; name: string; size?: number; only: boolean; bytes?: number; missing: string[] }
+
+// The text of a cart as a view shows it (m7 flow Call 10): its fonts, by code, with the default; canAdd: it has fewer than
+// nine. file: its generated file, with the line of the cart that includes it, counted from 1. Once they are worked out, or
+// as the file stands where a font is not found (m7 flow Ruling 59), bytes: those of the glyph data; tokens: those of the
+// generated code; over: the bytes that the export of the cart lacks room for, where it does.
+export interface TextShown {
+  fonts: TextFontShown[]; default?: number; canAdd: boolean;
+  file?: { name: string; line: number }; bytes?: number; tokens?: number; over?: number;
 }
 
 // A place where the code sets a colour, as a view shows it: the file's name, and the line counted from 1.
@@ -181,6 +202,7 @@ export type StringKey =
   | 'tabSfx'
   | 'tabMusic'
   | 'tabLabel'
+  | 'tabText'
   | 'zoom'
   | 'flags'
   | 'sprite'
@@ -370,7 +392,24 @@ export type StringKey =
   | 'imageSprite'
   | 'imageSprites'
   | 'allTransparent'
-  | 'transparentTo';
+  | 'transparentTo'
+  | 'addFont'
+  | 'noFont'
+  | 'noFontText'
+  | 'fontDefault'
+  | 'fontPixels'
+  | 'pico8Font'
+  | 'glyphData'
+  | 'tokenCount'
+  | 'overCart'
+  | 'includedIn'
+  | 'byteCount'
+  | 'onlyAfter'
+  | 'onlyAfterItem'
+  | 'notInFont'
+  | 'fontNotFound'
+  | 'setDefaultFont'
+  | 'removeFont';
 
 export type WebviewStrings = Record<StringKey, string>;
 
@@ -394,20 +433,20 @@ export type Playback =
   | { state: 'starting'; target: SoundTarget }
   | { state: 'playing'; target: SoundTarget; channels: { sfx: number; note: number }[]; pattern: number | null };
 
-// The result of an operation of the sound tabs or of the Sprites and Map tabs, which the host words. It takes the place
-// of the three lines of the info bar of its tab until the next selection, a click on a tile, Escape or the next
-// operation, or for a refusal a show of other uses (m5 Call 10): line 1 the summary, after a check for an operation
-// done or a warning for one refused, line 2 what changed with it and line 3 the numbering and what was not checked. id
-// names the operation for Undo, for the places in code that a part of kind code lists and for the button of a part of
-// kind fix. call, if any, follows the summary as a button that copies it. select is what the selection becomes, as it
-// follows what moved or what a paste placed, and the view shows its tab; null selects nothing, as after Delete Song,
-// and none keeps the selection (design 7.6, Call 27).
+// The result of an operation of the sound tabs, of the Sprites and Map tabs or of the Text page, which the host words.
+// It takes the place of the three lines of the info bar of its tab until the next selection, a click on a tile, Escape
+// or the next operation, or for a refusal a show of other uses (m5 Call 10): line 1 the summary, after a check for an
+// operation done or a warning for one refused, line 2 what changed with it and line 3 the numbering and what was not
+// checked. id names the operation for Undo, for the places in code that a part of kind code lists and for the button of
+// a part of kind fix. call, if any, follows the summary as a button that copies it. select is what the selection
+// becomes, as it follows what moved or what a paste placed, and the view shows its tab; null selects nothing, as after
+// Delete Song, and none keeps the selection (design 7.6, Call 27).
 // version, on the result of an operation that could edit the cart, is the version of the cart's document that select
 // names: the one the edit gave it, or the one it had where the edit changed only other files or nothing; the view
 // applies select once it shows that version or a later one, and at once without a version.
 export interface OperationResult {
   id: number;
-  tab: EditTab;
+  tab: ResultTab;
   outcome: 'done' | 'refused';
   summary: string;
   call?: string;
@@ -512,4 +551,11 @@ export type ViewMessage =
   | { type: 'showPlaces'; id: number }
   | { type: 'installLs' }
   | { type: 'play'; target: SoundTarget; version: number }
-  | { type: 'stop' };
+  | { type: 'stop' }
+  // The Text page (m7 flow Call 10): Add Font… opens the dialog of a font file; removeFont, setDefaultFont and setFontOnly
+  // change the cart's fonts, each named by its code; showInclude opens the cart at the line that includes its generated
+  // file.
+  | { type: 'addFont' }
+  | { type: 'removeFont' | 'setDefaultFont'; code: number }
+  | { type: 'setFontOnly'; code: number; only: boolean }
+  | { type: 'showInclude' };

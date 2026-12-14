@@ -18,9 +18,9 @@ export interface ShellEvents {
 }
 
 // places lists the places in code of a result's code part, undo undoes the operation of a result, fix answers the
-// refusal of a result with its button and does the operation it refused, install installs PICO-8-LS, and place opens
-// the code where it sets a colour of the palette, or with palt where it makes it transparent or opaque (m5 palette Call
-// 13, m6 Call 7).
+// refusal of a result with its button and does the operation it refused, install installs PICO-8-LS, place opens the
+// code where it sets a colour of the palette, or with palt where it makes it transparent or opaque (m5 palette Call 13,
+// m6 Call 7), and include opens the cart at the line that includes its generated file (m7 flow Call 10).
 export interface InfoEvents {
   link(target: InfoTarget): void;
   highlight(): void;
@@ -30,20 +30,23 @@ export interface InfoEvents {
   fix(id: number): void;
   install(): void;
   place(colour: number, palt: boolean): void;
+  include(): void;
 }
 
 // The buttons at the right of line 1: Play on the SFX and Music tabs, and More, and Undo left of them while a result
 // that can be undone shows, grey once its operation can no longer be undone (design 6.2, 7.1, Call 29; m4 design 7.1).
 // undo.id names that operation. Play shows the play icon, the stop icon, or the spinner while PICO-8 starts, and title
-// is its tooltip; a Play that cannot be pressed is grey, and its title says why (Calls 9, 10).
+// is its tooltip; a Play that cannot be pressed is grey, and its title says why (Calls 9, 10). More shows where the tab
+// has a menu; where it has none, Undo stands at the right end (m7 flow Call 10).
 export interface Line1Buttons {
   play?: { shows: 'play' | 'stop' | 'starting'; enabled: boolean; title: string };
   undo?: { id: number; enabled: boolean };
+  more: boolean;
 }
 
 // What cannot be shown, why, and the button that helps, if any.
 export interface NoticeView {
-  glyph: 'warning' | 'fileX';
+  glyph: 'warning' | 'fileX' | 'letter';
   title: string;
   text: string;
   button?: { text: string; secondary?: boolean; press(): void };
@@ -62,6 +65,8 @@ export interface Shell {
   // Fits the tabs, the tools and the info bar to the width of the window; tabStep, if given, is the shown tab's own step
   // in fitting the tools.
   fit(tabStep?: () => void): void;
+  // A button that copies code as the call of line 1 does, for the codes of the fonts on the Text page (m7 Call 12).
+  codeButton(code: string): HTMLButtonElement;
 }
 
 const COPIED_MS = 1200;
@@ -132,9 +137,11 @@ function around(template: string, ...nodes: (Node | string)[]): (Node | string)[
   return [before, ...nodes, after].filter(node => node !== '');
 }
 
-export function createShell(strings: WebviewStrings, events: ShellEvents): Shell {
+// text: the view has a Text page, which a .p8.png has not (m7 Call 12).
+export function createShell(strings: WebviewStrings, events: ShellEvents, text: boolean): Shell {
   const names: [TabId, string][] = [
     ['sprites', strings.tabSprites], ['map', strings.tabMap], ['sfx', strings.tabSfx], ['music', strings.tabMusic], ['label', strings.tabLabel],
+    ...(text ? [['text', strings.tabText] as [TabId, string]] : []),
   ];
   const tabList = element('div', 'tabs');
   tabList.setAttribute('role', 'tablist');
@@ -167,8 +174,8 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
   const shared = sharedOptions(strings, content, events.shared);
   const line2 = element('div', 'iline l2');
   const line3 = element('div', 'iline l3');
-  // Play and More have one size and one place in every state, so that Undo, which comes and goes left of them, moves
-  // nothing else, and a new state of Play moves nothing at all.
+  // Play and More have one size and one place in every state that shows them, so that Undo, which comes and goes left of
+  // them, moves nothing else, and a new state of Play moves nothing at all.
   const undo = element('button', 'undo', strings.undo);
   const play = element('button', 'abtn play');
   const more = element('button', 'abtn more', icon('more'));
@@ -213,16 +220,17 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
   let infoEvents: InfoEvents | undefined;
   let shownInfo: string | undefined;
   let shownNotice = '';
-  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 
   // A click with the mouse on a call's copy button, or on a link that lists places in code, that opens the code where it
   // sets a colour or that opens the page of PICO-8-LS, leaves the keys with the content, as a click on Play does (Call
   // 12). A click copies the whole call, however much of it the button shows; while line 1 is cut, the button's tooltip
-  // is the whole line, which fitInfo keeps in data-title.
+  // is the whole line, which fitInfo keeps in data-title. Each button shows Copied for its own time, as the fonts of the
+  // Text page each have one (m7 Call 12).
   const codeButton = (code: string) => {
     const mark = element('span', 'cp', icon('copy'));
     const button = element('button', 'codebtn', element('span', 'ctext', code), mark);
     button.title = button.dataset.title = strings.copy;
+    let copiedTimer: ReturnType<typeof setTimeout> | undefined;
     button.addEventListener('click', event => {
       infoEvents?.copy(code);
       if (event.detail > 0) content.focus({ preventScroll: true });
@@ -299,6 +307,8 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
         return element('span', 'part', actionLink(part.text, () => infoEvents?.install()));
       case 'place':
         return element('span', 'part', actionLink(part.text, () => infoEvents?.place(part.colour, part.palt === true)));
+      case 'include':
+        return element('span', 'part', ...around(part.template ?? '{0}', actionLink(part.text, () => infoEvents?.include())));
     }
   };
 
@@ -369,7 +379,7 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
     setTabs(active, counts) {
       for (const { id, name, button, count } of tabs) {
         button.setAttribute('aria-selected', String(id === active));
-        const n = id === 'map' || id === 'label' ? undefined : counts[id];
+        const n = id === 'sprites' || id === 'sfx' || id === 'music' ? counts[id] : undefined;
         count.hidden = n === undefined;
         count.textContent = n === undefined ? '' : String(n);
         if (n === undefined) {
@@ -396,7 +406,6 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
       const key = JSON.stringify(value) ?? '';
       if (key === shownInfo) return;
       shownInfo = key;
-      clearTimeout(copiedTimer);
       if (value?.kind === 'item') {
         const { title, code } = value;
         if (code === undefined) fill(left, title, element('span', 'what', title));
@@ -435,6 +444,7 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
       undo.hidden = value?.undo === undefined;
       undo.disabled = value?.undo?.enabled !== true;
       play.hidden = value?.play === undefined;
+      more.hidden = value?.more !== true;
       if (value?.play) {
         const { shows, enabled, title } = value.play;
         playEnabled = enabled;
@@ -454,5 +464,6 @@ export function createShell(strings: WebviewStrings, events: ShellEvents): Shell
       fitTools(tabStep);
       fitInfo();
     },
+    codeButton,
   };
 }

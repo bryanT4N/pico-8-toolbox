@@ -1,14 +1,17 @@
 // The stub goes first, so that the glue below finds it in place of the vscode module.
-import { EventEmitter, host, memento, resetHost, StubUri, stubUri, textDocument } from './vscodeStub';
+import { cartDisk, EventEmitter, host, memento, resetHost, StubUri, stubUri, textDocument } from './vscodeStub';
 import * as assert from 'assert';
 import type * as vscode from 'vscode';
 import type { SectionName } from '../src/cart/cart';
 import { readP8 } from '../src/cart/p8';
 import type { Arg, Call, CallName, CartCode, Incomplete } from '../src/code/ls';
 import { CartClipboard } from '../src/view/cartClipboard';
+import { CartFiles } from '../src/view/cartFiles';
 import { CartSource, CartViewDeps, refreshOnSettings, showCartView } from '../src/view/cartView';
 import { CodePalettes } from '../src/view/codePalettes';
 import { partText } from '../src/view/describe';
+import { FontFolderStore } from '../src/view/fontFolder';
+import { FontStore } from '../src/view/fontStore';
 import { ImageFolderStore } from '../src/view/imageFolder';
 import { MapFollowsStore } from '../src/view/mapFollows';
 import { MatchingStore } from '../src/view/matching';
@@ -25,6 +28,8 @@ import { SheetPanelsStore } from '../src/view/sheetPanels';
 import { ShowTransparencyStore } from '../src/view/showTransparency';
 import { TransparencyStore } from '../src/view/transparencyStore';
 import { resultStrings } from '../src/view/strings';
+import { TextFiles } from '../src/view/textFiles';
+import { TextRestore } from '../src/view/textRestore';
 import { delay, FakePlayer } from './helpers';
 
 export const A = stubUri('/carts/a.p8'), B = stubUri('/carts/b.p8'), C = stubUri('/carts/c.p8'), D = stubUri('/carts/d.p8');
@@ -163,17 +168,31 @@ export async function waitFor<T>(find: () => T | undefined, ms = 3000): Promise<
   }
 }
 
-// What the views wrote to the log channel as errors since the test began, each with its arguments.
+// What the views and the services of the text wrote to the log channel as errors and warnings since the test began, each
+// with its arguments.
 export const logged: unknown[][] = [];
+const log = { error: (...args: unknown[]) => { logged.push(args); }, warn: (...args: unknown[]) => { logged.push(args); } };
 
 // A service that reads the code of carts, which disposeReaders disposes with every other that a test made. A suite whose
 // tests make them has disposeReaders as a hook after each test, so that a wait that one test starts asks nothing of the
 // PICO-8-LS of the next.
-const readers: CodePalettes[] = [];
+const readers: vscode.Disposable[] = [];
 export function reader(): CodePalettes {
   const made = new CodePalettes();
   readers.push(made);
   return made;
+}
+// The services of the text of carts of a window, joined as in the extension, which disposeReaders disposes as it disposes
+// the readers of the palette: the restoration of the carts that cartFiles knows, the fonts kept and the generated files,
+// with storage as the global storage of the extension. The cartFiles made by default is never started, so that it finds
+// no cart and knows only those of the workspace folders, which the tests of the views do not set. They write to the log of
+// the views unless they have their own, as the services of a second window do.
+export function texts(storage = '/storage', cartFiles = new CartFiles(cartDisk), ownLog: typeof log = log): { text: TextFiles; fonts: FontStore } {
+  const kept = stubUri(storage) as unknown as vscode.Uri;
+  const restore = new TextRestore(cartFiles, cartDisk, kept, ownLog), fonts = new FontStore(kept, ownLog);
+  const text = new TextFiles(restore, cartFiles, fonts, kept, ownLog);
+  readers.push(text, fonts, restore, cartFiles);
+  return { text, fonts };
 }
 export const disposeReaders = () => { readers.splice(0).forEach(made => made.dispose()); };
 
@@ -188,40 +207,43 @@ export function hostHooks(): void {
 }
 
 // The views of one window, which share the panels, the clipboard, the reload notice, the settings of the carts, among
-// them the palette tried and the panels expanded, and the readings of their code. As in the extension, a change of a
-// cart's setting or of the reading of its code shows every view of the cart again, and a change of the mode of Colour
-// Mapping, of Show Transparency and of the presets every view. stored is what the global state holds, where the notice
-// keeps its answer and the stores of the whole extension their values, and settings what the workspace state holds,
-// where the stores keep the settings of the carts under their keys. failGlobal makes every store in the global state
-// fail, and so does failing.failUpdate from when a test sets it.
-export function world(options: { failGlobal?: boolean } = {}) {
+// them the palette tried and the panels expanded, the readings of their code and the services of their text, whose carts
+// at hand cartFiles gives. As in the extension, a change of a cart's setting, of the reading of its code or of what shows
+// of its text shows every view of the cart again, and a change of the mode of Colour Mapping, of Show Transparency and of
+// the presets every view. stored is what is kept of the notice's answer and of the settings of the whole extension, and
+// settings what is kept of the settings of the carts, each under its key. The extension keeps both in the global state;
+// here they lie apart, so that failGlobal, and failing.failUpdate from when a test sets it, makes the stores of the whole
+// extension fail alone.
+export function world(options: { failGlobal?: boolean; cartFiles?: CartFiles } = {}) {
   const failing = { failUpdate: options.failGlobal };
   const { stored, state } = memento({}, failing);
-  const workspace = memento();
+  const carts = memento();
   const codePalettes = reader();
   const deps: CartViewDeps = {
     extensionUri: stubUri('/extension') as unknown as vscode.Uri,
     panels: new CartPanels(),
-    shared: new PartUsesStore(workspace.state),
-    mapFollows: new MapFollowsStore(workspace.state),
-    palette: new PaletteStore(workspace.state),
-    transparency: new TransparencyStore(workspace.state),
+    shared: new PartUsesStore(carts.state),
+    mapFollows: new MapFollowsStore(carts.state),
+    palette: new PaletteStore(carts.state),
+    transparency: new TransparencyStore(carts.state),
     codePalettes,
-    sheetPanels: new SheetPanelsStore(workspace.state),
+    sheetPanels: new SheetPanelsStore(carts.state),
     matching: new MatchingStore(state),
-    picks: new PicksStore(workspace.state),
+    picks: new PicksStore(carts.state),
     showTransparency: new ShowTransparencyStore(state),
     presets: new PresetStore(state),
     imageFolder: new ImageFolderStore(state),
+    ...texts('/storage', options.cartFiles),
+    fontFolder: new FontFolderStore(state),
     recent: new RecentCarts(),
     actions: { run: async () => undefined, locate: async () => undefined },
     clipboard: new CartClipboard(),
     notice: new ReloadNotice(state),
     player: new FakePlayer(),
-    log: { error: (...args: unknown[]) => { logged.push(args); } },
+    log,
   };
   refreshOnSettings(deps);
-  return { deps, stored, state, settings: workspace.stored, failing };
+  return { deps, stored, state, settings: carts.stored, failing };
 }
 
 export type View = ReturnType<typeof open>;

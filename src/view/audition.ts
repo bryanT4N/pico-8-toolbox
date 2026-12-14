@@ -3,6 +3,7 @@ import { analyzeSound } from '../analysis/usage';
 import { MEMORY_SIZE, MUSIC } from '../cart/memory';
 import type { Player, PlayerFailure, PlayerState } from '../pico8/player';
 import { playable } from '../sound/playable';
+import { sameBytes } from '../text/p8scii';
 import type { CartSource, CartViewDeps } from './cartView';
 import { isVersion, soundTarget } from './protocol';
 import type { HostMessage, Playback, SoundTarget, ViewMessage } from './protocol';
@@ -13,8 +14,6 @@ const STOPPED: Playback = { state: 'stopped' };
 
 // The sound of a cart, bytes 0x3100–0x42ff: the patterns and then the sfx (Call 14).
 const soundOf = (memory: Uint8Array) => memory.subarray(MUSIC, MEMORY_SIZE);
-
-const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((byte, i) => byte === b[i]);
 
 // Failures show as the messages of Run and Export do (Call 18).
 function failureMessage(failure: PlayerFailure): string {

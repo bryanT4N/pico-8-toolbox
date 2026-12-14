@@ -1,6 +1,6 @@
 import type {
-  ArtTarget, Clip, EditTab, HostMessage, Notice, OperationResult, Playback, Rect, RevealTarget, SharedSettingShown, SheetPanel, SoundTarget, TabId,
-  ViewData, ViewMessage, WebviewStrings,
+  ArtTarget, Clip, HostMessage, Notice, OperationResult, Playback, Rect, RevealTarget, ResultTab, SharedSettingShown, SheetPanel, SoundTarget,
+  TabId, TextFontShown, TextShown, ViewData, ViewMessage, WebviewStrings,
 } from '../view/protocol';
 import type { FitOptions, Fitted, Mapping, Matching, Pixels } from '../art/fit';
 import type { Info, InfoTarget } from '../view/describe';
@@ -13,7 +13,8 @@ import { commonUse, mapRowRunsOf, PART_COUNT, spriteRunsOf } from '../cart/parts
 import { songIndexOf } from '../analysis/music';
 import { playable, sameTarget } from '../sound/playable';
 import {
-  describeCells, describeColour, describeImage, describeLabel, describeMusic, describeSfxSet, describeSprites, format, runText, sfxTitle,
+  describeCells, describeColour, describeImage, describeLabel, describeMusic, describeSfxSet, describeSprites, describeText, fontCode, format, runText,
+  sfxTitle,
 } from '../view/describe';
 import { holdsSelection } from '../view/imageSelect';
 import {
@@ -33,6 +34,7 @@ import { MusicTab } from './music';
 import { SfxTab } from './sfx';
 import { createShell, InfoEvents, Line1Buttons, noticePanel, NoticeView, Shell } from './shell';
 import { SpriteTab } from './sprites';
+import { TextTab } from './text';
 
 interface VsCodeApi {
   postMessage(message: ViewMessage): void;
@@ -50,10 +52,12 @@ interface Ui {
   sfx: SfxTab;
   music: MusicTab;
   label: LabelTab;
+  text: TextTab;
 }
 
 // version is that of the cart's document that the data was read from, which every message that writes names but undo.
-// mapping is the method of Colour Mapping with the entries set by hand in the cart (m6 brief 9).
+// mapping is the method of Colour Mapping with the entries set by hand in the cart (m6 brief 9). memory and the analysis
+// of the sound stay from show to show while those of the cart are the same, so nothing in the view writes into them.
 interface Shown { data: ViewData; memory: Uint8Array; strings: WebviewStrings; counts: TabCounts; version: number; mapping: Mapping }
 
 const vscode = acquireVsCodeApi();
@@ -81,7 +85,7 @@ let undoable: number | null = null;
 // before the edit with its selection. A selection made in the view in the meantime takes its place; a cell of the
 // palette and a selection in the image, which no result selects, and Escape, which clears what the view shows now, do
 // not (m5 palette Call 12, m5 image Call 10).
-let pending: { tab: EditTab; select: SoundTarget | ArtTarget | null; version: number } | undefined;
+let pending: { tab: ResultTab; select: SoundTarget | ArtTarget | null; version: number } | undefined;
 // What takes the focus when the options of the shared memory, which the menu opens, close.
 let menuBack: HTMLElement | undefined;
 // The parts that the options of the shared memory act on, worked out when the menu of Sprites or Map opens and kept until
@@ -146,7 +150,7 @@ function select(update: () => void): void {
 // A selection of sprites scrolls into view, and one of map cells comes to the middle of the map, or its top left where it
 // is larger than the view. A block of sprites is selected in its run of rows, as every selection is (m5 Call 12), and is
 // the latest selection of its tab (m5 palette Call 12).
-function applySelect(tab: EditTab, target: SoundTarget | ArtTarget | null): void {
+function applySelect(tab: ResultTab, target: SoundTarget | ArtTarget | null): void {
   if (target === null) clearSelection(tab);
   else if (target.tab === 'sfx') selectSfx(state.sfx, target.sfx);
   else if (target.tab === 'music') state.music.selection = target.selection;
@@ -177,6 +181,15 @@ function artTarget(): ArtTarget | undefined {
 function soundTab(): 'sfx' | 'music' | undefined {
   if (!shown || (state.tab !== 'sfx' && state.tab !== 'music')) return undefined;
   return shown.data.notices.sound || !shown.data.analysis.sound ? undefined : state.tab;
+}
+
+// The text of the cart where the Text page shows, and the font selected there (m7 Call 12).
+function textPage(): TextShown | undefined {
+  return state.tab === 'text' ? shown?.data.text : undefined;
+}
+
+function selectedFont(): TextFontShown | undefined {
+  return textPage()?.fonts.find(font => font.code === state.text.font);
 }
 
 // What the operations of the shown sound tab act on: the selected sfx, in order, or the selected song, songs or pattern.
@@ -456,6 +469,22 @@ function artActions(tab: 'sprites' | 'map', strings: WebviewStrings, png: boolea
   return groups.map(group => group.filter(item => !png || !item.writes)).filter(group => group.length > 0);
 }
 
+// The menu of the Text page, which only a selected font has (m7 Call 12, m7 flow Call 10): Set as Default Font and the
+// check Only the Characters Written After its code, both grey on the default font, which change the cart's fonts, as the
+// page then shows, and close no result, as the switch of Sprites does; and Remove Font, which shows its result and so
+// closes the one before, as an operation does.
+function textActions(strings: WebviewStrings): TabAction[][] {
+  const font = selectedFont();
+  if (!font) return [];
+  const { code, only } = font, isDefault = code === textPage()?.default;
+  const onlyAfter = menuItem(format(strings.onlyAfterItem, fontCode(code)), !isDefault, () => vscode.postMessage({ type: 'setFontOnly', code, only: !only }));
+  return [[
+    menuItem(strings.setDefaultFont, !isDefault, () => vscode.postMessage({ type: 'setDefaultFont', code })),
+    { ...onlyAfter, checked: only },
+    menuItem(strings.removeFont, true, posting({ type: 'removeFont', code })),
+  ]];
+}
+
 // Alt with an arrow and no other modifier: on Sprites a move of the block by a column or a row (m4 move Call 10), on
 // SFX a move by a place or a row of the grid, on Music a swap with the song before or after (design 4.1, 4.3).
 function altArrow(event: KeyboardEvent, tab: 'sprites' | 'sfx' | 'music'): boolean {
@@ -499,19 +528,28 @@ function sfxMove(event: KeyboardEvent, columns: number, version: number): ViewMe
 
 // Play and More show on a sound tab while something is selected, a result shows or this view starts or plays, or while
 // the clipboard holds something to paste into a cart that can be written (design 7.1, Call 10). More shows on Sprites and
-// Map whenever they can be read (m4 design 7.1).
+// Map whenever they can be read (m4 design 7.1). On the Text page it shows with a font selected, and with none the page
+// has no menu, so that the buttons show only for the Undo of a result (m7 flow Call 10).
 function buttonsShown(): boolean {
   if (artTab() !== undefined) return true;
+  if (textPage() !== undefined) return hasMenu() || (result?.tab === 'text' && result.undo);
   if (!shown || soundTab() === undefined) return false;
   return soundTarget() !== undefined || result?.tab === state.tab || playback.state !== 'stopped' || (clipboard !== null && shown.data.format === 'p8');
+}
+
+// Whether More shows with the buttons: everywhere but on the Text page with no font selected.
+function hasMenu(): boolean {
+  return textPage() === undefined || selectedFont() !== undefined;
 }
 
 // at is the More button or the point of a right-click, and back takes the focus when the menu closes: the content, or
 // More where it was pressed from the keyboard (Call 12). A click on More closes the menu that it opened; the press gave
 // More the focus, which goes where the menu would have given it. On Sprites and Map the menu works out the parts that
 // the options of the shared memory act on: part, under a right-click on a dimmed row, else the selection (m5 Call 11).
+// The menu of Sprites and Map follows what a show changes while it is open, such as the check of the switch; those of
+// the other tabs keep their items, that of a sound tab also what its first item reads (Call 10).
 function openMenu(at: HTMLButtonElement | { x: number; y: number }, back?: HTMLElement, part?: number): void {
-  if (!ui || !shown || !buttonsShown()) return;
+  if (!ui || !shown || !buttonsShown() || !hasMenu()) return;
   const focus = back ?? ui.shell.content;
   if (ui.menu.open && at instanceof HTMLElement) {
     ui.menu.close();
@@ -519,9 +557,14 @@ function openMenu(at: HTMLButtonElement | { x: number; y: number }, back?: HTMLE
     return;
   }
   menuBack = focus;
-  const art = artTab(), png = shown.data.format === 'p8png';
-  if (art) sharedScope = settingScope(art, artTarget()?.rect, part, shown.data.uses);
-  ui.menu.show(art ? artActions(art, shown.strings, png) : soundActions(soundTarget(), shown.strings, png), at, focus);
+  const art = artTab(), strings = shown.strings, png = shown.data.format === 'p8png';
+  if (art) {
+    sharedScope = settingScope(art, artTarget()?.rect, part, shown.data.uses);
+    ui.menu.show(() => artActions(art, strings, png), at, focus);
+  } else {
+    const groups = textPage() ? textActions(strings) : soundActions(soundTarget(), strings, png);
+    ui.menu.show(() => groups, at, focus);
+  }
 }
 
 // A right-click on the sheet is a turn to the sprites, as a click is: the sprites selected after it are the latest
@@ -539,51 +582,56 @@ function openArtMenu(at: { x: number; y: number }, part?: number): void {
 // its own. That menu has the one item Copy, which copies the image's selection as its key does, and opens through the
 // menu of the view, not through openMenu, whose items are those of the tab and which works out the parts of the shared
 // memory. It gives the focus back to what had it, the viewport of the picture, so that the arrows act on the picture
-// again (m5 image Call 10).
+// again (m5 image Call 10). It has no item, and closes, once the picture no longer shows.
 function openImageMenu(at: { x: number; y: number }): void {
   if (!ui || !shown) return;
   const strings = shown.strings;
   change(() => { state.sprites.latest = 'image'; });
   const copy = imageCopy(), focused = document.activeElement;
   const back = focused instanceof HTMLElement && focused !== document.body ? focused : ui.shell.content;
-  ui.menu.show([[menuItem(strings.copy, copy !== undefined, () => copy?.(), 'copy')]], at, back);
+  ui.menu.show(() => (there().image ? [[menuItem(strings.copy, copy !== undefined, () => copy?.(), 'copy')]] : []), at, back);
 }
 
 // The menu of a cell of the current palette, which a right-click has selected: its one item tries the colour the other
 // way, Make Transparent or Make Opaque, as a pick of a colour tries one, and the cell stays selected and the latest
-// selection. The menu is named as the cell is, and gives the focus back to it (m6 Call 8).
+// selection. The menu is named as the cell is, and gives the focus back to it (m6 Call 8). It has no item, and closes,
+// once the cell no longer shows.
 function openColourMenu(entry: number, at: { x: number; y: number }, cell: HTMLButtonElement): void {
   if (!ui || !shown) return;
-  const strings = shown.strings, transparent = shown.data.palette.transparent[entry];
-  const run = () => {
-    state.sprites.latest = 'entry';
-    operate({ type: 'tryTransparent', entry, transparent: !transparent });
+  const strings = shown.strings;
+  const groups = () => {
+    const transparent = shown?.data.palette.transparent[entry];
+    const run = () => {
+      state.sprites.latest = 'entry';
+      operate({ type: 'tryTransparent', entry, transparent: !transparent });
+    };
+    return there().palette ? [[menuItem(transparent ? strings.makeOpaque : strings.makeTransparent, true, run)]] : [];
   };
-  const label = cell.getAttribute('aria-label') ?? strings.palette;
-  ui.menu.show([[menuItem(transparent ? strings.makeOpaque : strings.makeTransparent, true, run)]], at, cell, label);
+  ui.menu.show(groups, at, cell, () => cell.getAttribute('aria-label') ?? strings.palette);
 }
 
 // The menu of Colour Mapping is the list of its button, the two methods, the one in force checked and with the focus,
 // and a pick posts the method, which the host stores and every view then shows (import fixes briefs 1 and 2, m6 brief
 // 9). A click on the button closes the menu that it opened, as one on More does; the menu gives the focus back to the
-// button.
+// button. It has no item, and closes, once the button no longer shows.
 function openMatchingMenu(button: HTMLButtonElement): void {
   if (!ui || !shown) return;
   if (ui.menu.open) {
     ui.menu.close();
     return;
   }
-  const { strings, data } = shown;
+  const strings = shown.strings;
   const item = (matching: Matching, label: string): MenuAction =>
-    ({ label, enabled: true, checked: matching === data.matching, choice: true, run: () => vscode.postMessage({ type: 'setMatching', matching }) });
-  const name = button.getAttribute('aria-label') ?? strings.mappingLabel;
-  ui.menu.show([[item('ciede2000', strings.matchCiede2000), item('pico8', strings.matchPico8)]], { listOf: button }, button, name);
+    ({ label, enabled: true, checked: matching === shown?.data.matching, choice: true, run: () => vscode.postMessage({ type: 'setMatching', matching }) });
+  const groups = () => (there().image ? [[item('ciede2000', strings.matchCiede2000), item('pico8', strings.matchPico8)]] : []);
+  ui.menu.show(groups, { listOf: button }, button, () => button.getAttribute('aria-label') ?? strings.mappingLabel);
 }
 
 // A menu of the view that is open takes the keys: the menu of a tab, the options of the shared memory, or that of +N.
 const menuOpen = () => document.querySelector('.menu:not([hidden])') !== null;
 
-function buildUi(strings: WebviewStrings): Ui {
+// text: the view has a Text page, as a view of a .p8 has (m7 Call 12).
+function buildUi(strings: WebviewStrings, text: boolean): Ui {
   const shell = createShell(strings, {
     tab: tab => change(() => { state.tab = tab; }),
     // A pick sets the use of the parts that the options act on and closes no result itself, as the switch does; the
@@ -591,7 +639,7 @@ function buildUi(strings: WebviewStrings): Ui {
     shared: use => vscode.postMessage({ type: 'setParts', parts: [...sharedScope], use }),
     play: pressPlay,
     more: openMenu,
-  });
+  }, text);
   const menu = new ActionMenu(strings.moreActions);
   document.body.append(menu.element);
   const sprites = new SpriteTab(strings, shell.content, {
@@ -747,9 +795,18 @@ function buildUi(strings: WebviewStrings): Ui {
     },
     run: () => vscode.postMessage({ type: 'run' }),
   });
+  // A click on a font, the arrows and a click on the page's empty room select as on the SFX tab, and a right-click on a
+  // font opens the menu at the pointer as there. Add Font… asks the host for its dialog and closes no result, which the
+  // host's answer does, as Choose Image… does (m7 Calls 8 and 12).
+  const textTab = new TextTab(strings, shell.content, {
+    select: font => select(() => { state.text = font === undefined ? {} : { font }; }),
+    menu: openMenu,
+    addFont: () => vscode.postMessage({ type: 'addFont' }),
+    codeButton: code => shell.codeButton(code),
+  });
   // The tabs stay in the page while hidden, since an element taken out of the page loses its scroll position.
-  shell.content.append(sprites.element, map.element, sfx.element, music.element, label.element);
-  return { shell, menu, sprites, map, sfx, music, label };
+  shell.content.append(sprites.element, map.element, sfx.element, music.element, label.element, textTab.element);
+  return { shell, menu, sprites, map, sfx, music, label, text: textTab };
 }
 
 // The notice of a section that cannot be read; the button shows its line in the text of a .p8, which a .p8.png lacks.
@@ -812,6 +869,15 @@ function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: 
         ui.label.render({ label, state: state.label, dpr: devicePixelRatio });
       };
     }
+    // A view without the text of a cart has no Text tab, and its show takes it to another (m7 Call 12).
+    case 'text': {
+      const text = data.text;
+      return () => {
+        if (text === undefined) return;
+        ui.text.element.hidden = false;
+        ui.text.render({ text, font: state.text.font });
+      };
+    }
   }
 }
 
@@ -851,6 +917,10 @@ function infoOf({ data, memory, strings, mapping }: Shown): Info | undefined {
     case 'music': return describeMusic(state.music.selection, input);
     // A label that cannot be read shows a notice, and a notice leaves the info bar empty.
     case 'label': return data.label.kind === 'unreadable' ? undefined : describeLabel(data.label.kind, strings);
+    case 'text': {
+      const text = textPage();
+      return text && describeText(text, state.text.font, data.fileName, strings);
+    }
   }
 }
 
@@ -864,18 +934,19 @@ function render(): void {
     toolsOf = state.tab;
     shell.tools.replaceChildren(...ui[state.tab].tools());
   }
-  for (const pane of [ui.sprites.element, ui.map.element, ui.sfx.element, ui.music.element, ui.label.element]) pane.hidden = true;
+  for (const pane of [ui.sprites.element, ui.map.element, ui.sfx.element, ui.music.element, ui.label.element, ui.text.element]) pane.hidden = true;
   const scroll = { selection: scrollToSelection, highlight: scrollToHighlight, region: regionToShow };
   scrollToSelection = scrollToHighlight = false;
   regionToShow = undefined;
   const view = tabView(ui, shown, scroll);
   const notice = typeof view === 'function' ? undefined : view;
   shell.showNotice(notice);
-  // A tab whose section cannot be read, the Label tab of a cart without a label, and the Sprites tab where the sheet has
-  // no room (m5 palette Call 11) have nothing for the tools to act on; the tools keep their row, so that the content keeps
-  // its size. The Sprites tab tells through room when its sheet starts or stops showing.
+  // A tab whose section cannot be read, the Label tab of a cart without a label, the Sprites tab where the sheet has no
+  // room (m5 palette Call 11) and the Text page of a cart without a font, whose notice adds one (m7 Call 12), have
+  // nothing for the tools to act on; the tools keep their row, so that the content keeps its size. The Sprites tab tells
+  // through room when its sheet starts or stops showing.
   shell.tools.classList.toggle('idle', notice !== undefined || (state.tab === 'label' && shown.data.label.kind === 'none')
-    || (state.tab === 'sprites' && !sheetShows));
+    || (state.tab === 'sprites' && !sheetShows) || textPage()?.fonts.length === 0);
   shell.showInfo(notice === undefined ? infoOf(shown) : undefined, infoEvents);
   shell.showShared(sharedShown(shown));
   // Undo shows with a result that can be undone, grey once the host no longer offers to undo its operation.
@@ -883,6 +954,7 @@ function render(): void {
   shell.showButtons(buttonsShown() ? {
     play: soundTab() ? playButton(shown.strings) : undefined,
     undo: shownResult?.undo ? { id: shownResult.id, enabled: shownResult.id === undoable } : undefined,
+    more: hasMenu(),
   } : undefined);
   if (typeof view === 'function') view();
   if (ui.sprites.element.hidden) ui.sprites.hide();
@@ -923,7 +995,7 @@ function open(target: InfoTarget | RevealTarget): void {
     const region = target.tab === 'map' && 'region' in target ? target.region : undefined;
     scrollToHighlight = target.tab === 'map' && region === undefined;
     regionToShow = region;
-    if (shown) dropStaleSelections(state, shown.data.analysis, shown.data.uses, shown.data.expanded);
+    if (shown) dropStaleSelections(state, shown.data.analysis, shown.data.uses, shown.data.expanded, shown.data.text);
   });
 }
 
@@ -940,6 +1012,7 @@ const infoEvents: InfoEvents = {
   undo: id => operate({ type: 'undo', id }),
   fix: id => operate({ type: 'fix', id, version: shown?.version ?? 0 }),
   install: () => vscode.postMessage({ type: 'installLs' }),
+  include: () => vscode.postMessage({ type: 'showInclude' }),
   // The host finds the place, and the cell stays selected (m5 palette Call 13, m6 Call 7).
   place: (colour, palt) => vscode.postMessage(palt ? { type: 'showPaletteCode', colour, palt } : { type: 'showPaletteCode', colour }),
 };
@@ -951,6 +1024,7 @@ function hasSelection(tab: Exclude<TabId, 'sprites'>): boolean {
     case 'sfx': return state.sfx.selection !== undefined;
     case 'music': return state.music.selection !== undefined;
     case 'label': return false;
+    case 'text': return state.text.font !== undefined;
   }
 }
 
@@ -971,6 +1045,9 @@ function clearSelection(tab: TabId): void {
     case 'music':
       state.music.selection = undefined;
       break;
+    case 'text':
+      state.text = {};
+      break;
   }
 }
 
@@ -987,8 +1064,8 @@ function escape(): boolean {
   return true;
 }
 
-function disposeUi({ sprites, map, sfx, music, label }: Ui): void {
-  for (const tab of [sprites, map, sfx, music, label]) tab.dispose();
+function disposeUi({ sprites, map, sfx, music, label, text }: Ui): void {
+  for (const tab of [sprites, map, sfx, music, label, text]) tab.dispose();
 }
 
 // A file that is not a cart, or cannot be read, has no tabs to show: its notice takes the whole view.
@@ -1122,9 +1199,16 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
   const message = event.data;
   switch (message.type) {
     case 'show': {
-      ui ??= buildUi(message.strings);
+      ui ??= buildUi(message.strings, message.data.text !== undefined);
       const { data, strings } = message;
-      const memory = fromBase64(data.memory);
+      // Where the cart's memory is that of the last show, as after a change of a setting or of the code, the array
+      // decoded for it stays, and so does the analysis of its sound where that is equal: for another of either, the SFX
+      // and the Music tab fill every tile and chip anew. The browser sends no click where what was pressed has left the
+      // page, and a show can come between the press and the release, as at the click that gives the window the focus
+      // (m7 flow Ruling 8).
+      const last = shown?.data.memory === data.memory ? shown : undefined, sound = last?.data.analysis.sound;
+      const memory = last?.memory ?? fromBase64(data.memory);
+      if (JSON.stringify(sound) === JSON.stringify(data.analysis.sound)) data.analysis.sound = sound;
       // A drop names the version of the show that its drag started on, which the host ignores once the cart has another,
       // so a show of another version ends a move of the sprites or of the tiles, and a drag of the image's selection onto
       // the sheet, as Escape does, and the sheet and the tiles show at once that it drops nothing. A drag that selects
@@ -1144,20 +1228,27 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
         ui.sfx.cancelDrag();
         ui.music.cancelDrag();
       }
+      // The items of an open menu act on the cart of the last show: at its version, or for a .p8.png, which has none,
+      // on its memory; under its uses; and on the Text tab on its fonts. Where one of these is another, the menu
+      // closes. Any other show leaves it open and brings it up to date below: such a show follows the click that gives
+      // the window the focus, which may just have opened the menu (m7 flow Ruling 8).
+      const otherText = state.tab === 'text' && JSON.stringify(shown?.data.text) !== JSON.stringify(data.text);
+      if (otherVersion || last === undefined || otherUses || otherText) ui.menu.close();
       shown = {
         data, memory, strings, counts: tabCounts(memory, data.analysis, data.uses), version: message.version,
         mapping: { matching: data.matching, picks: new Map(data.picks) },
       };
-      // An open menu names what it acts on and the version of the last show, which this one replaces.
-      ui.menu.close();
       change(() => {
         if (otherUses && result?.outcome === 'refused') dismiss();
         if (pending && message.version >= pending.version) {
           applySelect(pending.tab, pending.select);
           pending = undefined;
         }
-        dropStaleSelections(state, data.analysis, data.uses, data.expanded);
+        // A state saved with the Text tab shows Sprites in a view without a Text page (m7 Call 12).
+        if (state.tab === 'text' && data.text === undefined) state.tab = 'sprites';
+        dropStaleSelections(state, data.analysis, data.uses, data.expanded, data.text);
       });
+      ui.menu.refresh();
       break;
     }
     case 'notCart': {
@@ -1179,10 +1270,11 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
     // The view shows the tab of the result, and the selection follows what the operation moved or placed, so that a song
     // pasted on the SFX tab shows on Music; null selects nothing, as after Delete Song, and none keeps the selection
     // (design 7.6, Call 27). The selection waits for the show of the version that the result names, unless the view
-    // shows it already, as after a slow edit whose show came first or one that changed only an included file.
-    case 'result':
+    // shows it already, as after a slow edit whose show came first or one that changed only an included file. A result of
+    // the Text page shows on it, as on the other tabs (m7 Call 12).
+    case 'result': {
+      const { tab, select: selection, version } = message.result;
       change(() => {
-        const { tab, select: selection, version } = message.result;
         result = message.result;
         resultIsCopy = clipboard?.id === result.id;
         state.tab = tab;
@@ -1192,6 +1284,7 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
         else applySelect(tab, selection);
       });
       break;
+    }
     // The clipboard names the copy it holds by the id of its result. Once it holds another copy, made here or in another
     // view, or nothing, the result of the copy no longer says what a paste would place, and closes (design 7.6).
     case 'clipboard':

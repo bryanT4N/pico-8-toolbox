@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import * as zlib from 'zlib';
 import { Cart } from '../src/cart/cart';
 import { blankMemory, FLAGS, MAP, MUSIC, SFX, SFX_SIZE, spriteRowAddress } from '../src/cart/memory';
 import { readP8 } from '../src/cart/p8';
@@ -7,6 +8,15 @@ import { gffRow, gfxRow, mapRow } from '../src/cart/write';
 import type { Call, CartCode, Incomplete, LsRange } from '../src/code/ls';
 import type { PlayListener } from '../src/pico8/player';
 import type { PlayItem } from '../src/sound/playable';
+import { wanted } from '../src/text/characters';
+import { readFont } from '../src/text/font';
+import type { PixelFont, Unpack } from '../src/text/font';
+import { beside, inCode, readForm } from '../src/text/forms';
+import type { TextCode } from '../src/text/forms';
+import { generate } from '../src/text/generate';
+import type { FontInput } from '../src/text/generate';
+import { dataCart, fileText, recordLine } from '../src/text/generated';
+import { read, textOf } from '../src/text/p8scii';
 import type { AuditionPlayer } from '../src/view/audition';
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -14,6 +24,38 @@ const ROOT = path.resolve(__dirname, '..', '..');
 export function fixture(name: string): string {
   return path.join(ROOT, 'test', 'fixtures', name);
 }
+
+// Node's zlib as readFont takes it, without a limit.
+export const unpack: Unpack = { inflate: zlib.inflateSync, brotli: zlib.brotliDecompressSync, gunzip: zlib.gunzipSync };
+
+// The font of a file of test/fixtures/text/, read as Add Font reads it; a file that it refuses fails the test.
+export function fontOf(name: string): PixelFont {
+  const font = readFont(new Uint8Array(fs.readFileSync(fixture(`text/${name}`))), unpack);
+  if ('refusal' in font) throw new Error(`${name} refused as ${font.refusal}`);
+  return font;
+}
+
+// What generate gives for the fonts, the default first, and the string literals of a code, as they are written.
+export const generateFor = (fonts: readonly FontInput[], literals: readonly string[]) => generate(fonts, wanted(literals, fonts.map(({ code }) => code)));
+
+// The text of a case of test/fixtures/text/golden/, read from its code.
+export function goldenText(name: string): TextCode {
+  const text = readForm(fs.readFileSync(fixture(`text/golden/${name}.lua`), 'utf8'));
+  if (text === undefined) throw new Error(`${name} is no generated code`);
+  return text;
+}
+
+// The generated file <stem>.text.lua of a text, with its data in its code or in the data file <stem>.text.p8 beside it, by
+// their paths from the cart's folder. reloads: as beside takes it.
+export function generatedFiles(stem: string, text: TextCode, form: 'code' | 'beside', reloads = false): Record<string, string> {
+  const record = recordLine({ fonts: [{ code: 1, file: 'fonts/a.bdf', id: '0123abcd' }], default: 1 });
+  if (form === 'code') return { [`${stem}.text.lua`]: fileText(record, inCode(text), '\n') };
+  const { code, memory } = beside(text, `${stem}.text.p8`, reloads);
+  return { [`${stem}.text.lua`]: fileText(record, code, '\n'), [`${stem}.text.p8`]: dataCart(memory) };
+}
+
+// What PICO-8 writes for a text: every character by its bytes, each byte from 0x80 up as PICO-8's own character.
+export const asSaved = (text: string) => read(text).map(item => (item.bytes.length > 1 ? textOf(item.bytes) : item.text)).join('');
 
 export function repoFile(...parts: string[]): string {
   return path.join(ROOT, ...parts);
@@ -66,6 +108,49 @@ export function lsApi(overrides: object = {}) {
 }
 
 export const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+// Every promise that can settle has settled: what the stub of VS Code and the glue await settles in microtasks, which
+// run before an immediate.
+export async function settle(): Promise<void> {
+  for (let turn = 0; turn < 10; turn++) await new Promise(resolve => setImmediate(resolve));
+}
+
+// A clock that stands in for setTimeout and clearTimeout from install to uninstall; mocha keeps the real ones for its
+// own time limits. tick moves the time on by ms, running each timer that falls due in the order of its time, with what
+// it starts settled before the next.
+export function fakeClock() {
+  const real = { setTimeout: global.setTimeout, clearTimeout: global.clearTimeout };
+  const timers = new Map<number, { at: number; run: () => void }>();
+  let now = 0, last = 0;
+  const fakeSet = (run: (...args: unknown[]) => void, ms = 0, ...args: unknown[]) => {
+    timers.set(++last, { at: now + ms, run: () => run(...args) });
+    return last;
+  };
+  const fakeClear = (id: unknown) => { if (typeof id === 'number') timers.delete(id); };
+  return {
+    install: () => {
+      global.setTimeout = fakeSet as unknown as typeof setTimeout;
+      global.clearTimeout = fakeClear as unknown as typeof clearTimeout;
+    },
+    uninstall: () => {
+      global.setTimeout = real.setTimeout;
+      global.clearTimeout = real.clearTimeout;
+      timers.clear();
+    },
+    tick: async (ms: number) => {
+      const end = now + ms;
+      for (;;) {
+        await settle();
+        const [id, due] = [...timers].filter(([, timer]) => timer.at <= end).sort(([a, x], [b, y]) => x.at - y.at || a - b)[0] ?? [];
+        if (due === undefined) break;
+        timers.delete(id!);
+        now = due.at;
+        due.run();
+      }
+      now = end;
+    },
+  };
+}
 
 // The whole numbers from first to last.
 export const span = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, i) => first + i);

@@ -10,12 +10,12 @@ import { analyzeCart, SfxState } from '../src/analysis/usage';
 import { ALL_MAP, ALL_SPRITES } from '../src/cart/parts';
 import type { PartUses } from '../src/cart/parts';
 import {
-  describeCells, describeColour, describeImage, DescribeInput, describeLabel, describeMusic, describeSfx, describeSfxSet, describeSprites, format, Info,
-  InfoPart, InfoTarget, ListItem, listItems, partText, ranges, spriteItems,
+  describeCells, describeColour, describeImage, DescribeInput, describeLabel, describeMusic, describeSfx, describeSfxSet, describeSprites, describeText, format,
+  Info, InfoPart, InfoTarget, ListItem, listItems, partText, ranges, spriteItems,
 } from '../src/view/describe';
 import type { Fitted } from '../src/art/fit';
 import type { ImageSelection } from '../src/view/imageSelect';
-import type { CodePaletteShown, PaletteData, WebviewStrings } from '../src/view/protocol';
+import type { CodePaletteShown, PaletteData, TextFontShown, TextShown, WebviewStrings } from '../src/view/protocol';
 import { webviewStrings } from '../src/view/strings';
 import { SPLIT } from './artHelpers';
 import { designCart, memoryOf, musicRows, repoFile, sfxLine, sfxRows } from './helpers';
@@ -498,5 +498,91 @@ describe('the Chinese of the info bar', () => {
       [format('{0}：自像素 {1}，{2} 起的 1 个精灵', 'tiles-x4.png', 19, 34), format('透明像素记为颜色 {0}', 14), '']);
     assert.deepStrictEqual(zh(describeImage(selected({ x: 19, y: 34, w: 1, h: 1 }, fitOf(false, true, 14)), zhStrings)),
       [format('{0}：自像素 {1}，{2} 起的 1 个精灵', 'tiles-x4.png', 19, 34), '所选像素均为透明', '']);
+  });
+});
+
+// The fonts of the frames of the approved page (m7 flow Call 10): lark.p8 includes lark.text.lua at its line 6, its 12 px
+// font is the default, and its 10 px font lacks three characters that the cart writes.
+describe('the info of the Text page', () => {
+  const F12 = 'fusion-pixel-12px-proportional-zh_hans.bdf', F10 = 'fusion-pixel-10px-proportional-zh_hans.bdf';
+  const font12: TextFontShown = { code: 1, name: F12, size: 12, only: false, bytes: 1381, missing: [] };
+  const font10: TextFontShown = { code: 2, name: F10, size: 10, only: false, bytes: 4588, missing: ['蛳', '孬', '鲅'] };
+  const steady: TextShown = { fonts: [font12], default: 1, canAdd: true, file: { name: 'lark.text.lua', line: 6 }, bytes: 5805, tokens: 692 };
+  // The first show of a page may come before the numbers are worked out.
+  const early: TextShown = { fonts: [{ ...font12, bytes: undefined }], default: 1, canAdd: true, file: { name: 'lark.text.lua', line: 6 } };
+  const NONE: TextShown = { fonts: [], canAdd: true };
+  // The three lines as the bar shows them, and whether line 1 is a none, in the grey of what is not there.
+  const shown = (info: Info, words: WebviewStrings = strings): { none: boolean; lines: string[] } => {
+    const line = (parts: InfoPart[] = []) => parts.map(part => partText(part, words)).join(' · ');
+    if (info.kind === 'result') throw new Error('the Text page describes no result');
+    return info.kind === 'item' ? { none: false, lines: [info.title, line(info.properties), line(info.relations)] } : { none: true, lines: [info.text, '', ''] };
+  };
+  const textInfo = (text: TextShown, font?: number, words: WebviewStrings = strings) => describeText(text, font, 'lark.p8', words);
+
+  it('says No font as a none for a cart without a font', () => {
+    is(textInfo(NONE), { kind: 'none', text: 'No font' });
+  });
+
+  it('names the generated file with the glyph data and the tokens, and links the line of the cart that includes it', () => {
+    is(textInfo(steady), {
+      kind: 'item', title: 'lark.text.lua', properties: [text('Glyph data 5,805 bytes'), text('692 tokens')],
+      relations: [{ kind: 'include', text: 'included in lark.p8, line 6' }],
+    });
+  });
+
+  it('leaves line 2 empty on a first show that comes before the numbers, and nothing else of the bar moves when they come', () => {
+    assert.deepStrictEqual([shown(textInfo(early)), shown(textInfo(steady))], [
+      { none: false, lines: ['lark.text.lua', '', 'included in lark.p8, line 6'] },
+      { none: false, lines: ['lark.text.lua', 'Glyph data 5,805 bytes · 692 tokens', 'included in lark.p8, line 6'] },
+    ]);
+    assert.deepStrictEqual(shown(textInfo(early, 1)), { none: false, lines: [F12, '', ''] });
+  });
+
+  // The one number that matters then, which a line cut at its end would hide (m7 flow Ruling 60).
+  it('gives only the bytes for which the export has no room, where the cart is over its capacity', () => {
+    const over: TextShown = { ...steady, bytes: 12345, over: 1234 };
+    is(textInfo(over), {
+      kind: 'item', title: 'lark.text.lua', properties: [text('1,234 bytes over the cart\'s capacity')],
+      relations: [{ kind: 'include', text: 'included in lark.p8, line 6' }],
+    });
+  });
+
+  it('describes a selected font by its file, its share of the glyph data and whether it holds only the characters written after its code', () => {
+    const two: TextShown = { ...steady, fonts: [font12, { ...font10, only: true, bytes: 167, missing: [] }] };
+    is(textInfo(two, 2), { kind: 'item', title: F10, properties: [text('167 bytes'), text('only the characters written after \\^f2')], relations: [] });
+    is(textInfo(two, 1), { kind: 'item', title: F12, properties: [text('1,381 bytes')], relations: [] });
+    // Before the numbers only is all that line 2 says.
+    const without: TextShown = { ...two, fonts: [{ ...font12, bytes: undefined }, { ...font10, only: true, bytes: undefined, missing: [] }] };
+    assert.deepStrictEqual(shown(textInfo(without, 2)).lines, [F10, 'only the characters written after \\^f2', '']);
+    assert.deepStrictEqual(shown(textInfo(without, 1)).lines, [F12, '', '']);
+  });
+
+  it('says that the file of a font that is not found cannot be found, alone on line 2', () => {
+    const missing: TextShown = { ...steady, fonts: [font12, { code: 2, name: F10, only: true, missing: [] }] };
+    assert.deepStrictEqual(shown(textInfo(missing, 2)), { none: false, lines: [F10, 'The font file cannot be found', ''] });
+  });
+
+  it('lists the characters that a font lacks on line 3', () => {
+    const two: TextShown = { ...steady, fonts: [font12, font10] };
+    assert.deepStrictEqual(shown(textInfo(two, 2)), { none: false, lines: [F10, '4,588 bytes', 'not in the font: 蛳, 孬, 鲅'] });
+  });
+
+  it('shows the cart\'s text with nothing selected for a code that the cart has no font of', () => {
+    assert.deepStrictEqual(textInfo(steady, 4), textInfo(steady));
+  });
+
+  it('groups the numbers by thousands with a comma, in Chinese as well', () => {
+    const big: TextShown = { ...steady, fonts: [{ ...font12, bytes: 1234567 }], bytes: 1234567, tokens: 999 };
+    assert.deepStrictEqual(shown(textInfo(big)).lines.slice(1, 2), ['Glyph data 1,234,567 bytes · 999 tokens']);
+    assert.deepStrictEqual(shown(textInfo(big, 1)).lines.slice(1, 2), ['1,234,567 bytes']);
+    assert.deepStrictEqual(shown(textInfo(steady, undefined, zhStrings), zhStrings),
+      { none: false, lines: ['lark.text.lua', '字形数据 5,805 字节 · 692 个标记', '在 lark.p8 第 6 行包含'] });
+    assert.deepStrictEqual(shown(textInfo({ ...big, over: 4321 }, undefined, zhStrings), zhStrings).lines.slice(1, 2), ['超出卡带容量 4,321 字节']);
+    const two: TextShown = { ...steady, fonts: [font12, { ...font10, only: true }] };
+    assert.deepStrictEqual(shown(textInfo(two, 2, zhStrings), zhStrings),
+      { none: false, lines: [F10, '4,588 字节 · 仅包含写在 \\^f2 之后的字符', '字体中缺少：蛳、孬、鲅'] });
+    assert.deepStrictEqual(shown(textInfo({ ...two, fonts: [font12, { code: 2, name: F10, only: false, missing: [] }] }, 2, zhStrings), zhStrings),
+      { none: false, lines: [F10, '找不到字体文件', ''] });
+    assert.deepStrictEqual(shown(textInfo(NONE, undefined, zhStrings), zhStrings), { none: true, lines: ['无字体', '', ''] });
   });
 });

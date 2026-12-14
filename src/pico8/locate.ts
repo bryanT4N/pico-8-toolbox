@@ -45,3 +45,12 @@ export function locatePico8(setting: string, platform: NodeJS.Platform, home: st
 export function pico8CanOpen(cartPath: string, platform: NodeJS.Platform): boolean {
   return platform !== 'win32' || !/[^\x00-\x7f]/.test(cartPath);
 }
+
+// The folder in which a temporary folder that PICO-8 reads from is made: the temporary folder given or, where PICO-8 opens
+// nothing in it, as on Windows under a user name with characters outside ASCII, the temporary folder of Windows; undefined
+// where PICO-8 opens nothing there either. PICO-8 0.2.7 on Windows does not open a cart in such a folder by a name from its
+// working folder either.
+export function readableTempRoot(tempRoot: string, platform: NodeJS.Platform, windowsTemp?: string): string | undefined {
+  const roots = [tempRoot, windowsTemp ?? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'Temp')];
+  return roots.find(root => pico8CanOpen(root, platform));
+}

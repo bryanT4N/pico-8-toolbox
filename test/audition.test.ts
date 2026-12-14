@@ -9,6 +9,7 @@ import { Pico8Actions } from '../src/pico8/actions';
 import type { PlayerFailure } from '../src/pico8/player';
 import { CartClipboard } from '../src/view/cartClipboard';
 import { CartSource, CartViewDeps, LoadedCart, showCartView } from '../src/view/cartView';
+import { FontFolderStore } from '../src/view/fontFolder';
 import { ImageFolderStore } from '../src/view/imageFolder';
 import { MapFollowsStore } from '../src/view/mapFollows';
 import { MatchingStore } from '../src/view/matching';
@@ -25,7 +26,7 @@ import { SheetPanelsStore } from '../src/view/sheetPanels';
 import { ShowTransparencyStore } from '../src/view/showTransparency';
 import { TransparencyStore } from '../src/view/transparencyStore';
 import { cartText, FakePlayer, hex, musicRows, sfxLine, sfxRows, until } from './helpers';
-import { disposeReaders, reader } from './hostHarness';
+import { disposeReaders, reader, texts } from './hostHarness';
 
 const SETTING = 'pico-8-toolbox.pico8Path';
 // The PICO-8 of the setting, the only file that isFile accepts, and the one that the person selects where none is found.
@@ -86,6 +87,8 @@ function world() {
     showTransparency: new ShowTransparencyStore(memento().state),
     presets: new PresetStore(memento().state),
     imageFolder: new ImageFolderStore(memento().state),
+    ...texts(),
+    fontFolder: new FontFolderStore(memento().state),
     recent: new RecentCarts(),
     actions: new Pico8Actions({ isFile: file => file === PICO8 }),
     clipboard: new CartClipboard(),

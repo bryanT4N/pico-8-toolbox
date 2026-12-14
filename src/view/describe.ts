@@ -2,7 +2,7 @@ import type { CartAnalysis, GraphicsAnalysis, SfxState, SfxUsage, SoundAnalysis 
 import { isPlaceholder } from '../analysis/usage';
 import type { Fitted } from '../art/fit';
 import type { ImageSelection } from './imageSelect';
-import type { MusicSelection, OperationResult, PaletteData, Rect, StringKey, WebviewStrings } from './protocol';
+import type { MusicSelection, OperationResult, PaletteData, Rect, StringKey, TextShown, WebviewStrings } from './protocol';
 import { blankSprite, mapTile, spriteFlags, spritePixel } from '../cart/memory';
 import { colourHex } from '../cart/palette';
 import { isSpritePlace } from '../cart/parts';
@@ -32,7 +32,9 @@ export interface ListItem { text: string; target?: InfoTarget; template?: string
 // inside a sentence (m5 Call 17); a fix part of a refused result the one button that answers the refusal and then does
 // operation id (design 2.7), and an install part the link that installs PICO-8-LS (design 5). A place part is a link to
 // where the code sets colour, an entry of the palette, which the host finds, as the view names no file (m5 palette
-// Call 13), and with palt to where it makes the entry transparent or opaque (m6 Call 7).
+// Call 13), and with palt to where it makes the entry transparent or opaque (m6 Call 7). An include part is a link to
+// the line of the cart that includes its generated file, which the host finds, with the words of its template around
+// it at {0} (m7 flow Call 10).
 export type InfoPart =
   | { kind: 'text'; text: string }
   | { kind: 'flags'; text: string; flags: number[] }
@@ -43,7 +45,8 @@ export type InfoPart =
   | { kind: 'code'; text: string; id: number; template?: string }
   | { kind: 'fix'; text: string; id: number }
   | { kind: 'install'; text: string }
-  | { kind: 'place'; text: string; colour: number; palt?: true };
+  | { kind: 'place'; text: string; colour: number; palt?: true }
+  | { kind: 'include'; text: string; template?: string };
 
 // An item fills the three lines of the info bar: its title and call, its properties, and its relations with the actions
 // that apply to it. A none fills only the first line. A result of an operation fills them until it is dismissed.
@@ -104,6 +107,7 @@ export function partText(part: InfoPart, strings: Pick<WebviewStrings, 'listSepa
     case 'place':
       return part.text;
     case 'code':
+    case 'include':
       return format(part.template ?? '{0}', part.text);
     case 'flags':
       return `${part.text} ${part.flags.join(strings.listSeparator)}`;
@@ -485,4 +489,37 @@ export function describeLabel(kind: 'indexes' | 'image' | 'none', strings: Webvi
   if (kind === 'none') return { kind: 'none', text: strings.noLabel };
   const title = kind === 'image' ? format(strings.cartImageTitle, CART_IMAGE.width, CART_IMAGE.height) : format(strings.labelTitle, 128, 128);
   return { kind: 'item', title, properties: [], relations: [] };
+}
+
+// A font's code as a string writes it, \^f1 to \^f9, and \^f0 for PICO-8's own font (m7 Call 12).
+export const fontCode = (code: number) => `\\^f${code}`;
+
+// A number grouped by thousands with a comma, in every language (m7 Call 12).
+export const grouped = (value: number) => String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+
+// The Text page (m7 flow Call 10). Without a font, No font as a none. With nothing selected: line 1 the generated file
+// that the cart includes; line 2 the bytes of the glyph data and the tokens of the generated code, each once it is worked
+// out, or only the bytes for which the cart has no room in its export, the one number that matters then (m7 flow Ruling
+// 60); line 3, as a link, the line of the cart that includes the file, with cart the cart's name. A font selected, by its code: its file; the bytes of its
+// share of the glyph data and whether it holds only the characters written after its code, or that its file is not found
+// alone; and the characters that the cart writes and it lacks.
+export function describeText(shown: TextShown, font: number | undefined, cart: string, strings: WebviewStrings): Info {
+  if (shown.fonts.length === 0 || shown.file === undefined) return { kind: 'none', text: strings.noFont };
+  const selected = shown.fonts.find(each => each.code === font);
+  if (selected) {
+    const { name, code, size, bytes, only, missing } = selected;
+    const properties = size === undefined ? [text(strings.fontNotFound)] : [
+      ...(bytes === undefined ? [] : [text(format(strings.byteCount, grouped(bytes)))]),
+      ...(only ? [text(format(strings.onlyAfter, fontCode(code)))] : []),
+    ];
+    const relations = missing.length > 0 ? [text(format(strings.notInFont, missing.join(strings.listSeparator)))] : [];
+    return { kind: 'item', title: name, properties, relations };
+  }
+  const { bytes, tokens, over } = shown;
+  const properties = over !== undefined ? [text(format(strings.overCart, grouped(over)))] : [
+    ...(bytes === undefined ? [] : [text(format(strings.glyphData, grouped(bytes)))]),
+    ...(tokens === undefined ? [] : [text(format(strings.tokenCount, grouped(tokens)))]),
+  ];
+  const include: InfoPart = { kind: 'include', text: format(strings.includedIn, cart, shown.file.line) };
+  return { kind: 'item', title: shown.file.name, properties, relations: [include] };
 }

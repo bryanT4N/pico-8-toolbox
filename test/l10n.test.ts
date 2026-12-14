@@ -141,6 +141,51 @@ describe('runtime strings', () => {
     assert.equal(webviewStrings().setByCode, 'Set by the code');
     assert.equal(bundleZh['Set by the code: {0}, line {1}'], undefined);
   });
+  it('gives the Chinese of the strings of Add Font as the String table has them (m7, m7 flow)', () => {
+    const rows: [string, string][] = [
+      ['added #include to {0}', '已在 {0} 加入 #include'],
+      ['Fonts', '字体'],
+      ['Add Font', '添加字体'],
+      ['This font format cannot be read', '无法读取这种格式的字体'],
+      ['The font is not a pixel font', '该字体不是像素字体'],
+      ['The font\'s line is higher than 16 pixels', '字体的行高超过 16 像素'],
+      ['The font file is larger than 64 MB', '字体文件超过 64 MB'],
+      ['The font file cannot be read', '无法读取字体文件'],
+    ];
+    assert.deepStrictEqual(rows.map(([english]) => bundleZh[english]), rows.map(([, chinese]) => chinese));
+  });
+  it('gives the Chinese of the strings of the Text page as the String table has them (m7, m7 flow)', () => {
+    const rows: [string, string][] = [
+      ['Text', '文字'],
+      ['Add Font…', '添加字体…'],
+      ['No font', '无字体'],
+      ['With a pixel font added, print draws Chinese and other text outside PICO-8\'s character set.', '添加像素字体后，print 可绘制中文等 PICO-8 字符集以外的文字。'],
+      ['Default', '默认'],
+      ['{0} px', '{0} 像素'],
+      ['PICO-8\'s font', 'PICO-8 的字体'],
+      ['Glyph data {0} bytes', '字形数据 {0} 字节'],
+      ['{0} tokens', '{0} 个标记'],
+      ['included in {0}, line {1}', '在 {0} 第 {1} 行包含'],
+      ['{0} bytes', '{0} 字节'],
+      ['only the characters written after {0}', '仅包含写在 {0} 之后的字符'],
+      ['Only the Characters Written After {0}', '仅包含写在 {0} 之后的字符'],
+      ['not in the font: {0}', '字体中缺少：{0}'],
+      ['The font file cannot be found', '找不到字体文件'],
+      ['Set as Default Font', '设为默认字体'],
+      ['Remove Font', '移除字体'],
+    ];
+    assert.deepStrictEqual(rows.map(([english]) => bundleZh[english]), rows.map(([, chinese]) => chinese));
+  });
+  it('gives the Chinese of the new strings of the Text page as the String table has them (m7 flow)', () => {
+    const rows: [string, string][] = [
+      ['Added the font', '已添加字体'],
+      ['Removed the font', '已移除字体'],
+      ['removed the #include from {0}', '已从 {0} 移除 #include'],
+      ['The font file {0} cannot be found', '找不到字体文件 {0}'],
+      ['{0} bytes over the cart\'s capacity', '超出卡带容量 {0} 字节'],
+    ];
+    assert.deepStrictEqual(rows.map(([english]) => bundleZh[english]), rows.map(([, chinese]) => chinese));
+  });
   it('gives formal Chinese for the words the user named', () => {
     assert.equal(bundleZh['Song at pattern {0}'], '起始于模式 {0} 的歌曲');
     assert.equal(bundleZh['Songs'], '歌曲');

@@ -2,11 +2,13 @@
 import { disk, host, installLs, memento, Range, StubUri, stubUri } from './vscodeStub';
 import * as assert from 'assert';
 import * as vscode from 'vscode';
+import { blankMemory } from '../src/cart/memory';
 import { readP8 } from '../src/cart/p8';
 import type { Incomplete } from '../src/code/ls';
 import type { CartViewDeps } from '../src/view/cartView';
 import type { SoundTarget, ViewMessage } from '../src/view/protocol';
 import { makeClip } from '../src/sound/paste';
+import { dataCart } from '../src/text/generated';
 import { ReloadNotice } from '../src/view/reloadNotice';
 import { cartText, delay, lsApi, musicRows, sfxLine, sfxRows, span } from './helpers';
 import {
@@ -103,7 +105,10 @@ describe('the sound tools in the host', () => {
 
     await b.act({ type: 'undo', id: pasted.id });
     assert.equal(b.document.getText(), GUARDED);
-    const [undone, after] = b.posted.slice(-2);
+    // The show of the text that Undo put back comes before its result or after it, by how long its data takes, and so
+    // does the undoable that follows each show.
+    const at = b.posted.map(m => m.type).lastIndexOf('result');
+    const [undone, after] = b.posted.slice(at, at + 2);
     assert.deepStrictEqual(undone.type === 'result' && [lines(undone.result), undone.result.tab, undone.result.undo, 'select' in undone.result],
       [['Undid the change', '', ''], 'music', false, false]);
     assert.deepStrictEqual(after, { type: 'undoable', id: null });
@@ -427,6 +432,22 @@ describe('the sound tools in the host', () => {
     // The source has no rows past SFX 14, so the paste inserted rows 15–18, which Undo takes out.
     await a.act({ type: 'undo', id: own.id });
     assert.equal(a.document.getText(), SOURCE);
+  });
+
+  // A data file is a cart that the text tool writes by itself (m7 flow Call 7); only a file of such a name is read.
+  it('leaves the data files of the text tool out of the carts to copy to, told by their text, and a cart of the developer of such a name in', async () => {
+    const { deps } = world();
+    const a = open(deps, A, SOURCE);
+    await flush();
+    const data = stubUri('/carts/a.text.p8'), crlf = stubUri('/carts/b.text.p8'), own = stubUri('/carts/notes.text.p8');
+    disk.set(data.toString(), Buffer.from(dataCart(blankMemory())));
+    disk.set(crlf.toString(), Buffer.from(dataCart(blankMemory()).replace(/\n/g, '\r\n')));
+    disk.set(own.toString(), Buffer.from(GUARDED));
+    host.files = [C, data, crlf, own];
+    await a.act({ type: 'copyToCart', target: SONG_0 });
+    const [{ items }] = host.quickPicks;
+    assert.deepStrictEqual([(items as vscode.QuickPickItem[]).map(item => item.label), host.fileReads.map(uri => uri.path)],
+      [['c.p8', 'notes.text.p8', 'Browse…'], [data.path, crlf.path, own.path]]);
   });
 
   it('drops a paste that waits for a view of a cart that does not open, or whose view closes first', async () => {

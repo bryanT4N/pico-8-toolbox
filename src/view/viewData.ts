@@ -7,7 +7,7 @@ import { currentPalette, givenPalette, paletteEdits } from '../code/palette';
 import type { CodePalette, PalettePlace } from '../code/palette';
 import { currentTransparency, givenTransparency, sameTransparency } from '../code/transparency';
 import type { CodeTransparency } from '../code/transparency';
-import { CodePaletteShown, CodePlaceShown, CodeTransparencyShown, LabelData, PaletteData, SheetPanel, ViewData } from './protocol';
+import { CodePaletteShown, CodePlaceShown, CodeTransparencyShown, LabelData, PaletteData, SheetPanel, TextShown, ViewData } from './protocol';
 import { fileName } from './results';
 
 const base64 = (bytes: Uint8Array) => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
@@ -37,13 +37,14 @@ function noticesOf(cart: Cart, notice: (unreadable: Unreadable) => string): View
 // is what the view draws of the cart's palette (paletteData), expanded the panels under the sheet that the cart has
 // expanded, matching how the colours of an image are mapped (import fixes brief 1) and picks the entries set by hand in
 // the cart for colours (m6 brief 9), showTransparency whether the transparent colours show as a chequered ground (m6
-// Call 9), and presets the four palette presets of the machine (m6 Call 15).
+// Call 9), presets the four palette presets of the machine (m6 Call 15), and text the text of the cart, which a .p8.png
+// has not (m7 flow Call 10).
 export function buildViewData(input: {
   fileName: string; cart: Cart; uses: PartUses; mapFollows: boolean; png?: Uint8Array; notice: (unreadable: Unreadable) => string;
   palette: PaletteData; expanded: readonly SheetPanel[]; matching: Matching; picks: readonly (readonly [number, number])[]; showTransparency: boolean;
-  presets: readonly (readonly number[] | null)[];
+  presets: readonly (readonly number[] | null)[]; text?: TextShown;
 }): ViewData {
-  const { fileName, cart, uses, mapFollows, png, notice, palette, expanded, matching, picks, showTransparency, presets } = input;
+  const { fileName, cart, uses, mapFollows, png, notice, palette, expanded, matching, picks, showTransparency, presets, text } = input;
   return {
     fileName,
     format: cart.format,
@@ -59,6 +60,7 @@ export function buildViewData(input: {
     picks: picks.map(([rgb, entry]) => [rgb, entry]),
     showTransparency,
     presets: presets.map(slot => (slot === null ? null : [...slot])),
+    ...(text === undefined ? {} : { text }),
   };
 }
 
