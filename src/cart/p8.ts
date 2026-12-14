@@ -192,8 +192,7 @@ export function sectionLines(text: string, layout: P8Layout, name: SectionName):
 }
 
 // The code of a cart: the lines of its __lua__ sections joined by a line feed, whatever its line breaks, empty where it
-// has none; the restoration of its text remembers it, and the keeping in step of its generated file asks settled of it
-// (m7 Calls 11 and 14).
+// has none.
 export function luaCode(text: string, layout: P8Layout): string {
   return sectionLines(text, layout, 'lua').join('\n');
 }

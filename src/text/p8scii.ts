@@ -23,7 +23,8 @@ export const TEXT: readonly string[] = [
 // The byte of each text that is not ASCII.
 const OWN = new Map(TEXT.flatMap((text, byte) => (text.charCodeAt(0) >= 0x80 ? [[text, byte] as const] : [])));
 const LONGEST = Math.max(...[...OWN.keys()].map(text => text.length));
-const UTF8 = new TextEncoder();
+// What the texts of more than one unit of UTF-16 start with.
+const LONG = new Set([...OWN.keys()].filter(text => text.length > 1).map(text => text[0]));
 
 // A character of a text, with the bytes PICO-8 holds for it; own where PICO-8 holds it as one byte of its own set.
 export interface Item { text: string; bytes: number[]; own: boolean }
@@ -33,21 +34,31 @@ export interface Item { text: string; bytes: number[]; own: boolean }
 export function read(text: string): Item[] {
   const items: Item[] = [];
   for (let i = 0; i < text.length;) {
-    const own = ownAt(text, i);
+    const code = text.codePointAt(i)!, own = code < 0x80 ? undefined : ownAt(text, i);
     if (own !== undefined) {
       items.push({ text: own, bytes: [OWN.get(own)!], own: true });
       i += own.length;
       continue;
     }
-    const code = text.codePointAt(i)!, char = String.fromCodePoint(code);
+    const char = code > 0xffff ? text.slice(i, i + 2) : text[i];
     if (code >= 0x1d622 && code <= 0x1d63b) items.push({ text: char, bytes: [65 + code - 0x1d622], own: true });
-    else items.push({ text: char, bytes: code < 0x80 ? [code] : [...UTF8.encode(char)], own: false });
+    else items.push({ text: char, bytes: code < 0x80 ? [code] : utf8Of(code), own: false });
     i += char.length;
   }
   return items;
 }
 
+// The UTF-8 of a character from U+0080 up, as TextEncoder gives it, which takes many times as long for one character. A lone
+// surrogate has the bytes of U+FFFD.
+function utf8Of(code: number): number[] {
+  const last = (shift: number) => 0x80 | (code >> shift & 0x3f);
+  if (code < 0x800) return [0xc0 | code >> 6, last(0)];
+  if (code >= 0xd800 && code <= 0xdfff) return [0xef, 0xbf, 0xbd];
+  return code < 0x10000 ? [0xe0 | code >> 12, last(6), last(0)] : [0xf0 | code >> 18, last(12), last(6), last(0)];
+}
+
 function ownAt(text: string, i: number): string | undefined {
+  if (!LONG.has(text[i])) return OWN.has(text[i]) ? text[i] : undefined;
   for (let length = LONGEST; length > 0; length--) {
     const part = text.slice(i, i + length);
     if (part.length === length && OWN.has(part)) return part;

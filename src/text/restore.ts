@@ -8,7 +8,7 @@
 // a byte of the character after it (Ruling 24), what PICO-8 left alone comes back wherever the editor moved or copied it
 // (Ruling 26), and PICO-8's own characters that stood between the same neighbours before the save stay (m7 Ruling 28).
 
-import { bytesOf, read, sameBytes } from './p8scii';
+import { read } from './p8scii';
 import type { Item } from './p8scii';
 
 // The pairing of the lines of two texts sets their common start and end aside and pairs what is left, n by m lines, by
@@ -17,10 +17,10 @@ import type { Item } from './p8scii';
 // memory, and a text that changed at a few places pairs whatever its length (final review, Important 1, Ruling 23).
 const MOST = 4_000_000;
 
-// The length of the UTF-8 sequence that starts at bytes[0], 0 where there is none: shortest form only, no surrogates,
+// The length of the UTF-8 sequence that starts at bytes[i], 0 where there is none: shortest form only, no surrogates,
 // nothing over U+10FFFF.
-function utf8Length(bytes: readonly number[]): number {
-  const c = bytes[0], next = (k: number) => bytes[k] ?? 0, cont = (k: number) => next(k) >> 6 === 2;
+function utf8Length(bytes: readonly number[], i: number): number {
+  const c = bytes[i], next = (k: number) => bytes[i + k] ?? 0, cont = (k: number) => next(k) >> 6 === 2;
   if (c >= 0xc2 && c <= 0xdf) return cont(1) ? 2 : 0;
   if (c >= 0xe0 && c <= 0xef) return cont(1) && cont(2) && !(c === 0xe0 && next(1) < 0xa0) && !(c === 0xed && next(1) > 0x9f) ? 3 : 0;
   if (c >= 0xf0 && c <= 0xf4) return cont(1) && cont(2) && cont(3) && !(c === 0xf0 && next(1) < 0x90) && !(c === 0xf4 && next(1) > 0x8f) ? 4 : 0;
@@ -36,17 +36,28 @@ export interface Piece { text: string; bytes: number[]; key: string; char: boole
 // bytes form, one byte where they form none. So a character that PICO-8 rewrote is one piece with the bytes of the
 // character that it was, and what is left of one that was cut in PICO-8's editor is pieces of its own.
 export function pieces(items: readonly Item[]): Piece[] {
-  const high = (item: Item | undefined) => item !== undefined && item.own && item.bytes[0] >= 0x80;
-  const out: Piece[] = [];
+  // The bytes of the runs. Any other character ends a run: its byte here is 0, which no UTF-8 sequence holds.
+  const run = items.map(item => (item.own && item.bytes[0] >= 0x80 ? item.bytes[0] : 0)), out: Piece[] = [];
   for (let i = 0; i < items.length;) {
-    // Any other character ends a run: its byte here is 0, which no UTF-8 sequence holds.
-    const run = high(items[i]) ? items.slice(i, i + 4).map(item => (high(item) ? item.bytes[0] : 0)) : undefined;
-    const length = run === undefined ? 1 : utf8Length(run) || 1;
-    const part = items.slice(i, i + length), bytes = part.flatMap(item => item.bytes);
-    out.push({ text: part.map(item => item.text).join(''), bytes, key: bytes.join(','), char: run === undefined && bytes.length > 1 });
+    const { text, bytes } = items[i], length = utf8Length(run, i) || 1;
+    if (length === 1) out.push({ text, bytes, key: bytes.join(','), char: run[i] === 0 && bytes.length > 1 });
+    else {
+      const its = run.slice(i, i + length);
+      out.push({ text: items.slice(i, i + length).map(item => item.text).join(''), bytes: its, key: its.join(','), char: false });
+    }
     i += length;
   }
   return out;
+}
+
+// A line as merge and wholeLines read it. key: its bytes as one string, the same for two lines that PICO-8 holds as one; cut:
+// its pieces, none for a line of ASCII, which PICO-8 writes as it stands.
+export interface Line { text: string; key: string; cut: readonly Piece[] }
+
+export function lineOf(text: string): Line {
+  if (!/[^\0-\x7f]/.test(text)) return { text, key: text, cut: [] };
+  const cut = pieces(read(text));
+  return { text, key: cut.map(piece => String.fromCharCode(...piece.bytes)).join(''), cut };
 }
 
 // The pairs of a longest common subsequence of n items of a and m items of b from s, by its table of lengths, one array
@@ -152,10 +163,8 @@ function pairs<T>(a: readonly T[], b: readonly T[], same: (x: T, y: T) => boolea
 // that before wrote as a character outside PICO-8's set is written so. Where the cuts differ the line stays as now has
 // it, and so does a character of now where before had PICO-8's, as after a restoration by hand, or another text of the
 // same bytes, as a lone surrogate where before had U+FFFD (m7 Ruling 29).
-function asPartner(before: string, now: string): string {
-  if (before === now) return now;
-  const pa = pieces(read(before)), pb = pieces(read(now));
-  if (pa.length !== pb.length || pa.some((piece, k) => piece.key !== pb[k].key)) return now;
+function asPartner({ text: before, cut: pa }: Line, { text: now, cut: pb }: Line): string {
+  if (before === now || pa.length !== pb.length || pa.some((piece, k) => piece.key !== pb[k].key)) return now;
   return pb.map((piece, k) => (pa[k].char && !piece.char ? pa[k].text : piece.text)).join('');
 }
 
@@ -168,10 +177,9 @@ const placeOf = (cut: readonly Piece[], k: number) => `${cut[k - 1]?.key ?? ''}|
 interface Held { character: string; own: Set<string> }
 
 // The lines' characters outside PICO-8's set, by their bytes.
-function heldBy(lines: readonly string[]): Map<string, Held> {
+function heldBy(lines: readonly Line[]): Map<string, Held> {
   const characters = new Map<string, string>(), asOwn = new Map<string, Set<string>>(), asCharacter = new Map<string, Set<string>>();
-  for (const line of lines) {
-    const cut = pieces(read(line));
+  for (const { cut } of lines) {
     cut.forEach((piece, k) => {
       if (piece.bytes.length < 2) return;
       if (piece.char && !characters.has(piece.key)) characters.set(piece.key, piece.text);
@@ -191,9 +199,8 @@ function heldBy(lines: readonly string[]): Map<string, Held> {
 // A changed line, each piece of it that is not a character outside PICO-8's set but has the bytes of one that the
 // replaced lines held written as that character, unless they held those bytes as PICO-8's own characters at the same
 // place and not the character there (m7 Ruling 28).
-function withCharacters(line: string, held: ReadonlyMap<string, Held>): string {
-  if (held.size === 0) return line;
-  const cut = pieces(read(line));
+function withCharacters({ text, cut }: Line, held: ReadonlyMap<string, Held>): string {
+  if (held.size === 0 || cut.length === 0) return text;
   return cut.map((piece, k) => {
     const found = piece.char ? undefined : held.get(piece.key);
     return found === undefined || (found.own.size > 0 && found.own.has(placeOf(cut, k))) ? piece.text : found.character;
@@ -217,14 +224,18 @@ function withCharacters(line: string, held: ReadonlyMap<string, Held>): string {
 // earlier save left as PICO-8 wrote it comes back later less often, since where it still stands as it stood nothing
 // tells it from data. A line whose text would hold other bytes than the line given, as where an arrow comes to stand
 // before a U+FE0F, is left as given.
-export function merge(before: string, now: string): string {
+// line: reads a line; one that remembers what it has read spares a caller that goes through the same lines again most of the
+// time.
+export function merge(before: string, now: string, line: (text: string) => Line = lineOf): string {
   if (before === now) return now;
-  const a = before.split('\n'), b = now.split('\n');
-  const aKeys = a.map(line => bytesOf(line).join(',')), bKeys = b.map(line => bytesOf(line).join(','));
+  const a = before.split('\n').map(line), b = now.split('\n').map(line);
+  // Each line by a number, the same for two with the same bytes: the pairing compares them by the million.
+  const numbers = new Map([...a, ...b].map(({ key }, i): [string, number] => [key, i])), numberOf = ({ key }: Line) => numbers.get(key)!;
+  const aKeys = a.map(numberOf), bKeys = b.map(numberOf);
   const paired = pairs(aKeys, bKeys, (x, y) => x === y), inPair = new Uint8Array(a.length);
   for (const [i] of paired) inPair[i] = 1;
   // The lines of before by their bytes: the first, and those that no pair holds, in their order, from taken on.
-  const first = new Map<string, number>(), free = new Map<string, { lines: number[]; taken: number }>();
+  const first = new Map<number, number>(), free = new Map<number, { lines: number[]; taken: number }>();
   aKeys.forEach((key, i) => {
     if (!first.has(key)) first.set(key, i);
     if (inPair[i]) return;
@@ -232,7 +243,7 @@ export function merge(before: string, now: string): string {
     if (same === undefined) free.set(key, { lines: [i], taken: 0 });
     else same.lines.push(i);
   });
-  const out = b.slice();
+  const out = b.map(({ text }) => text);
   let pa = 0, pb = 0;
   for (const [i, j] of [...paired, [a.length, b.length] as [number, number]]) {
     let held: Map<string, Held> | undefined;
@@ -246,7 +257,7 @@ export function merge(before: string, now: string): string {
     pa = i + 1;
     pb = j + 1;
   }
-  return out.map((line, k) => (line === b[k] || sameBytes(bytesOf(line), bytesOf(b[k])) ? line : b[k])).join('\n');
+  return out.map((text, k) => sure(text, b[k], line)).join('\n');
 }
 
 // A code with each line that has the bytes of a line of text of another code written as the first of those wrote it,
@@ -254,14 +265,14 @@ export function merge(before: string, now: string): string {
 // the same bytes make the same line, so binary data and kana in any other line stay, whatever bytes they hold. A
 // character that the line holds already stays, and a line whose text would hold other bytes is left as given, both as in
 // merge.
-export function wholeLines(other: string, now: string): string {
-  const keyOfLine = (line: string) => bytesOf(line).join(','), texts = new Map<string, string>();
-  for (const line of other.split('\n')) {
-    const key = keyOfLine(line);
-    if (!texts.has(key) && pieces(read(line)).some(piece => piece.char)) texts.set(key, line);
-  }
-  return now.split('\n').map(line => {
-    const text = texts.get(keyOfLine(line)), out = text === undefined ? line : asPartner(text, line);
-    return out === line || sameBytes(bytesOf(out), bytesOf(line)) ? out : line;
+export function wholeLines(other: string, now: string, line: (text: string) => Line = lineOf): string {
+  const texts = new Map<string, Line>();
+  for (const its of other.split('\n').map(line)) if (!texts.has(its.key) && its.cut.some(piece => piece.char)) texts.set(its.key, its);
+  return now.split('\n').map(line).map(given => {
+    const its = texts.get(given.key);
+    return its === undefined ? given.text : sure(asPartner(its, given), given, line);
   }).join('\n');
 }
+
+// The text made of a line, or the line as given where that holds other bytes.
+const sure = (text: string, given: Line, line: (text: string) => Line) => (text === given.text || line(text).key === given.key ? text : given.text);

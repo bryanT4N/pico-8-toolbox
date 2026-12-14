@@ -1,5 +1,5 @@
 // The stub goes first, so that the glue below finds it in place of the vscode module.
-import { EventEmitter, host, memento, resetHost, StubUri, stubUri, textDocument } from './vscodeStub';
+import { cartDisk, EventEmitter, host, memento, resetHost, StubUri, stubUri, textDocument } from './vscodeStub';
 import * as assert from 'assert';
 import type * as vscode from 'vscode';
 import type { SectionName } from '../src/cart/cart';
@@ -205,7 +205,7 @@ export function reader(): CodePalettes {
 // carts that cartFiles knows; the one made by default is never started, so it finds no cart and knows only those of the
 // workspace folders, which the tests of the views do not set. It writes to the log of the views unless it has its own,
 // as a service of a second window does.
-export function texts(state: vscode.Memento = memento().state, cartFiles = new CartFiles(), ownLog: typeof log = log): TextService {
+export function texts(state: vscode.Memento = memento().state, cartFiles = new CartFiles(cartDisk), ownLog: typeof log = log): TextService {
   const made = new TextService(new TextSettingStore(state), new FontFiles(), cartFiles, ownLog);
   readers.push(made, cartFiles);
   return made;

@@ -1,0 +1,159 @@
+import * as vscode from 'vscode';
+import { layoutOf, sectionRows } from '../cart/p8';
+import { applyReplaces } from '../cart/write';
+import { includedFile, includeEdit, includeRemoval } from '../code/includes';
+import { digestOf } from './cartDisk';
+import type { FileState } from './cartDisk';
+import type { CartDocuments, CartEdit } from './cartDocuments';
+import { keyOf } from './codeReads';
+import { Shelf } from './shelf';
+
+// Of as many carts the last change of the line is remembered.
+const KEPT = 256;
+
+// The last change that the tool made of the line of a cart that includes its generated file. cart: the cart's path key;
+// name: the file as the line names it; on: the line was put in, else taken out. id: that of the cart's file, once the change
+// is on the disk. left: the digest of the cart as the tool or VS Code wrote it last, so that another window, which sees only
+// that the cart was written, does not take that for a save by PICO-8.
+interface Mark { cart: string; name: string; on: boolean; id?: string; left?: string }
+
+// A cart as it was read. saved: PICO-8 can have written its code; byEditor: VS Code has just written it.
+export interface Look extends FileState { saved: boolean; byEditor: boolean }
+
+// undefined for a file that is not whole, as one that another window is writing.
+function markOf(bytes: Uint8Array): Mark | undefined {
+  try {
+    const { cart, name, on, id, left } = JSON.parse(new TextDecoder().decode(bytes));
+    const isWhole = typeof cart === 'string' && typeof name === 'string' && typeof on === 'boolean'
+      && [id, left].every(value => value === undefined || typeof value === 'string');
+    return isWhole ? { cart, name, on, id, left } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// The lines of the cart's text that include the file of the mark, however they write its name, by their indexes. A line counts
+// by its own text, also where a comment or a string stands around it, as while `--[[` is typed above it.
+function linesOf(cart: vscode.Uri, text: string, { name }: Mark): number[] {
+  const layout = layoutOf(text), file = includedFile(cart.fsPath, name, process.platform);
+  if (layout === undefined || file === undefined) return [];
+  return sectionRows(layout, 'lua').filter(row => {
+    const written = /^[ \t]*#include (.*)$/.exec(text.slice(layout.lines[row].start, layout.lines[row].end))?.[1];
+    const its = written === undefined ? undefined : includedFile(cart.fsPath, written, process.platform);
+    return its !== undefined && keyOf(its) === keyOf(file);
+  });
+}
+
+// The #include line held against a PICO-8 that had the cart open before the tool changed the line (m7 flow Call 9). PICO-8
+// keeps the cart that it loaded, and its next save writes that whole: the line of a first font would be gone, and that of a
+// last one back. So the last change is remembered for each cart, in the storage of the extension, until PICO-8 has written
+// the cart with the line as the tool left it. What tells its older cart from a change that the developer wants:
+// - PICO-8 writes a cart in place, as VS Code does, where git puts another file there, with another id (findings 49).
+// - PICO-8 leaves no character outside its set in a code, so a code with one was written by an editor.
+// - What the developer takes out or puts in themselves in VS Code is seen as an edit of the document.
+export class IncludeMarks implements vscode.Disposable {
+  private readonly shelf: Shelf;
+  private readonly marks = new Map<string, Mark>();
+  private readonly loaded: Promise<void>;
+  // What is asked of the storage, one after the other, so that a mark that ends never takes the next one with it.
+  private steps: Promise<void> = Promise.resolve();
+  private readonly subscriptions: vscode.Disposable[];
+
+  constructor(documents: CartDocuments, storage: vscode.Uri, log: Pick<vscode.LogOutputChannel, 'error'>) {
+    this.shelf = new Shelf(storage, 'includes', KEPT, log);
+    this.loaded = this.shelf.all().then(all => {
+      for (const mark of all.map(markOf)) if (mark !== undefined && !this.marks.has(mark.cart)) this.marks.set(mark.cart, mark);
+    });
+    this.subscriptions = [
+      documents.onDidEdit(edit => void this.loaded.then(() => this.edited(edit))),
+      vscode.workspace.onWillSaveTextDocument(({ document }) => {
+        const { uri } = document;
+        if (uri.scheme === 'file' && this.marks.has(keyOf(uri.fsPath))) void this.writes(uri, digestOf(new TextEncoder().encode(document.getText())));
+      }),
+    ];
+  }
+
+  dispose(): void {
+    this.subscriptions.forEach(subscription => subscription.dispose());
+  }
+
+  // The tool has changed the line in a document of the cart. The change counts once it is on the disk. It is remembered before
+  // that, so that another window that looks at the saved cart knows it already (m7 flow Ruling 45).
+  set(cart: vscode.Uri, name: string, on: boolean): Promise<void> {
+    return this.put({ cart: keyOf(cart.fsPath), name, on });
+  }
+
+  // Whether the cart has a mark. asks: also one that another window may have set since this one began.
+  async knows(cart: vscode.Uri, asks: boolean): Promise<boolean> {
+    await this.loaded;
+    const key = keyOf(cart.fsPath);
+    if (asks && !this.marks.has(key)) {
+      const bytes = await this.stored(key), mark = bytes === undefined ? undefined : markOf(bytes);
+      if (mark !== undefined && !this.marks.has(key)) this.marks.set(key, mark);
+    }
+    return this.marks.has(key);
+  }
+
+  // The tool, or VS Code, is about to write the cart with bytes of this digest.
+  async writes(cart: vscode.Uri, digest: string): Promise<void> {
+    const mark = this.marks.get(keyOf(cart.fsPath));
+    if (mark !== undefined && mark.left !== digest) await this.put({ ...mark, left: digest });
+  }
+
+  // The text of the cart as it is to stand on the disk: with the change where PICO-8 has written its older cart over it, else
+  // as given.
+  async held(cart: vscode.Uri, text: string, look: Look): Promise<string> {
+    const key = keyOf(cart.fsPath);
+    for (;;) {
+      const mark = this.marks.get(key);
+      if (mark === undefined) return text;
+      const lines = linesOf(cart, text, mark), isThere = (lines.length > 0) === mark.on, isSameFile = mark.id === look.id;
+      if (isThere && (mark.id === undefined || (isSameFile && look.byEditor && mark.left !== look.digest))) {
+        await this.put({ ...mark, id: look.id, left: look.digest });
+        return text;
+      }
+      const byPico8 = look.saved && !look.byEditor && mark.left !== look.digest;
+      if (mark.id === undefined || (isThere && isSameFile && !byPico8)) return text;
+      // Another window can have made a later change, or know who wrote the cart, so the storage has the last word: two windows
+      // that held opposite changes would write in turn for ever.
+      const bytes = await this.stored(key), last = bytes === undefined ? undefined : markOf(bytes) ?? mark;
+      if (last === undefined) {
+        this.marks.delete(key);
+        return text;
+      }
+      if (JSON.stringify(last) !== JSON.stringify(mark)) {
+        this.marks.set(key, last);
+        continue;
+      }
+      if (!isThere && isSameFile && (look.saved || look.byEditor)) {
+        return applyReplaces(text, mark.on ? [includeEdit(text, mark.name)] : includeRemoval(text, lines));
+      }
+      await this.end(key);
+      return text;
+    }
+  }
+
+  // An edit that takes the line out again, or puts it in again, ends the mark at once, saved or not. Any other one says
+  // nothing of the line, as in a document that VS Code has read while PICO-8's older cart was on the disk.
+  private edited({ cart, before, after }: CartEdit): void {
+    const mark = this.marks.get(keyOf(cart.fsPath));
+    if (mark === undefined) return;
+    const isThere = (text: string) => (linesOf(cart, text, mark).length > 0) === mark.on;
+    if (!isThere(after) && isThere(before)) void this.end(mark.cart);
+  }
+
+  private stored(key: string): Promise<Uint8Array | undefined> {
+    return this.steps.then(() => this.shelf.read(key));
+  }
+
+  private put({ cart, name, on, id, left }: Mark): Promise<void> {
+    const mark: Mark = { cart, name, on, id, left };
+    this.marks.set(cart, mark);
+    return this.steps = this.steps.then(() => this.shelf.write(cart, new TextEncoder().encode(JSON.stringify(mark))));
+  }
+
+  private end(key: string): Promise<void> {
+    this.marks.delete(key);
+    return this.steps = this.steps.then(() => this.shelf.forget(key));
+  }
+}
