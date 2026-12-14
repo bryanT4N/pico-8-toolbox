@@ -333,7 +333,7 @@ function pcfFile(glyphs: PcfGlyph[], { pad, unit, lowByte, lowBit, compressed }:
 }
 
 // A PCF file with another table in the place of its own of that kind, which stands at the end of the file.
-function withPcfTable(bytes: Uint8Array, kind: number, table: number[]): Uint8Array {
+function withPcfTable(bytes: Uint8Array, kind: number, table: ArrayLike<number>): Uint8Array {
   const changed = new Uint8Array(bytes.length + table.length), view = new DataView(changed.buffer), { entry } = pcfTable(bytes, kind);
   changed.set(bytes);
   changed.set(table, bytes.length);
@@ -1097,10 +1097,13 @@ describe('pixel fonts', () => {
     const pcfOf = (properties: Properties, held: number[]): Uint8Array => {
       const strings: number[] = [], put = (text: string) => strings.push(...ascii(text), 0) - text.length - 1;
       const entries = Object.entries(properties).flatMap(([name, value]) => [...uint32(put(name)), 1, ...uint32(put(value))]);
-      const count = Object.keys(properties).length, encodings = Array.from({ length: 0x10000 }, (_, code) => uint16(held.indexOf(code))).flat();
+      const count = Object.keys(properties).length;
       const table = [4, 0, 0, 0, ...uint32(count), ...entries, ...new Array(-count & 3).fill(0), ...uint32(strings.length), ...strings];
-      return withPcfTable(withPcfTable(new Uint8Array(zlib.gunzipSync(fileOf('sample-12.pcf.gz'))), PROPERTIES, table), ENCODINGS,
-        [4, 0, 0, 0, ...uint16(0), ...uint16(255), ...uint16(0), ...uint16(255), 0, 0, ...encodings]);
+      // Every code of two bytes, most of them without a glyph.
+      const encodings = new Uint8Array(14 + 0x10000 * 2).fill(255);
+      encodings.set([4, 0, 0, 0, ...uint16(0), ...uint16(255), ...uint16(0), ...uint16(255), 0, 0]);
+      held.forEach((code, i) => encodings.set(uint16(i), 14 + code * 2));
+      return withPcfTable(withPcfTable(new Uint8Array(zlib.gunzipSync(fileOf('sample-12.pcf.gz'))), PROPERTIES, table), ENCODINGS, encodings);
     };
     const forms: [string, typeof bdfOf][] = [['BDF', bdfOf], ['PCF', pcfOf]];
     // The two ways in which a font names its set, as in GB2312.1980-0.
@@ -1108,15 +1111,17 @@ describe('pixel fonts', () => {
       { CHARSET_REGISTRY: set.slice(0, set.lastIndexOf('-')), CHARSET_ENCODING: set.slice(set.lastIndexOf('-') + 1) },
       { FONT: `-Test-Test-Medium-R-Normal--8-80-75-75-C-80-${set}` },
     ];
-    // That each code of the font gives its glyph, the one that a font without a set has at the code, as that character alone.
+    // That each code of the font gives its glyph, the one that a font without a set has at the code, as each of the characters
+    // beside it, and not as the code itself.
     const gives = (properties: Properties, pairs: [number, string][]) => {
       for (const [form, make] of forms) {
         const held = pairs.map(([code]) => code), plain = fontOf(make({}, held)), font = fontOf(make(properties, held));
-        for (const [code, character] of pairs) {
-          const at = character.codePointAt(0)!, message = `${form} ${JSON.stringify(properties)} ${code.toString(16)}`;
+        const given = new Set(pairs.flatMap(([, characters]) => [...characters].map(character => character.codePointAt(0)!)));
+        for (const [code, characters] of pairs) {
+          const message = `${form} ${JSON.stringify(properties)} ${code.toString(16)}`;
           assert.ok(plain.glyph(code), message);
-          assert.deepEqual(font.glyph(at), plain.glyph(code), message);
-          if (at !== code) assert.equal(font.glyph(code), undefined, message);
+          for (const character of characters) assert.deepEqual(font.glyph(character.codePointAt(0)!), plain.glyph(code), `${message} ${character}`);
+          if (!given.has(code)) assert.equal(font.glyph(code), undefined, message);
         }
       }
     };
@@ -1136,10 +1141,10 @@ describe('pixel fonts', () => {
         ['JISX0201.1976-0', [[0xb1, '\uff71'], [65, 'A']]],
         ['KSC5601.1987-0', [[0x3021, '가']]],
         ['ksc5601.1987-1', [[0xb0a1, '가']]],
-        ['ISO8859-2', [[0xb1, 'ą'], [65, 'A']]],
+        ['ISO8859-2', [[0xa0, '\u00a0'], [0xb1, 'ą'], [65, 'A']]],
         ['iso8859-5', [[0xd0, '\u0430']]],
         ['KOI8-R', [[0xc1, '\u0430'], [0xa4, '\u2553'], [65, 'A']]],
-        ['koi8-u', [[0xc1, '\u0430'], [0xa4, '\u0454']]],
+        ['koi8-u', [[0xc1, '\u0430'], [0xa4, '\u0454'], [0xae, '╝'], [0xbe, '╬']]],
         ['TIS620.2533-0', [[0xa1, 'ก'], [65, 'A']]],
         ['microsoft-cp1250', [[0xb9, 'ą']]],
         ['Microsoft-CP1251', [[0xe0, '\u0430']]],
@@ -1162,8 +1167,36 @@ describe('pixel fonts', () => {
       for (const set of ['ISO10646-1', 'iso10646-1', 'ISO8859-1', 'FontSpecific-0', 'Adobe-FontSpecific', 'constructor-0']) {
         for (const properties of named(set)) gives(properties, same);
       }
-      const none: Properties[] = [{}, { FONT: 'Sample' }, { FAMILY_NAME: 'Big5' }];
+      // A name names a set only where it has the 14 fields of a full one, each after a hyphen, in 255 characters.
+      const names = ['Sample', 'Song-GBK-12', '-Song-GBK-12', 'Test-Test-Medium-R-Normal--8-80-75-75-C-80-GBK-0',
+        '-Test-Medium-R-Normal--8-80-75-75-C-80-GBK-0', `-Test-${'Test'.repeat(60)}-Medium-R-Normal--8-80-75-75-C-80-GBK-0`];
+      const none: Properties[] = [{}, { FAMILY_NAME: 'Big5' }, ...names.map(FONT => ({ FONT }))];
       for (const properties of none) gives(properties, same);
+    });
+
+    it('takes the set from a name whose family has a hyphen in itself, as that of sample-12.bdf', () => {
+      gives({ FONT: '-Test-My-Song-Medium-R-Normal--8-80-75-75-C-80-GB2312.1980-0' }, [[0x4463, '你']]);
+    });
+
+    it('gives the glyph of a code that stands for two characters of Unicode to both', () => {
+      // At these codes the tables of Unicode and of Windows have a different one each; at 0x213D of JIS X 0208 those of two
+      // editions do.
+      const twice: [string, [number, string][]][] = [
+        ['JISX0208.1983-0', [[0x2141, '〜～'], [0x2142, '‖∥'], [0x215d, '−－'], [0x2171, '¢￠'], [0x2172, '£￡'], [0x224c, '¬￢'], [0x213d, '—―'], [0x2422, 'あ']]],
+        ['JISX0201.1976-0', [[0x5c, '\\¥'], [0x7e, '~‾'], [65, 'A']]],
+        ['GB2312.1980-0', [[0x2124, '·・'], [0x212a, '—―'], [0x4463, '你']]],
+        ['GBK-0', [[0xa1a4, '·・'], [0xa1aa, '—―']]],
+        ['GB18030.2000-0', [[0xa1a4, '·・'], [0xa1aa, '—―']]],
+        ['BIG5-0', [[0xa145, '‧•'], [0xa14e, '﹑､'], [0xa1c2, '¯‾'], [0xa1e3, '～∼'], [0xa1f2, '⊕♁'], [0xa1f3, '⊙☉'], [0xa241, '∕／'], [0xa242, '﹨＼'],
+          [0xa244, '￥¥'], [0xa246, '￠¢'], [0xa247, '￡£'], [0xa741, '你']]],
+        ['BIG5HKSCS-0', [[0xa246, '￠¢']]],
+      ];
+      for (const [set, pairs] of twice) for (const properties of named(set)) gives(properties, pairs);
+    });
+
+    it('keeps the glyph that a font has of its own for the one of two such characters', () => {
+      for (const properties of named('GBK-0')) gives(properties, [[0xa1aa, '—'], [0xa844, '―']]);
+      for (const properties of named('BIG5-0')) gives(properties, [[0xa1fe, '／'], [0xa241, '∕'], [0xa240, '＼'], [0xa242, '﹨']]);
     });
 
     it('leaves out a code that the set does not hold, and reads the others', () => {
@@ -1171,6 +1204,18 @@ describe('pixel fonts', () => {
         const font = fontOf(make(named('JISX0208.1983-0')[0], [0x2422, 0x2921, 0xb1]));
         assert.ok(font.glyph(0x3042));
         assert.deepEqual([0x2422, 0x2921, 0xa9a1, 0xb1, 0xff71, 0xfffd].map(code => font.glyph(code)), new Array(6).fill(undefined));
+      }
+      // What follows stands at these codes on the pages of Windows, whose decoders serve for these sets.
+      for (const set of ['ISO8859-9', 'ISO8859-11', 'TIS620.2533-0']) {
+        for (const [form, make] of forms) {
+          const font = fontOf(make(named(set)[0], [65, 0x80, 0x85, 0x93, 0x9f])), given = [...'A€…“Ÿ\u0080\u0085\u0093\u009f'];
+          assert.deepEqual(given.filter(character => font.glyph(character.codePointAt(0)!) !== undefined), ['A'], `${form} ${set}`);
+        }
+      }
+      // A code of two bytes in a set of one: with their high bits its bytes are „ and °.
+      for (const [form, make] of forms) {
+        const font = fontOf(make(named('microsoft-cp1251')[0], [65, 0x0430])), given = [...'A„°\u0430'];
+        assert.deepEqual(given.filter(character => font.glyph(character.codePointAt(0)!) !== undefined), ['A'], form);
       }
       // A BDF can hold a code of more than two bytes; the last two of this one are those of U+3042.
       const font = fontOf(bdfOf(named('JISX0208.1983-0')[0], [0x2421, 0x12422]));

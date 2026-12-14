@@ -1,6 +1,6 @@
 // BDF pixel fonts (m7 Call 3). The text is read once, line by line: a font of tens of thousands of glyphs is read
 // whole.
-import { charsetOf } from './charset';
+import { byCharacter } from './charset';
 import type { Glyph, PixelFont } from './font';
 
 // The font, undefined where it has no ascent and descent or no glyph, or 'format' where the runtime has no decoder for its
@@ -16,11 +16,8 @@ export function readBdf(bytes: Uint8Array): PixelFont | 'format' | undefined {
     const space = line.indexOf(' ');
     if (space > 0) header.set(line.slice(0, space), line.slice(space + 1));
   }
-  // The strings of properties stand in quotes.
-  const characterOf = charsetOf(name => header.get(name)?.replace(/^\s*"?|"$/g, ''));
-  if (!characterOf) return 'format';
 
-  const glyphs = new Map<number, Glyph>();
+  const byCode = new Map<number, Glyph>();
   let code = -1, advance: number | undefined, box: number[] | undefined;
   for (; i < lines.length; i++) {
     const line = lines[i].trimEnd();
@@ -41,10 +38,12 @@ export function readBdf(bytes: Uint8Array): PixelFont | 'format' | undefined {
         if (row === undefined) readable = false;
         rows.push(row ?? 0);
       }
-      const character = readable && rows.length === h && code >= 0 ? characterOf(code) : undefined;
-      if (character !== undefined) glyphs.set(character, { advance: advance!, w: columns, h, x, y, rows });
+      if (readable && rows.length === h && code >= 0) byCode.set(code, { advance: advance!, w: columns, h, x, y, rows });
     }
   }
+  // The strings of properties stand in quotes.
+  const glyphs = byCharacter(byCode, name => header.get(name)?.replace(/^\s*"?|"$/g, ''));
+  if (!glyphs) return 'format';
 
   const first = (key: string) => integers(header.get(key) ?? '', 1)?.[0];
   const bounds = integers(header.get('FONTBOUNDINGBOX') ?? '', 4);
