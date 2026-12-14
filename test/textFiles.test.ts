@@ -560,14 +560,17 @@ describe('the generated files in step with the code', () => {
     });
   }
 
-  // The controller's live story `moved` (m7 flow Ruling 67): a cart renamed, opened and changed at once, in two orders.
-  it('are made exact by a save in VS Code of a cart that they hear of first by that save, as one renamed, opened and changed at once', async () => {
+  // The controller's live story `moved` (m7 flow Ruling 72): a cart renamed outside VS Code is read as it is opened, then changed
+  // and saved, and the cart of the old name is told gone before the save or after it.
+  it('are made exact by a save in VS Code of a cart renamed outside it and read as it is opened', async () => {
     const window = await started({ 'lark.p8': lua('print("你好")', 'print("游戏")'), 'lark-2.p8': lua('print("中国")'), 'lark.text.lua': holding('你好游戏中国') });
     const moved = stubUri('/ws/moved.p8'), text = textAt(A)!;
     writeCart(window, A, undefined);
     changeOnDisk(moved, text);
     await clock.tick(1000);
     const renamed = textAt(OWN), document = opened(moved);
+    window.tell(moved);
+    await clock.tick(100);
     type(document, text.replace('游戏', '中国'));
     saveDocument(document);
     await clock.tick(1000);
@@ -588,6 +591,17 @@ describe('the generated files in step with the code', () => {
     window.tell(A);
     await clock.tick(1000);
     assert.equal(textAt(OWN), holding('你好中国'));
+  });
+
+  // Save As in VS Code reaches the follow first by its save, and changes no character (m7 flow Rulings 42 and 72).
+  it('are left as they are by Save As in VS Code of a cart, where they hold more than is wanted', async () => {
+    await started({ 'lark.p8': lua('print("你好")'), 'lark.text.lua': holding('你好世界') });
+    changesSince();
+    const copy = stubUri('/ws/lark-backup.p8');
+    changeOnDisk(copy, textAt(A));
+    saveDocument(opened(copy));
+    await clock.tick(1000);
+    assert.deepStrictEqual([textAt(OWN), changesSince()], [holding('你好世界'), []]);
   });
 
   it('are not left where they hold more but lack the code for styles that the cart asks for', async () => {
