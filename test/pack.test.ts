@@ -6,12 +6,13 @@ import { MEMORY_SIZE, MUSIC, sfxBase } from '../src/cart/memory';
 import { layoutOf, readP8, sectionLines } from '../src/cart/p8';
 import { musicRow, sfxRow } from '../src/cart/write';
 import { includeLines } from '../src/code/includes';
-import { pasted } from '../src/code/pasted';
-import { dataBeside, packCart } from '../src/pico8/pack';
-import type { PackedCart } from '../src/pico8/pack';
+import { codeOf, pasted } from '../src/code/pasted';
+import { packCart } from '../src/pico8/pack';
+import type { PackedCart, Packing } from '../src/pico8/pack';
 import { packed, readForm } from '../src/text/forms';
 import { dataMemory } from '../src/text/generated';
-import { literalBytes } from '../src/text/p8scii';
+import { bytesOf, literalBytes } from '../src/text/p8scii';
+import { countTokens } from '../src/text/tokens';
 import { firstDiff, fixture, generatedFiles, gffRows, gfxRows, goldenText, mapRows, sfxLine, span } from './helpers';
 
 // The files of the folder /g, by their paths from there.
@@ -22,7 +23,15 @@ const readIn = (files: Files) => async (file: string) => {
   const contents = files[path.posix.relative('/g', file)];
   return contents === undefined ? undefined : bytesIn(contents);
 };
-const pack = (files: Files, cart = 'game.p8') => packCart(`/g/${cart}`, readIn(files), 'linux');
+const packing = (files: Files, cart = 'game.p8') => packCart(`/g/${cart}`, readIn(files), 'linux');
+async function copyOf(made: Packing): Promise<PackedCart | undefined> {
+  if (made.kind === 'unreadable') throw new Error(`${made.file} cannot be read`);
+  return made.copy();
+}
+const pack = async (files: Files, cart?: string) => copyOf(await packing(files, cart));
+// The code that PICO-8 runs of a cart.
+const codeIn = async (files: Files) =>
+  codeOf(await pasted('/g/game.p8', bytesIn(files['game.p8']).toString(), async file => (await readIn(files)(file))?.toString(), 'linux'));
 
 // The memory of a cart with a sheet, a map, flags and sfx of its own, and blank parts between them.
 const OWN = new Uint8Array(Buffer.from(JSON.parse(fs.readFileSync(fixture('text/blank-runs.json'), 'utf8')).memory, 'base64'));
@@ -153,12 +162,13 @@ describe('the packed copy of a cart', () => {
   it('is made of what it read of each file once, so that a save meanwhile changes nothing', async () => {
     const files: Files = { 'game.p8': cartOf(['#include game.text.lua', '#include a.lua', '#include a.lua']), ...generatedFiles('game', ONE, 'beside'), 'a.lua': 'a=1\n' };
     const made = await pack(files), left = { ...files };
-    assert.deepEqual(await packCart('/g/game.p8', async file => {
+    const read = await packCart('/g/game.p8', async file => {
       const bytes = await readIn(left)(file);
       delete left[path.posix.relative('/g', file)];
       return bytes;
-    }, 'linux'), made);
+    }, 'linux');
     assert.deepEqual(left, {});
+    assert.deepEqual(await copyOf(read), made);
   });
 
   describe('holds of the other included files', () => {
@@ -203,6 +213,17 @@ describe('the packed copy of a cart', () => {
         ['#include 1-game.text.lua', lines[1], '#include 3-level.p8', lines[3], '#include 5-util.lua']);
     });
 
+    it('no name of a copy on a line with a tab that its file does not have, so that PICO-8 names the file of the developer', async () => {
+      const lines = ['#include game.text.lua', '#include ../lib/level.p8:3', '#include ../lib/level.p8:10', '#include util.lua:1', '#include words.txt:1'];
+      const files = { 'game.p8': cartOf(lines), ...generatedFiles('game', ONE, 'beside'), '../lib/level.p8': LEVEL, 'util.lua': 'u=1\n', 'words.txt': 'w=1\n' };
+      const made = await pack(files);
+      assert.equal((await packedIn(files, made)).length, 1);
+      // PICO-8 has no more than 16 tabs and takes the number 10, which is 16, for no tab and no error.
+      assert.deepEqual(linesOf(latin1(made!.files.get('game.p8')!), 'lua'),
+        ['#include 1-game.text.lua', lines[1], '#include 2-level.p8:10', lines[3], '#include 3-words.txt:1']);
+      assert.deepEqual([...made!.files.keys()].sort(), ['1-game.text.lua', '2-level.p8', '3-words.txt', 'game.p8']);
+    });
+
     it('the cart as it is on the disk where it includes itself', async () => {
       const files = { 'game.p8': cartOf(['#include game.text.lua', '#include game.p8:1', '-->8', 'y=2']), ...generatedFiles('game', ONE, 'code') };
       const made = await pack(files);
@@ -214,11 +235,11 @@ describe('the packed copy of a cart', () => {
   it('finds the files on Windows, by names with either separator and above the cart\'s folder, and has the cart\'s name as that is written', async () => {
     const files: Files = { 'C:\\g\\My Game.P8': cartOf(['#include ..\\lib\\a b.lua', '#include sub/x.text.lua']), 'C:\\lib\\a b.lua': 'a=1\n' };
     for (const [name, text] of Object.entries(generatedFiles('sub/x', ONE, 'beside'))) files[`C:\\g\\${name.replace('/', '\\')}`] = text;
-    const made = await packCart('C:\\g\\My Game.P8', async file => (files[file] === undefined ? undefined : bytesIn(files[file])), 'win32');
+    const made = await copyOf(await packCart('C:\\g\\My Game.P8', async file => (files[file] === undefined ? undefined : bytesIn(files[file])), 'win32'));
     assert.deepEqual([made!.cart, [...made!.files.keys()].sort()], ['My Game.P8', ['1-a b.lua', '2-x.text.lua', 'My Game.P8']]);
   });
 
-  it('has the function for reload where the code names that, in the cart, in an included file or in a comment, and only there', async () => {
+  it('has the function for reload where the code names that, in the cart, in an included file or in a string, and not where a comment does alone', async () => {
     const reloads = async (code: readonly string[], more: Files = {}, form: 'code' | 'beside' = 'beside') => {
       const files = { 'game.p8': cartOf(['#include game.text.lua', ...code]), ...generatedFiles('game', ONE, form, true), ...more };
       const [found] = await packedIn(files, await pack(files)), guarded = found.code.includes(GUARD);
@@ -226,20 +247,22 @@ describe('the packed copy of a cart', () => {
       return guarded;
     };
     const level = cartOf(['a=1', '-->8', 'reload()']);
-    assert.deepEqual(await Promise.all([reloads(['reload()']), reloads(['x=1 -- reload the map']), reloads(['#include a.lua'], { 'a.lua': 'function a() reload(0,0,64) end' }),
+    assert.deepEqual(await Promise.all([reloads(['reload()']), reloads(['_ENV["reload"]()']), reloads(['#include a.lua'], { 'a.lua': 'function a() reload(0,0,64) end' }),
       reloads(['#include level.p8:1'], { 'level.p8': level }), reloads(['reload()'], {}, 'code')]), [true, true, true, true, true]);
     // The code of the form beside calls reload itself, and a tab that no line names is no part of the game.
-    assert.deepEqual(await Promise.all([reloads(['x=1']), reloads(['reloading=1 preload()']), reloads(['#include level.p8:0'], { 'level.p8': level })]), [false, false, false]);
+    assert.deepEqual(await Promise.all([reloads(['x=1']), reloads(['reloading=1 preload()']), reloads(['x=1 -- reload the map', '--[[', 'reload()', ']]']),
+      reloads(['#include a.lua'], { 'a.lua': '-- reload()\n' }), reloads(['#include level.p8:0'], { 'level.p8': level })]), [false, false, false, false, false]);
   });
 
-  it('leaves the whole data in the code where the code names cstore, with which a game keeps its saves in the blank parts', async () => {
-    const codes: [string[], Files][] = [[['cstore(0x1f00,0x5e00,256)'], {}], [['-- cstore'], {}], [['#include a.lua'], { 'a.lua': 'cstore()' }]];
-    for (const [code, more] of codes) {
+  it('leaves the whole data in the code where the code names cstore, with which a game keeps its saves in the blank parts, but not for a comment', async () => {
+    const codes: [string[], Files, number][] = [[['cstore(0x1f00,0x5e00,256)'], {}, 0], [['save="cstore"'], {}, 0], [['#include a.lua'], { 'a.lua': 'cstore()' }, 0],
+      [['-- cstore(0,0,0x2000) -- run once'], {}, 1], [['#include a.lua'], { 'a.lua': '--[[\ncstore()\n]]' }, 1]];
+    for (const [code, more, parts] of codes) {
       for (const form of FORMS) {
         const files = { 'game.p8': cartOf(['#include game.text.lua', ...code, 'reload()']), ...generatedFiles('game', ONE, form, true), ...more };
         const made = await pack(files), [found] = await packedIn(files, made);
-        assert.deepEqual([found.runs, found.stream], [[], ONE.stream]);
-        assert.equal(bytesIn(made!.files.get('1-game.text.lua')!).toString(), generatedFiles('game', ONE, 'code')['game.text.lua']);
+        assert.deepEqual([found.runs.length, found.stream], [parts, ONE.stream], code[0]);
+        if (parts === 0) assert.equal(bytesIn(made!.files.get('1-game.text.lua')!).toString(), generatedFiles('game', ONE, 'code')['game.text.lua']);
       }
     }
   });
@@ -297,38 +320,103 @@ describe('the packed copy of a cart', () => {
     }
   });
 
-  it('is made of the generated files whose data is there, and holds another as it is', async () => {
-    const menu = generatedFiles('menu', TWO, 'beside')['menu.text.lua'];
-    const files = { 'game.p8': cartOf(['#include game.text.lua', '#include menu.text.lua']), ...generatedFiles('game', ONE, 'beside'), 'menu.text.lua': menu };
-    const made = await pack(files), code = (name: string) => bytesIn(made!.files.get(name)!).toString();
-    assert.equal(code('2-menu.text.lua'), menu);
-    // The code of the other calls reload.
-    assert.ok(code('1-game.text.lua').includes(`,split"768,${ONE.stream.length}"`) && code('1-game.text.lua').includes(GUARD));
+  it('is none where it has more than 8,192 tokens and the cart itself has not, since PICO-8 exports such a game without a word and does not run it', async () => {
+    const tokensOf = async (files: Files) => countTokens(await codeIn(files));
+    const filesWith = (form: 'code' | 'beside', lines: number, ...code: string[]): Files =>
+      ({ 'game.p8': cartOf(['#include game.text.lua', ...code, ...Array(lines).fill('x=1')]), ...generatedFiles('game', ONE, form) });
+    // A line has three tokens, and the code that reads the parts some 36 more than the one that holds its data.
+    const most = Math.floor((8192 - await tokensOf(filesWith('code', 0))) / 3);
+    assert.ok(await tokensOf(Object.fromEntries((await pack(filesWith('code', most - 20)))!.files)) <= 8192);
+    assert.equal(await pack(filesWith('code', most)), undefined);
+    // A cart that is over them as it is does not run under development either, and is exported as the developer wrote it.
+    assert.notEqual(await pack(filesWith('code', most + 1)), undefined);
+    // With the data beside a cart whose code did not name reload when that was generated, the copy takes more tokens too, but the
+    // cart cannot be exported as it is: the copy then has all of the data in its code, which takes the fewest.
+    const other = filesWith('beside', Math.floor((8192 - await tokensOf(filesWith('beside', 0, 'reload()'))) / 3), 'reload()');
+    const made = await pack(other), [found] = await packedIn(other, made);
+    assert.deepEqual([found.runs, found.stream], [[], ONE.stream]);
+    assert.ok(await tokensOf(other) > 8189 && await tokensOf(Object.fromEntries(made!.files)) <= 8192);
   });
 
-  it('is none for a cart without glyph data to pack', async () => {
-    const own = { 'game.p8': cartOf(CODE) }, beside = generatedFiles('game', ONE, 'beside'), lua = generatedFiles('game', ONE, 'code')['game.text.lua'];
+  it('is none where it has more than 65,535 characters, counted for itself, since its code names each part', async () => {
+    const memory = memoryWith(...span(0, 99).map(k => ({ address: 64 * k, length: 32 })));
+    const filesWith = (notes: number): Files => ({ 'game.p8': cartOf(['#include game.text.lua', '#include notes.lua'], memory), ...generatedFiles('game', TWO, 'beside'),
+      'notes.lua': `--${'a'.repeat(notes)}` });
+    const lengthOf = async (files: Files) => bytesOf(await codeIn(files)).length, copyWith = async (notes: number) => pack(filesWith(notes));
+    const most = 65535 - await lengthOf(Object.fromEntries((await copyWith(0))!.files));
+    assert.equal(await lengthOf(Object.fromEntries((await copyWith(most))!.files)), 65535);
+    assert.equal(await copyWith(most + 1), undefined);
+    assert.ok(await lengthOf(filesWith(most + 1)) < 65535);
+  });
+
+  it('is none for a cart without glyph data to pack, which is exported as it is', async () => {
+    const own = { 'game.p8': cartOf(CODE) }, lua = generatedFiles('game', ONE, 'code')['game.text.lua'];
     const cases: [string, Files][] = [
-      ['no generated file', own], ['no cart', { 'game.text.lua': lua }], ['a text that is no cart', { 'game.p8': 'x=1\n#include game.text.lua\n', 'game.text.lua': lua }],
+      ['no generated file', { 'game.p8': cartOf(['#include a.lua', '#include b.lua', '#include gone.lua']), 'a.lua': 'a=1', 'b.lua': '\n' }],
+      ['no cart', { 'game.text.lua': lua }], ['a text that is no cart', { 'game.p8': 'x=1\n#include game.text.lua\n', 'game.text.lua': lua }],
       ['a cart that does not include it', { 'game.p8': cartOf(['x=1']), 'game.text.lua': lua }], ['a file of the developer', { ...own, 'game.text.lua': 'print("你好")\n' }],
-      ['a blank file', { ...own, 'game.text.lua': '\n' }], ['a file without a glyph', { ...own, 'game.text.lua': lua.split('\n').slice(0, 2).join('\n') + '\n' }],
-      ['a file cut short', { ...own, 'game.text.lua': lua.slice(0, lua.length / 2) }], ['a file with a conflict', { ...own, 'game.text.lua': `<<<<<<< HEAD\n${lua}` }],
-      ['a tab that the file does not have', { 'game.p8': cartOf(['#include game.text.lua:1']), 'game.text.lua': lua }],
-      ['no data file', { ...own, 'game.text.lua': beside['game.text.lua'] }], ['a cart of the developer in its place', { ...own, ...beside, 'game.text.p8': cartOf(['x=1']) }],
-      ['a data file with a conflict', { ...own, ...beside, 'game.text.p8': beside['game.text.p8'].replace('__gfx__', '<<<<<<< HEAD\n__gfx__') }],
+      ['a file without a glyph', { ...own, 'game.text.lua': lua.split('\n').slice(0, 2).join('\n') + '\n' }],
+      ['a tab that the file does not have', { 'game.p8': cartOf(['#include game.text.lua:1']), 'game.text.lua': lua.slice(0, 500) }],
     ];
-    for (const [name, files] of cases) assert.equal(await pack(files), undefined, name);
+    for (const [name, files] of cases) {
+      const made = await packing(files);
+      assert.deepEqual([made.kind === 'readable' && made.isWhole, await copyOf(made)], [true, undefined], name);
+    }
+  });
+
+  it('is none, nor is the cart itself exported, where the generated file or the file of its glyphs is not there or not whole: the name of that file is given', async () => {
+    const own = { 'game.p8': cartOf(CODE) }, beside = generatedFiles('game', ONE, 'beside'), lua = generatedFiles('game', ONE, 'code')['game.text.lua'];
+    const dataWith = (data: string) => ({ ...own, ...beside, 'game.text.p8': data });
+    const cases: [string, Files, string][] = [
+      ['no file of glyphs', { ...own, 'game.text.lua': beside['game.text.lua'] }, 'game.text.p8'],
+      ['a cart of the developer in its place', dataWith(cartOf(['x=1'])), 'game.text.p8'],
+      ['one with a conflict', dataWith(beside['game.text.p8'].replace('__gfx__', '<<<<<<< HEAD\n__gfx__')), 'game.text.p8'], ['a blank one', dataWith('\n'), 'game.text.p8'],
+      ['no generated file', own, 'game.text.lua'], ['a blank one', { ...own, 'game.text.lua': '\n' }, 'game.text.lua'],
+      ['one cut short', { ...own, 'game.text.lua': lua.slice(0, lua.length / 2) }, 'game.text.lua'],
+      ['one cut short in its first lines', { ...own, 'game.text.lua': lua.slice(0, 100) }, 'game.text.lua'],
+      ['one with a conflict', { ...own, 'game.text.lua': `<<<<<<< HEAD\n${lua}` }, 'game.text.lua'],
+      ['one of another version', { ...own, ...beside, 'game.text.lua': beside['game.text.lua'].replace('cls() stop"', 'stop"') }, 'game.text.lua'],
+      ['one below the cart', { 'game.p8': cartOf(['#include text/x.text.lua']), 'text/x.text.lua': generatedFiles('text/x', ONE, 'beside')['text/x.text.lua'] }, 'x.text.p8'],
+    ];
+    for (const [name, files, file] of cases) assert.deepEqual(await packing(files), { kind: 'unreadable', file }, name);
+    // Also where the glyphs of another generated file are there, whichever comes first.
+    for (const lines of [['#include game.text.lua', '#include menu.text.lua'], ['#include menu.text.lua', '#include game.text.lua']]) {
+      const files = { 'game.p8': cartOf(lines), ...beside, 'menu.text.lua': generatedFiles('menu', TWO, 'beside')['menu.text.lua'] };
+      assert.deepEqual(await packing(files), { kind: 'unreadable', file: 'menu.text.p8' });
+    }
   });
 });
 
-describe('glyph data beside a cart', () => {
-  it('is told by the form of the generated files that the cart includes, whether the data file is there or not', async () => {
+describe('a cart itself', () => {
+  const isWhole = async (files: Files) => {
+    const made = await packing(files);
+    return made.kind === 'readable' && made.isWhole;
+  };
+
+  it('is exported with up to 65,535 characters in it and in the files that it includes, as PICO-8 counts them', async () => {
+    // 17 characters, of which PICO-8 has two in its own set, and the others by the bytes of their UTF-8.
+    const line = 'print("⬅️♥你好")', cart = cartOf([line, '#include a.lua', line]);
+    const filesWith = (notes: number) => ({ 'game.p8': cart, 'a.lua': `${line}\r\n--${'a'.repeat(notes)}` });
+    // The line breaks: one after each line of the cart but the last, one in the file, and two that PICO-8 puts after that.
+    const other = 3 * 17 + '--'.length + 2 + 1 + 2;
+    assert.deepEqual(await Promise.all([0, 65535 - other, 65536 - other, 2 * 65536].map(notes => isWhole(filesWith(notes)))), [true, true, false, false]);
+  });
+
+  it('is not counted longer for bytes that are no UTF-8, each of which is a character to PICO-8', async () => {
+    const filesWith = (notes: number) => ({ 'game.p8': cartOf(['#include a.lua']), 'a.lua': Buffer.concat([Buffer.from('--'), Buffer.alloc(notes, 0xc4)]) });
+    assert.deepEqual(await Promise.all([65535 - 5, 65536 - 5].map(notes => isWhole(filesWith(notes)))), [true, false]);
+  });
+
+  it('is left to PICO-8, however long it is, where an included file or its tab is not there, which PICO-8 then names, or where one is no text', async () => {
+    const files = { 'a.lua': 'a=1', 'image.p8.png': fs.readFileSync(fixture('basic.p8.png')), 'n.lua': `--${'a'.repeat(70000)}` };
+    const lines = ['#include gone.lua', '#include a.lua:1', '#include image.p8.png', 'x=1'];
+    assert.deepEqual(await Promise.all(lines.map(line => isWhole({ 'game.p8': cartOf([line, '#include n.lua']), ...files }))), [true, true, true, false]);
+  });
+
+  it('is not exported with the data of its glyphs in a file beside it, which an exported game does not have', async () => {
     const files = (...forms: ('code' | 'beside')[]): Files => Object.assign({ 'game.p8': cartOf(forms.map((_, k) => `#include g${k}.text.lua`)) },
       ...forms.map((form, k) => generatedFiles(`g${k}`, ONE, form)));
-    const beside = (of: Files) => dataBeside('/g/game.p8', readIn(of), 'linux');
-    const { 'g0.text.p8': _, ...alone } = files('beside');
-    assert.deepEqual(await Promise.all([files('beside'), files('code', 'beside'), files('beside', 'code'), alone].map(beside)), [true, true, true, true]);
-    const own = { 'game.p8': cartOf(['#include a.lua', '#include gone.lua']), 'a.lua': 'reload(0,0,64,"a.p8")\n' };
-    assert.deepEqual(await Promise.all([files('code'), files(), own, {}].map(beside)), [false, false, false, false]);
+    assert.deepEqual(await Promise.all([files(), files('code'), files('beside'), files('code', 'beside'), files('beside', 'code')].map(isWhole)),
+      [true, true, false, false, false]);
   });
 });

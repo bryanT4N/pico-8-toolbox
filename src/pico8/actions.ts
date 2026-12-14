@@ -12,7 +12,7 @@ import {
   needsLabel, PACKED_FOLDER,
 } from './export';
 import { locatePico8, pico8CanOpen, pico8Program } from './locate';
-import { dataBeside, packCart } from './pack';
+import { packCart } from './pack';
 
 const EXPORT_TIMEOUT_MS = 2 * 60 * 1000;
 
@@ -25,6 +25,10 @@ export interface Pico8ActionsOptions {
 }
 
 type Job = 'export' | 'convert';
+
+// What comes of an export. PICO-8 is not started where the code has more characters than it exports, nor where the glyphs
+// cannot be read, with the name of the file that they lack: it would export a broken game without a word.
+type CartOutcome = ExportOutcome | { kind: 'unreadable'; file: string } | { kind: 'tooLong' };
 
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 
@@ -52,7 +56,7 @@ const labelMessage = () =>
 const unsafeNameMessage = () => vscode.l10n.t(
   'PICO-8 Toolbox does not export HTML or a binary under a name that has spaces, commas or characters outside ASCII, or that starts with a hyphen. Choose another name.');
 
-function problemMessage(outcome: Exclude<ExportOutcome, { kind: 'ok' }>, name: string, job: Job): string {
+function problemMessage(outcome: Exclude<CartOutcome, { kind: 'ok' }>, name: string, job: Job): string {
   switch (outcome.kind) {
     case 'noLabel':
       return labelMessage();
@@ -66,6 +70,10 @@ function problemMessage(outcome: Exclude<ExportOutcome, { kind: 'ok' }>, name: s
         : vscode.l10n.t('PICO-8 did not finish the export within 2 minutes.');
     case 'tooLarge':
       return vscode.l10n.t('The cart\'s code is over PICO-8\'s limit of 15,616 compressed bytes, so it cannot be exported.');
+    case 'tooLong':
+      return vscode.l10n.t('The cart\'s code is over PICO-8\'s limit of 65,535 characters, so it cannot be exported.');
+    case 'unreadable':
+      return vscode.l10n.t('{0} cannot be read, so the cart cannot be exported.', outcome.file);
     case 'failed':
       return outcome.output === ''
         ? vscode.l10n.t('PICO-8 did not create {0} and printed nothing.', name)
@@ -346,22 +354,22 @@ export class Pico8Actions {
   }
 
   // PICO-8 exports the cart itself wherever it can, and else its packed copy (m7 flow Call 11): where the glyph data lies
-  // beside the cart, or where PICO-8 finds the code too large.
-  private async exportCart(cart: Pick<CartSource, 'uri' | 'format'>, request: ExportRequest): Promise<ExportOutcome> {
+  // beside the cart, where the code is too long, or where PICO-8 finds it too large.
+  private async exportCart(cart: Pick<CartSource, 'uri' | 'format'>, request: ExportRequest): Promise<CartOutcome> {
     const { cartPath, format } = request;
     if (cart.format !== 'p8' || !holdsCode(format)) return exportWithPico8(request);
     await this.bringInStep(cart);
-    const exportPacked = async () => {
-      const packed = await packCart(cartPath, readFile, this.platform);
-      return packed && exportWithPico8({ ...request, cartPath: `${PACKED_FOLDER}/${packed.cart}`, files: packed.files, platform: this.platform });
-    };
-    const first = await dataBeside(cartPath, readFile, this.platform) ? await exportPacked() : undefined;
-    if (first !== undefined) return first;
-    const outcome = await exportWithPico8(request);
-    return outcome.kind === 'tooLarge' ? await exportPacked() ?? outcome : outcome;
+    const packing = await packCart(cartPath, readFile, this.platform);
+    if (packing.kind === 'unreadable') return packing;
+    // With its data beside it a cart has a copy, unless that is too long.
+    const outcome: CartOutcome = packing.isWhole ? await exportWithPico8(request) : { kind: 'tooLong' };
+    if (outcome.kind !== 'tooLarge' && outcome.kind !== 'tooLong') return outcome;
+    const copy = await packing.copy();
+    if (copy === undefined) return outcome;
+    return exportWithPico8({ ...request, cartPath: `${PACKED_FOLDER}/${copy.cart}`, files: copy.files, platform: this.platform });
   }
 
-  private withPico8(title: string, work: () => Promise<ExportOutcome>): Thenable<ExportOutcome> {
+  private withPico8(title: string, work: () => Promise<CartOutcome>): Thenable<CartOutcome> {
     return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title }, work);
   }
 }
