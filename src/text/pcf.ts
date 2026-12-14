@@ -45,7 +45,7 @@ function pcfFont(bytes: Uint8Array): PixelFont | 'format' {
   const properties = tables.get(PROPERTIES), property = (name: string) => properties && propertyOf(properties, name);
   const size = property('PIXEL_SIZE'), characterOf = charsetOf(property);
   if (!characterOf) return 'format';
-  const read = glyphReader(table(METRICS), table(BITMAPS), table(ENCODINGS), characterOf);
+  const read = glyphReader(table(METRICS), table(BITMAPS), table(ENCODINGS), characterOf, { ascent, descent });
   return {
     size: typeof size === 'number' ? size : ascent + descent, ascent, descent,
     glyph: codePoint => {
@@ -77,7 +77,10 @@ function propertyOf({ view, low }: Table, name: string): string | number | undef
   return undefined;
 }
 
-function glyphReader(metrics: Table, bitmaps: Table, encodings: Table, characterOf: Charset): (codePoint: number) => Glyph | undefined {
+// The rows that a line of the font has over the baseline and under it.
+interface Line { ascent: number; descent: number }
+
+function glyphReader(metrics: Table, bitmaps: Table, encodings: Table, characterOf: Charset, line: Line): (codePoint: number) => Glyph | undefined {
   // The glyph of each character by its index. A code stands at the row of its high byte and the column of its low byte, of
   // the rows and columns that the font has.
   const indexes = new Map<number, number>();
@@ -108,14 +111,16 @@ function glyphReader(metrics: Table, bitmaps: Table, encodings: Table, character
     const w = end - start, h = over + under;
     if (w < 0 || h < 0) return undefined;
     const bitmap = data + bitmaps.view.getUint32(8 + index * 4, bitmaps.low), stride = Math.ceil(w / (8 * pad)) * pad, columns = Math.min(w, 32);
-    const rows = Array.from({ length: h }, (_, r) => {
+    // Of the rows, counted from the top, only those that the line shows are read: a damaged glyph can have 65,534.
+    const first = Math.max(over - line.ascent, 0), last = Math.max(Math.min(h, over + line.descent), first);
+    const rows = Array.from({ length: last - first }, (_, r) => {
       let bits = 0;
       for (let c = 0; c < columns; c++) {
-        const byte = bitmaps.view.getUint8(bitmap + ((r * stride + (c >> 3)) ^ turn));
+        const byte = bitmaps.view.getUint8(bitmap + (((first + r) * stride + (c >> 3)) ^ turn));
         if (byte & (highBit ? 0x80 >> (c & 7) : 1 << (c & 7))) bits |= 1 << c;
       }
       return bits >>> 0;
     });
-    return { advance, w: columns, h, x: start, y: 0 - under, rows };
+    return { advance, w: columns, h: rows.length, x: start, y: over - last, rows };
   };
 }

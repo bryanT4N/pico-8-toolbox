@@ -36,6 +36,8 @@ function shift(bits: number, x: number): number {
   return x >= 0 ? bits << x : bits >>> -x;
 }
 
+// The font of a file, or why it is not one. A font lives as long as the window, and each change of a text asks for its glyphs
+// again, so each glyph is read once, when it is first asked for, and kept.
 export function readFont(bytes: Uint8Array, unpack: Unpack): PixelFont | { refusal: FontRefusal } {
   const font = fontOf(bytes, unpack);
   if (typeof font === 'string') return { refusal: font };
@@ -43,7 +45,14 @@ export function readFont(bytes: Uint8Array, unpack: Unpack): PixelFont | { refus
   if (font.size < 1 || font.ascent < 0 || font.descent < 0 || font.ascent + font.descent < 1) return { refusal: 'unreadable' };
   // The generated code draws a line of 16 rows at most (m7 Call 3).
   if (Math.max(font.ascent, 5) + Math.max(font.descent, 1) > 16) return { refusal: 'tooTall' };
-  return font;
+  const glyphs = new Map<number, Glyph | undefined>();
+  return {
+    ...font,
+    glyph: codePoint => {
+      if (!glyphs.has(codePoint)) glyphs.set(codePoint, font.glyph(codePoint));
+      return glyphs.get(codePoint);
+    },
+  };
 }
 
 // The format is told by the file's first bytes, never by its name (m7 Call 3). A file in gzip, as PCF and BDF are given

@@ -29,21 +29,17 @@ export function strikeFont(tables: Tables, cmap: Cmap): PixelFont | 'unreadable'
     return 'unreadable';
   }
   if (!strike) return undefined;
-  const chosen = strike, glyphs = new Map<number, Glyph | undefined>();
-  const read = (codePoint: number): Glyph | undefined => {
-    const gid = cmap(codePoint);
-    if (gid <= 0) return undefined;
-    try {
-      return strikeGlyph(index, data, chosen, gid);
-    } catch {
-      return undefined;
-    }
-  };
+  const chosen = strike;
   return {
     size: chosen.ppem, ascent: chosen.ascent, descent: chosen.descent,
     glyph: codePoint => {
-      if (!glyphs.has(codePoint)) glyphs.set(codePoint, read(codePoint));
-      return glyphs.get(codePoint);
+      const gid = cmap(codePoint);
+      if (gid <= 0) return undefined;
+      try {
+        return strikeGlyph(index, data, chosen, gid);
+      } catch {
+        return undefined;
+      }
     },
   };
 }

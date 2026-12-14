@@ -9,15 +9,14 @@ import type { Cmap } from './truetype';
 // A point of a contour in font units, y up: on the curve, or a control point of it. Quadratic ones are TrueType's, where
 // a point on the curve midway between two of them can be left out; cubic ones are CFF's and come in pairs.
 export interface Point { x: number; y: number; kind: 'on' | 'quadratic' | 'cubic' }
-type Polygon = [number, number][];
 
 // The parts that one glyph may hold, those of its components and subroutines included: points, contours and components in
 // TrueType, where maxp counts up to 65,535 of each, and the bytes of charstrings in CFF, which are 65,535 long at most. A
 // glyph of more is damaged data.
 const GLYPH_PARTS = 3 * 0xffff;
-// The grid's sample stops after this many parts, so that damaged glyphs cannot make it long; a pixel font of 60,000
-// glyphs holds about 5 million.
-const SAMPLE_PARTS = 1 << 24;
+// The parts that are read of all glyphs together, for the sample of the grid and again for the glyphs that are asked for, so
+// that a damaged font cannot make either long; a pixel font of 60,000 glyphs holds about 5 million.
+const FONT_PARTS = 1 << 24;
 
 // The parts of one glyph that have been read.
 export interface Held { parts: number }
@@ -59,25 +58,23 @@ export function outlineFont(outlines: Outlines, cmap: Cmap): PixelFont | undefin
   if (size === undefined) return undefined;
   const scale = size / outlines.unitsPerEm;
   const ascent = pixels(outlines.ascender * scale), descent = pixels(-outlines.descender * scale);
-  // Only the glyph's cell is rastered: cell cuts the ink outside it, and a damaged outline far outside cannot make the
-  // rastering long.
-  const raster = (codePoint: number): Glyph | undefined => {
-    const gid = cmap(codePoint);
-    if (gid <= 0 || gid >= outlines.numGlyphs) return undefined;
-    try {
-      const advance = pixels(outlines.advance(gid) * scale);
-      const ink = rasterise(flatten(outlines.contours(gid), scale), { right: Math.min(advance, 32), bottom: 0 - descent, top: ascent });
-      return glyphOf(advance, ink);
-    } catch {
-      return undefined;
-    }
-  };
-  const glyphs = new Map<number, Glyph | undefined>();
+  // The parts of the glyphs drawn so far. readFont asks for each once, so that no glyph counts twice.
+  let drawn = 0;
   return {
     size, ascent, descent,
+    // Only the glyph's cell is rastered: cell cuts the ink outside it, and a damaged outline far outside cannot make the
+    // rastering long.
     glyph: codePoint => {
-      if (!glyphs.has(codePoint)) glyphs.set(codePoint, raster(codePoint));
-      return glyphs.get(codePoint);
+      const gid = cmap(codePoint), held = { parts: 0 };
+      if (gid <= 0 || gid >= outlines.numGlyphs || drawn > FONT_PARTS) return undefined;
+      try {
+        const advance = pixels(outlines.advance(gid) * scale);
+        return glyphOf(advance, rasterise(outlines.contours(gid, held), scale, { right: Math.min(advance, 32), bottom: 0 - descent, top: ascent }));
+      } catch {
+        return undefined;
+      } finally {
+        drawn += held.parts;
+      }
     },
   };
 }
@@ -109,7 +106,7 @@ function gridSize(outlines: Outlines): number | undefined {
     if (Number.isInteger(at) && at >= 0 && at < often.length) often[at]++;
     else count(v, 1);
   };
-  for (let gid = 0; gid < outlines.numGlyphs && parts <= SAMPLE_PARTS; gid++) {
+  for (let gid = 0; gid < outlines.numGlyphs && parts <= FONT_PARTS; gid++) {
     const held = { parts: 0 };
     let contours: Point[][] = [];
     try {
@@ -133,89 +130,85 @@ function gridSize(outlines: Outlines): number | undefined {
   return size < 0 ? undefined : size + 6;
 }
 
-// Contours to closed polygons in pixels, y up. An implied on-curve point lies midway between two quadratic control
-// points; each curve is cut into 8 lines, plenty at the sizes of pixel fonts.
-function flatten(contours: Point[][], scale: number): Polygon[] {
-  const polygons: Polygon[] = [];
-  for (const contour of contours) {
-    if (contour.length < 2) continue;
-    const points = contour.map((q): Point => ({ x: q.x * scale, y: q.y * scale, kind: q.kind }));
-    let first = points.findIndex(q => q.kind === 'on');
-    if (first < 0) {
-      const last = points[points.length - 1];
-      points.unshift({ x: (points[0].x + last.x) / 2, y: (points[0].y + last.y) / 2, kind: 'on' });
-      first = 0;
-    }
-    const sequence = [...points.slice(first), ...points.slice(0, first), points[first]];
-    const polygon: Polygon = [[sequence[0].x, sequence[0].y]];
-    const curveTo = (c: Point, x: number, y: number) => {
-      const [x0, y0] = polygon[polygon.length - 1];
-      for (let t = 1; t <= 8; t++) {
-        const u = t / 8, v = 1 - u;
-        polygon.push([v * v * x0 + 2 * v * u * c.x + u * u * x, v * v * y0 + 2 * v * u * c.y + u * u * y]);
-      }
-    };
-    const cubicTo = (c: Point, d: Point, { x, y }: Point) => {
-      const [x0, y0] = polygon[polygon.length - 1];
-      for (let t = 1; t <= 8; t++) {
-        const u = t / 8, v = 1 - u, of = (p0: number, p1: number, p2: number, p3: number) =>
-          v * v * v * p0 + 3 * v * v * u * p1 + 3 * v * u * u * p2 + u * u * u * p3;
-        polygon.push([of(x0, c.x, d.x, x), of(y0, c.y, d.y, y)]);
-      }
-    };
-    let control: Point | undefined;
-    for (let i = 1; i < sequence.length; i++) {
-      const q = sequence[i];
-      if (q.kind === 'cubic') {
-        cubicTo(q, sequence[i + 1], sequence[i + 2]);
-        i += 2;
-      } else if (q.kind === 'on') {
-        if (control) curveTo(control, q.x, q.y);
-        else polygon.push([q.x, q.y]);
-        control = undefined;
-      } else if (control) {
-        curveTo(control, (control.x + q.x) / 2, (control.y + q.y) / 2);
-        control = q;
-      } else control = q;
-    }
-    polygons.push(polygon);
+// Gives the lines of a closed contour in pixels, y up, each from the end of the one before. An implied on-curve point lies
+// midway between two quadratic control points; each curve is cut into 8 lines, plenty at the sizes of pixel fonts.
+function follow(contour: Point[], scale: number, line: (x0: number, y0: number, x1: number, y1: number) => void): void {
+  const points = contour.map((q): Point => ({ x: q.x * scale, y: q.y * scale, kind: q.kind }));
+  let first = points.findIndex(q => q.kind === 'on');
+  if (first < 0) {
+    const last = points[points.length - 1];
+    points.unshift({ x: (points[0].x + last.x) / 2, y: (points[0].y + last.y) / 2, kind: 'on' });
+    first = 0;
   }
-  return polygons;
+  const sequence = [...points.slice(first), ...points.slice(0, first), points[first]];
+  let { x, y } = sequence[0];
+  const lineTo = (toX: number, toY: number) => {
+    line(x, y, toX, toY);
+    x = toX;
+    y = toY;
+  };
+  const curveTo = (c: Point, toX: number, toY: number) => {
+    const x0 = x, y0 = y;
+    for (let t = 1; t <= 8; t++) {
+      const u = t / 8, v = 1 - u;
+      lineTo(v * v * x0 + 2 * v * u * c.x + u * u * toX, v * v * y0 + 2 * v * u * c.y + u * u * toY);
+    }
+  };
+  const cubicTo = (c: Point, d: Point, to: Point) => {
+    const x0 = x, y0 = y;
+    for (let t = 1; t <= 8; t++) {
+      const u = t / 8, v = 1 - u, w0 = v * v * v, w1 = 3 * v * v * u, w2 = 3 * v * u * u, w3 = u * u * u;
+      lineTo(w0 * x0 + w1 * c.x + w2 * d.x + w3 * to.x, w0 * y0 + w1 * c.y + w2 * d.y + w3 * to.y);
+    }
+  };
+  let control: Point | undefined;
+  for (let i = 1; i < sequence.length; i++) {
+    const q = sequence[i];
+    if (q.kind === 'cubic') {
+      cubicTo(q, sequence[i + 1], sequence[i + 2]);
+      i += 2;
+    } else if (q.kind === 'on') {
+      if (control) curveTo(control, q.x, q.y);
+      else lineTo(q.x, q.y);
+      control = undefined;
+    } else if (control) {
+      curveTo(control, (control.x + q.x) / 2, (control.y + q.y) / 2);
+      control = q;
+    } else control = q;
+  }
 }
 
 // Columns from 0 to right and rows from bottom to top, rows counted up from the baseline (the row just above it is 0).
 interface Window { right: number; bottom: number; top: number }
 
-// The ink pixels [column, row] of the polygons within the window: those whose centre lies inside by the non-zero
-// winding rule.
-function rasterise(polygons: Polygon[], window: Window): [number, number][] {
-  const edges: [number, number, number, number, number][] = [];
-  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-  for (const polygon of polygons) {
-    for (let i = 1; i < polygon.length; i++) {
-      const [ax, ay] = polygon[i - 1], [bx, by] = polygon[i];
-      x0 = Math.min(x0, ax);
-      x1 = Math.max(x1, ax);
-      y0 = Math.min(y0, ay);
-      y1 = Math.max(y1, ay);
-      if (ay !== by) edges.push(ay < by ? [ax, ay, bx, by, 1] : [bx, by, ax, ay, -1]);
+// The ink pixels [column, row] of the contours within the window: those whose centre lies inside by the non-zero winding
+// rule.
+function rasterise(contours: Point[][], scale: number, { right, bottom, top }: Window): [number, number][] {
+  // How much the winding changes at each pixel of each row, from the one on its left.
+  const turns = Array.from({ length: top - bottom }, () => new Array<number>(right).fill(0));
+  // A line upwards crosses the rows whose centre lies between its ends, the lower one included. The winding changes at the
+  // first pixel whose centre lies right of it.
+  const cross = (x0: number, y0: number, x1: number, y1: number, turn: number) => {
+    for (let row = Math.max(Math.ceil(y0 - 0.5), bottom); row < top && row + 0.5 < y1; row++) {
+      const column = Math.floor(x0 + (row + 0.5 - y0) * (x1 - x0) / (y1 - y0) - 0.5) + 1;
+      if (column < right) turns[row - bottom][Math.max(column, 0)] += turn;
     }
+  };
+  for (const contour of contours) {
+    if (contour.length < 2) continue;
+    follow(contour, scale, (x0, y0, x1, y1) => {
+      if (y0 < y1) cross(x0, y0, x1, y1, 1);
+      else cross(x1, y1, x0, y0, -1);
+    });
   }
   const ink: [number, number][] = [];
-  if (edges.length === 0) return ink;
-  const left = Math.max(Math.floor(x0), 0), right = Math.min(Math.ceil(x1), window.right);
-  for (let j = Math.max(Math.floor(y0), window.bottom); j < Math.min(Math.ceil(y1), window.top); j++) {
-    const yc = j + 0.5, hits: [number, number][] = [];
-    for (const [ax, ay, bx, by, d] of edges) if (ay <= yc && yc < by) hits.push([ax + (yc - ay) * (bx - ax) / (by - ay), d]);
-    if (hits.length === 0) continue;
-    hits.sort((a, b) => a[0] - b[0]);
-    let wind = 0, k = 0;
-    for (let i = left; i < right; i++) {
-      const xc = i + 0.5;
-      while (k < hits.length && hits[k][0] < xc) wind += hits[k++][1];
-      if (wind !== 0) ink.push([i, j]);
-    }
-  }
+  turns.forEach((row, j) => {
+    let wind = 0;
+    row.forEach((turn, i) => {
+      wind += turn;
+      if (wind !== 0) ink.push([i, bottom + j]);
+    });
+  });
   return ink;
 }
 

@@ -10,6 +10,7 @@ import { FontFiles } from '../src/view/fontFiles';
 import {
   generatedIncludes, recordOf, settingOf, textSettingOf, TextSetting, TextSettingStore, withDefault, withFont, withOnly, withoutFont,
 } from '../src/view/textSettings';
+import { storedTables, woff2File } from './fontHelpers';
 import { cartText, fixture } from './helpers';
 import { A, B, hostHooks, texts } from './hostHarness';
 
@@ -154,6 +155,9 @@ describe('the fonts of a cart', () => {
         return bytes;
       };
       assert.deepEqual([await sizeOf('a.woff', woff(10)), await sizeOf('b.woff', woff(40))], [12, 'unreadable']);
+      // sample-12.ttf as a WOFF 2 with a table of so many bytes more.
+      const woff2 = (more: number) => woff2File([...storedTables(sample('sample-12.ttf')), { tag: 'more', data: new Uint8Array(more) }]);
+      assert.deepEqual([await sizeOf('a.woff2', woff2(1 << 20)), await sizeOf('b.woff2', woff2(1 << 26))], [12, 'unreadable']);
     });
   });
 
