@@ -1,11 +1,15 @@
+import * as fs from 'fs';
+import * as os from 'os';
 import * as vscode from 'vscode';
 import { openCartView } from './commands/openCartView';
 import { convertCommand, exportCommand, runCommand, showCodeCommand } from './commands/cartCommands';
 import { SHOW_IN_CART_VIEW, showInCartView } from './commands/showInCartView';
 import { CartHoverProvider, HOVER_SELECTOR } from './hover/hoverProvider';
 import { Pico8Actions } from './pico8/actions';
+import { cartsFolder } from './pico8/cartsFolder';
 import { Player } from './pico8/player';
 import { CartClipboard } from './view/cartClipboard';
+import { nodeDisk } from './view/cartDisk';
 import { CartFiles } from './view/cartFiles';
 import { movedToGlobal } from './view/cartState';
 import { CartViewDeps, refreshOnSettings } from './view/cartView';
@@ -57,16 +61,16 @@ export function activate(context: vscode.ExtensionContext): void {
   for (const store of [shared, mapFollows, palette, transparency, sheetPanels, picks]) {
     store.onDidChange(uri => void context.workspaceState.update(store.keyOf(uri), undefined).then(undefined, notMoved));
   }
-  const cartFiles = new CartFiles();
+  const cartFiles = new CartFiles(nodeDisk, () => cartsFolder(process.platform, process.env, os.homedir(), file => fs.promises.readFile(file, 'utf8')));
   // The fonts of each cart are kept in the global state, the same in every window, as the state of a workspace does not
   // outlive a window without a folder, which would lose the path of every font outside the folder of a cart opened
   // alone (m7 Call 8, Ruling 22).
   const textSettings = new TextSettingStore(context.globalState);
   const text = new TextService(textSettings, new FontFiles(), cartFiles, log);
-  // The text of the carts, which is written back after a save by PICO-8, is remembered in the global storage, the same
-  // in every window, as a window without a folder has no storage of a workspace; the keeping in step waits for the
-  // restoration (m7 Calls 11 and 14).
-  const restore = new TextRestore(cartFiles, context.globalStorageUri, log);
+  // PICO-8 writes a character that it lacks as several of its own, and a cart without the #include line that came after it
+  // had loaded the cart. Both are put back at once, from what the global storage remembers, the same in every window (m7
+  // flow Calls 5, 8 and 9).
+  const restore = new TextRestore(cartFiles, nodeDisk, context.globalStorageUri, log);
   text.settled = restore.settled;
   // How the colours of an image are mapped, the folder of the image chosen last, Show Transparency, the palette presets
   // and the folder of the font file given last hold for every workspace (import fixes brief 1, m6 Calls 9 and 15, m7

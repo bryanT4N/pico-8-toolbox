@@ -1,5 +1,5 @@
 // The stub goes first, so that the glue below finds it in place of the vscode module.
-import { changeOnDisk, closeDocument, disk, host, installLs, memento, openDocument, StubUri, stubUri, textDocument } from './vscodeStub';
+import { cartDisk, changeOnDisk, closeDocument, disk, host, installLs, memento, openDocument, StubUri, stubUri, textDocument } from './vscodeStub';
 import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -200,7 +200,7 @@ describe('keeping the generated file in step', () => {
   async function following(setting: TextSetting | null = SETTING) {
     disk.set(`file://${FONT12}`, fontBytes('sample-12.bdf'));
     disk.set(`file://${FONT10}`, fontBytes('sample-10.bdf'));
-    const cartFiles = new CartFiles();
+    const cartFiles = new CartFiles(cartDisk);
     const service = texts(memento().state, cartFiles);
     if (setting !== null) await service.settings.set(a, setting);
     return { service, cartFiles };
@@ -485,7 +485,7 @@ describe('keeping the generated file in step', () => {
       const windows: CartFiles[] = [];
       for (const [k, file] of [FONT12, '/fonts2/sample-12.bdf'].entries()) {
         const log = { error: (...args: unknown[]) => { logged.push(args); }, warn: (text: unknown) => { lines.push({ window: k, writes: host.fileWrites.length, text: String(text) }); } };
-        const cartFiles = new CartFiles();
+        const cartFiles = new CartFiles(cartDisk);
         await texts(memento().state, cartFiles, log).settings.set(a, { fonts: [{ code: 1, file }], default: 1 });
         windows.push(cartFiles);
       }
@@ -519,17 +519,18 @@ describe('keeping the generated file in step', () => {
     });
   }
 
-  it('follows a cart outside the workspace folders by a change of its document and on the disk while its document is open', async () => {
-    const D = stubUri('/out/d.p8'), D_OWN = stubUri('/out/d.text.lua'), E_OWN = stubUri('/out/e.text.lua');
+  it('follows a cart outside the workspace folders by a change of its document and on the disk while its document is open, and the carts beside it', async () => {
+    const D = stubUri('/out/d.p8'), D_OWN = stubUri('/out/d.text.lua'), E = stubUri('/out/e.p8'), E_OWN = stubUri('/out/e.text.lua');
     const text = cartText([['__lua__', ['#include d.text.lua', 'print("你好")']]]);
     disk.set(D.toString(), encode(text));
     disk.set(D_OWN.toString(), encode(STALE));
-    disk.set('file:///out/e.p8', encode(cartText([['__lua__', ['#include e.text.lua', 'print("你好")']]])));
+    const beside = cartText([['__lua__', ['#include e.text.lua', 'print("你好")']]]);
+    disk.set(E.toString(), encode(beside));
     disk.set(E_OWN.toString(), encode(STALE));
     answering();
     const { service, cartFiles } = await following();
     await service.settings.set(uriOf(D), SETTING);
-    await service.settings.set(uriOf(stubUri('/out/e.p8')), SETTING);
+    await service.settings.set(uriOf(E), SETTING);
     cartFiles.start();
     await clock.tick(0);
     const unopened = writes(D_OWN).length;
@@ -539,14 +540,14 @@ describe('keeping the generated file in step', () => {
     edit(document, later);
     await clock.tick(300);
     changeOnDisk(D_OWN, STALE);
-    // The folder's watcher reports the cart beside it too, which is not known.
     changeOnDisk(E_OWN, `${STALE}\n`);
     await clock.tick(300);
     closeDocument(document);
     changeOnDisk(D_OWN, STALE);
     await clock.tick(300);
+    const besides = inStep(literalsIn(E, beside));
     assert.deepStrictEqual([unopened, writes(D_OWN), writes(E_OWN)],
-      [0, [inStep(literalsIn(D, text)), inStep(literalsIn(D, later)), inStep(literalsIn(D, later))], []]);
+      [0, [inStep(literalsIn(D, text)), inStep(literalsIn(D, later)), inStep(literalsIn(D, later))], [besides, besides]]);
   });
 
   it('follows the record of a cart whose setting is not stored, with the fonts it names from the cart\'s folder, and stores nothing', async () => {

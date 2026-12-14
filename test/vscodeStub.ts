@@ -1,6 +1,7 @@
 import Module = require('module');
 import * as path from 'path';
 import type { Memento } from 'vscode';
+import type { CartDisk } from '../src/view/cartDisk';
 
 export class Disposable {
   constructor(private readonly callOnDispose: () => void) {}
@@ -170,12 +171,75 @@ function report(event: FileEvent, file: StubUri): void {
 export function changeOnDisk(file: StubUri, contents: Uint8Array | string | undefined): void {
   const key = file.toString(), had = disk.has(key);
   if (contents === undefined) {
-    if (disk.delete(key)) report('delete', file);
+    if (!disk.delete(key)) return;
+    renew(key);
+    report('delete', file);
     return;
   }
   disk.set(key, typeof contents === 'string' ? new TextEncoder().encode(contents) : contents);
   report(had ? 'change' : 'create', file);
 }
+
+// A file that another program puts in the place of the one that is there, as git does: a file with another id.
+export function replaceOnDisk(file: StubUri, contents: Uint8Array | string): void {
+  renew(file.toString());
+  changeOnDisk(file, contents);
+}
+const renew = (key: string) => host.ids.set(key, (host.ids.get(key) ?? 1) + 1);
+
+// How long after a change VS Code's watchers report it, in milliseconds (findings 41).
+export const REPORT_MS = 75;
+
+// A program, as PICO-8, writes the file in place, which keeps its id: the watches of cartDisk that hold it tell it at once,
+// and VS Code's watchers report it REPORT_MS later.
+export function writeInPlace(file: StubUri, contents: Uint8Array | string): void {
+  const key = file.toString(), had = disk.has(key);
+  disk.set(key, typeof contents === 'string' ? new TextEncoder().encode(contents) : contents);
+  tell(file);
+  setTimeout(() => report(had ? 'change' : 'create', file), REPORT_MS);
+}
+
+// A watch that cartDisk.watch began, with what it calls; ended by the disk or disposed by its user, it tells nothing more.
+export interface OwnWatch { folder: string; recursive: boolean; over: boolean; changed(file: string | undefined): void; ended(): void }
+// Those that run, each as its folder, with /** where it holds all that lies below.
+export const ownWatches = () => host.ownWatches.filter(watch => !watch.over).map(watch => watch.folder + (watch.recursive ? '/**' : ''));
+
+// Every own watch that holds the file tells it, by its whole path.
+export function tell(file: StubUri): void {
+  for (const watch of [...host.ownWatches]) {
+    const rest = file.path.startsWith(watch.folder + '/') ? file.path.slice(watch.folder.length + 1) : undefined;
+    if (!watch.over && rest !== undefined && (watch.recursive || !rest.includes('/'))) watch.changed(file.fsPath);
+  }
+}
+
+// The disk of carts on the same files as workspace.fs: the stand-in for Node's fs. Its paths may have backslashes, as those
+// that a service makes on Windows.
+const uriOfPath = (file: string) => stubUri(file.replace(/\\/g, '/'));
+export const cartDisk: CartDisk = {
+  read: async file => {
+    const uri = uriOfPath(file), key = uri.toString();
+    host.cartReads.push(uri.path);
+    await host.cartReading(uri);
+    const bytes = disk.get(key);
+    return bytes === undefined || (host.sizes.get(key) ?? bytes.length) > 1_048_576 ? undefined : { bytes, id: String(host.ids.get(key) ?? 1) };
+  },
+  write: async (file, bytes) => {
+    const uri = uriOfPath(file);
+    await host.cartWriting(uri);
+    host.cartWrites.push({ path: uri.path, text: new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes) });
+    writeInPlace(uri, bytes);
+  },
+  watch: (folder, recursive, changed, ended) => {
+    const ends = () => {
+      if (!watch.over) ended();
+      watch.over = true;
+    };
+    const watch: OwnWatch = { folder: uriOfPath(folder).path, recursive, over: false, changed, ended: ends };
+    host.ownWatches.push(watch);
+    if (host.watchFails(watch.folder)) setImmediate(ends);
+    return new Disposable(() => { watch.over = true; });
+  },
+};
 
 // A document that the editor opens, which workspace.onDidOpenTextDocument reports.
 export function openDocument(uri: StubUri, text: string) {
@@ -189,6 +253,40 @@ export function openDocument(uri: StubUri, text: string) {
 export function closeDocument(document: StubDocument): void {
   host.documents = host.documents.filter(open => open !== document);
   host.closed.fire(document);
+}
+
+// VS Code saves the document, in the order of its events: the save that begins, the file written in place, then the
+// document without unsaved changes, and the save that is done. written runs once the file is written and before the
+// document is told of it, which takes a while in VS Code.
+export async function saveDocument(document: ReturnType<typeof textDocument>, written: () => unknown = () => undefined): Promise<void> {
+  host.willSave.fire({ document });
+  writeInPlace(document.uri, document.getText());
+  await written();
+  document.isDirty = false;
+  host.changed.fire({ document, contentChanges: [] });
+  host.saved.fire(document);
+}
+
+// A person or a tool changes the text of a document, as VS Code 1.150 tells it: of a document without unsaved changes it first
+// tells the text, while the document still counts as saved, and then, without a change of the text, that it has some. A
+// document that was open before the extension host began tells the two the other way round, which early gives.
+export function editDocument(document: ReturnType<typeof textDocument>, text: string, early = false): void {
+  const wasSaved = !document.isDirty, unsaved = () => {
+    document.isDirty = true;
+    host.changed.fire({ document, contentChanges: [] });
+  };
+  if (wasSaved && early) unsaved();
+  document.setText(text);
+  document.isDirty = !wasSaved || early;
+  host.changed.fire({ document, contentChanges: [{}] });
+  if (wasSaved && !early) unsaved();
+}
+
+// VS Code reads a document without unsaved changes again from the disk, where another program has changed the file.
+export function readAgain(document: ReturnType<typeof textDocument>): void {
+  document.setText(new TextDecoder().decode(disk.get(document.uri.toString())));
+  document.isDirty = false;
+  host.changed.fire({ document, contentChanges: [{}] });
 }
 
 // The workspace folders become those of the paths, and workspace.onDidChangeWorkspaceFolders reports the folders added
@@ -361,8 +459,9 @@ export const host = {
   // The texts written to the system clipboard, and the text it holds, which a test can set as another program would.
   clipboard: [] as string[],
   clipboardText: '',
-  // The files of which workspace.findFiles gives those that its pattern takes.
+  // The files of which workspace.findFiles gives those that its pattern takes, and what it waits for before it gives them.
   files: [] as StubUri[],
+  searching: (): unknown => undefined,
   // Every file system watcher made, disposed or not.
   watchers: [] as StubWatcher[],
   // The uris that workspace.fs.readFile was asked for, and what happens while it reads one, before it gives the bytes.
@@ -383,11 +482,25 @@ export const host = {
   // else the length of its bytes, and 0.
   sizes: new Map<string, number>(),
   mtimes: new Map<string, number>(),
+  // The ids that cartDisk gives for files, by uri: 1, until another file takes the place of one.
+  ids: new Map<string, number>(),
+  // The paths that cartDisk.read was asked for, and what happens while it reads one, before it gives the bytes.
+  cartReads: [] as string[],
+  cartReading: (uri: StubUri): unknown => undefined,
+  // What cartDisk.write wrote, in order, and what happens while it writes, before the disk changes.
+  cartWrites: [] as { path: string; text: string }[],
+  cartWriting: (uri: StubUri): unknown => undefined,
+  // Every watch that cartDisk.watch began, and whether one of the folder cannot begin.
+  ownWatches: [] as OwnWatch[],
+  watchFails: (folder: string): boolean => false,
   // What workspace.applyEdit answers, and every edit it was given.
   applyResult: true,
   workspaceEdits: [] as WorkspaceEdit[],
-  // workspace.onDidChangeTextDocument, which workspace.applyEdit fires.
-  changed: new EventEmitter<{ document: StubDocument; contentChanges: unknown[] }>(),
+  // workspace.onDidChangeTextDocument, which workspace.applyEdit fires; reason: 1 for an undo, as in VS Code.
+  changed: new EventEmitter<{ document: StubDocument; contentChanges: unknown[]; reason?: number }>(),
+  // workspace.onWillSaveTextDocument and onDidSaveTextDocument, which saveDocument fires.
+  willSave: new EventEmitter<{ document: StubDocument }>(),
+  saved: new EventEmitter<StubDocument>(),
   // workspace.onDidOpenTextDocument and onDidCloseTextDocument, which openDocument and closeDocument fire, and the first
   // also a document that workspace.openTextDocument or applyEdit opens from the disk.
   opened: new EventEmitter<StubDocument>(),
@@ -434,6 +547,7 @@ export function resetHost(): void {
   host.clipboard = [];
   host.clipboardText = '';
   host.files = [];
+  host.searching = () => undefined;
   host.watchers = [];
   host.fileReads = [];
   host.reading = () => undefined;
@@ -445,9 +559,18 @@ export function resetHost(): void {
   host.links.clear();
   host.sizes.clear();
   host.mtimes.clear();
+  host.ids.clear();
+  host.cartReads = [];
+  host.cartReading = () => undefined;
+  host.cartWrites = [];
+  host.cartWriting = () => undefined;
+  host.ownWatches = [];
+  host.watchFails = () => false;
   host.applyResult = true;
   host.workspaceEdits = [];
   host.changed.dispose();
+  host.willSave.dispose();
+  host.saved.dispose();
   host.opened.dispose();
   host.closed.dispose();
   host.foldersChanged.dispose();
@@ -605,12 +728,16 @@ const vscode = {
   workspace: {
     get textDocuments() { return host.documents; },
     onDidChangeTextDocument: host.changed.event,
+    onWillSaveTextDocument: host.willSave.event,
+    onDidSaveTextDocument: host.saved.event,
     onDidOpenTextDocument: host.opened.event,
     onDidCloseTextDocument: host.closed.event,
     onDidChangeWorkspaceFolders: host.foldersChanged.event,
     applyEdit,
-    findFiles: async (include: string | RelativePattern) =>
-      host.files.filter(file => (typeof include === 'string' ? searched(include, file) : matches(include, file))),
+    findFiles: async (include: string | RelativePattern) => {
+      await host.searching();
+      return host.files.filter(file => (typeof include === 'string' ? searched(include, file) : matches(include, file)));
+    },
     createFileSystemWatcher,
     getWorkspaceFolder: (uri: StubUri) => {
       const index = host.workspaceFolders.findIndex(folder => uri.path === folder || uri.path.startsWith(folder + '/'));
