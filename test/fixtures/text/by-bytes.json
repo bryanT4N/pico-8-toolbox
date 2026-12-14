@@ -45,7 +45,7 @@
   "known": [],
   "stays": [],
   "saved": false,
-  "back": "a={\"ヒ▤に\",\"ハ…す\"} b=\"开始\" c=\"cafれた\" d=\"新\"\n"
+  "back": "a={\"是\",\"否\"} b=\"开始\" c=\"café\" d=\"新\"\n"
  },
  {
   "name": "one character and nothing else",
@@ -232,6 +232,93 @@
   "stays": [],
   "saved": true,
   "back": "a=\"你好金币\" b=\"森のおくへ、剣\"\n"
+ },
+ {
+  "name": "tables, choices, notes and laughs in PICO-8's kana as their author writes them",
+  "code": "a=\"カか キき クく\" b=\"アは1 イは2 ウは3\" c=\"ア⬅️ イ➡️ ウ⬆️\" d=\"サ♥サ♥サ♥\" e=\"ソ♪シ♪ソ♪\" f=\"ハ……ハ……\" g=\"ヘ♥♥ヘ♥♥\" h=\"新\"\n",
+  "known": [
+   "吐"
+  ],
+  "stays": [],
+  "saved": false,
+  "back": "a=\"カか キき クく\" b=\"アは1 イは2 ウは3\" c=\"ア⬅️ イ➡️ ウ⬆️\" d=\"サ♥サ♥サ♥\" e=\"ソ♪シ♪ソ♪\" f=\"ハ……ハ……\" g=\"ヘ♥♥ヘ♥♥\" h=\"新\"\n"
+ },
+ {
+  "name": "tables, choices and notes in a code of PICO-8's own kana",
+  "code": "a=\"カか キき クく\" b=\"アは1 イは2 ウは3\" c=\"ア⬅️ イ➡️ ウ⬆️\" d=\"サ♥サ♥サ♥\" e=\"スコア\"\n",
+  "known": [],
+  "stays": [],
+  "saved": true,
+  "back": "a=\"カか キき クく\" b=\"アは1 イは2 ウは3\" c=\"ア⬅️ イ➡️ ウ⬆️\" d=\"サ♥サ♥サ♥\" e=\"スコア\"\n"
+ },
+ {
+  "name": "verbs before a letter, in a code without any other kana",
+  "code": "a=\"ハまぬろうZ\" b=\"ハ☉♥れたHP\" c=\"ヒえしるなZ\" d=\"ハ⬅️えったP1\" e=\"ホ∧⬅️ハせ⬅️\"\n",
+  "known": [
+   "帰",
+   "切",
+   "来",
+   "勝",
+   "開",
+   "始"
+  ],
+  "stays": [],
+  "saved": true,
+  "back": "a=\"帰ろうZ\" b=\"切れたHP\" c=\"来るなZ\" d=\"勝ったP1\" e=\"開始\"\n"
+ },
+ {
+  "name": "an emoji with U+FE0F among kana",
+  "code": "a=\"ネ▒😐んネ▒ぬれヌえさヤま◆\" b=\"ハネ⬇️もトヌえさヤま◆れ❎3\" c=\"ネ🐱のットヌと…ヤま◆\" d=\"スコア\"\n",
+  "known": [
+   "❤",
+   "×",
+   "⭐"
+  ],
+  "stays": [],
+  "saved": true,
+  "back": "a=\"がんばれ❤️\" b=\"ハート❤️×3\" c=\"ゲット⭐️\" d=\"スコア\"\n"
+ },
+ {
+  "name": "three signs of Japanese text in a comment",
+  "code": "a=\"スコア\" -- レネ⬇️▥ル1ネ█う3 ネ⬇️うスヌ█⬆️ヒこな ネ⬇️うスヌ☉★ヒこな\n",
+  "known": [
+   "新"
+  ],
+  "stays": [],
+  "saved": true,
+  "back": "a=\"スコア\" -- レベル1〜3 ボス—森 ボス−森\n"
+ },
+ {
+  "name": "Russian, Greek and Arabic in a code whose author went on writing after a save",
+  "code": "a=\"オかカ█オまオのオふカ🐱, オもオまカ█\" b=\"オ⬆️オぬ\" c=\"ウさウとウめウよエ🐱\" d=\"セ✽スねスとスそスせ\" e=\"Новое\"\n",
+  "known": [],
+  "stays": [],
+  "saved": false,
+  "back": "a=\"Привет, мир\" b=\"Да\" c=\"Τέλος\" d=\"مرحبا\" e=\"Новое\"\n"
+ },
+ {
+  "name": "a Chinese code whose author went on writing after a save",
+  "code": "a=\"ハも█ハせ⬅️ヒままヒ☉◆\" b=\"フてて \"..n..\" ホくふ\" c=\"cafれた\" d=\"新的一行\" -- ヒ▤に\n",
+  "known": [],
+  "stays": [],
+  "saved": false,
+  "back": "a=\"开始游戏\" b=\"第 \"..n..\" 页\" c=\"café\" d=\"新的一行\" -- 是\n"
+ },
+ {
+  "name": "a Chinese code whose author wrote tables and laughs in kana",
+  "code": "a=\"カか キき\" b=\"ハ……ハ……\" c=\"アは1 イは2\" d=\"开始游戏\"\n",
+  "known": [],
+  "stays": [],
+  "saved": false,
+  "back": "a=\"カか キき\" b=\"ハ……ハ……\" c=\"アは1 イは2\" d=\"开始游戏\"\n"
+ },
+ {
+  "name": "Russian beside PICO-8's kana, nothing known",
+  "code": "a=\"オかカ█オまオのオふカ🐱, オもオまカ█\" b=\"オ⬆️オぬ\" c=\"スコア\"\n",
+  "known": [],
+  "stays": [],
+  "saved": true,
+  "back": "a=\"Привет, мир\" b=\"Да\" c=\"スコア\"\n"
  },
  {
   "name": "a text in which Korean stands beside kana",

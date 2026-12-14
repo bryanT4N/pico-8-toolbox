@@ -22,7 +22,7 @@ const IN_KANA_CODE: Told[] = [
   ['▥, the last of PICO-8\'s signs before its kana, is no kana', '▥안녕'],
   ['ネ🐱い, with the bytes of ア, is no character, as PICO-8 holds ア as its own', 'ネ🐱い世界'],
   ['ぁ is a kana that PICO-8 lacks and tells a text by itself', 'うわぁ'],
-  ['゛ tells a text in kana', 'カか゛キき゛'],
+  ['゛ tells a text in kana', 'ヘ♥♥゛ヘ♥♥゛'],
   ['《 is no kana', '《标题》'],
   ['× between two of the first Chinese characters is one', '九×九'],
   ['× between two of the later Chinese characters is one', '銀×金'],
@@ -42,13 +42,22 @@ const IN_KANA_CODE: Told[] = [
   ['れ❎ before ！ is no ×', '走れ❎！', '走×！'],
   ['れ❎ between a kana and a Chinese character is no ×', 'とれ❎剣', '×剣'],
   ['れた between ◜ and ◝ is no é', '◜れた◝', 'é'],
-  ['two bytes from 0xcb on tell no text', 'ˈa ˈb', '', asSaved('ˈa ˈb')],
-  ['two bytes from 0xcc on tell one', 'a\u{301} o\u{301}'],
+  ['˚, of two bytes from 0xcb, counts beside two others as é does', '기온 25˚'],
+  ['ア♥, of two bytes from 0xcc, does not', 'ア♥ Да'],
   ['a character that is known is no sigh', '吐', '吐'],
   ['an unknown × beside one Chinese character is none', '剑×5', '', asSaved('剑×5')],
   ['an unknown × beside two Chinese characters is one', '铁剑×5'],
   ['an unknown é beside Chinese characters is none', '开始 café', '', `开始 ${asSaved('café')}`],
   ['an unknown · among Russian letters is one', 'Да·нет'],
+  ['two pairs that do not count tell nothing of れた and った', 'カか キき れた った'],
+  ['two letters with an accent that are known tell nothing of a third', 'é è à', 'éè', `é è ${asSaved('à')}`],
+  ['a letter alone counts where its alphabet makes a word', 'Я и ты'],
+  ['a letter of an alphabet that makes none does not', 'Да Δ', '', `Да ${asSaved('Δ')}`],
+  ['letters that stand apart make no word', 'オ♪ カ♪'],
+  ['letters of two alphabets side by side make none', 'ウ⬆️オ⬇️'],
+  ['a gasp of オ… and カ… is no word', 'オ…カ…ア…'],
+  ['オおカか, with the bytes of a word, is none beside a kana', 'オおカか ナな'],
+  ['a letter that is known counts beside kana', 'ゲームのЯ', 'Я'],
   ['an unknown × in a text with kana is none', '剣と盾×２', '', `剣と盾${asSaved('×')}２`],
   ['an unknown Chinese character beside kana stays where others are known', 'ボスの剣', '盾', `ボスの${asSaved('剣')}`],
   ['オに, with the bytes of Я, is no character beside kana', 'ゲームのオに'],
@@ -60,10 +69,11 @@ const IN_KANA_CODE: Told[] = [
   ['a character of row 47 is everyday Japanese', 'ボスの腕'],
   ['a character of row 48 is none', 'ボスの弌', '', `ボスの${asSaved('弌')}`],
   ['ヤよや, with the bytes of U+FFFD, is no character', 'ボスのヤよや'],
+  ['U+FE0F counts no more than the emoji before it', 'ボスは❤️', '盾', `ボスは${asSaved('❤️')}`],
 ];
 
 describe('the text that PICO-8 rewrote, told by its bytes', () => {
-  it('has the 43 expected outputs', () => assert.equal(CASES.length, 43));
+  it('has the 52 expected outputs', () => assert.equal(CASES.length, 52));
 
   for (const { name, code, known, stays, saved, back: expected } of CASES) {
     it(`gives the code expected for "${name}", with the same bytes`, () => {
@@ -87,20 +97,41 @@ describe('the text that PICO-8 rewrote, told by its bytes', () => {
     }
   });
 
+  it('reads words in five alphabets, from the first letter of each to the last, and none in a table in kana', () => {
+    const words = ['Άλφα', 'ώρα', 'Ѐ дај', 'џеп', 'Ґанок', 'ґудзик', 'את', 'شيء', 'پیچ', 'ژاکت', 'گل', 'Արև'];
+    const tables = ['イはウは', 'カかキき', 'サさシし', 'セせソそ'];
+    const codes = [...words, ...tables].map(text => `x="${text}" y="スコア"`);
+    assert.deepEqual(codes.map(asSaved).map(back), codes);
+  });
+
   it('reads a text of which a part came back before by what PICO-8 left of it', () => {
     // The characters that stand there tell nothing of × by themselves, do not weigh as kana, and are kana where they are.
     const code = `a="剑${asSaved('×')}盾" b="你好${asSaved('金币')}" c="バー${asSaved('金币')}" d="スコア"`;
     assert.equal(restoreTokens(code, NONE, () => false, true), `a="剑${asSaved('×')}盾" b="你好金币" c="バー${asSaved('金币')}" d="スコア"`);
+    assert.equal(restoreTokens(`a="❤${asSaved('\u{fe0f}森')}" b="スコア"`, new Set('森'), () => false, true), 'a="❤\u{fe0f}森" b="スコア"');
   });
 
-  it('restores in a code that its author went on writing only a text that can be nothing else', () => {
-    // Each in a code of its own: one character, known ones beside a kana, five bytes, and a letter that nothing tells of.
-    const now = ['ㄅ', '森の城', 'Δ剑', '开始café'].map(text => restoreTokens(`x="${asSaved(text)}"`, new Set('森城'), () => false, false));
-    assert.deepEqual(now, [asSaved('ㄅ'), asSaved('森の城'), asSaved('Δ剑'), `开始${asSaved('café')}`].map(text => `x="${text}"`));
+  describe('in a code that its author went on writing', () => {
+    const now = (code: string, known = '') => restoreTokens(code, new Set(known), () => false, false);
+
+    it('restores only a text that can be nothing else', () => {
+      // Each in a code of its own. A word of three letters or two characters of three bytes prove it. One character does not,
+      // nor do a word of two letters, one letter three times, letters that are known, known characters beside a kana, and a
+      // katakana with two signs twice.
+      const texts = ['Нет', '暗暗', 'ㄅ', '😀', 'Δ剑', 'Да ааа', 'オに オに オに', '森の城', 'ヘ▥▥ヘ▥▥'];
+      assert.deepEqual(texts.map(text => now(`x="${asSaved(text)}"`, '森城Я')), texts.map((text, k) => `x="${k < 2 ? text : asSaved(text)}"`));
+    });
+
+    it('counts each sequence once such a text stands there and no kana does, but leaves what holds a character of the author\'s', () => {
+      const [start, page, yes] = ['开始', '页', '是'].map(asSaved);
+      assert.deepEqual([now(`a="${start}" b="${page}" c="新${yes}"`), now(`a="新${start}" b="${page}"`)],
+        [`a="开始" b="页" c="新${yes}"`, `a="新${start}" b="${page}"`]);
+    });
   });
 
-  it('reads a code as one without kana where it holds two sequences that are no sigh', () => {
-    assert.deepEqual(['a="是" b="否"', 'a="é" b="吐"'].map(asSaved).map(back), ['a="是" b="否"', asSaved('a="é" b="吐"')]);
+  it('reads a code that PICO-8 saved as one without kana where it holds two sequences that are no sigh', () => {
+    const codes = ['a="是" b="否"', 'a="Я" b="Ж"', 'a="剑×5" b="是"', 'a="é" b="吐"', 'a="开始 café" b="是"'];
+    assert.deepEqual(codes.map(asSaved).map(back), [...codes.slice(0, 3), asSaved(codes[3]), `a="开始 ${asSaved('café')}" b="是"`]);
   });
 
   describe('with another TextDecoder in the runtime', () => {
