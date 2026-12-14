@@ -165,9 +165,10 @@ describe('the generated code read back', () => {
     for (const written of others) assert.deepEqual([formOf(written), readForm(written, memory)], [undefined, undefined], written.slice(0, 80));
   });
 
+  const MARKS = ['<<<<<<< HEAD', '||||||| 091e08b', '=======', '>>>>>>> menu'];
   // What git writes where two versions of a file differ in one line; base: that line before both, as diff3 shows it too.
-  const conflict = (lines: readonly string[], at: number, theirs: string, base: string[] = []) =>
-    [...lines.slice(0, at), '<<<<<<< HEAD', lines[at], ...base, '=======', theirs, '>>>>>>> menu', ...lines.slice(at + 1), ''].join('\n');
+  const conflict = (lines: readonly string[], at: number, theirs: string, base?: string) =>
+    [...lines.slice(0, at), MARKS[0], lines[at], ...(base === undefined ? [] : [MARKS[1], base]), MARKS[2], theirs, MARKS[3], ...lines.slice(at + 1), ''].join('\n');
 
   it('gives nothing for a generated file with a conflict of git, whichever line it is in, the record and the list of classes among them', () => {
     const text = textOfCase('one-plain'), records = ['fonts/a.bdf', 'a.bdf'].map(file => recordLine({ fonts: [{ code: 1, file }], default: 1 }));
@@ -175,13 +176,25 @@ describe('the generated code read back', () => {
       const lines = fileText(records[0], code, '\n').split('\n').slice(0, -1), list = lines.findIndex(line => line.startsWith('local q=split"'));
       assert.equal(formOf(lines.join('\n') + '\n'), form);
       const merged = [
-        ...lines.map((line, at) => conflict(lines, at, line + ' ')), conflict(lines, 1, records[1]), conflict(lines, 1, records[1], ['||||||| 091e08b', records[0]]),
+        ...lines.map((line, at) => conflict(lines, at, line + ' ')), conflict(lines, 1, records[1]), conflict(lines, 1, records[1], records[0]),
         conflict(lines, list, lines[list].replace(',94,', ',95,')), conflict(fileText(records[0], '', '\n').split('\n').slice(0, -1), 1, records[1]),
       ];
       const read = merged.flatMap(written => ['\n', '\r\n'].map(eol => written.replace(/\n/g, eol)))
         .filter(file => formOf(file) !== undefined || readForm(file, memory) !== undefined);
       // Where the marks stand in those that are read, by the line of the first.
-      assert.deepEqual(read.map(file => file.split(/\r?\n/).indexOf('<<<<<<< HEAD')), [], form);
+      assert.deepEqual(read.map(file => file.split(/\r?\n/).indexOf(MARKS[0])), [], form);
+    }
+  });
+
+  it('gives nothing for a generated file in which one mark of a conflict was left, whichever it is and wherever it stands', () => {
+    const record = recordLine({ fonts: [{ code: 1, file: 'a.bdf' }], default: 1 });
+    for (const { form, code, memory } of formsOf(textOfCase('one-plain'))) {
+      const lines = fileText(record, code, '\n').split('\n');
+      for (const mark of MARKS) {
+        const read = lines.map((_, at) => [...lines.slice(0, at), mark, ...lines.slice(at)].join('\n'))
+          .filter(file => formOf(file) !== undefined || readForm(file, memory) !== undefined);
+        assert.deepEqual(read.map(file => file.split('\n').indexOf(mark)), [], `${form}, ${mark}`);
+      }
     }
   });
 

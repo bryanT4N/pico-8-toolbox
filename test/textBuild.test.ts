@@ -138,10 +138,13 @@ describe('the characters that a generated code holds', () => {
     for (const name of ['edge-plain', 'kana-plain', 'two-plain', 'astral-plain']) assert.deepEqual(heldIn({ ...ONE, stream: textOf(name).stream }), [], name);
   });
 
-  it('are found among as many glyphs as a number of PICO-8 counts, and none among more', () => {
+  it('are found among as many glyphs as a number of PICO-8 counts, in one font or in two, and none among more', () => {
     const chars = Array.from({ length: 32768 }, (_, k) => String.fromCodePoint(0x3400 + k)), font = fontWith(chars.map(ch => [ch, 8]));
-    const heldOf = (count: number) => heldBy(build([{ font, chars: chars.slice(0, count), code: 1 }], false).text).size;
-    assert.deepEqual([heldOf(32767), heldOf(32768)], [32767, 0]);
+    const heldOf = (first: number, second: number) => {
+      const fonts = [chars.slice(0, first), chars.slice(first, first + second)].filter(some => some.length > 0);
+      return heldBy(build(fonts.map((some, k) => ({ font, chars: some, code: k + 1 })), false).text).size;
+    };
+    assert.deepEqual([heldOf(32767, 0), heldOf(32768, 0), heldOf(16384, 16383), heldOf(16384, 16384)], [32767, 0, 32767, 0]);
   });
 });
 

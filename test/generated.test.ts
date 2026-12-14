@@ -146,10 +146,13 @@ describe('the data file of the generated file', () => {
   it('gives no memory where it is another cart or none, where a section cannot be read and where git left a conflict, in any line', () => {
     const file = dataCart(golden), lines = file.split('\n').slice(0, -1), theirs = dataCart(full).split('\n');
     const conflict = (at: number) => [...lines.slice(0, at), '<<<<<<< HEAD', lines[at], '=======', theirs[at], '>>>>>>> menu', ...lines.slice(at + 1), ''].join('\n');
+    // One mark that was left when a conflict was taken out by hand, before this line of the file or, past the last, at its end.
+    const left = (mark: string, at: number) => [...lines.slice(0, at), mark, ...lines.slice(at), ''].join('\n');
     const others = [
       '', '\n', `${FIRST}\n`, cartText([['__lua__', ['x=1']], ['__gfx__', ['1'.repeat(128)]]]),
       file.replace(/.\n$/, '\n'), file.slice(0, 900), `${file}0\n`, file.replace(/.\n$/, 'g\n'),
       ...lines.map((_, at) => conflict(at)), `${file}<<<<<<< HEAD\n=======\n__sfx__\n>>>>>>> menu\n`,
+      ...['<<<<<<< HEAD', '||||||| 091e08b', '=======', '>>>>>>> menu'].flatMap(mark => [...lines, ''].map((_, at) => left(mark, at))),
     ];
     // Those that give a memory, by their first lines past the ones that every data file has.
     const read = others.flatMap(other => [other, other.replace(/\n/g, '\r\n')]).filter(other => dataMemory(other) !== undefined);

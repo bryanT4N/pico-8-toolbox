@@ -93,7 +93,7 @@ describe('the room that a cart has for data', () => {
     it(`of ${name} is in ${part}, and any bytes can be written there without a change of anything else`, () => {
       const read = readP8(text), random = randomOf(73);
       if (read.kind !== 'cart') throw new Error('not a cart');
-      const { memory, runs } = roomIn(text)!;
+      const { memory, runs } = roomIn(text, false)!;
       assert.equal(firstDiff(memory, read.cart.memory), undefined);
       assert.deepEqual(runs, partOf(blankRuns(memory), part));
       // Random bytes, bytes that fill every pixel and every note, and silent notes that slide.
@@ -113,14 +113,14 @@ describe('the room that a cart has for data', () => {
 
   it('is not in the notes of an old cart from which PICO-8 would take data, as the writer says', () => {
     for (const [, text, part] of CARTS) {
-      const { memory } = roomIn(text)!, notes = blankRuns(memory).filter(run => run.address >= SFX);
+      const { memory } = roomIn(text, false)!, notes = blankRuns(memory).filter(run => run.address >= SFX);
       const { kind } = writeSound(text, fill(memory, notes, Uint8Array.from({ length: MEMORY_SIZE }, (_, k) => (k % 2 === 0 ? 0 : 0x10))));
       assert.equal(kind, part === ALL ? 'edits' : 'refused');
     }
   });
 
   it('is without the sheet, the map and the flags where one of them cannot be read, and without the sfx where the sound cannot', () => {
-    const broken = (header: string) => cartOf(43, [CODE, [header, ['0123']]]), runsOfCart = (text: string) => roomIn(text)!.runs;
+    const broken = (header: string) => cartOf(43, [CODE, [header, ['0123']]]), runsOfCart = (text: string) => roomIn(text, false)!.runs;
     const all = blankRuns(blankMemory());
     for (const header of ['__gfx__', '__gff__', '__map__']) assert.deepEqual(runsOfCart(broken(header)), partOf(all, NOTES), header);
     for (const header of ['__sfx__', '__music__']) assert.deepEqual(runsOfCart(broken(header)), partOf(all, GRAPHICS), header);
@@ -128,5 +128,24 @@ describe('the room that a cart has for data', () => {
     assert.deepEqual(runsOfCart(cartOf(43, [['__map__', ['0123']], ['__music__', ['0123']]])), []);
   });
 
-  it('is none in a text that is no cart', () => assert.deepEqual(['', 'x=1\n', '<<<<<<< HEAD\n'].map(roomIn), [undefined, undefined, undefined]));
+  it('is without the sfx where a cart without them ends in a lone CR after a row of the sheet, the flags or the map', () => {
+    // The line break that a new __sfx__ would need there makes a row of the last line, which cannot be read before.
+    for (const [header, row] of [['__gfx__', '12'.repeat(64)], ['__gff__', '01'.repeat(128)], ['__map__', '0a'.repeat(128)]]) {
+      const { memory, runs } = roomIn(cartOf(43, [CODE, [header, [row]]]).slice(0, -1) + '\r', false)!;
+      assert.deepEqual(runs, [], header);
+      assert.equal(firstDiff(memory, blankMemory()), undefined);
+    }
+  });
+
+  it('is none in a cart whose code names cstore, with which a game keeps its saves there, and the memory is given all the same', () => {
+    for (const [name, text] of CARTS) {
+      const { memory, runs } = roomIn(text, true)!;
+      assert.deepEqual(runs, [], name);
+      assert.equal(firstDiff(memory, roomIn(text, false)!.memory), undefined, name);
+    }
+  });
+
+  it('is undefined for a text that is no cart', () => {
+    for (const text of ['', 'x=1\n', '<<<<<<< HEAD\n']) assert.deepEqual([roomIn(text, false), roomIn(text, true)], [undefined, undefined]);
+  });
 });
