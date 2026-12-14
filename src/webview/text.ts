@@ -1,4 +1,4 @@
-import type { TextFonts, TextFontShown, WebviewStrings } from '../view/protocol';
+import type { TextFontShown, TextShown, WebviewStrings } from '../view/protocol';
 import { fontCode, format } from '../view/describe';
 import { element, icon, overflows, px } from './dom';
 import { noticePanel } from './shell';
@@ -6,28 +6,26 @@ import { noticePanel } from './shell';
 // PICO-8's own font, the last tile, whose code \^f0 every cart has and which is never selected (m7 Call 12).
 const PICO8_FONT = { size: 6, code: 0 };
 
-// The text of the cart where PICO-8-LS reads it, which the page draws as fonts; one without PICO-8-LS 0.8.5 shows a
-// notice in its place and never comes here. font is the code of the selected font, if any.
+// The text of the cart, which the page draws as fonts, and the code of the selected font, if any.
 export interface TextTabInput {
-  text: TextFonts;
+  text: TextShown;
   font: number | undefined;
 }
 
 // select selects a font by its code, or none, and menu opens the menu of the selection at a point in CSS px of the
-// window. addFont asks for the dialog of Add Font…, and generate for Generate. codeButton gives the button that copies
-// a font's code, the shell's (m7 Call 12).
+// window. addFont asks for the dialog of Add Font…. codeButton gives the button that copies a font's code, the shell's (m7
+// Call 12).
 export interface TextTabEvents {
   select(font: number | undefined): void;
   menu(at: { x: number; y: number }): void;
   addFont(): void;
-  generate(): void;
   codeButton(code: string): HTMLButtonElement;
 }
 
-// The Text page (m7 Call 12): the notice of a cart without a font, with Add Font…, or else a tile for each font by code
-// and a last one for PICO-8's own font. A tile holds the name of the font's file, a mark where the font has a problem
-// or lacks characters, Default on the default font, the size in pixels, and the code, which its button copies. The tools
-// hold Add Font…, grey at nine fonts, and Generate while it would change something.
+// The Text page (m7 Call 12, m7 flow Call 10): the notice of a cart without a font, with Add Font…, or else a tile for each
+// font by code and a last one for PICO-8's own font. A tile holds the name of the font's file, a mark where the font is not
+// found or lacks characters, Default on the default font, the size in pixels, and the code, which its button copies. The
+// tools hold Add Font… alone, grey at nine fonts.
 // A font's tile is selected as a tile of the SFX tab is: a click selects it, a click on the page's empty room clears,
 // and Up and Down move the selection, from the content, which takes the keys; Escape is the view's. A right-click on a
 // font's tile selects it, where it is not, and opens the menu at the pointer; PICO-8's tile opens none.
@@ -38,7 +36,6 @@ export class TextTab {
   private readonly events: TextTabEvents;
   private readonly toolbar: HTMLElement;
   private readonly addButton: HTMLButtonElement;
-  private readonly generateButton: HTMLButtonElement;
   private readonly empty: HTMLElement;
   private readonly page = element('div', 'tx');
   private readonly list = element('div', 'tx-fonts');
@@ -55,9 +52,7 @@ export class TextTab {
     this.events = events;
     this.addButton = element('button', 'btn secondary', strings.addFont);
     this.addButton.addEventListener('click', () => events.addFont());
-    this.generateButton = element('button', 'btn', strings.generate);
-    this.generateButton.addEventListener('click', () => events.generate());
-    this.toolbar = element('div', 'tx-tools', this.addButton, this.generateButton);
+    this.toolbar = element('div', 'tx-tools', this.addButton);
 
     this.empty = noticePanel({
       glyph: 'letter', title: strings.noFont, text: strings.noFontText, button: { text: strings.addFont, press: () => events.addFont() },
@@ -102,7 +97,6 @@ export class TextTab {
     this.empty.hidden = !none;
     this.page.hidden = none;
     this.addButton.disabled = !text.canAdd;
-    this.generateButton.hidden = !text.generate;
     // The tiles are built again only for other fonts, so that a code just copied keeps its check. A gap between two tiles
     // is an element of its own, which gives way with them in a content too low (the stylesheet).
     const key = JSON.stringify([text.fonts, text.default]);
@@ -123,15 +117,14 @@ export class TextTab {
     this.content.removeEventListener('keydown', this.onKey);
   }
 
-  // The tile of a font, or of PICO-8's own font for none. A font whose file has a problem has no size, and its column
-  // stays.
+  // The tile of a font, or of PICO-8's own font for none. A font that is not found has no size, and its column stays.
   private tile(font: TextFontShown | undefined, isDefault: boolean): HTMLElement {
     const { strings } = this;
     const name = element('span', 'tx-name', font?.name ?? strings.pico8Font);
     name.dataset.text = name.textContent ?? '';
     const size = font === undefined ? PICO8_FONT.size : font.size;
     const parts: HTMLElement[] = [name];
-    if (font !== undefined && (font.problem !== undefined || font.missing.length > 0)) parts.push(element('span', 'tx-mark', icon('alert')));
+    if (font !== undefined && (font.size === undefined || font.missing.length > 0)) parts.push(element('span', 'tx-mark', icon('alert')));
     if (isDefault) parts.push(element('span', 'tx-tag', strings.fontDefault));
     parts.push(element('span', 'tx-size', size === undefined ? '' : format(strings.fontPixels, size)));
     parts.push(this.events.codeButton(fontCode(font?.code ?? PICO8_FONT.code)));

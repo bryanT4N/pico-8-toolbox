@@ -7,12 +7,10 @@ import { tellingStrings, wanted } from '../text/characters';
 import { sizeOf } from '../text/fileTexts';
 import type { CodeSize } from '../text/fileTexts';
 import { FONT_CODES, isGenerated } from '../text/generated';
+import { isTextFile, keyOf } from './cartFiles';
 import type { CartFiles } from './cartFiles';
-import { keyOf } from './codeReads';
-import type { CartTexts } from './textFiles';
+import type { CartTexts } from './textRestore';
 
-// Whether the tool may have generated the file, by its name.
-export const isTextFile = (file: string): boolean => /\.text\.lua$/i.test(file);
 // Whether a cart's text may include such a file, asked before the cart is read, since most carts of a workspace include none.
 const mayInclude = (cartText: string): boolean => /#include [^\r\n]*\.text\.lua/i.test(cartText);
 

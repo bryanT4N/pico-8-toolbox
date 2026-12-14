@@ -15,8 +15,8 @@ export type TabId = 'sprites' | 'map' | 'sfx' | 'music' | 'label' | 'text';
 // The tabs whose content the operations copy, paste, replace and clear.
 export type EditTab = 'sprites' | 'map' | 'sfx' | 'music';
 
-// The tab where a result shows: one whose content the operations change, or the Text page, where Add Font and Generate
-// show theirs (m7 Calls 8 and 10).
+// The tab where a result shows: one whose content the operations change, or the Text page, where Add Font… and Remove
+// Font show theirs (m7 flow Call 10).
 export type ResultTab = EditTab | 'text';
 
 export type RevealTarget = { tab: 'sprites'; sprite: number } | { tab: 'sfx'; sfx: number } | { tab: 'music'; selection: MusicSelection };
@@ -125,8 +125,8 @@ export type Notice = { text: string; line: number };
 // and how the colours of an image are mapped, which holds for every cart (import fixes brief 1), with the picks of the
 // cart, each a colour of 24 bits and the entry set by hand for it (m6 brief 9), whether the transparent
 // colours show as a chequered ground, for every cart as well (m6 Call 9), and the four palette presets of the machine,
-// each the 16 values of a palette or null for an empty slot (m6 Call 15). text is the state of the cart's text, which a
-// .p8.png has not (m7 Call 9).
+// each the 16 values of a palette or null for an empty slot (m6 Call 15). text is the text of the cart, which a .p8.png
+// has not (m7 flow Call 10).
 export interface ViewData {
   fileName: string;
   format: 'p8' | 'p8png';
@@ -145,28 +145,19 @@ export interface ViewData {
   text?: TextShown;
 }
 
-// A font of the cart as a view shows it (m7 Call 9): its code, the name of its file, its size in pixels where the file
-// reads, or the problem of its file, whether it holds only the characters written after its code, and, where Generate
-// would give something, its share of the stream in bytes and the characters outside PICO-8's set that it lacks.
-export interface TextFontShown {
-  code: number; name: string; size?: number; problem?: 'notFound' | 'unreadable'; only: boolean; bytes?: number; missing: string[];
+// A font of the cart as a view shows it (m7 flow Call 10): its code, the name of its file, its size in pixels, which a
+// font that is not found has not, and whether it holds only the characters written after its code; once they are worked
+// out, its share of the glyph data in bytes and the characters outside PICO-8's set that it lacks.
+export interface TextFontShown { code: number; name: string; size?: number; only: boolean; bytes?: number; missing: string[] }
+
+// The text of a cart as a view shows it (m7 flow Call 10): its fonts, by code, with the default; canAdd: it has fewer than
+// nine. file: its generated file, with the line of the cart that includes it, counted from 1. Once they are worked out, or
+// as the file stands where a font is not found (m7 flow Ruling 59), bytes: those of the glyph data; tokens: those of the
+// generated code; over: the bytes that the export of the cart lacks room for, where it does.
+export interface TextShown {
+  fonts: TextFontShown[]; default?: number; canAdd: boolean;
+  file?: { name: string; line: number }; bytes?: number; tokens?: number; over?: number;
 }
-
-// The state of a cart's text as a view shows it (m7 Call 9). needsLs: no PICO-8-LS gives version 4 of its interface, and
-// install says that VS Code does not give the extension at all. Else the fonts by code with the default; canAdd: the
-// cart has fewer than nine; code: the reading of the strings, notRead before the first; generate: Generate would
-// change something; file: the cart's own generated file, where the cart includes it and it has a record, with the line
-// of the cart that includes it, counted from 1; bytes and tokens: those of the stream and the code that Generate would
-// give, while every font reads and the strings are read.
-export type TextShown =
-  | { kind: 'needsLs'; install: boolean }
-  | {
-    kind: 'fonts'; fonts: TextFontShown[]; default?: number; canAdd: boolean; code: 'read' | 'unreadable' | 'notRead'; generate: boolean;
-    file?: { name: string; line: number }; bytes?: number; tokens?: number;
-  };
-
-// The state of a cart's text where PICO-8-LS reads it, which the Text page draws as fonts (m7 Call 12).
-export type TextFonts = Extract<TextShown, { kind: 'fonts' }>;
 
 // A place where the code sets a colour, as a view shows it: the file's name, and the line counted from 1.
 export interface CodePlaceShown { file: string; line: number }
@@ -403,28 +394,22 @@ export type StringKey =
   | 'allTransparent'
   | 'transparentTo'
   | 'addFont'
-  | 'generate'
   | 'noFont'
   | 'noFontText'
   | 'fontDefault'
   | 'fontPixels'
   | 'pico8Font'
-  | 'notGenerated'
   | 'glyphData'
   | 'tokenCount'
+  | 'overCart'
   | 'includedIn'
   | 'byteCount'
   | 'onlyAfter'
   | 'onlyAfterItem'
   | 'notInFont'
   | 'fontNotFound'
-  | 'fontUnreadable'
   | 'setDefaultFont'
-  | 'removeFont'
-  | 'restoreText'
-  | 'textUnreadable'
-  | 'textNeedsLs'
-  | 'installLs';
+  | 'removeFont';
 
 export type WebviewStrings = Record<StringKey, string>;
 
@@ -567,11 +552,10 @@ export type ViewMessage =
   | { type: 'installLs' }
   | { type: 'play'; target: SoundTarget; version: number }
   | { type: 'stop' }
-  // The Text page (m7 Calls 8 to 10, 14): Add Font… opens the dialog of a font file; removeFont, setDefaultFont and
-  // setFontOnly change the cart's fonts, each named by its code; generateText and restoreText write, and name the version
-  // of the show; showInclude opens the cart at the line that includes its generated file.
+  // The Text page (m7 flow Call 10): Add Font… opens the dialog of a font file; removeFont, setDefaultFont and setFontOnly
+  // change the cart's fonts, each named by its code; showInclude opens the cart at the line that includes its generated
+  // file.
   | { type: 'addFont' }
   | { type: 'removeFont' | 'setDefaultFont'; code: number }
   | { type: 'setFontOnly'; code: number; only: boolean }
-  | { type: 'generateText' | 'restoreText'; version: number }
   | { type: 'showInclude' };

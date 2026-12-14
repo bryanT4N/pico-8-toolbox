@@ -4,6 +4,9 @@ import { includeNames, pathKey } from '../code/includes';
 import type { CartDisk } from './cartDisk';
 
 export const isCart = (file: vscode.Uri) => file.scheme === 'file' && cartFormat(file.path) === 'p8';
+// The key of a path in the letters of this computer's file system, by which the services that write by themselves tell
+// one file from another.
+export const keyOf = (file: string) => pathKey(file, process.platform);
 const inWorkspace = (file: vscode.Uri) => vscode.workspace.getWorkspaceFolder(file) !== undefined;
 const folderOf = (file: vscode.Uri) => vscode.Uri.joinPath(file, '..');
 
@@ -15,8 +18,8 @@ function workspaceFolderOf(file: vscode.Uri): vscode.Uri | undefined {
   return (above.path === folder.path ? undefined : workspaceFolderOf(above)) ?? folder;
 }
 
-// Whether an #include line of a cart's text names a generated file, in any case.
-export const isTextFile = (name: string) => /\.text\.lua$/i.test(name);
+// Whether the tool may have generated the file of the name or path, as an #include line names it, in any case.
+export const isTextFile = (file: string): boolean => /\.text\.lua$/i.test(file);
 
 interface OutsideFolder { uri: vscode.Uri; watcher: vscode.Disposable; atHand: boolean }
 

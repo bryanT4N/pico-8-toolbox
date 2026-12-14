@@ -2,7 +2,7 @@ import type { CartAnalysis, GraphicsAnalysis, SfxState, SfxUsage, SoundAnalysis 
 import { isPlaceholder } from '../analysis/usage';
 import type { Fitted } from '../art/fit';
 import type { ImageSelection } from './imageSelect';
-import type { MusicSelection, OperationResult, PaletteData, Rect, StringKey, TextFonts, WebviewStrings } from './protocol';
+import type { MusicSelection, OperationResult, PaletteData, Rect, StringKey, TextShown, WebviewStrings } from './protocol';
 import { blankSprite, mapTile, spriteFlags, spritePixel } from '../cart/memory';
 import { colourHex } from '../cart/palette';
 import { isSpritePlace } from '../cart/parts';
@@ -34,7 +34,7 @@ export interface ListItem { text: string; target?: InfoTarget; template?: string
 // where the code sets colour, an entry of the palette, which the host finds, as the view names no file (m5 palette
 // Call 13), and with palt to where it makes the entry transparent or opaque (m6 Call 7). An include part is a link to
 // the line of the cart that includes its generated file, which the host finds, with the words of its template around
-// it at {0} (m7 Call 10).
+// it at {0} (m7 flow Call 10).
 export type InfoPart =
   | { kind: 'text'; text: string }
   | { kind: 'flags'; text: string; flags: number[] }
@@ -49,11 +49,9 @@ export type InfoPart =
   | { kind: 'include'; text: string; template?: string };
 
 // An item fills the three lines of the info bar: its title and call, its properties, and its relations with the actions
-// that apply to it. A none fills the first line in the colour of what is not there, and the other two only where it has
-// properties or relations, as the Text page before the first Generate (m7 Call 12). A result of an operation fills them
-// until it is dismissed.
+// that apply to it. A none fills only the first line. A result of an operation fills them until it is dismissed.
 export type Info =
-  | { kind: 'none'; text: string; properties?: InfoPart[]; relations?: InfoPart[] }
+  | { kind: 'none'; text: string }
   | { kind: 'item'; title: string; code?: string; properties: InfoPart[]; relations: InfoPart[] }
   | { kind: 'result'; result: OperationResult };
 
@@ -499,28 +497,29 @@ export const fontCode = (code: number) => `\\^f${code}`;
 // A number grouped by thousands with a comma, in every language (m7 Call 12).
 export const grouped = (value: number) => String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
-// The Text page (m7 Call 12). With nothing selected: line 1 the generated file that the cart includes, else that it is
-// not generated yet, as a none; line 2 the glyph data and the tokens of what Generate would give, or that the text in the
-// code cannot be read; line 3, as a link, the line of the cart that includes the file, with cart the cart's name. A font
-// selected, by its code: its file; the bytes of its share of the glyph data and whether it holds only the characters
-// written after its code, or else the problem of its file alone; and the characters that the cart writes and it lacks.
-export function describeText(shown: TextFonts, font: number | undefined, cart: string, strings: WebviewStrings): Info {
-  if (shown.fonts.length === 0) return { kind: 'none', text: strings.noFont };
+// The Text page (m7 flow Call 10). Without a font, No font as a none. With nothing selected: line 1 the generated file
+// that the cart includes; line 2 the bytes of the glyph data and the tokens of the generated code, each once it is worked
+// out, or only the bytes for which the cart has no room in its export, the one number that matters then (m7 flow Ruling
+// 60); line 3, as a link, the line of the cart that includes the file, with cart the cart's name. A font selected, by its code: its file; the bytes of its
+// share of the glyph data and whether it holds only the characters written after its code, or that its file is not found
+// alone; and the characters that the cart writes and it lacks.
+export function describeText(shown: TextShown, font: number | undefined, cart: string, strings: WebviewStrings): Info {
+  if (shown.fonts.length === 0 || shown.file === undefined) return { kind: 'none', text: strings.noFont };
   const selected = shown.fonts.find(each => each.code === font);
   if (selected) {
-    const { name, code, problem, bytes, only, missing } = selected;
-    const properties = problem !== undefined ? [text(problem === 'notFound' ? strings.fontNotFound : strings.fontUnreadable)] : [
+    const { name, code, size, bytes, only, missing } = selected;
+    const properties = size === undefined ? [text(strings.fontNotFound)] : [
       ...(bytes === undefined ? [] : [text(format(strings.byteCount, grouped(bytes)))]),
       ...(only ? [text(format(strings.onlyAfter, fontCode(code)))] : []),
     ];
     const relations = missing.length > 0 ? [text(format(strings.notInFont, missing.join(strings.listSeparator)))] : [];
     return { kind: 'item', title: name, properties, relations };
   }
-  const properties = shown.code === 'unreadable' ? [text(strings.textUnreadable)] : [
-    ...(shown.bytes === undefined ? [] : [text(format(strings.glyphData, grouped(shown.bytes)))]),
-    ...(shown.tokens === undefined ? [] : [text(format(strings.tokenCount, grouped(shown.tokens)))]),
+  const { bytes, tokens, over } = shown;
+  const properties = over !== undefined ? [text(format(strings.overCart, grouped(over)))] : [
+    ...(bytes === undefined ? [] : [text(format(strings.glyphData, grouped(bytes)))]),
+    ...(tokens === undefined ? [] : [text(format(strings.tokenCount, grouped(tokens)))]),
   ];
-  if (!shown.file) return { kind: 'none', text: strings.notGenerated, properties, relations: [] };
   const include: InfoPart = { kind: 'include', text: format(strings.includedIn, cart, shown.file.line) };
   return { kind: 'item', title: shown.file.name, properties, relations: [include] };
 }

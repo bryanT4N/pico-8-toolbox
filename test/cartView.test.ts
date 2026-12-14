@@ -18,6 +18,7 @@ import { CartClipboard, clipMarker } from '../src/view/cartClipboard';
 import { CartSetting } from '../src/view/cartSetting';
 import { CartSource, CartViewDeps, LoadedCart, refreshOnSettings, showCartView } from '../src/view/cartView';
 import type { CodePalettes } from '../src/view/codePalettes';
+import { FontFolderStore } from '../src/view/fontFolder';
 import { GlobalSetting } from '../src/view/globalSetting';
 import { ImageFolderStore } from '../src/view/imageFolder';
 import { MapFollowsStore } from '../src/view/mapFollows';
@@ -33,7 +34,6 @@ import { RecentCarts } from '../src/view/recent';
 import { ReloadNotice } from '../src/view/reloadNotice';
 import { SheetPanelsStore } from '../src/view/sheetPanels';
 import { ShowTransparencyStore } from '../src/view/showTransparency';
-import { FontFolderStore } from '../src/view/textSettings';
 import { TransparencyStore } from '../src/view/transparencyStore';
 import { SPLIT } from './artHelpers';
 import { basicCart, cartText, codeOf, delay, FakePlayer, fixture, lsApi, settle } from './helpers';
@@ -98,7 +98,7 @@ function open(load: CartSource['load'], state: vscode.Memento, options: OpenOpti
     showTransparency: options.showTransparency ?? new ShowTransparencyStore(state),
     presets: new PresetStore(state),
     imageFolder: new ImageFolderStore(state),
-    text: harness.texts(state),
+    ...harness.texts(),
     fontFolder: new FontFolderStore(state),
     recent: new RecentCarts(),
     actions: options.actions ?? noActions,
@@ -161,7 +161,7 @@ describe('cart view host', () => {
     const settings = {
       panels: new CartPanels(), shared: new PartUsesStore(state), mapFollows: new MapFollowsStore(state), palette: new PaletteStore(state),
       transparency: new TransparencyStore(state), codePalettes: harness.reader(), sheetPanels: new SheetPanelsStore(state), matching: new MatchingStore(state), picks: new PicksStore(state),
-      showTransparency: new ShowTransparencyStore(state), presets: new PresetStore(state), text: harness.texts(state),
+      showTransparency: new ShowTransparencyStore(state), presets: new PresetStore(state), text: harness.texts().text,
     };
     refreshOnSettings(settings);
     const both = [open(cartLoad, state, settings), open(cartLoad, state, settings)];
@@ -276,7 +276,7 @@ describe('cart view host', () => {
     const settings = {
       panels: new CartPanels(), shared: new PartUsesStore(state), mapFollows: new MapFollowsStore(state), palette: new PaletteStore(state),
       transparency: new TransparencyStore(state), codePalettes: harness.reader(), sheetPanels: new SheetPanelsStore(state), matching: new MatchingStore(state), picks: new PicksStore(state),
-      showTransparency: new ShowTransparencyStore(state), presets: new PresetStore(state), text: harness.texts(state),
+      showTransparency: new ShowTransparencyStore(state), presets: new PresetStore(state), text: harness.texts().text,
     };
     refreshOnSettings(settings);
     const { posted } = open(cartLoad, state, settings);
@@ -294,7 +294,7 @@ describe('cart view host', () => {
     const settings = {
       panels: new CartPanels(), shared: new PartUsesStore(state), mapFollows: new MapFollowsStore(state), palette: new PaletteStore(state),
       transparency: new TransparencyStore(state), codePalettes: harness.reader(), sheetPanels: new SheetPanelsStore(state), matching: new MatchingStore(state), picks: new PicksStore(state),
-      showTransparency: new ShowTransparencyStore(state), presets: new PresetStore(state), text: harness.texts(state),
+      showTransparency: new ShowTransparencyStore(state), presets: new PresetStore(state), text: harness.texts().text,
     };
     refreshOnSettings(settings);
     const { posted } = open(cartLoad, state, settings);
@@ -332,7 +332,7 @@ describe('cart view host', () => {
     const settings = {
       panels: new CartPanels(), shared: new PartUsesStore(state), mapFollows: new MapFollowsStore(state), palette: new PaletteStore(state),
       transparency: new TransparencyStore(state), codePalettes: harness.reader(), sheetPanels: new SheetPanelsStore(state), matching: new MatchingStore(state), picks: new PicksStore(state),
-      showTransparency: new ShowTransparencyStore(state), presets: new PresetStore(state), text: harness.texts(state),
+      showTransparency: new ShowTransparencyStore(state), presets: new PresetStore(state), text: harness.texts().text,
     };
     refreshOnSettings(settings);
     const both = [open(cartLoad, state, settings), open(cartLoad, state, settings)];

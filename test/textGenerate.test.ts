@@ -2,9 +2,7 @@ import * as assert from 'assert';
 import { build } from '../src/text/build';
 import { wanted } from '../src/text/characters';
 import type { PixelFont } from '../src/text/font';
-import { inCode } from '../src/text/forms';
 import { generate } from '../src/text/generate';
-import { countTokens } from '../src/text/tokens';
 import { fontOf } from './helpers';
 
 // sample-10 lacks 蛳, which sample-12 has; neither has 龘, outside PICO-8's set, nor ✽, one of PICO-8's own.
@@ -18,12 +16,11 @@ describe('the generated code of fonts and of what the strings want of them', () 
     const built = build([{ font: F12, chars: want.all, code: 1 }, { font: F10, chars: want.after.get(2)!, code: 2 }], false);
     assert.deepEqual(want.after.get(2), ['字', '蛳']);
     assert.deepEqual(generated, {
-      text: built.text, code: inCode(built.text), bytes: built.text.stream.length, tokens: countTokens(inCode(built.text)),
-      fonts: [{ code: 1, bytes: built.shares[0], missing: ['龘'] }, { code: 2, bytes: built.shares[1], missing: ['蛳'] }],
+      text: built.text, fonts: [{ code: 1, bytes: built.shares[0], missing: ['龘'] }, { code: 2, bytes: built.shares[1], missing: ['蛳'] }],
     });
     // The characters of PICO-8's own set that a font lacks are drawn by PICO-8, so only those outside the set are missing.
     assert.deepEqual(built.missing, [['✽', '龘'], ['蛳']]);
-    assert.ok(generated.bytes > 0 && generated.tokens > 0 && built.shares.every(share => share > 0));
+    assert.ok(built.text.stream.length > 0 && built.shares.every(share => share > 0));
   });
 
   it('starts with the default font, whatever its code, and gives every font without only all the wanted characters', () => {
@@ -31,8 +28,7 @@ describe('the generated code of fonts and of what the strings want of them', () 
     const want = wanted(LITERALS, [2, 1]);
     const built = build([{ font: F10, chars: want.all, code: 2 }, { font: F12, chars: want.all, code: 1 }], false);
     assert.deepEqual(generated, {
-      text: built.text, code: inCode(built.text), bytes: built.text.stream.length, tokens: countTokens(inCode(built.text)),
-      fonts: [{ code: 2, bytes: built.shares[0], missing: ['蛳', '龘'] }, { code: 1, bytes: built.shares[1], missing: ['龘'] }],
+      text: built.text, fonts: [{ code: 2, bytes: built.shares[0], missing: ['蛳', '龘'] }, { code: 1, bytes: built.shares[1], missing: ['龘'] }],
     });
   });
 
@@ -57,6 +53,6 @@ describe('the generated code of fonts and of what the strings want of them', () 
   it('gives no code and no bytes where no font has a glyph for a wanted character', () => {
     const blank: PixelFont = { size: 8, ascent: 7, descent: 1, glyph: () => undefined };
     assert.deepEqual(generate([{ code: 1, font: blank, only: false }], wanted(['"字"'], [1])),
-      { text: { stream: new Uint8Array(0), before: '', after: '' }, code: '', bytes: 0, tokens: 0, fonts: [{ code: 1, bytes: 0, missing: ['字'] }] });
+      { text: { stream: new Uint8Array(0), before: '', after: '' }, fonts: [{ code: 1, bytes: 0, missing: ['字'] }] });
   });
 });

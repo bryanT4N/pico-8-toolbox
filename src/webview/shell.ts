@@ -20,7 +20,7 @@ export interface ShellEvents {
 // places lists the places in code of a result's code part, undo undoes the operation of a result, fix answers the
 // refusal of a result with its button and does the operation it refused, install installs PICO-8-LS, place opens the
 // code where it sets a colour of the palette, or with palt where it makes it transparent or opaque (m5 palette Call 13,
-// m6 Call 7), and include opens the cart at the line that includes its generated file (m7 Call 10).
+// m6 Call 7), and include opens the cart at the line that includes its generated file (m7 flow Call 10).
 export interface InfoEvents {
   link(target: InfoTarget): void;
   highlight(): void;
@@ -36,10 +36,12 @@ export interface InfoEvents {
 // The buttons at the right of line 1: Play on the SFX and Music tabs, and More, and Undo left of them while a result
 // that can be undone shows, grey once its operation can no longer be undone (design 6.2, 7.1, Call 29; m4 design 7.1).
 // undo.id names that operation. Play shows the play icon, the stop icon, or the spinner while PICO-8 starts, and title
-// is its tooltip; a Play that cannot be pressed is grey, and its title says why (Calls 9, 10).
+// is its tooltip; a Play that cannot be pressed is grey, and its title says why (Calls 9, 10). More shows where the tab
+// has a menu; where it has none, Undo stands at the right end (m7 flow Call 10).
 export interface Line1Buttons {
   play?: { shows: 'play' | 'stop' | 'starting'; enabled: boolean; title: string };
   undo?: { id: number; enabled: boolean };
+  more: boolean;
 }
 
 // What cannot be shown, why, and the button that helps, if any.
@@ -172,8 +174,8 @@ export function createShell(strings: WebviewStrings, events: ShellEvents, text: 
   const shared = sharedOptions(strings, content, events.shared);
   const line2 = element('div', 'iline l2');
   const line3 = element('div', 'iline l3');
-  // Play and More have one size and one place in every state, so that Undo, which comes and goes left of them, moves
-  // nothing else, and a new state of Play moves nothing at all.
+  // Play and More have one size and one place in every state that shows them, so that Undo, which comes and goes left of
+  // them, moves nothing else, and a new state of Play moves nothing at all.
   const undo = element('button', 'undo', strings.undo);
   const play = element('button', 'abtn play');
   const more = element('button', 'abtn more', icon('more'));
@@ -421,8 +423,8 @@ export function createShell(strings: WebviewStrings, events: ShellEvents, text: 
       } else {
         if (value === undefined) fill(left, '');
         else fill(left, value.text, element('span', 'none', value.text));
-        fillParts(line2, value?.properties ?? []);
-        fillParts(line3, value?.relations ?? []);
+        fill(line2, '');
+        fill(line3, '');
       }
       fitInfo();
     },
@@ -442,6 +444,7 @@ export function createShell(strings: WebviewStrings, events: ShellEvents, text: 
       undo.hidden = value?.undo === undefined;
       undo.disabled = value?.undo?.enabled !== true;
       play.hidden = value?.play === undefined;
+      more.hidden = value?.more !== true;
       if (value?.play) {
         const { shows, enabled, title } = value.play;
         playEnabled = enabled;

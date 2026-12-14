@@ -120,6 +120,16 @@
         }
       }
     },
+    "configurationDefaults": {
+      "[pico-8]": {
+        "files.encoding": "utf8",
+        "files.autoGuessEncoding": false
+      },
+      "[pico-8-lua]": {
+        "files.encoding": "utf8",
+        "files.autoGuessEncoding": false
+      }
+    },
     "submenus": [
       {
         "id": "pico-8-toolbox.export",

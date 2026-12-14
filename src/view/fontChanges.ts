@@ -7,7 +7,7 @@ import { oneText } from '../text/fileTexts';
 import type { FileTexts } from '../text/fileTexts';
 import { FONT_CODES, generatedName, readRecord, recordLine } from '../text/generated';
 import type { RecordFont, TextRecord } from '../text/generated';
-import { keyOf } from './codeReads';
+import { keyOf } from './cartFiles';
 import { applyReplacements, stillApplied } from './edits';
 import type { AppliedEdit, Replacement } from './edits';
 import type { FoundFont } from './fontStore';
@@ -15,7 +15,7 @@ import { isByHand, linesOf, textsAt, writeTexts } from './generatedFiles';
 import type { GeneratedFiles, KeptFile } from './generatedFiles';
 import { textAt } from './textCarts';
 import type { TextCarts } from './textCarts';
-import type { CartTexts } from './textFiles';
+import type { CartTexts } from './textRestore';
 
 // What a change of a cart's fonts did. file: the path of the generated file; before and after: its record, undefined where the
 // cart has no font. edit: of the cart's document, with nothing to invert where no line changed. include: what became of the
@@ -192,9 +192,10 @@ export class FontChanges {
   }
 
   // change: as add or change gave it, not a copy. The files are again what they were before it where they held something, whatever
-  // of that can be drawn now, and a file that the change made stays, for the reason that the last font leaves its files (m7 flow
-  // Call 5). For the follow another program has put them there, so that it adds what was typed since and leaves them else.
-  async undo(document: vscode.TextDocument, change: FontChange): Promise<FontRefused | undefined> {
+  // of that can be drawn now, so that no font needs to be found for it, and a file that the change made stays, for the reason that
+  // the last font leaves its files (m7 flow Call 5). For the follow another program has put them there, so that it adds what was
+  // typed since and leaves them else.
+  async undo(document: vscode.TextDocument, change: FontChange): Promise<{ refusal: EditRefusal } | undefined> {
     const { file, before, edit, include } = change, { texts, name } = this.earlier.get(change)!;
     const kept = this.files.at(file), there = await textsAt(kept.uri), read = readRecord(there.lua ?? '');
     if (read !== undefined) kept.line = recordLine(read.record);

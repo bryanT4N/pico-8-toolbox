@@ -1,6 +1,6 @@
 import type {
   ArtTarget, Clip, HostMessage, Notice, OperationResult, Playback, Rect, RevealTarget, ResultTab, SharedSettingShown, SheetPanel, SoundTarget,
-  TabId, TextFonts, TextFontShown, ViewData, ViewMessage, WebviewStrings,
+  TabId, TextFontShown, TextShown, ViewData, ViewMessage, WebviewStrings,
 } from '../view/protocol';
 import type { FitOptions, Fitted, Mapping, Matching, Pixels } from '../art/fit';
 import type { Info, InfoTarget } from '../view/describe';
@@ -183,10 +183,9 @@ function soundTab(): 'sfx' | 'music' | undefined {
   return shown.data.notices.sound || !shown.data.analysis.sound ? undefined : state.tab;
 }
 
-// The Text page shown, where PICO-8-LS reads the cart's text, and the font selected there (m7 Call 12).
-function textPage(): TextFonts | undefined {
-  const text = shown?.data.text;
-  return state.tab === 'text' && text?.kind === 'fonts' ? text : undefined;
+// The text of the cart where the Text page shows, and the font selected there (m7 Call 12).
+function textPage(): TextShown | undefined {
+  return state.tab === 'text' ? shown?.data.text : undefined;
 }
 
 function selectedFont(): TextFontShown | undefined {
@@ -470,21 +469,20 @@ function artActions(tab: 'sprites' | 'map', strings: WebviewStrings, png: boolea
   return groups.map(group => group.filter(item => !png || !item.writes)).filter(group => group.length > 0);
 }
 
-// The menu of the Text page (m7 Calls 12 and 14): for the selected font, Set as Default Font and the check Only the
-// Characters Written After its code, both grey on the default font, and Remove Font; each changes the cart's fonts,
-// which the page then shows, and closes no result, as the switch of Sprites does. Its last group, with a font selected
-// or not, is Restore Text Rewritten by PICO-8, which writes the cart and closes the result, as an operation does.
+// The menu of the Text page, which only a selected font has (m7 Call 12, m7 flow Call 10): Set as Default Font and the
+// check Only the Characters Written After its code, both grey on the default font, which change the cart's fonts, as the
+// page then shows, and close no result, as the switch of Sprites does; and Remove Font, which shows its result and so
+// closes the one before, as an operation does.
 function textActions(strings: WebviewStrings): TabAction[][] {
-  const restore = [menuItem(strings.restoreText, true, posting({ type: 'restoreText', version: shown?.version ?? 0 }), undefined, true)];
   const font = selectedFont();
-  if (!font) return [restore];
+  if (!font) return [];
   const { code, only } = font, isDefault = code === textPage()?.default;
   const onlyAfter = menuItem(format(strings.onlyAfterItem, fontCode(code)), !isDefault, () => vscode.postMessage({ type: 'setFontOnly', code, only: !only }));
   return [[
     menuItem(strings.setDefaultFont, !isDefault, () => vscode.postMessage({ type: 'setDefaultFont', code })),
     { ...onlyAfter, checked: only },
-    menuItem(strings.removeFont, true, () => vscode.postMessage({ type: 'removeFont', code })),
-  ], restore];
+    menuItem(strings.removeFont, true, posting({ type: 'removeFont', code })),
+  ]];
 }
 
 // Alt with an arrow and no other modifier: on Sprites a move of the block by a column or a row (m4 move Call 10), on
@@ -530,12 +528,18 @@ function sfxMove(event: KeyboardEvent, columns: number, version: number): ViewMe
 
 // Play and More show on a sound tab while something is selected, a result shows or this view starts or plays, or while
 // the clipboard holds something to paste into a cart that can be written (design 7.1, Call 10). More shows on Sprites and
-// Map whenever they can be read (m4 design 7.1), and on the Text page where PICO-8-LS reads the text (m7 Calls 12 and
-// 14).
+// Map whenever they can be read (m4 design 7.1). On the Text page it shows with a font selected, and with none the page
+// has no menu, so that the buttons show only for the Undo of a result (m7 flow Call 10).
 function buttonsShown(): boolean {
-  if (artTab() !== undefined || textPage() !== undefined) return true;
+  if (artTab() !== undefined) return true;
+  if (textPage() !== undefined) return hasMenu() || (result?.tab === 'text' && result.undo);
   if (!shown || soundTab() === undefined) return false;
   return soundTarget() !== undefined || result?.tab === state.tab || playback.state !== 'stopped' || (clipboard !== null && shown.data.format === 'p8');
+}
+
+// Whether More shows with the buttons: everywhere but on the Text page with no font selected.
+function hasMenu(): boolean {
+  return textPage() === undefined || selectedFont() !== undefined;
 }
 
 // at is the More button or the point of a right-click, and back takes the focus when the menu closes: the content, or
@@ -545,7 +549,7 @@ function buttonsShown(): boolean {
 // The menu of Sprites and Map follows what a show changes while it is open, such as the check of the switch; those of
 // the other tabs keep their items, that of a sound tab also what its first item reads (Call 10).
 function openMenu(at: HTMLButtonElement | { x: number; y: number }, back?: HTMLElement, part?: number): void {
-  if (!ui || !shown || !buttonsShown()) return;
+  if (!ui || !shown || !buttonsShown() || !hasMenu()) return;
   const focus = back ?? ui.shell.content;
   if (ui.menu.open && at instanceof HTMLElement) {
     ui.menu.close();
@@ -793,13 +797,11 @@ function buildUi(strings: WebviewStrings, text: boolean): Ui {
   });
   // A click on a font, the arrows and a click on the page's empty room select as on the SFX tab, and a right-click on a
   // font opens the menu at the pointer as there. Add Font… asks the host for its dialog and closes no result, which the
-  // host's answer does, as Choose Image… does; Generate writes, and names the version of the show (m7 Calls 8, 10 and
-  // 12).
+  // host's answer does, as Choose Image… does (m7 Calls 8 and 12).
   const textTab = new TextTab(strings, shell.content, {
     select: font => select(() => { state.text = font === undefined ? {} : { font }; }),
     menu: openMenu,
     addFont: () => vscode.postMessage({ type: 'addFont' }),
-    generate: () => operate({ type: 'generateText', version: shown?.version ?? 0 }),
     codeButton: code => shell.codeButton(code),
   });
   // The tabs stay in the page while hidden, since an element taken out of the page loses its scroll position.
@@ -867,15 +869,11 @@ function tabView(ui: Ui, shown: Shown, scroll: { selection: boolean; highlight: 
         ui.label.render({ label, state: state.label, dpr: devicePixelRatio });
       };
     }
-    // Without PICO-8-LS 0.8.5 the page is the notice alone, whose button installs it where VS Code does not give it at
-    // all (m7 Call 12). A view without the state of a text has no Text tab, and its show takes it to another.
+    // A view without the text of a cart has no Text tab, and its show takes it to another (m7 Call 12).
     case 'text': {
       const text = data.text;
-      if (text?.kind !== 'fonts') {
-        const button = text?.install ? { text: strings.installLs, press: () => vscode.postMessage({ type: 'installLs' }) } : undefined;
-        return { glyph: 'letter', title: strings.textUnreadable, text: strings.textNeedsLs, button };
-      }
       return () => {
+        if (text === undefined) return;
         ui.text.element.hidden = false;
         ui.text.render({ text, font: state.text.font });
       };
@@ -956,6 +954,7 @@ function render(): void {
   shell.showButtons(buttonsShown() ? {
     play: soundTab() ? playButton(shown.strings) : undefined,
     undo: shownResult?.undo ? { id: shownResult.id, enabled: shownResult.id === undoable } : undefined,
+    more: hasMenu(),
   } : undefined);
   if (typeof view === 'function') view();
   if (ui.sprites.element.hidden) ui.sprites.hide();

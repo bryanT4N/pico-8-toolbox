@@ -432,6 +432,7 @@ describe('the generated files in step with the code', () => {
       [[0, true, true], [0, true, false], [1, false, true]]);
   });
 
+  // The numbers are those of the file as it stands meanwhile (m7 flow Ruling 59).
   it('are left while a font of theirs is not found, which is then shown without a size, and are in step once it is there', async () => {
     const record: TextRecord = { fonts: [{ code: 1, file: 'sample-12.bdf', id: TWELVE.id }, { code: 2, file: 'fonts/sample-10.bdf', id: TEN.id }], default: 1 };
     const before = holding('你', record);
@@ -443,7 +444,7 @@ describe('the generated files in step with the code', () => {
     assert.deepStrictEqual([left, textAt(OWN)], [before, holding('你好', record)]);
     assert.deepStrictEqual(missing, {
       fonts: [{ code: 1, name: 'sample-12.bdf', size: 12, only: false, missing: [] }, { code: 2, name: 'sample-10.bdf', only: false, missing: [] }],
-      default: 1, canAdd: true, file: { name: 'lark.text.lua', line: 5 },
+      default: 1, canAdd: true, file: { name: 'lark.text.lua', line: 5 }, bytes: generatedFor(record, ['"你"']).text.stream.length, tokens: countTokens(before),
     });
     assert.deepStrictEqual(found.fonts.map(({ size }) => size), [12, 10]);
   });
@@ -941,6 +942,18 @@ describe('the two forms of the generated files', () => {
       opened(A);
       const { bytes, tokens, over } = await window.text.shown(uriOf(A), textAt(A)!), [code] = besideForm(CHARACTERS);
       assert.deepStrictEqual([there(), bytes, tokens, over], [besideForm(CHARACTERS), text.stream.length, countTokens(code!), 7]);
+    });
+
+    // The file is not worked out again on a computer without its font, and is counted as it stands there (m7 flow Ruling 59).
+    it('are counted with what the file holds as it stands where its font is not found, as its bytes and tokens are', async () => {
+      const [code, data] = besideForm(CHARACTERS);
+      for (const [file, text] of [['lark.p8', large(CODE_BYTES - outside + 7, TEXT)], ['lark.text.lua', code], ['lark.text.p8', data]]) disk.set(`file:///ws/${file}`, encode(text!));
+      const window = await windowOn([]);
+      window.tell(A, DATA);
+      await clock.tick(1000);
+      opened(A);
+      const { fonts, bytes, tokens, over } = await window.text.shown(uriOf(A), textAt(A)!);
+      assert.deepStrictEqual([there(), fonts.map(({ size }) => size), bytes, tokens, over], [[code, data], [undefined], text.stream.length, countTokens(code!), 7]);
     });
 
     it('are those without a blank part where the code names cstore, and are told again as code is typed', async () => {

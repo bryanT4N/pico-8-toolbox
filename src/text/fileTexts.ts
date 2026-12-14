@@ -24,6 +24,8 @@ export interface FileTexts { lua?: string; data?: string }
 // What a generated file holds in either form. line: its record. size: what the code with its data in it adds to a cart's code,
 // once it was asked for.
 export interface Content { line: string; fonts: readonly FontInput[]; want: Wanted; generated: Generated; size?: CodeSize }
+// What the sizes of a generated file are worked out from, which a file as it stands gives as well.
+export type Sized = Pick<Content, 'line' | 'generated' | 'size'>;
 
 // beside: the path of the data file from the folder of the carts, where the data lies in that file. reloads: the code of one of
 // the carts names reload.
@@ -49,9 +51,9 @@ export function textsOf({ line, generated: { text } }: Content, form: Form, eol:
 // PICO-8 adds two line breaks to the file where it pastes it into the code (pasted.ts).
 const asPasted = (line: string, code: string) => `${fileText(line, code, '\n')}\n\n`;
 
-export const sizeWithData = (content: Content): CodeSize => content.size ??= sizeOf(asPasted(content.line, inCode(content.generated.text)));
+export const sizeWithData = (content: Sized): CodeSize => content.size ??= sizeOf(asPasted(content.line, inCode(content.generated.text)));
 // What the code adds to a cart's in an export, where these blank parts of the cart take the data (m7 flow Call 11).
-export const sizePacked = ({ line, generated: { text } }: Content, runs: readonly Run[], reloads: boolean): CodeSize =>
+export const sizePacked = ({ line, generated: { text } }: Sized, runs: readonly Run[], reloads: boolean): CodeSize =>
   sizeOf(asPasted(line, packed(text, runs, reloads)));
 
 // Whether two codes together take more than the limit.

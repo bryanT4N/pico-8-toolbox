@@ -588,7 +588,7 @@ svg {
 }
 
 /* The buttons at the right of line 1: Undo while a result can be undone, then Play on the sound tabs and More, which have
-   one size and one place in every state, so that nothing in the line moves (design 7.1, m4 design 7.1). */
+   one size and one place in every state that shows them, so that nothing in the line moves (design 7.1, m4 design 7.1). */
 .acts {
   display: flex;
   flex: none;
@@ -597,7 +597,14 @@ svg {
   margin-left: auto;
 }
 
+/* Undo keeps 6 px before Play or More. Where neither shows, as on the Text page with no font selected, it stands at the
+   right end, where the tiles and the tab list end, 10 px inside the view, as the info bar's own padding is 8 px (m7 flow
+   Call 10). */
 .acts .undo {
+  margin-right: 2px;
+}
+
+.acts .undo:has(~ .abtn:not([hidden])) {
   margin-right: 6px;
 }
 
@@ -2268,8 +2275,8 @@ body[data-drag="no"], body[data-drag="no"] * {
   visibility: hidden;
 }
 
-/* The Text page (m7 Call 12): its two tools, Add Font… and Generate while it has something to write, and a tile for each
-   font, which spans the content from 10 px at its left to 10 px at its right, as the tabs above it do. */
+/* The Text page (m7 Call 12, m7 flow Call 10): its one tool, Add Font…, and a tile for each font, which spans the content
+   from 10 px at its left to 10 px at its right, as the tabs above it do. */
 .tx-tools {
   display: flex;
   gap: 8px;

@@ -8,9 +8,8 @@ import type { Restored } from './cartCodes';
 import { digestOf } from './cartDisk';
 import type { CartDisk, FileState } from './cartDisk';
 import { CartDocuments } from './cartDocuments';
-import { isTextFile } from './cartFiles';
+import { isTextFile, keyOf } from './cartFiles';
 import type { CartFiles } from './cartFiles';
-import { keyOf } from './codeReads';
 import { IncludeMarks } from './includeMarks';
 
 // How long the changes of a cart that VS Code reports stand still before it is read (m7 Call 14), how far apart two equal
@@ -125,9 +124,6 @@ export class TextRestore implements CartTexts, vscode.Disposable {
   private disposed = false;
   private readonly tells = new vscode.EventEmitter<{ cart: vscode.Uri; bytes: Uint8Array | undefined }>();
   readonly onDidRead = this.tells.event;
-  // The service that keeps the generated files in step asks this of a code that it reads itself, until it goes by onDidRead
-  // (m7 flow Call 6), which tells a code only once its text is back.
-  readonly settled = async (_cart: vscode.Uri, _code: string): Promise<boolean> => true;
 
   constructor(private readonly cartFiles: CartFiles, private readonly disk: CartDisk, storage: vscode.Uri,
     private readonly log: Pick<vscode.LogOutputChannel, 'error'>) {
