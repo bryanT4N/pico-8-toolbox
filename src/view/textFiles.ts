@@ -12,7 +12,7 @@ import { keyOf } from './codeReads';
 import { CODES, FontChanges } from './fontChanges';
 import type { FontChange, FontRefused } from './fontChanges';
 import type { FontStore, FoundFont } from './fontStore';
-import { GeneratedFiles, isBlank, isByHand, textAt, textsAt } from './generatedFiles';
+import { GeneratedFiles, isBlank, isByHand, isThere, textAt, textsAt } from './generatedFiles';
 import type { KeptFile, Work } from './generatedFiles';
 import { documentOf, mayInclude, TextCarts } from './textCarts';
 import type { CartUse, TextCart } from './textCarts';
@@ -61,7 +61,8 @@ export function writeOrLeave(last: Followed | undefined, text: string, file: str
 
 // How long a text stands still before its change counts (m7 flow Call 6).
 const WAIT_MS = 300;
-// The longest that a run waits for its cart where VS Code has only just started and the cart was not told yet.
+// The longest that a run waits for its cart to be told, where VS Code has only just started, and that a generated file waits for
+// the code that another program wrote with it.
 const TOLD_MS = 1000;
 // As many carts are read before VS Code gets a turn, which takes some milliseconds in all.
 const READS_A_TURN = 8;
@@ -69,6 +70,11 @@ const READS_A_TURN = 8;
 const LARGEST: CodeSize = { bytes: CODE_BYTES, characters: CODE_CHARACTERS };
 
 const turn = () => new Promise<void>(resolve => { setImmediate(resolve); });
+
+async function isOneThere(users: readonly CartUse[]): Promise<boolean> {
+  for (const { cart } of users) if (await isThere(cart.uri)) return true;
+  return false;
+}
 
 // Whether the files are right but for more characters than the carts want. With its data in the code a file is not right where
 // the code has no room for it.
@@ -89,6 +95,8 @@ export class TextFiles implements vscode.Disposable {
   private readonly changes: FontChanges;
   // The one wait of each file after a change of it, by its path key.
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
+  // The files that another program wrote and that are not taken up yet, by their path keys, each with the end of the wait for it.
+  private readonly awaited = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly due = new Set<KeptFile>();
   private readonly jobs: (() => Promise<void>)[] = [];
   private isReading = false;
@@ -104,11 +112,11 @@ export class TextFiles implements vscode.Disposable {
     const typed = ({ uri }: vscode.TextDocument) => { if (uri.scheme === 'file') this.renewLater(uri); };
     this.subscriptions = [
       texts.onDidRead(({ cart, bytes }) => {
+        this.endWait(keyOf(cart.fsPath));
         this.carts.tell(cart, bytes && new TextDecoder().decode(bytes));
         this.start();
       }),
-      // A cart at hand is told once its text is restored. A data file counts as a cart too, and is told of as one.
-      atHand.onDidChangeFile(file => { if (!atHand.knows(file) || /\.text\.p8$/i.test(file.path)) this.renewLater(file); }),
+      atHand.onDidChangeFile(file => this.wrote(file)),
       vscode.workspace.onDidChangeTextDocument(({ document }) => typed(document)),
       vscode.workspace.onDidOpenTextDocument(typed),
       vscode.workspace.onDidCloseTextDocument(typed),
@@ -123,7 +131,7 @@ export class TextFiles implements vscode.Disposable {
 
   dispose(): void {
     this.isDisposed = true;
-    this.timers.forEach(timer => clearTimeout(timer));
+    for (const timer of [...this.timers.values(), ...this.awaited.values()]) clearTimeout(timer);
     this.subscriptions.forEach(subscription => subscription.dispose());
     this.changed.dispose();
   }
@@ -227,6 +235,35 @@ export class TextFiles implements vscode.Disposable {
     });
   }
 
+  // Whether the file is taken up once it is told: a cart at hand, but for a data file, which is a cart too.
+  private isCart(file: vscode.Uri): boolean {
+    return this.atHand.knows(file) && !/\.text\.p8$/i.test(file.path);
+  }
+
+  // Another program wrote the file or took it away. A cart that an editor holds is told before this, another one some 300 ms
+  // later, and none that is as it was (m7 flow Call 8).
+  private wrote(file: vscode.Uri): void {
+    const key = keyOf(file.fsPath), isCart = this.isCart(file);
+    if (isCart && documentOf(key) !== undefined) return;
+    this.endWait(key);
+    this.awaited.set(key, setTimeout(() => {
+      this.endWait(key);
+      this.start();
+    }, TOLD_MS));
+    if (!isCart) this.renewLater(file);
+  }
+
+  private endWait(key: string): void {
+    clearTimeout(this.awaited.get(key));
+    this.awaited.delete(key);
+  }
+
+  // Whether another program wrote a file of the code that uses the generated file, and that is not taken up yet.
+  private isCodeAwaited(kept: KeptFile): boolean {
+    const users = this.awaited.size === 0 ? [] : this.carts.usersOf(kept.key);
+    return users.some(({ cart, states }) => [cart.key, ...states.flatMap(({ files }) => [...files])].some(key => this.awaited.has(key)));
+  }
+
   private renewLater(file: vscode.Uri): void {
     const key = keyOf(file.fsPath);
     clearTimeout(this.timers.get(key));
@@ -239,6 +276,7 @@ export class TextFiles implements vscode.Disposable {
     const key = keyOf(file.fsPath);
     clearTimeout(this.timers.get(key));
     this.timers.delete(key);
+    if (!this.isCart(file)) this.endWait(key);
     this.carts.outdate(file);
     this.queue(this.files.all().filter(kept => kept.key === key || keyOf(dataName(kept.uri.fsPath)) === key));
   }
@@ -302,7 +340,7 @@ export class TextFiles implements vscode.Disposable {
     if (this.isDisposed) return undefined;
     const job = this.jobs.shift();
     if (job !== undefined || this.isReading) return job;
-    const [kept] = this.due;
+    const kept = [...this.due].find(file => !(file.isHeld && this.isCodeAwaited(file)));
     if (kept !== undefined) {
       this.due.delete(kept);
       return () => this.stepped(kept, false);
@@ -315,22 +353,22 @@ export class TextFiles implements vscode.Disposable {
     const { isTouched } = kept;
     kept.isTouched = false;
     try {
-      await this.step(kept, isTouched, isAsked);
+      if (await this.step(kept, isTouched, isAsked)) return;
+      this.due.add(kept);
     } catch (error) {
-      kept.isTouched ||= isTouched;
       this.log.error(`${kept.uri.fsPath} could not be kept in step:`, error);
     }
+    kept.isTouched ||= isTouched;
   }
 
   // One step of a generated file (m7 flow Call 6). A file that no cart uses, that the developer wrote or one of whose fonts is
-  // not found is left.
-  private async step(kept: KeptFile, isTouched: boolean, isAsked: boolean): Promise<void> {
-    const users = this.carts.usersOf(kept.key);
+  // not found is left. false: the step is to be taken again.
+  private async step(kept: KeptFile, isTouched: boolean, isAsked: boolean): Promise<boolean> {
+    const there = await textsAt(kept.uri), users = this.carts.usersOf(kept.key);
     if (users.length === 0) {
       await this.changes.unused(kept);
-      return;
+      return true;
     }
-    const there = await textsAt(kept.uri);
     if (isByHand(there.lua)) {
       // What was generated is the developer's now, and its strings are the text of the carts.
       this.files.forget(kept);
@@ -338,22 +376,25 @@ export class TextFiles implements vscode.Disposable {
         this.renew(cart.uri);
         this.changed.fire(cart.uri);
       }
-      return;
+      return true;
     }
+    // git puts the code and the generated file there together and takes them away together, so a file that another program wrote
+    // is not held against the code of before.
+    kept.isHeld = !isAsked && oneText(there) !== kept.followed?.own && (this.isReading || this.isCodeAwaited(kept));
+    if (kept.isHeld) return false;
+    // VS Code does not tell of the carts in a folder that is renamed or deleted, and nothing is made where they were.
+    if (there.lua === undefined && !await isOneThere(users)) return true;
     this.changes.used(kept);
     const record = await this.files.recordOf(kept.uri.fsPath, there.lua);
     kept.line = record && recordLine(record);
     const work = record && await this.files.work(kept, record, users, there);
-    if (this.isDisposed) return;
+    if (this.isDisposed) return true;
     if (record !== undefined && work !== undefined) {
-      if (!('missing' in work) && !await this.follow(kept, there, work, isTouched, isAsked)) {
-        kept.isTouched ||= isTouched;
-        this.queue([kept]);
-        return;
-      }
+      if (!('missing' in work) && !await this.follow(kept, there, work, isTouched, isAsked)) return false;
       await this.files.remember(kept.uri.fsPath, 'missing' in work ? record : work.record);
     }
     this.tell(kept, users, work === undefined ? '' : 'missing' in work ? work.missing : undefined);
+    return true;
   }
 
   // false: another program wrote one of the files meanwhile, so that the step is to be taken again.

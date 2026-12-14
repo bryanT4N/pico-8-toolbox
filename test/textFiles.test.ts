@@ -192,6 +192,63 @@ describe('the generated files in step with the code', () => {
     assert.deepStrictEqual([before, writes().length, textAt(OWN)], [holding('你好中世'), 1, holding('你好中世')]);
   });
 
+  it('stay as git puts them there with the code, whose carts are told later where no editor holds them', async () => {
+    const SHARED = stubUri('/ws/lib.p8');
+    const textsOf = (own: string, cart: string, library: string): [typeof A, string][] => [
+      [A, lua('#include lib.p8', '#include lib.lua', `print("${own}")`)], [SHARED, cartText([['__lua__', [`x="${cart}"`]]])], [LIB, `y="${library}"\n`],
+    ];
+    const files = Object.fromEntries(textsOf('你好', '中', '国').map(([file, text]) => [file.path.slice('/ws/'.length), text]));
+    const window = await started({ ...files, 'lark.text.lua': holding('你好中国') });
+    // What the cart, the cart that it includes and the Lua file that it includes write, and what the generated file holds, which
+    // can be more, for a cart that only another computer has.
+    const pulls = [
+      ['你好世', '中', '国', '你好世中国'], ['你', '中', '国', '你中国'], ['你好', '中', '国', '你好中国界'], ['你好', '小', '国', '你好小国大'],
+      ['你好', '小', '开', '你好小开得'], ['世', '中', '开', '世中开当'],
+    ];
+    for (const [own, cart, library, characters] of pulls) {
+      const changed = textsOf(own, cart, library).filter(([file, text]) => textAt(file) !== text);
+      changeOnDisk(OWN, holding(characters));
+      await clock.tick(75);
+      for (const [file, text] of changed) changeOnDisk(file, text);
+      await clock.tick(320);
+      window.tell(...changed.map(([file]) => file).filter(file => file !== LIB));
+      await clock.tick(2000);
+      assert.deepStrictEqual([textAt(OWN) === holding(characters), changesSince()], [true, []], characters);
+    }
+  });
+
+  it('are not made again where they go with their cart or with the line that includes them', async () => {
+    for (const text of [undefined, cartText([['__lua__', ['print("你好")']]])]) {
+      const window = await started({ 'lark.p8': lua('print("你好")'), 'lark.text.lua': holding('你好') });
+      changeOnDisk(OWN, undefined);
+      changeOnDisk(A, text);
+      await clock.tick(450);
+      window.tell(A);
+      await clock.tick(2000);
+      assert.deepStrictEqual([textAt(OWN), writes()], [undefined, []]);
+      window.text.dispose();
+    }
+  });
+
+  it('wait a second at most where they and a cart were written by another program, as no cart is told that is as it was', async () => {
+    await started({ 'lark.p8': lua('print("你好")'), 'lark.text.lua': holding('你好') });
+    changeOnDisk(A, textAt(A));
+    changeOnDisk(OWN, undefined);
+    await clock.tick(999);
+    const early = textAt(OWN);
+    await clock.tick(1);
+    assert.deepStrictEqual([early, textAt(OWN)], [undefined, holding('你好')]);
+  });
+
+  it('are not made where the folder of their carts was renamed or deleted, which VS Code does not tell', async () => {
+    await started({ 'lark.p8': lua('print("你好")'), 'lark.text.lua': holding('你好') });
+    for (const file of [A, OWN]) disk.delete(file.toString());
+    // A font that is another makes every file take a step.
+    putFont(TEN, '/fonts/sample-12.bdf');
+    await clock.tick(3000);
+    assert.deepStrictEqual(writes(), []);
+  });
+
   it('are made right again where they were deleted, emptied or changed by hand, or where git left a conflict around the record', async () => {
     const window = await started({ 'lark.p8': lua('print("你好")'), 'lark.text.lua': holding('你好') });
     const right = holding('你好'), [first, record, ...code] = right.split('\n');
@@ -279,7 +336,9 @@ describe('the generated files in step with the code', () => {
       changeOnDisk(from, undefined);
       changeOnDisk(to, text);
     }
-    window.tell(A, moved);
+    window.tell(moved);
+    await clock.tick(410);
+    window.tell(A);
     await clock.tick(300);
     assert.deepStrictEqual([textAt(own), textAt(OWN)], [holding('你好', named('../fonts/sample-10.bdf')), undefined]);
   });

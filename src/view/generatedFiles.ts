@@ -32,6 +32,8 @@ export interface KeptFile {
   left: string | undefined;
   // The code of a cart that was known already is another since the last step.
   isTouched: boolean;
+  // That step found a text of another program while code of the carts that was written too was still to be read anew.
+  isHeld: boolean;
   // A size that its form depends on is not known yet.
   isOpen: boolean;
   // The line of the record that the file had last, undefined where it had none.
@@ -60,7 +62,7 @@ export const isByHand = (lua: string | undefined): boolean => lua !== undefined 
 // Two texts of a data file are the same whatever line breaks git has given them.
 const isSame = (a: string | undefined, b: string | undefined) => a?.replace(/\r\n/g, '\n') === b?.replace(/\r\n/g, '\n');
 
-const isThere = (file: vscode.Uri) => vscode.workspace.fs.stat(file).then(() => true, () => false);
+export const isThere = (file: vscode.Uri) => vscode.workspace.fs.stat(file).then(() => true, () => false);
 
 // Undefined where there is no file. A file that is there and cannot be read is an error, as it may be the developer's.
 export async function textAt(file: vscode.Uri): Promise<string | undefined> {
@@ -128,8 +130,8 @@ export class GeneratedFiles {
     const key = keyOf(file), known = this.kept.get(key);
     if (known !== undefined) return known;
     const kept: KeptFile = {
-      key, uri: vscode.Uri.file(file), followed: undefined, left: undefined, isTouched: false, isOpen: false, line: undefined, content: undefined, tokens: 0,
-      leaving: undefined, shown: new Map(),
+      key, uri: vscode.Uri.file(file), followed: undefined, left: undefined, isTouched: false, isHeld: false, isOpen: false, line: undefined,
+      content: undefined, tokens: 0, leaving: undefined, shown: new Map(),
     };
     this.kept.set(key, kept);
     return kept;
