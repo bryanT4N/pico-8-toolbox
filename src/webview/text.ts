@@ -169,9 +169,10 @@ export class TextTab {
       this.list.replaceChildren(...this.tiles.flatMap(({ tile }, i) => (i === 0 ? [tile] : [element('div', 'tx-gap'), tile])));
     }
     for (const { code, tile } of this.tiles) if (code !== undefined) tile.setAttribute('aria-selected', String(code === font));
-    // Red where the cart is over a limit: the bar of the tokens over the tokens, the others over the cart's capacity (m7 review
-    // F4). Dimmed where what a bar shows is not known, the tokens and the code without the room, the memory of a section that
-    // cannot be read, and where the export does not use it, the memory of a cart whose code calls cstore (m7 review F3).
+    // Red where the cart is over a limit: the bar of the tokens over the tokens, the others over the compressed bytes or the
+    // characters of the code that PICO-8 exports (m7 review F4). Dimmed where what a bar shows is not known, the tokens and the
+    // code without the room and the memory of a section that cannot be read, and the memory of a cart whose code calls cstore,
+    // whose blank parts the export does not fill with glyph data (m7 review F3).
     const { over, room } = text, isFull = over?.bytes !== undefined || over?.characters !== undefined;
     const graphics = unreadable.graphics || room?.stores === true, sound = unreadable.sound || room?.stores === true;
     const off = [room === undefined, room === undefined, graphics, graphics, graphics, sound];

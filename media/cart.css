@@ -2386,8 +2386,9 @@ body[data-drag="no"], body[data-drag="no"] * {
 /* The room of the cart at the foot of the page (m7 room, m7 review F4): six names over six bars of one width, the tokens,
    the code and then the memory in its order, 30 px high with the gap over it, as tall as nine fonts and PICO-8's at 360 ×
    400 let it be. text.ts gives each bar its colours, which follow the theme: what is used, what the text takes, red in a
-   bar of a limit that the cart is over, and what is blank, which shows the bar's own ground. A bar whose part is not known,
-   or not used by the export, is dimmed. */
+   bar of a limit that the cart is over, and what is blank, which shows the bar's own ground. A bar whose part is not known
+   is dimmed, and so is the memory of a cart whose code calls cstore, whose blank parts the export does not fill with glyph
+   data. */
 .tx-room {
   --room-used: color-mix(in srgb, var(--fg) 45%, transparent);
   --room-text: var(--button);

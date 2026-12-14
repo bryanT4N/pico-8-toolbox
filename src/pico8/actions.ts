@@ -13,6 +13,7 @@ import {
 } from './export';
 import { locatePico8, pico8CanOpen, pico8Program } from './locate';
 import { packCart } from './pack';
+import type { PackedCart } from './pack';
 
 const EXPORT_TIMEOUT_MS = 2 * 60 * 1000;
 
@@ -359,9 +360,9 @@ export class Pico8Actions {
   }
 
   // PICO-8 exports the cart itself wherever it can, and else its packed copy (m7 flow Call 11): where the glyph data lies
-  // beside the cart, where the code is too long, or where PICO-8 finds it too large. Where neither is exported, the message
-  // of a cart with glyph data names what takes the room, its own code or its text (m7 review F3); that of a cart without
-  // them is what PICO-8 found.
+  // beside the cart, where the code is too long, or where PICO-8 finds it too large. Where neither fits, the message of a
+  // cart with glyph data names what takes the room, its own code or its text (m7 review F3); that of a cart without them is
+  // what PICO-8 found.
   private async exportCart(cart: Pick<CartSource, 'uri' | 'format'>, request: ExportRequest): Promise<CartOutcome> {
     const { cartPath, format } = request;
     if (cart.format !== 'p8' || !holdsCode(format)) return exportWithPico8(request);
@@ -372,9 +373,29 @@ export class Pico8Actions {
     const outcome: CartOutcome = packing.isWhole ? await exportWithPico8(request) : { kind: 'tooLong' };
     if (outcome.kind !== 'tooLarge' && outcome.kind !== 'tooLong') return outcome;
     const copy = await packing.copy();
-    const copied = copy && await exportWithPico8({ ...request, cartPath: `${PACKED_FOLDER}/${copy.cart}`, files: copy.files, platform: this.platform });
+    const copied = copy && await exportWithPico8(this.copyRequest(request, copy));
     if (copied !== undefined && copied.kind !== 'tooLarge') return copied;
-    return packing.cause() ?? copied ?? outcome;
+    return await packing.cause(own => this.fits(request, own)) ?? copied ?? outcome;
+  }
+
+  // The export of a copy of the cart, which PICO-8 reads from a folder of its own.
+  private copyRequest(request: ExportRequest, copy: PackedCart): ExportRequest {
+    return { ...request, cartPath: `${PACKED_FOLDER}/${copy.cart}`, files: copy.files, platform: this.platform };
+  }
+
+  // Whether PICO-8 exports a copy of the cart as the request asks: the judge of what takes the room of a cart that it does not
+  // export (m7 review F3, Ruling 7). The export goes into a folder of the tool's own, which is taken away after, never to the
+  // person's destination. Only PICO-8's answer that the copy is too large makes the cart's own code the cause; any other
+  // answer, and a folder that cannot be made, leaves the text as the cause.
+  private async fits(request: ExportRequest, copy: PackedCart): Promise<boolean> {
+    const folder = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'pico-8-toolbox-')).catch(() => undefined);
+    if (folder === undefined) return true;
+    try {
+      const destination = path.join(folder, path.basename(request.destination));
+      return (await exportWithPico8({ ...this.copyRequest(request, copy), destination })).kind !== 'tooLarge';
+    } finally {
+      await fs.promises.rm(folder, { recursive: true, force: true, maxRetries: 5 }).catch(() => undefined);
+    }
   }
 
   private withPico8(title: string, work: () => Promise<CartOutcome>): Thenable<CartOutcome> {

@@ -1,7 +1,8 @@
 // What PICO-8 exports of a cart: the cart as it is, or a packed copy where the data of its glyphs lies in a file beside the
 // cart, which an exported game does not have, or where its code is over one of PICO-8's limits with that data (m7 flow Call
 // 11). In the copy the data lies in the blank parts of the cart's own sheet, map and sfx. All is judged by and made
-// of the files on the disk alone, and none of them is changed.
+// of the files on the disk alone, and none of them is changed, but for the size of the cart's own code where neither the cart
+// nor its copy is exported, which PICO-8 judges on another copy (cause).
 import * as path from 'path';
 import { fill, roomIn } from '../cart/blank';
 import { place } from '../cart/runs';
@@ -14,8 +15,7 @@ import { fileInFolderOf, includeEdit, includeLines, pathKey } from '../code/incl
 import { codeOf, hasTabs, pasted } from '../code/pasted';
 import type { Part } from '../code/pasted';
 import { mentions } from '../code/tokens';
-import { CODE_BYTES, CODE_CHARACTERS, CODE_TOKENS } from '../text/codeSize';
-import { sizeOf } from '../text/fileTexts';
+import { CODE_CHARACTERS, CODE_TOKENS } from '../text/codeSize';
 import { dataFileOf, packed, readForm } from '../text/forms';
 import type { TextCode } from '../text/forms';
 import { dataMemory, dataName, isGenerated, readRecord } from '../text/generated';
@@ -32,10 +32,10 @@ export interface PackedCart { files: Map<string, Uint8Array>; cart: string }
 // - readable: isWhole: the cart as it is has its glyphs in it, if it has any, and is no longer than PICO-8 exports. copy
 //   gives the packed copy: none of a cart without glyphs, nor one that is longer than that, nor one with more tokens than
 //   PICO-8 runs, unless the cart as it is has more too. cause gives why a cart with glyphs is exported neither as it is nor
-//   as its copy, none for a cart without them.
+//   as its copy, none for a cart without them; fits tells whether PICO-8 exports a copy that cause makes.
 export type Packing =
   | { kind: 'unreadable'; file: string }
-  | { kind: 'readable'; isWhole: boolean; copy: () => Promise<PackedCart | undefined>; cause: () => Cause | undefined };
+  | { kind: 'readable'; isWhole: boolean; copy: () => Promise<PackedCart | undefined>; cause: (fits: (copy: PackedCart) => Promise<boolean>) => Promise<Cause | undefined> };
 
 // What takes the room of a cart that is not exported (m7 review F3): its own code, without its generated files, which is longer
 // (tooLong) or larger (tooLarge) than PICO-8 exports by itself, or else the text (noRoom). stores: the code calls cstore and the
@@ -54,7 +54,7 @@ const baseName = (file: string) => /[^\\/]*$/.exec(file)![0];
 export async function packCart(cartPath: string, read: Read, platform: NodeJS.Platform): Promise<Packing> {
   const readBytes = readOnce(read, platform), textOf = textsOf(readBytes), own = await readBytes(cartPath);
   // PICO-8 says itself that a cart cannot be read.
-  if (own === undefined) return { kind: 'readable', isWhole: true, copy: async () => undefined, cause: () => undefined };
+  if (own === undefined) return { kind: 'readable', isWhole: true, copy: async () => undefined, cause: async () => undefined };
   const cartText = byteText(own), parts = await partsOf(cartPath, cartText, textOf, platform), generated = new Map<Part, TextCode>();
   let isBeside = false;
   for (const part of parts) {
@@ -68,14 +68,15 @@ export async function packCart(cartPath: string, read: Read, platform: NodeJS.Pl
   // Where a file or a tab is not there, PICO-8 says so, which the length of the rest must not hide, and what it makes of a
   // file that is no text, as of the image of a cart, is not known here.
   const isCounted = parts.every(part => !part.missing && !part.text.includes('\0'));
-  // The code as PICO-8 takes it, a byte that is no UTF-8 as one character.
-  const asTaken = (code: string) => code.replace(/\ufffd/g, ' ');
-  // PICO-8 exports a code over the limit without a word, as a broken game (findings 59).
-  const isTooLong = (code: string) => isCounted && bytesOf(asTaken(code)).length > CODE_CHARACTERS;
+  // PICO-8 exports a code over the limit without a word, as a broken game (findings 59). It takes a byte that is no UTF-8
+  // for one character.
+  const isTooLong = (code: string) => isCounted && bytesOf(code.replace(/\ufffd/g, ' ')).length > CODE_CHARACTERS;
 
-  const copy = async (): Promise<PackedCart | undefined> => {
-    if (generated.size === 0) return undefined;
-    const cart = (platform === 'win32' ? path.win32 : path.posix).basename(cartPath), lines = includeLines(cartText);
+  // The name of the cart's copy, the copies of the other files that its #include lines name, all in one folder, and the edits of
+  // these lines that name them; texts: the generated files, each with the name of its copy. bare: the line of a generated file
+  // is left out, as an empty line, and the file has no copy.
+  const linked = async (bare: boolean) => {
+    const cart = (platform === 'win32' ? path.win32 : path.posix).basename(cartPath), lines = includeLines(cartText), layout = layoutOf(cartText)!;
     const nameOf = copyNames([cart, ...lines.map(({ name }) => name)]), others = new Map<string, Uint8Array>(), copies = new Map<string, string>();
     // One for each #include line, in their order.
     const included = parts.filter(part => part.file !== undefined);
@@ -84,6 +85,10 @@ export async function packCart(cartPath: string, read: Read, platform: NodeJS.Pl
       const part = included[k], file = part.file!, key = pathKey(file, platform), text = generated.get(part);
       // Its line stays, so that PICO-8 names the file as the developer does.
       if (part.missing) continue;
+      if (text !== undefined && bare) {
+        edits.push({ start: layout.lines[line].start, end: layout.lines[line].end, text: '' });
+        continue;
+      }
       // A generated file has a copy for each of its lines, since its code takes the data out of the memory as it runs.
       const name = (text === undefined ? copies.get(key) : undefined) ?? nameOf(file);
       if (text !== undefined) texts.push({ name, text });
@@ -93,7 +98,12 @@ export async function packCart(cartPath: string, read: Read, platform: NodeJS.Pl
       }
       edits.push(includeEdit(cartText, tab === undefined ? name : `${name}:${tab}`, line));
     }
+    return { cart, others, edits, texts };
+  };
 
+  const copy = async (): Promise<PackedCart | undefined> => {
+    if (generated.size === 0) return undefined;
+    const { cart, others, edits, texts } = await linked(false);
     // All of the code but that of the data, which calls reload itself in the form beside. A .lua can have code of the developer
     // after the generated code.
     const code = codeOf(parts.map(part => {
@@ -127,13 +137,14 @@ export async function packCart(cartPath: string, read: Read, platform: NodeJS.Pl
     }
     return isTooLong(pastedCode) ? undefined : { files, cart };
   };
-  // The code is the cause where it is over a limit without its generated files, by the estimate of the size for the bytes, and
-  // the text otherwise (m7 review F3).
-  const cause = (): Cause | undefined => {
+  // The cart's own code is the cause where it has more characters than PICO-8 exports without its generated files, as counted
+  // here, or where PICO-8 does not export a copy of the cart without them, by fits; the text otherwise (m7 review F3, Ruling 7).
+  const cause = async (fits: (copy: PackedCart) => Promise<boolean>): Promise<Cause | undefined> => {
     if (generated.size === 0) return undefined;
     const code = codeOf(parts.filter(part => !generated.has(part)));
     if (isTooLong(code)) return { kind: 'tooLong' };
-    if (sizeOf(asTaken(code)).bytes > CODE_BYTES) return { kind: 'tooLarge' };
+    const { cart, others, edits } = await linked(true);
+    if (!await fits({ files: others.set(cart, Buffer.from(applyReplaces(cartText, edits), 'latin1')), cart })) return { kind: 'tooLarge' };
     return { kind: 'noRoom', stores: mentions(code, 'cstore') && (roomIn(cartText, false)?.runs.length ?? 0) > 0 };
   };
   return { kind: 'readable', isWhole: !isBeside && !isTooLong(codeOf(parts)), copy, cause };

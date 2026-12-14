@@ -176,6 +176,13 @@ export function randomOf(seed: number): Random {
   return { below: n => Math.floor(next() * n), chance: p => next() < p };
 }
 
+// So many letters and digits in an order that nothing shortens, which take some 0.9 compressed bytes each in a cart's code,
+// others for another seed.
+export function lettersOf(count: number, seed = 1): string {
+  const random = randomOf(seed);
+  return Array.from({ length: count }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[random.below(36)]).join('');
+}
+
 // The value check gives once it gives one, looked at every 5 ms, or an error naming what was waited for after ms.
 export async function until<T>(what: string, check: () => T | undefined, ms = 3000): Promise<T> {
   const end = performance.now() + ms;
