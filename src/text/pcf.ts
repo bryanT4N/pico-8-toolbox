@@ -1,6 +1,8 @@
 // PCF pixel fonts (m7 flow Call 14), the compiled form of BDF, as FontForge's "The X11 PCF bitmap font file format"
 // describes it. The first word of a table says how its numbers, rows and bits are written; that word and the directory of
 // the file have their low byte first.
+import { charsetOf } from './charset';
+import type { Charset } from './charset';
 import type { Glyph, PixelFont } from './font';
 import { viewOf } from './sfnt';
 
@@ -11,9 +13,9 @@ const KINDS = [PROPERTIES, ACCELERATORS, METRICS, BITMAPS, ENCODINGS, BDF_ACCELE
 // low: whether its numbers have their low byte first, as a DataView asks.
 interface Table { view: DataView; format: number; low: boolean }
 
-// The font, or undefined where a table that it needs is missing or damaged, or where it has no glyph. A glyph is read when
-// it is asked for, and one that is damaged is left out.
-export function readPcf(bytes: Uint8Array): PixelFont | undefined {
+// The font, undefined where a table that it needs is missing or damaged or where it has no glyph, or 'format' where the
+// runtime has no decoder for its character set. A glyph is read when it is asked for, and one that is damaged is left out.
+export function readPcf(bytes: Uint8Array): PixelFont | 'format' | undefined {
   try {
     return pcfFont(bytes);
   } catch {
@@ -21,7 +23,7 @@ export function readPcf(bytes: Uint8Array): PixelFont | undefined {
   }
 }
 
-function pcfFont(bytes: Uint8Array): PixelFont {
+function pcfFont(bytes: Uint8Array): PixelFont | 'format' {
   const directory = viewOf(bytes), tables = new Map<number, Table>();
   for (let i = 0; i < directory.getUint32(4, true); i++) {
     const entry = 8 + i * 16, kind = directory.getUint32(entry, true);
@@ -40,9 +42,12 @@ function pcfFont(bytes: Uint8Array): PixelFont {
   // Those of the BDF tell of the glyphs that have a character alone, which are the ones that are drawn.
   const accelerators = tables.get(BDF_ACCELERATORS) ?? table(ACCELERATORS);
   const ascent = accelerators.view.getInt32(12, accelerators.low), descent = accelerators.view.getInt32(16, accelerators.low);
-  const properties = tables.get(PROPERTIES), read = glyphReader(table(METRICS), table(BITMAPS), table(ENCODINGS));
+  const properties = tables.get(PROPERTIES), property = (name: string) => properties && propertyOf(properties, name);
+  const size = property('PIXEL_SIZE'), characterOf = charsetOf(property);
+  if (!characterOf) return 'format';
+  const read = glyphReader(table(METRICS), table(BITMAPS), table(ENCODINGS), characterOf);
   return {
-    size: (properties && pixelSize(properties)) ?? ascent + descent, ascent, descent,
+    size: typeof size === 'number' ? size : ascent + descent, ascent, descent,
     glyph: codePoint => {
       try {
         return read(codePoint);
@@ -53,27 +58,37 @@ function pcfFont(bytes: Uint8Array): PixelFont {
   };
 }
 
-// The number of PIXEL_SIZE, undefined where the properties have none.
-function pixelSize({ view, low }: Table): number | undefined {
-  const name = [...'PIXEL_SIZE\0'].map(c => c.charCodeAt(0)), count = view.getUint32(4, low);
-  // The properties, of 9 bytes each, are filled up to a whole number of words; the length of all names follows.
-  const names = 8 + count * 9 + (-count & 3) + 4;
+// A property by its name, a string or a number; undefined where the font has none of that name.
+function propertyOf({ view, low }: Table, name: string): string | number | undefined {
+  const wanted = [...`${name}\0`].map(c => c.charCodeAt(0)), count = view.getUint32(4, low);
+  // The properties, of 9 bytes each, are filled up to a whole number of words; the length of all strings follows, and the
+  // strings, each ended by a 0.
+  const strings = 8 + count * 9 + (-count & 3) + 4;
   for (let i = 0; i < count; i++) {
-    const entry = 8 + i * 9, at = names + view.getUint32(entry, low);
-    if (name.every((c, k) => view.getUint8(at + k) === c)) return view.getUint8(entry + 4) ? undefined : view.getInt32(entry + 5, low);
+    const entry = 8 + i * 9, at = strings + view.getUint32(entry, low);
+    if (!wanted.every((c, k) => view.getUint8(at + k) === c)) continue;
+    const value = view.getInt32(entry + 5, low);
+    if (!view.getUint8(entry + 4)) return value;
+    let text = '';
+    // The name of a font, the longest string that is asked for, has 255 characters at most.
+    for (let c = strings + value; text.length < 255 && view.getUint8(c) !== 0; c++) text += String.fromCharCode(view.getUint8(c));
+    return text;
   }
   return undefined;
 }
 
-function glyphReader(metrics: Table, bitmaps: Table, encodings: Table): (codePoint: number) => Glyph | undefined {
-  // A character stands at the row of its high byte and the column of its low byte, of the rows and columns that the font has.
+function glyphReader(metrics: Table, bitmaps: Table, encodings: Table, characterOf: Charset): (codePoint: number) => Glyph | undefined {
+  // The glyph of each character by its index. A code stands at the row of its high byte and the column of its low byte, of
+  // the rows and columns that the font has.
+  const indexes = new Map<number, number>();
   const [left, right, top, bottom] = [4, 6, 8, 10].map(at => encodings.view.getUint16(at, encodings.low));
-  const indexOf = (codePoint: number): number | undefined => {
-    const row = codePoint >> 8, column = codePoint & 255;
-    if (row < top || row > bottom || column < left || column > right) return undefined;
-    const index = encodings.view.getUint16(14 + ((row - top) * (right - left + 1) + column - left) * 2, encodings.low);
-    return index === 0xffff ? undefined : index;
-  };
+  for (let row = top; row <= Math.min(bottom, 255); row++) {
+    for (let column = left; column <= Math.min(right, 255); column++) {
+      const index = encodings.view.getUint16(14 + ((row - top) * (right - left + 1) + column - left) * 2, encodings.low);
+      const character = index === 0xffff ? undefined : characterOf(row << 8 | column);
+      if (character !== undefined) indexes.set(character, index);
+    }
+  }
 
   // Five numbers for each glyph: where its box starts and ends from the origin on, its advance, and how far the box reaches
   // over the baseline and under it. Compressed metrics have a byte for each, 0x80 more than the number.
@@ -87,7 +102,7 @@ function glyphReader(metrics: Table, bitmaps: Table, encodings: Table): (codePoi
   const pad = 1 << (bitmaps.format & 3), unit = 1 << (bitmaps.format >> 4 & 3), highBit = (bitmaps.format & 8) !== 0;
   const turn = highBit === bitmaps.low ? unit - 1 : 0, data = 8 + bitmaps.view.getUint32(4, bitmaps.low) * 4 + 16;
   return codePoint => {
-    const index = indexOf(codePoint);
+    const index = indexes.get(codePoint);
     if (index === undefined) return undefined;
     const [start, end, advance, over, under] = [0, 1, 2, 3, 4].map(k => metric(index, k));
     const w = end - start, h = over + under;
