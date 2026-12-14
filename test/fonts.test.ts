@@ -1,11 +1,16 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
 import * as zlib from 'zlib';
-import { cell, FontRefusal, PixelFont, readFont } from '../src/text/font';
-import { fixture } from './helpers';
+import { cffOutlines } from '../src/text/cff';
+import { cell, FontRefusal, PixelFont, readFont, Unpack } from '../src/text/font';
+import type { Outlines } from '../src/text/outlines';
+import { readTables, Tables } from '../src/text/sfnt';
+import { glyfOutlines } from '../src/text/truetype';
+import { readWoff2 } from '../src/text/woff2';
+import { fixture, randomOf, unpack } from './helpers';
 
 const fileOf = (name: string) => new Uint8Array(fs.readFileSync(fixture(`text/${name}`)));
-const read = (bytes: Uint8Array) => readFont(bytes, zlib.inflateSync);
+const read = (bytes: Uint8Array) => readFont(bytes, unpack);
 
 function fontOf(bytes: Uint8Array): PixelFont {
   const font = read(bytes);
@@ -53,8 +58,8 @@ function tableOf(bytes: Uint8Array, tag: string): { record: number; offset: numb
   throw new Error(`no table ${tag}`);
 }
 
-// A TrueType file of the given tables.
-function sfnt(tables: Record<string, Uint8Array>): Uint8Array {
+// A TrueType file of the given tables, or an OpenType one with the flavor OTTO.
+function sfnt(tables: Record<string, Uint8Array>, flavor = 0x00010000): Uint8Array {
   const tags = Object.keys(tables).sort();
   let length = 12 + tags.length * 16;
   const offsets = tags.map(tag => {
@@ -63,7 +68,7 @@ function sfnt(tables: Record<string, Uint8Array>): Uint8Array {
     return at;
   });
   const bytes = new Uint8Array(length), view = new DataView(bytes.buffer);
-  view.setUint32(0, 0x00010000);
+  view.setUint32(0, flavor);
   view.setUint16(4, tags.length);
   tags.forEach((tag, i) => {
     const record = 12 + i * 16;
@@ -75,9 +80,9 @@ function sfnt(tables: Record<string, Uint8Array>): Uint8Array {
   return bytes;
 }
 
-// A TrueType font at 1,000 units to the em whose glyph g + 1 is one contour of the on-curve points glyphs[g]
-// ([x0, y0, x1, y1, ...]), and whose cmap maps no character.
-function outlineFile(glyphs: number[][]): Uint8Array {
+// The tables of a font at 1,000 units to the em whatever its outlines are: so many glyphs, each of that advance, and a
+// cmap that maps the characters from A on to as many glyphs from 1 on as mapped says.
+function commonTables(glyphs: number, advance: number, mapped: number): Record<string, Uint8Array> {
   const table = (length: number): [Uint8Array, DataView] => {
     const bytes = new Uint8Array(length);
     return [bytes, new DataView(bytes.buffer)];
@@ -89,10 +94,28 @@ function outlineFile(glyphs: number[][]): Uint8Array {
   hheaView.setInt16(6, -200);
   hheaView.setUint16(34, 1);
   maxpView.setUint32(0, 0x00005000);
-  maxpView.setUint16(4, glyphs.length + 1);
-  hmtxView.setUint16(0, 500);
-  const [glyf, glyfView] = table(glyphs.reduce((sum, points) => sum + 14 + points.length * 2.5, 0));
-  const [loca, locaView] = table((glyphs.length + 2) * 4);
+  maxpView.setUint16(4, glyphs);
+  hmtxView.setUint16(0, advance);
+  // One subtable of format 12 with one group.
+  const [cmap, cmapView] = table(40);
+  cmapView.setUint16(2, 1);
+  cmapView.setUint16(4, 3);
+  cmapView.setUint16(6, 10);
+  cmapView.setUint32(8, 12);
+  cmapView.setUint16(12, 12);
+  cmapView.setUint32(16, 28);
+  cmapView.setUint32(24, 1);
+  cmapView.setUint32(28, 65);
+  cmapView.setUint32(32, 64 + mapped);
+  cmapView.setUint32(36, 1);
+  return { head, hhea, maxp, hmtx, cmap };
+}
+
+// A TrueType font at 1,000 units to the em whose glyph g + 1 is one contour of the on-curve points glyphs[g]
+// ([x0, y0, x1, y1, ...]), and whose cmap maps no character.
+function outlineFile(glyphs: number[][]): Uint8Array {
+  const glyf = new Uint8Array(glyphs.reduce((sum, points) => sum + 14 + points.length * 2.5, 0)), glyfView = new DataView(glyf.buffer);
+  const loca = new Uint8Array((glyphs.length + 2) * 4), locaView = new DataView(loca.buffer);
   let p = 0;
   glyphs.forEach((points, g) => {
     locaView.setUint32((g + 1) * 4, p);
@@ -107,19 +130,7 @@ function outlineFile(glyphs: number[][]): Uint8Array {
     }
   });
   locaView.setUint32((glyphs.length + 1) * 4, p);
-  // One subtable of format 4 with only the segment that ends the table.
-  const [cmap, cmapView] = table(36);
-  cmapView.setUint16(2, 1);
-  cmapView.setUint16(4, 3);
-  cmapView.setUint16(6, 1);
-  cmapView.setUint32(8, 12);
-  cmapView.setUint16(12, 4);
-  cmapView.setUint16(14, 24);
-  cmapView.setUint16(18, 2);
-  cmapView.setUint16(26, 0xffff);
-  cmapView.setUint16(30, 0xffff);
-  cmapView.setInt16(32, 1);
-  return sfnt({ head, hhea, maxp, hmtx, loca, glyf, cmap });
+  return sfnt({ ...commonTables(glyphs.length + 1, 500, 0), loca, glyf });
 }
 
 // n points on the grid of 10 px at 1,000 units to the em, many of them off the grids of 6 to 9 px.
@@ -143,17 +154,173 @@ function strikeFile(strikes: { ppem: number; ascent: number; depth: number }[]):
     eblc[at + 46] = strike.depth;
   });
   eblc.set(font.subarray(offset + 56, offset + length), 8 + strikes.length * 48);
-  const bytes = new Uint8Array(font.length + eblc.length);
+  return withTable(font, record, eblc);
+}
+
+// A TrueType file with another table in the place of the one at that record, which stands at the end of the file.
+function withTable(font: Uint8Array, record: number, table: Uint8Array): Uint8Array {
+  const bytes = new Uint8Array(font.length + table.length);
   bytes.set(font);
-  bytes.set(eblc, font.length);
+  bytes.set(table, font.length);
   new DataView(bytes.buffer).setUint32(record + 8, font.length);
-  new DataView(bytes.buffer).setUint32(record + 12, eblc.length);
+  new DataView(bytes.buffer).setUint32(record + 12, table.length);
   return bytes;
+}
+
+const ascii = (text: string) => [...text].map(c => c.charCodeAt(0));
+const uint16 = (v: number) => [v >> 8 & 255, v & 255];
+const uint32 = (v: number) => [...uint16(v >>> 16), ...uint16(v)];
+const hexBytes = (text: string) => (text.match(/../g) ?? []).map(pair => parseInt(pair, 16));
+
+// The operators of Type 2 charstrings (Technical Note 5177, Appendix A).
+const OPERATORS: Record<string, number[]> = {
+  hstem: [1], vstem: [3], vmoveto: [4], rlineto: [5], hlineto: [6], vlineto: [7], rrcurveto: [8], callsubr: [10], return: [11], endchar: [14],
+  hstemhm: [18], hintmask: [19], cntrmask: [20], rmoveto: [21], hmoveto: [22], vstemhm: [23], rcurveline: [24], rlinecurve: [25],
+  vvcurveto: [26], hhcurveto: [27], callgsubr: [29], vhcurveto: [30], hvcurveto: [31], dotsection: [12, 0], hflex: [12, 34], flex: [12, 35],
+  hflex1: [12, 36], flex1: [12, 37],
+};
+
+// The bytes of a charstring written in words: the names of its operators, its numbers, and bytes as they are in hex
+// after a #, as those of a mask.
+const charstring = (text: string): number[] => text.split(' ').flatMap(word =>
+  OPERATORS[word] ?? (word.startsWith('#') ? hexBytes(word.slice(1)) : [28, ...uint16(Number(word))]));
+
+// An INDEX of a CFF table, with offsets of 4 bytes or more.
+function index(objects: number[][], size = 4): number[] {
+  if (objects.length === 0) return [0, 0];
+  let end = 1;
+  const offsets = [end, ...objects.map(object => end += object.length)];
+  return [...uint16(objects.length), size, ...offsets.flatMap(v => [...new Array(size - 4).fill(0), ...uint32(v)]), ...objects.flat()];
+}
+
+// An entry of a DICT, each number of it in 5 bytes.
+const entry = (operator: number[], ...operands: number[]) => [...operands.flatMap(v => [29, ...uint32(v)]), ...operator];
+
+// glyphs: the charstrings, that of .notdef first; locals: the local subroutines of each font DICT; select: FDSelect,
+// which makes it a font of CIDs; offsetSize: the bytes of an offset in the INDEX of the global subroutines.
+interface CffFont { glyphs: number[][]; globals?: number[][]; locals?: number[][][]; select?: number[]; charset?: number[]; offsetSize?: number }
+
+function cffTable({ glyphs, globals = [], locals = [[]], select, charset, offsetSize }: CffFont): Uint8Array {
+  // The tables that the DICTs name by their offset come last; what comes before them is as long whatever the offsets are.
+  const build = (start: number): [number[], number[]] => {
+    const rest: number[] = [];
+    const put = (bytes: number[]) => {
+      const at = start + rest.length;
+      for (const b of bytes) rest.push(b);
+      return at;
+    };
+    const charstrings = entry([17], put(index(glyphs)));
+    const privates = locals.map(subrs => {
+      const own = subrs.length > 0 ? entry([19], 6) : [];
+      return entry([18], own.length, put([...own, ...index(subrs)]));
+    });
+    const top = select === undefined ? [...charstrings, ...privates[0]]
+      : [...entry([12, 30], 0, 0, 0), ...charstrings, ...entry([12, 36], put(index(privates))), ...entry([12, 37], put(select))];
+    if (charset) top.push(...entry([15], put(charset)));
+    return [[1, 0, 4, 4, ...index([ascii('Test')]), ...index([top]), ...index([]), ...index(globals, offsetSize)], rest];
+  };
+  return Uint8Array.from(build(build(0)[0].length).flat());
+}
+
+// An OpenType font of CFF outlines at 1,000 units to the em whose glyph 1 is A, glyph 2 B and so on.
+const cffFile = (font: CffFont, advance = 1000) =>
+  sfnt({ ...commonTables(font.glyphs.length, advance, font.glyphs.length - 1), 'CFF ': cffTable(font) }, 0x4f54544f);
+
+function outlinesOf(outlines: Outlines | 'unreadable' | undefined): Outlines {
+  if (typeof outlines !== 'object') throw new Error('no outlines');
+  return outlines;
+}
+
+// The contours of a glyph, each point as [x, y, kind].
+const pointsOf = (outlines: Outlines, gid = 1) => outlines.contours(gid).map(contour => contour.map(q => [q.x, q.y, q.kind]));
+const cffPoints = (text: string, font: Omit<CffFont, 'glyphs'> = {}) =>
+  pointsOf(outlinesOf(cffOutlines(readTables(cffFile({ ...font, glyphs: [charstring('endchar'), charstring(text)] }), unpack.inflate) as Tables)));
+
+// A WOFF 1 file of the tables of a TrueType or an OpenType file, each deflated.
+function woffOf(bytes: Uint8Array): Uint8Array {
+  const view = new DataView(bytes.buffer, bytes.byteOffset), count = view.getUint16(4);
+  const records = Array.from({ length: count }, (_, i) => 12 + i * 16).map(record => {
+    const offset = view.getUint32(record + 8), length = view.getUint32(record + 12);
+    return { tag: bytes.subarray(record, record + 4), length, stored: zlib.deflateSync(bytes.subarray(offset, offset + length)) };
+  });
+  let at = 44 + count * 20;
+  const directory = records.flatMap(({ tag, length, stored }) => {
+    const deflated = stored.length < length;
+    const record = [...tag, ...uint32(at), ...uint32(deflated ? stored.length : length), ...uint32(length), 0, 0, 0, 0];
+    at += deflated ? stored.length : length;
+    return record;
+  });
+  const data = records.flatMap(({ length, stored }) => [...(stored.length < length ? stored : zlib.inflateSync(stored))]);
+  return Uint8Array.from([...ascii('wOFF'), ...bytes.subarray(0, 4), ...uint32(at), ...uint16(count), ...new Array(30).fill(0), ...directory, ...data]);
+}
+
+// A table as a WOFF 2 file holds it: with transformed, in the form of its own that its tag has there.
+interface Stored { tag: string; data: Uint8Array; transformed?: boolean }
+
+// A WOFF 2 file that names every table in full.
+function woff2File(tables: Stored[], extra = 0): Uint8Array {
+  const base128 = (v: number) => {
+    const bytes = [v & 127];
+    for (let rest = v >>> 7; rest > 0; rest >>>= 7) bytes.unshift(128 | rest & 127);
+    return bytes;
+  };
+  const directory = tables.flatMap(({ tag, data, transformed = false }) => {
+    const outlines = tag === 'glyf' || tag === 'loca', version = outlines === transformed ? 0 : outlines ? 3 : 1;
+    return [version << 6 | 63, ...ascii(tag), ...base128(data.length), ...(transformed ? base128(data.length) : [])];
+  });
+  const stream = [...zlib.brotliCompressSync(Uint8Array.from([...tables.flatMap(({ data }) => [...data]), ...new Array(extra).fill(0)]))];
+  const header = [...ascii('wOF2'), 0, 1, 0, 0, ...uint32(48 + directory.length + stream.length), ...uint16(tables.length), 0, 0, 0, 0, 0, 0,
+    ...uint32(stream.length), ...new Array(24).fill(0)];
+  return Uint8Array.from([...header, ...directory, ...stream]);
+}
+
+// The streams of a transformed glyf table (WOFF 2, 5.1): the count of contours of each glyph, -1 for a composite one, the
+// rest as bytes.
+interface Streams { contours: number[]; points?: number[]; flags?: number[]; glyphs?: number[]; composites?: number[]; instructions?: number[] }
+
+function transformedGlyf({ contours, points = [], flags = [], glyphs = [], composites = [], instructions = [] }: Streams): Uint8Array {
+  // A composite glyph has its box in the stream of boxes, and its bit set in the bitmap before it.
+  const bitmap = new Array<number>(4 * Math.ceil(contours.length / 32)).fill(0);
+  contours.forEach((n, gid) => { if (n < 0) bitmap[gid >> 3] |= 0x80 >> (gid & 7); });
+  const boxes = [...bitmap, ...new Array(8 * contours.filter(n => n < 0).length).fill(0)];
+  const streams = [contours.flatMap(uint16), points, flags, glyphs, composites, boxes, instructions];
+  return Uint8Array.from([0, 0, 0, 0, ...uint16(contours.length), 0, 0, ...streams.flatMap(stream => uint32(stream.length)), ...streams.flat()]);
+}
+
+// A WOFF 2 file of these outlines whose glyph 1 is A, glyph 2 B and so on, at 1,000 units to the em and with the short
+// form of loca, as the header of the transformed glyf also says.
+function transformedFile(streams: Streams): Uint8Array {
+  const { head, ...tables } = commonTables(streams.contours.length, 1000, streams.contours.length - 1);
+  new DataView(head.buffer).setInt16(50, 0);
+  return woff2File([...Object.entries({ head, ...tables }).map(([tag, data]) => ({ tag, data })),
+    { tag: 'glyf', data: transformedGlyf(streams), transformed: true }, { tag: 'loca', data: new Uint8Array(0), transformed: true }]);
+}
+
+// The offset of a table of a PCF file, and the place of its entry in the table of contents.
+function pcfTable(bytes: Uint8Array, kind: number): { entry: number; offset: number } {
+  const view = new DataView(bytes.buffer, bytes.byteOffset);
+  for (let i = 0; i < view.getUint32(4, true); i++) {
+    const entry = 8 + i * 16;
+    if (view.getUint32(entry, true) === kind) return { entry, offset: view.getUint32(entry + 12, true) };
+  }
+  throw new Error(`no table ${kind}`);
+}
+
+// The picture of a character in its cell, a # for ink.
+function picture(font: PixelFont, character: string): string[] {
+  const { width, rows } = cell(font, font.glyph(character.codePointAt(0)!)!);
+  return rows.map(row => Array.from({ length: width }, (_, x) => (row >>> x & 1 ? '#' : '.')).join(''));
 }
 
 describe('pixel fonts', () => {
   const codes = codesOf('sample-12.bdf');
   const bdf12 = fontOf(fileOf('sample-12.bdf'));
+  // That the font of a file has the size, ascent, descent and glyphs of sample-12.bdf, those of its characters that the
+  // format can hold.
+  const isSample = (font: PixelFont, name: string, held = codes) => {
+    assert.deepEqual([font.size, font.ascent, font.descent], [12, 10, 2], name);
+    assert.deepEqual(cellsOf(font, held), cellsOf(bdf12, held), name);
+  };
 
   it('reads the size, ascent, descent and every glyph of BDF fonts, the size from ascent and descent where PIXEL_SIZE is missing', () => {
     const metrics = (name: string) => {
@@ -225,14 +392,42 @@ describe('pixel fonts', () => {
   });
 
   it('reads a TrueType font on a pixel grid, its WOFF and its embedded strike as the BDF that they were made from', () => {
-    const bdfCells = cellsOf(bdf12, codes);
-    assert.ok(bdfCells.some(c => c!.rows.some(row => row !== 0)));
-    for (const name of ['sample-12.ttf', 'sample-12.woff', 'sample-12.bitmap.ttf']) {
+    assert.ok(cellsOf(bdf12, codes).some(c => c!.rows.some(row => row !== 0)));
+    for (const name of ['sample-12.ttf', 'sample-12.woff', 'sample-12.bitmap.ttf']) isSample(fontOf(fileOf(name)), name);
+  });
+
+  it('reads an OTF, alone, in a WOFF and in a WOFF 2, as the BDF that it was made from', () => {
+    isSample(fontOf(fileOf('sample-12.otf')), 'OTF');
+    isSample(fontOf(woffOf(fileOf('sample-12.otf'))), 'OTF in a WOFF');
+    isSample(fontOf(fileOf('sample-12.otf.woff2')), 'OTF in a WOFF 2');
+  });
+
+  it('reads composite glyphs, one of them of a composite, in a TrueType font and in a WOFF 2 with hmtx as it is and transformed', () => {
+    const [a, b] = cellsOf(bdf12, [65, 66]).map(c => c!.rows);
+    for (const name of ['sample-12.composite.ttf', 'sample-12.woff2', 'sample-12.hmtx.woff2']) {
       const font = fontOf(fileOf(name));
-      assert.deepEqual([font.size, font.ascent, font.descent], [12, 10, 2], name);
-      assert.deepEqual(cellsOf(font, codes), bdfCells, name);
+      isSample(font, name);
+      // U+FF21 is A moved 3 pixels to the right, and U+FF22 that one moved 3 to the left with B 6 to the right and 1 up.
+      assert.deepEqual(cellsOf(font, [0xff21, 0xff22]), [
+        { width: 12, rows: a.map(row => row << 3) },
+        { width: 12, rows: a.map((row, r) => row | (b[r + 1] ?? 0) << 6) },
+      ], name);
     }
   });
+
+  it('reads PCF in every order of its bytes and bits, in gzip and without, and no character over U+FFFF, which PCF cannot hold', () => {
+    const held = codes.filter(code => code <= 0xffff), over = codes.filter(code => code > 0xffff);
+    assert.equal(over.length, 1);
+    for (const name of ['sample-12.pcf.gz', 'sample-12.low.pcf.gz', 'sample-12.mixed.pcf.gz']) {
+      for (const bytes of [fileOf(name), new Uint8Array(zlib.gunzipSync(fileOf(name)))]) {
+        const font = fontOf(bytes);
+        isSample(font, name, held);
+        assert.deepEqual(cellsOf(font, over), [undefined], name);
+      }
+    }
+  });
+
+  it('reads a BDF in gzip', () => isSample(fontOf(new Uint8Array(zlib.gzipSync(fileOf('sample-12.bdf')))), 'BDF in gzip'));
 
   it('gives a glyph without ink its advance and an empty box, and nothing for a character the font lacks', () => {
     assert.ok(!codes.includes(0xe000));
@@ -277,13 +472,34 @@ describe('pixel fonts', () => {
     assert.equal(refusalOf(strikeFile([{ ppem: 12, ascent: 10, depth: 2 }])), 'notPixel');
   });
 
-  it('tells the formats that it does not read by the first bytes of the file', () => {
-    assert.deepEqual(['start-cff.otf', 'start-woff2.woff2', 'start-collection.ttc', 'start-pcf.pcf', 'start-nothing.ttf'].map(name => refusalOf(fileOf(name))),
-      ['format', 'format', 'format', 'format', 'unreadable']);
-    const cffInWoff = fileOf('sample-12.woff');
-    cffInWoff.set([0x4f, 0x54, 0x54, 0x4f], 4);
-    assert.equal(refusalOf(cffInWoff), 'format');
-    assert.equal(refusalOf(new Uint8Array(0)), 'unreadable');
+  it('ends the search for a glyph in a strike that counts more index tables, or more glyphs in one, than a font has glyphs', () => {
+    const font = fileOf('sample-12.bitmap.ttf'), { record, offset } = tableOf(font, 'EBLC'), many = 4000000;
+    for (const format of [undefined, 4, 5]) {
+      // The index tables start after the strike: many that hold the last glyph id alone, or one for all ids that lists that
+      // one many times.
+      const eblc = new Uint8Array(56 + 32 + many * 8).fill(0xff), view = new DataView(eblc.buffer);
+      eblc.set(font.subarray(offset, offset + 56));
+      view.setUint32(8, 56);
+      view.setUint32(16, format === undefined ? many : 1);
+      if (format !== undefined) {
+        view.setUint16(56, 0);
+        view.setUint32(60, 8);
+        view.setUint16(64, format);
+        view.setUint32(format === 4 ? 72 : 84, many);
+      }
+      assert.deepEqual(cellsOf(fontOf(withTable(font, record, eblc)), codes), codes.map(() => undefined), `format ${format}`);
+    }
+  });
+
+  it('refuses a collection, also in a WOFF 2, and outlines of CFF2 as a format, and a file that only starts as a font as unreadable', () => {
+    const collection = fileOf('sample-12.woff2'), cff2 = fileOf('sample-12.otf');
+    collection.set(ascii('ttcf'), 4);
+    cff2.set(ascii('CFF2'), tableOf(cff2, 'CFF ').record);
+    assert.deepEqual([fileOf('start-collection.ttc'), collection, cff2].map(refusalOf), ['format', 'format', 'format']);
+    const nothing = new Uint8Array(0), gzip = (bytes: Uint8Array) => new Uint8Array(zlib.gzipSync(bytes));
+    assert.deepEqual([
+      ...['start-cff.otf', 'start-woff2.woff2', 'start-pcf.pcf', 'start-nothing.ttf'].map(fileOf), nothing, gzip(nothing), gzip(gzip(fileOf('sample-12.bdf'))),
+    ].map(refusalOf), new Array(7).fill('unreadable'));
   });
 
   it('refuses a font file cut short, or with a table past its end', () => {
@@ -297,6 +513,33 @@ describe('pixel fonts', () => {
     const moved = fileOf('sample-12.ttf');
     new DataView(moved.buffer).setUint32(tableOf(moved, 'glyf').record + 8, moved.length + 16);
     assert.equal(refusalOf(moved), 'unreadable');
+  });
+
+  // The forms of sample-12 that make_more.py wrote.
+  const FORMS = ['sample-12.otf', 'sample-12.composite.ttf', 'sample-12.woff2', 'sample-12.hmtx.woff2', 'sample-12.otf.woff2',
+    'sample-12.pcf.gz', 'sample-12.low.pcf.gz', 'sample-12.mixed.pcf.gz'];
+
+  it('refuses an OTF, a WOFF 2 and a PCF cut short', () => {
+    const random = randomOf(1);
+    const files = FORMS.flatMap(name => [[name, fileOf(name)], ...(name.endsWith('.gz') ? [[`${name} unpacked`, unpack.gunzip(fileOf(name))]] : [])]);
+    for (const [name, whole] of files as [string, Uint8Array][]) {
+      for (let k = 0; k < 40; k++) {
+        const length = random.below(whole.length - 4);
+        assert.equal(refusalOf(whole.slice(0, length)), 'unreadable', `${name} cut at ${length}`);
+      }
+    }
+  });
+
+  it('refuses a file that unpacks to more than the host lets it', () => {
+    const within = (maxOutputLength: number): Unpack => ({
+      inflate: data => zlib.inflateSync(data, { maxOutputLength }),
+      brotli: data => zlib.brotliDecompressSync(data, { maxOutputLength }),
+      gunzip: data => zlib.gunzipSync(data, { maxOutputLength }),
+    });
+    for (const name of ['sample-12.woff', 'sample-12.woff2', 'sample-12.pcf.gz']) {
+      assert.ok('size' in readFont(fileOf(name), within(1 << 20)), name);
+      assert.deepEqual(readFont(fileOf(name), within(1 << 15)), { refusal: 'unreadable' }, name);
+    }
   });
 
   it('refuses a WOFF whose table does not inflate', () => {
@@ -314,6 +557,21 @@ describe('pixel fonts', () => {
     let gid = 1;
     while (start(gid + 1) === start(gid)) gid++;
     view.setInt16(glyf + start(gid), 0x7fff);
+    const cells = cellsOf(fontOf(bytes), codes), bdfCells = cellsOf(bdf12, codes);
+    assert.equal(cells.filter(c => c === undefined).length, 1);
+    assert.deepEqual(cells.filter(c => c !== undefined), bdfCells.filter((_, i) => cells[i] !== undefined));
+  });
+
+  it('leaves out a glyph whose contours end out of order, whose points would be read again for each of them', () => {
+    const bytes = fileOf('sample-12.ttf'), view = new DataView(bytes.buffer);
+    const loca = tableOf(bytes, 'loca').offset, glyf = tableOf(bytes, 'glyf').offset;
+    const glyph = (gid: number) => glyf + view.getUint16(loca + gid * 2) * 2;
+    let gid = 1;
+    while (glyph(gid + 1) === glyph(gid) || view.getInt16(glyph(gid)) < 3) gid++;
+    // The first two contours, of four points each, end in each other's place.
+    assert.deepEqual([view.getUint16(glyph(gid) + 10), view.getUint16(glyph(gid) + 12)], [3, 7]);
+    view.setUint16(glyph(gid) + 10, 7);
+    view.setUint16(glyph(gid) + 12, 3);
     const cells = cellsOf(fontOf(bytes), codes), bdfCells = cellsOf(bdf12, codes);
     assert.equal(cells.filter(c => c === undefined).length, 1);
     assert.deepEqual(cells.filter(c => c !== undefined), bdfCells.filter((_, i) => cells[i] !== undefined));
@@ -353,5 +611,297 @@ describe('pixel fonts', () => {
         }
       }
     }
+  });
+
+  it('gives a refusal or glyphs for an OTF, a WOFF 2 and a PCF with one byte changed, in the file or in what it unpacks to', function () {
+    this.timeout(20000);
+    const random = randomOf(2);
+    const changed = (bytes: Uint8Array) => {
+      const copy = Uint8Array.from(bytes);
+      copy[random.below(copy.length)] ^= 1 + random.below(255);
+      return copy;
+    };
+    const within: Unpack = { ...unpack, brotli: data => changed(unpack.brotli(data)), gunzip: data => changed(unpack.gunzip(data)) };
+    let read = 0;
+    for (const name of FORMS) {
+      const whole = fileOf(name);
+      for (let k = 0; k < 200; k++) {
+        for (const font of [readFont(changed(whole), unpack), ...(/\.(woff2|gz)$/.test(name) ? [readFont(whole, within)] : [])]) {
+          if ('refusal' in font) continue;
+          read++;
+          for (const code of codes) {
+            const glyph = font.glyph(code);
+            if (glyph) assert.equal(cell(font, glyph).rows.length, font.ascent + font.descent);
+          }
+        }
+      }
+    }
+    // Most changes leave a font that reads, so that its glyphs are what is tried.
+    assert.ok(read > 1500, `${read}`);
+  });
+
+  describe('CFF outlines', () => {
+    it('reads every operator of a path as the lines and curves that it stands for', () => {
+      assert.deepEqual(cffPoints('10 20 rmoveto 1 2 3 4 rlineto 5 6 7 8 9 10 rrcurveto 100 200 rmoveto -5 -6 rlineto endchar'), [
+        [[10, 20, 'on'], [11, 22, 'on'], [14, 26, 'on'], [19, 32, 'cubic'], [26, 40, 'cubic'], [35, 50, 'on']],
+        [[135, 250, 'on'], [130, 244, 'on']],
+      ]);
+      // Each operator beside the same path with every operand of it written out (Technical Note 5177, 4.1).
+      const paths: [string, string][] = [
+        ['10 hmoveto 1 hlineto', '10 0 rmoveto 1 0 rlineto'],
+        ['10 vmoveto 1 hlineto', '0 10 rmoveto 1 0 rlineto'],
+        ['1 2 3 hlineto', '1 0 0 2 3 0 rlineto'],
+        ['1 2 3 4 hlineto', '1 0 0 2 3 0 0 4 rlineto'],
+        ['1 2 3 vlineto', '0 1 2 0 0 3 rlineto'],
+        ['1 2 3 4 vlineto', '0 1 2 0 0 3 4 0 rlineto'],
+        ['1 2 3 4 5 6 7 8 9 10 11 12 rrcurveto', '1 2 3 4 5 6 rrcurveto 7 8 9 10 11 12 rrcurveto'],
+        ['1 2 3 4 5 6 7 8 9 10 11 12 13 14 rcurveline', '1 2 3 4 5 6 rrcurveto 7 8 9 10 11 12 rrcurveto 13 14 rlineto'],
+        ['1 2 3 4 5 6 7 8 9 10 rlinecurve', '1 2 rlineto 3 4 rlineto 5 6 7 8 9 10 rrcurveto'],
+        ['1 2 3 4 5 6 7 8 hhcurveto', '1 0 2 3 4 0 rrcurveto 5 0 6 7 8 0 rrcurveto'],
+        ['9 1 2 3 4 5 6 7 8 hhcurveto', '1 9 2 3 4 0 rrcurveto 5 0 6 7 8 0 rrcurveto'],
+        ['1 2 3 4 5 6 7 8 vvcurveto', '0 1 2 3 0 4 rrcurveto 0 5 6 7 0 8 rrcurveto'],
+        ['9 1 2 3 4 5 6 7 8 vvcurveto', '9 1 2 3 0 4 rrcurveto 0 5 6 7 0 8 rrcurveto'],
+        ['1 2 3 4 hvcurveto', '1 0 2 3 0 4 rrcurveto'],
+        ['1 2 3 4 5 hvcurveto', '1 0 2 3 5 4 rrcurveto'],
+        ['1 2 3 4 5 6 7 8 hvcurveto', '1 0 2 3 0 4 rrcurveto 0 5 6 7 8 0 rrcurveto'],
+        ['1 2 3 4 5 6 7 8 9 hvcurveto', '1 0 2 3 0 4 rrcurveto 0 5 6 7 8 9 rrcurveto'],
+        ['1 2 3 4 5 6 7 8 9 10 11 12 13 hvcurveto', '1 0 2 3 0 4 rrcurveto 0 5 6 7 8 0 rrcurveto 9 0 10 11 13 12 rrcurveto'],
+        ['1 2 3 4 vhcurveto', '0 1 2 3 4 0 rrcurveto'],
+        ['1 2 3 4 5 vhcurveto', '0 1 2 3 4 5 rrcurveto'],
+        ['1 2 3 4 5 6 7 8 vhcurveto', '0 1 2 3 4 0 rrcurveto 5 0 6 7 0 8 rrcurveto'],
+        ['1 2 3 4 5 6 7 8 9 vhcurveto', '0 1 2 3 4 0 rrcurveto 5 0 6 7 9 8 rrcurveto'],
+        ['1 2 3 4 5 6 7 8 9 10 11 12 50 flex', '1 2 3 4 5 6 rrcurveto 7 8 9 10 11 12 rrcurveto'],
+        ['1 2 3 4 5 6 7 hflex', '1 0 2 3 4 0 rrcurveto 5 0 6 -3 7 0 rrcurveto'],
+        ['1 2 3 4 5 6 7 8 9 hflex1', '1 2 3 4 5 0 rrcurveto 6 0 7 8 9 -14 rrcurveto'],
+        // The last operand is the way along the longer side of the flex, whose other side ends where it started.
+        ['10 2 30 4 50 6 70 8 90 1 5 flex1', '10 2 30 4 50 6 rrcurveto 70 8 90 1 5 -21 rrcurveto'],
+        ['1 20 3 40 5 60 7 80 9 10 5 flex1', '1 20 3 40 5 60 rrcurveto 7 80 9 10 -25 5 rrcurveto'],
+      ];
+      for (const [path, written] of paths) {
+        assert.deepEqual(cffPoints(`7 8 rmoveto ${path} endchar`), cffPoints(`7 8 rmoveto ${written} endchar`), path);
+      }
+    });
+
+    it('takes a curve that does not bend for a line, and round dots on a pixel grid for no pixel font', () => {
+      assert.deepEqual(cffPoints('0 0 rmoveto 0 30 0 40 0 30 rrcurveto 10 20 20 40 30 60 rrcurveto 0 10 10 0 0 10 rrcurveto endchar'),
+        [[[0, 0, 'on'], [0, 100, 'on'], [60, 220, 'on'], [60, 230, 'cubic'], [70, 230, 'cubic'], [70, 240, 'on']]]);
+      const dot = '100 50 rmoveto 28 -22 22 -28 vhcurveto -28 -22 -22 -28 hvcurveto -28 22 -22 28 vhcurveto 28 22 22 28 hvcurveto endchar';
+      assert.equal(refusalOf(cffFile({ glyphs: ['endchar', dot].map(charstring) })), 'notPixel');
+    });
+
+    it('reads a number in each of its forms', () => {
+      const numbers: [string, number][] = [['20', -107], ['8b', 0], ['f6', 107], ['f700', 108], ['faff', 1131], ['fb00', -108], ['feff', -1131],
+        ['1c8000', -32768], ['1c7fff', 32767], ['ff00018000', 1.5], ['fffffe4000', -1.75]];
+      assert.deepEqual(numbers.map(([bytes]) => cffPoints(`#${bytes} hmoveto 1 hlineto endchar`)[0][0]), numbers.map(([, value]) => [value, 0, 'on']));
+    });
+
+    it('passes over a width and over hints, with a mask as long as the stems before it ask for, those it implies included', () => {
+      const path = '30 hlineto endchar', plain = cffPoints(`10 20 rmoveto ${path}`);
+      for (const start of [
+        '5 10 20 rmoveto', '1 2 hstem 3 4 vstem 10 20 rmoveto', '5 1 2 hstem 10 20 rmoveto', '5 1 2 3 4 vstem 10 20 rmoveto',
+        // A mask byte of 0e would be endchar, read as an operator.
+        '1 2 3 4 hstemhm 1 2 hintmask #0e 10 20 rmoveto', '5 1 2 hstemhm 1 2 cntrmask #0e hintmask #0e 10 20 rmoveto',
+        '1 2 hstemhm 1 2 vstemhm hintmask #0e 10 20 rmoveto hintmask #0e', '5 1 2 hintmask #0e 10 20 rmoveto',
+        '1 2 1 2 1 2 1 2 1 2 1 2 1 2 1 2 hstemhm hintmask #0e 10 20 rmoveto', '1 2 1 2 1 2 1 2 1 2 1 2 1 2 1 2 hstemhm 1 2 hintmask #0e0e 10 20 rmoveto',
+        'dotsection 10 20 rmoveto',
+      ]) assert.deepEqual(cffPoints(`${start} ${path}`), plain, start);
+      assert.deepEqual(['5 10 hmoveto', '5 10 vmoveto'].map(start => cffPoints(`${start} ${path}`)), ['10 hmoveto', '10 vmoveto'].map(start => cffPoints(`${start} ${path}`)));
+      assert.deepEqual(['endchar', '5 endchar'].map(text => cffPoints(text)), [[], []]);
+    });
+
+    it('finds a subroutine by its number and the count of them, and ends a glyph with endchar in one', () => {
+      const drawn = cffPoints('10 20 rmoveto 30 hlineto endchar');
+      for (const [count, bias] of [[1, 107], [1239, 107], [1240, 1131], [33899, 1131], [33900, 32768]]) {
+        for (const at of [0, count - 1]) {
+          const globals = new Array<number[]>(count).fill(charstring('return'));
+          globals[at] = charstring('30 hlineto return');
+          assert.deepEqual(cffPoints(`10 20 rmoveto ${at - bias} callgsubr endchar`, { globals }), drawn, `${at} of ${count}`);
+        }
+      }
+      // A local subroutine takes the numbers left before its call, calls a global one and ends the glyph.
+      assert.deepEqual(cffPoints('10 20 rmoveto 30 -107 callsubr 5 hlineto endchar',
+        { locals: [[charstring('hlineto -107 callgsubr')]], globals: [charstring('endchar')] }), drawn);
+    });
+
+    it('takes the local subroutines of a font of CIDs from the font DICT that FDSelect names for the glyph', () => {
+      const locals = [10, 20, 30].map(width => [charstring(`${width} hlineto return`)]);
+      const glyphs = [charstring('endchar'), ...new Array<number[]>(5).fill(charstring('0 hmoveto -107 callsubr endchar'))];
+      for (const select of [[0, 0, 1, 1, 2, 0, 1], [3, ...uint16(4), ...uint16(0), 1, ...uint16(3), 2, ...uint16(4), 0, ...uint16(5), 1, ...uint16(6)]]) {
+        const outlines = outlinesOf(cffOutlines(readTables(cffFile({ glyphs, locals, select }), unpack.inflate) as Tables));
+        assert.equal(outlines.numGlyphs, 6);
+        assert.deepEqual([1, 2, 3, 4, 5].map(gid => pointsOf(outlines, gid)[0][1][0]), [20, 20, 30, 10, 20], `format ${select[0]}`);
+      }
+    });
+
+    it('draws an accented letter that endchar makes of two glyphs, found by their codes in StandardEncoding', () => {
+      const base = '1 hmoveto 2 hlineto endchar', accent = '3 vmoveto 4 vlineto endchar';
+      const drawn = [[[1, 0, 'on'], [3, 0, 'on']], [[50, 63, 'on'], [50, 67, 'on']]];
+      const points = (glyphs: number[][], gid: number, charset?: number[]) =>
+        pointsOf(outlinesOf(cffOutlines(readTables(cffFile({ glyphs, charset }), unpack.inflate) as Tables)), gid);
+      // a and acute are the codes 97 and 194, and the strings 66 and 125. Without a charset a glyph's name is the string
+      // of its own number.
+      const many = new Array<number[]>(130).fill(charstring('endchar'));
+      many[66] = charstring(base);
+      many[125] = charstring(accent);
+      many[129] = charstring('50 60 97 194 endchar');
+      assert.deepEqual(points(many, 129), drawn);
+      const few = [charstring('endchar'), charstring(accent), charstring(base), charstring('7 50 60 97 194 endchar')];
+      for (const charset of [[0, ...uint16(125), ...uint16(66), ...uint16(400)], [1, ...uint16(125), 0, ...uint16(66), 0, ...uint16(400), 0],
+        [2, ...uint16(125), ...uint16(0), ...uint16(66), ...uint16(0), ...uint16(400), ...uint16(0)]]) {
+        assert.deepEqual(points(few, 3, charset), drawn, `format ${charset[0]}`);
+      }
+    });
+
+    it('cuts curves into lines, fills what contours wind around in one way, and takes the advance from hmtx', () => {
+      const box = '0 0 rmoveto 500 vlineto 500 hlineto -500 vlineto -400 100 rmoveto';
+      const font = fontOf(cffFile({ glyphs: ['endchar',
+        '200 0 rmoveto 0 300 rlineto 0 400 300 0 500 -300 rrcurveto -100 -600 -400 0 100 200 rrcurveto endchar',
+        `77 ${box} 200 vlineto 200 hlineto -200 vlineto endchar`, `${box} 200 hlineto 200 vlineto -200 hlineto endchar`].map(charstring) }));
+      assert.deepEqual([font.size, font.ascent, font.descent], [10, 8, 2]);
+      assert.deepEqual(picture(font, 'A'), [
+        '..........',
+        '..........',
+        '...####...',
+        '..#######.',
+        '..########',
+        '..########',
+        '..#######.',
+        '..#######.',
+        '......##..',
+        '..........',
+      ]);
+      const square = [...new Array(3).fill('..........'), ...new Array(5).fill('#####.....'), ...new Array(2).fill('..........')];
+      assert.deepEqual(picture(font, 'B'), square);
+      assert.deepEqual(picture(font, 'C'), square.map((row, r) => (r === 5 || r === 6 ? '#..##.....' : row)));
+    });
+
+    it('leaves out a glyph whose subroutine calls itself, or whose subroutines call one another without end, and reads the others', () => {
+      const square = '0 0 rmoveto 300 vlineto 300 hlineto -300 vlineto endchar';
+      // Each of ten subroutines calls the next a hundred times.
+      const chain = Array.from({ length: 10 }, (_, k) => charstring(k < 9 ? new Array(100).fill(`${k + 1 - 107} callgsubr`).join(' ') : '1 hlineto'));
+      const font = fontOf(cffFile({ glyphs: ['endchar', '0 0 rmoveto -107 callsubr endchar', '0 0 rmoveto -107 callgsubr endchar', square].map(charstring),
+        locals: [[charstring('100 hlineto -107 callsubr return')]], globals: chain }));
+      assert.deepEqual(cellsOf(font, [65, 66]), [undefined, undefined]);
+      assert.equal(picture(font, 'C')[6], '###.......');
+    });
+
+    it('refuses offsets of more than 4 bytes, which CFF does not have and which would make each call of a subroutine long', () => {
+      const font = { glyphs: ['endchar', '0 0 rmoveto -107 callgsubr'].map(charstring), globals: [charstring('100 hlineto 100 vlineto endchar')] };
+      assert.deepEqual([4, 5, 255].map(offsetSize => refusalOf(cffFile({ ...font, offsetSize }))), [undefined, 'unreadable', 'unreadable']);
+    });
+
+    it('stops the sample for the grid in a damaged font whose every glyph calls subroutines without end', () => {
+      const chain = Array.from({ length: 10 }, (_, k) => charstring(k < 9 ? new Array(100).fill(`${k + 1 - 107} callgsubr`).join(' ') : '1 hlineto'));
+      assert.equal(refusalOf(cffFile({ glyphs: new Array(65535).fill(charstring('-107 callgsubr')), globals: chain })), 'notPixel');
+    });
+  });
+
+  describe('WOFF 2', () => {
+    const tablesOf = (bytes: Uint8Array): Stored[] => [...readTables(bytes, unpack.inflate) as Tables]
+      .map(([tag, view]) => ({ tag, data: new Uint8Array(view.buffer, view.byteOffset, view.byteLength) }));
+    const outlines = (streams: Streams) => outlinesOf(glyfOutlines(readWoff2(transformedFile(streams), unpack.brotli) as Tables));
+
+    it('reads tables that are not transformed, each named in full', () => {
+      isSample(fontOf(woff2File(tablesOf(fileOf('sample-12.ttf')))), 'TTF');
+      isSample(fontOf(woff2File(tablesOf(fileOf('sample-12.bitmap.ttf')))), 'strike');
+    });
+
+    it('refuses a transform that it does not know, and tables that end before the data does', () => {
+      const tables = tablesOf(fileOf('sample-12.ttf'));
+      assert.equal(refusalOf(woff2File(tables.map(table => (table.tag === 'post' ? { ...table, transformed: true } : table)))), 'unreadable');
+      assert.equal(refusalOf(woff2File(tables, 1)), 'unreadable');
+    });
+
+    it('reads the points of a transformed glyph in each form that their flags name, on the curve and off it', () => {
+      // The first and the last flag of each form and some between, the bytes of the coordinates, and the way to the point
+      // from the one before (WOFF 2, 5.2).
+      const steps: [number, string, number, number][] = [
+        [0, '05', 0, -5], [1, '05', 0, 5], [8, '07', 0, -1031], [9, '07', 0, 1031], [10, '05', -5, 0], [19, '07', 1031, 0],
+        [20, '00', -1, -1], [21, '23', 3, -4], [26, '23', -3, 20], [52, '10', -34, -1], [83, 'ff', 64, 64],
+        [84, '0000', -1, -1], [95, '0102', 2, 515], [98, '0304', -260, 5], [119, 'ffff', 768, 768],
+        [120, '123456', -0x123, -0x456], [121, '123456', 0x123, -0x456], [126, '01020304', -0x102, 0x304], [127, '01020304', 0x102, 0x304],
+      ];
+      let x = 0, y = 0;
+      const points = steps.map(([, , dx, dy], i) => [x += dx, y += dy, i % 3 === 1 ? 'quadratic' : 'on']);
+      assert.deepEqual(pointsOf(outlines({
+        contours: [0, 1], points: [steps.length], flags: steps.map(([flag], i) => (i % 3 === 1 ? 0x80 | flag : flag)),
+        glyphs: [...steps.flatMap(([, bytes]) => hexBytes(bytes)), 0],
+      })), [points]);
+    });
+
+    it('reads contours of any number of points, and passes over the instructions of a glyph and of a composite one', () => {
+      // 300, 600 and 1,000 points in the three forms of a number over 252; then a square with two instructions, the square
+      // moved by 300 and 100 with 600, and a line.
+      const counts = [300, 600, 1000], square = [[11, 100], [1, 100], [10, 100], [0, 100]];
+      const read = outlines({
+        contours: [0, 3, 1, -1, 1], points: [255, 47, 254, 94, 253, 3, 232, 4, 2],
+        flags: [...new Array(1900).fill(0).map((_, i) => 10 + i % 2), ...square.map(([flag]) => flag), 11, 1],
+        glyphs: [...new Array(1900).fill(100), 0, ...square.map(([, by]) => by), 2, 254, 94, 7, 9, 0],
+        composites: [...uint16(0x103), ...uint16(2), ...uint16(300), ...uint16(100)], instructions: new Array(602).fill(0),
+      });
+      assert.deepEqual(read.contours(1).map(contour => contour.length), counts);
+      const corners = [[100, 0], [100, 100], [0, 100], [0, 0]];
+      assert.deepEqual(pointsOf(read, 2), [corners.map(([x, y]) => [x, y, 'on'])]);
+      assert.deepEqual(pointsOf(read, 3), [corners.map(([x, y]) => [x + 300, y + 100, 'on'])]);
+      assert.deepEqual(pointsOf(read, 4), [[[7, 0, 'on'], [7, 9, 'on']]]);
+    });
+
+    it('finds the glyphs of outlines of which more than 128 KB are built for a font with the short form of loca', () => {
+      const square = [[11, 200], [1, 200], [10, 200], [0, 200]], many = 30000;
+      const font = fontOf(transformedFile({
+        contours: [0, 1, 1], points: [253, ...uint16(many), 4], flags: [...new Array(many).fill(0).map((_, i) => 11 - i % 2), ...square.map(([flag]) => flag)],
+        glyphs: [...new Array(many).fill(100), 0, ...square.map(([, by]) => by), 0],
+      }));
+      assert.deepEqual(picture(font, 'B').slice(5, 9), ['..........', '##........', '##........', '..........']);
+    });
+  });
+
+  describe('PCF', () => {
+    // sample-12.pcf.gz unpacked; its numbers have their high byte first.
+    const sample = () => new Uint8Array(zlib.gunzipSync(fileOf('sample-12.pcf.gz')));
+    const held = codes.filter(code => code <= 0xffff);
+    const metrics = (font: PixelFont) => [font.size, font.ascent, font.descent];
+    const PROPERTIES = 1, ACCELERATORS = 2, METRICS = 4, BITMAPS = 8, ENCODINGS = 32, BDF_ACCELERATORS = 256;
+
+    it('takes ascent and descent from the BDF accelerators, else from the others, and the size from PIXEL_SIZE, else from both', () => {
+      const bytes = sample(), view = new DataView(bytes.buffer);
+      view.setInt32(pcfTable(bytes, ACCELERATORS).offset + 12, 9);
+      view.setInt32(pcfTable(bytes, ACCELERATORS).offset + 16, 4);
+      const { offset } = pcfTable(bytes, PROPERTIES);
+      // The third of its properties, whose name follows those of the first two, FONT_ASCENT and FONT_DESCENT.
+      const size = offset + 8 + 2 * 9, name = Buffer.from(bytes).indexOf('PIXEL_SIZE');
+      assert.equal(view.getInt32(size + 5), 12);
+      view.setInt32(size + 5, 11);
+      assert.deepEqual(metrics(fontOf(bytes)), [11, 10, 2]);
+      bytes.set(ascii('p'), name);
+      assert.deepEqual(metrics(fontOf(bytes)), [12, 10, 2]);
+      // Without the BDF accelerators, and then without properties.
+      view.setUint32(pcfTable(bytes, BDF_ACCELERATORS).entry, 512, true);
+      assert.deepEqual(metrics(fontOf(bytes)), [13, 9, 4]);
+      view.setUint32(pcfTable(bytes, PROPERTIES).entry, 1024, true);
+      assert.deepEqual(metrics(fontOf(bytes)), [13, 9, 4]);
+    });
+
+    it('reads a file that ends before its last table should, as bdftopcf gives accelerators of 48 bytes 100 of them', () => {
+      const bytes = sample(), view = new DataView(bytes.buffer), { entry, offset } = pcfTable(bytes, BDF_ACCELERATORS);
+      assert.deepEqual([view.getUint32(entry + 8, true), offset + 48], [48, bytes.length]);
+      view.setUint32(entry + 8, 100, true);
+      isSample(fontOf(bytes), 'PCF', held);
+    });
+
+    it('refuses a font without a table that it needs, and leaves out a glyph whose bitmap lies past its table', () => {
+      for (const kind of [METRICS, BITMAPS, ENCODINGS]) {
+        const bytes = sample();
+        new DataView(bytes.buffer).setUint32(pcfTable(bytes, kind).entry, 512, true);
+        assert.equal(refusalOf(bytes), 'unreadable', `${kind}`);
+      }
+      const bytes = sample(), view = new DataView(bytes.buffer);
+      // The glyphs stand in the order of their codes.
+      const at = [...held].sort((a, b) => a - b).indexOf(65);
+      view.setUint32(pcfTable(bytes, BITMAPS).offset + 8 + at * 4, 0x7fffffff);
+      const font = fontOf(bytes);
+      assert.equal(font.glyph(65), undefined);
+      isSample(font, 'the others', held.filter(code => code !== 65));
+    });
   });
 });

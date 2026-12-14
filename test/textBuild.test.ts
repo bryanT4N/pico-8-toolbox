@@ -1,10 +1,9 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
-import * as zlib from 'zlib';
 import { build } from '../src/text/build';
 import { PixelFont, readFont } from '../src/text/font';
 import { countTokens } from '../src/text/tokens';
-import { fixture, fontOf } from './helpers';
+import { fixture, fontOf, unpack } from './helpers';
 
 // An expected output of the prototype: the fonts in the order build takes them, wanted and missing as one string each.
 interface GoldenFont { file: string; code: number; wanted: string; glyphs: number; missing: string; bytes: number }
@@ -47,13 +46,13 @@ describe('the stream and the code of text', () => {
   }
 
   it('reaches none of its stops for any font of the fixtures, plain or styled, with every character of every case and font', () => {
-    const files = fs.readdirSync(fixture('text')).filter(file => /\.(bdf|ttf|woff)$/.test(file));
+    const files = fs.readdirSync(fixture('text')).filter(file => /\.(bdf|ttf|otf|woff2?|gz)$/.test(file));
     const codes = files.filter(file => file.endsWith('.bdf')).flatMap(file => bytesOf(file).toString('latin1').split('\n')
       .filter(line => line.startsWith('ENCODING ')).map(line => Number(line.slice(9))));
     const chars = [...new Set([...CASES.flatMap(name => goldenOf(name).fonts.flatMap(f => [...f.wanted])), ...codes.map(code => String.fromCodePoint(code))])];
     let read = 0;
     for (const file of files) {
-      const font = readFont(new Uint8Array(bytesOf(file)), zlib.inflateSync);
+      const font = readFont(new Uint8Array(bytesOf(file)), unpack);
       if ('refusal' in font) continue;
       read++;
       for (const styled of [false, true]) {
@@ -61,8 +60,8 @@ describe('the stream and the code of text', () => {
         assert.ok(built.bytes.length > 0 && built.code !== '', `${file}, styled ${styled}`);
       }
     }
-    // Seven of the BDF files, and sample-12 as TrueType outlines, as WOFF and as a strike.
-    assert.equal(read, 11);
+    // Seven of the BDF files, and sample-12 in eleven other forms.
+    assert.equal(read, 18);
   });
 
   it('counts a glyph that advances by 20 and one that advances by 0 as missing', () => {
