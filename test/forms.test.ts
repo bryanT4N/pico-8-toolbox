@@ -2,7 +2,7 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import type { Run } from '../src/cart/blank';
 import { blankMemory, MUSIC, SFX } from '../src/cart/memory';
-import { beside, formOf, inCode, packed, readForm } from '../src/text/forms';
+import { beside, dataFileOf, formOf, inCode, packed, readForm } from '../src/text/forms';
 import type { TextCode } from '../src/text/forms';
 import { fileText, recordLine } from '../src/text/generated';
 import { literal } from '../src/text/p8scii';
@@ -129,6 +129,12 @@ describe('the generated code read back', () => {
       const file = fileText(record, code, '\r\n');
       assert.deepEqual([formOf(file), readForm(file, memory)], [form, { ...text, before: first + text.before }]);
     }
+  });
+
+  it('gives the path of the data file that the form beside reads, and none for any other code', () => {
+    const text = textOfCase('one-plain'), name = '../shared/my "game".text.p8', { code } = beside(text, name, true);
+    assert.deepEqual([code, code.replace(/\n/g, '\r\n'), fileText('-- the first lines', code, '\n')].map(dataFileOf), [name, name, name]);
+    assert.deepEqual([inCode(text), packed(text, runsOf([[768, 1118]]), true), code.slice(0, -20), ''].map(dataFileOf), Array(4).fill(undefined));
   });
 
   it('gives the text without a glyph from an empty code and from a generated file without code', () => {

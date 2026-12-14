@@ -4,26 +4,51 @@
 // exits and ignores SIGTERM, as a hung SDL program does; late exports after half a second; nolabel prints the message
 // of an HTML export without a label; silent writes nothing; and cannotload prints what PICO-8 prints for a cart it
 // cannot load, before any EXPORT line. A run writes its arguments to ran.json in its working folder.
+// An export of a .p8 to .p8.png, HTML or a binary reads the files that the #include lines of the cart name, from the
+// cart's folder. Where one is not there, or where the code has more than FAKE_LIMIT characters with them, it prints what
+// PICO-8 0.2.7 prints then, and writes no .p8.png, but the HTML page and the binary's folder all the same.
 const fs = require('fs');
 const path = require('path');
 
 const [cart, , asked] = process.argv.slice(2);
 
+// missing: the name of the first included file that is not there.
+function readCode() {
+  if (!/\.p8$/i.test(cart)) return { length: 0 };
+  const [, code = ''] = fs.readFileSync(cart, 'latin1').split(/^__(?:lua|gfx|label|gff|map|sfx|music)__/m);
+  let missing;
+  const whole = code.replace(/^[ \t]*#include (.*?)[ \t\r]*$/gm, (line, name) => {
+    const file = path.join(path.dirname(cart), name.split(':')[0]);
+    if (fs.existsSync(file)) return fs.readFileSync(file, 'latin1');
+    missing = missing ?? name;
+    return '';
+  });
+  return { missing, length: whole.length };
+}
+
 function exportCart() {
   if (path.isAbsolute(asked)) return;
   const name = asked.split(' ')[0];
   const printed = [];
+  const { missing, length } = /\.(html|bin|p8\.png)$/.test(name) ? readCode() : { length: 0 };
+  const over = length > Number(process.env.FAKE_LIMIT || Infinity);
+  if (missing !== undefined) printed.push('could not #include file:', missing);
   if (name.endsWith('.html')) {
     const js = name.slice(0, -'.html'.length) + '.js';
     fs.writeFileSync(js, '');
     fs.writeFileSync(name, cart);
+    if (over) printed.push('failed: code block too large');
     printed.push(js, name);
   } else if (name.endsWith('.bin')) {
     const zip = name.slice(0, -'.bin'.length) + '_windows.zip';
     fs.mkdirSync(name);
-    fs.writeFileSync(path.join(name, zip), '');
-    printed.push(name, zip, 'ok');
-  } else {
+    if (over || missing !== undefined) printed.push('failed: code block too large');
+    else {
+      fs.writeFileSync(path.join(name, zip), '');
+      printed.push(name, zip, 'ok');
+    }
+  } else if (over || missing !== undefined) printed.push('could not compress code');
+  else {
     fs.writeFileSync(name, cart);
     printed.push(name);
   }

@@ -1,0 +1,203 @@
+// What PICO-8 exports of a cart: the cart as it is, or a packed copy where the data of its glyphs lies in a file beside the
+// cart, which an exported game does not have, or where its code is over one of PICO-8's limits with that data (m7 flow Call
+// 11). In the copy the data lies in the blank parts of the cart's own sheet, map, flags and sfx. All is judged by and made
+// of the files on the disk alone, and none of them is changed.
+import * as path from 'path';
+import { fill, place, roomIn } from '../cart/blank';
+import type { Run } from '../cart/blank';
+import { MUSIC } from '../cart/memory';
+import { layoutOf } from '../cart/p8';
+import { applyReplaces, writeGraphics, writeSound } from '../cart/write';
+import type { TextReplace } from '../cart/write';
+import { fileInFolderOf, includeEdit, includeLines, pathKey } from '../code/includes';
+import { codeOf, hasTabs, pasted } from '../code/pasted';
+import type { Part } from '../code/pasted';
+import { mentions } from '../code/tokens';
+import { CODE_CHARACTERS } from '../text/codeSize';
+import { dataFileOf, packed, readForm } from '../text/forms';
+import type { TextCode } from '../text/forms';
+import { dataMemory, dataName, isGenerated, readRecord } from '../text/generated';
+import { bytesOf, sameBytes } from '../text/p8scii';
+import { countTokens } from '../text/tokens';
+
+// The files of the copy by their names, all in one folder. cart: the name of the cart among them, its own, since PICO-8
+// writes it into an HTML export, where a game can load itself by it.
+export interface PackedCart { files: Map<string, Uint8Array>; cart: string }
+
+// What there is to export of a cart.
+// - unreadable: nothing, since the game would stop at its start. file: the name of the generated file, or of the file of its
+//   glyphs, that is not there or not whole.
+// - readable: isWhole: the cart as it is has its glyphs in it, if it has any, and is no longer than PICO-8 exports. copy
+//   gives the packed copy: none of a cart without glyphs, nor one that is longer than that, nor one with more tokens than
+//   PICO-8 runs, unless the cart as it is has more too.
+export type Packing = { kind: 'unreadable'; file: string } | { kind: 'readable'; isWhole: boolean; copy: () => Promise<PackedCart | undefined> };
+
+// Gives the bytes of a file by its path, undefined where it cannot be read; and its text so.
+type Read = (file: string) => Promise<Uint8Array | undefined>;
+type ReadText = (file: string) => Promise<string | undefined>;
+
+// The most tokens of a program that PICO-8 runs. It exports one with more without a word (findings 59).
+const TOKENS = 8192;
+
+// The text of a cart with a character for each byte, which gives every byte back whatever the game's own text is.
+const byteText = (bytes: Uint8Array) => Buffer.from(bytes).toString('latin1');
+const textsOf = (read: Read): ReadText => file => read(file).then(bytes => bytes && new TextDecoder().decode(bytes));
+const baseName = (file: string) => /[^\\/]*$/.exec(file)![0];
+
+export async function packCart(cartPath: string, read: Read, platform: NodeJS.Platform): Promise<Packing> {
+  const readBytes = readOnce(read, platform), textOf = textsOf(readBytes), own = await readBytes(cartPath);
+  // PICO-8 says itself that a cart cannot be read.
+  if (own === undefined) return { kind: 'readable', isWhole: true, copy: async () => undefined };
+  const cartText = byteText(own), parts = await partsOf(cartPath, cartText, textOf, platform), generated = new Map<Part, TextCode>();
+  let isBeside = false;
+  for (const part of parts) {
+    const glyphs = await glyphsOf(cartPath, part, textOf, platform);
+    if (glyphs?.kind === 'unreadable') return glyphs;
+    if (glyphs === undefined) continue;
+    generated.set(part, glyphs.text);
+    isBeside ||= glyphs.isBeside;
+  }
+
+  // Where a file or a tab is not there, PICO-8 says so, which the length of the rest must not hide, and what it makes of a
+  // file that is no text, as of the image of a cart, is not known here.
+  const isCounted = parts.every(part => !part.missing && !part.text.includes('\0'));
+  // PICO-8 exports a code over the limit without a word, as a broken game (findings 59). It takes a byte that is no UTF-8
+  // for one character.
+  const isTooLong = (code: string) => isCounted && bytesOf(code.replace(/\ufffd/g, ' ')).length > CODE_CHARACTERS;
+
+  const copy = async (): Promise<PackedCart | undefined> => {
+    if (generated.size === 0) return undefined;
+    const cart = (platform === 'win32' ? path.win32 : path.posix).basename(cartPath), lines = includeLines(cartText);
+    const nameOf = copyNames([cart, ...lines.map(({ name }) => name)]), others = new Map<string, Uint8Array>(), copies = new Map<string, string>();
+    // One for each #include line, in their order.
+    const included = parts.filter(part => part.file !== undefined);
+    const edits: TextReplace[] = [], texts: { name: string; text: TextCode }[] = [];
+    for (const [k, { line, tab }] of lines.entries()) {
+      const part = included[k], file = part.file!, key = pathKey(file, platform), text = generated.get(part);
+      // Its line stays, so that PICO-8 names the file as the developer does.
+      if (part.missing) continue;
+      // A generated file has a copy for each of its lines, since its code takes the data out of the memory as it runs.
+      const name = (text === undefined ? copies.get(key) : undefined) ?? nameOf(file);
+      if (text !== undefined) texts.push({ name, text });
+      else {
+        copies.set(key, name);
+        others.set(name, (await readBytes(file))!);
+      }
+      edits.push(includeEdit(cartText, tab === undefined ? name : `${name}:${tab}`, line));
+    }
+
+    // All of the code but that of the data, which calls reload itself in the form beside. A .lua can have code of the developer
+    // after the generated code.
+    const code = codeOf(parts.map(part => {
+      const text = generated.get(part);
+      return text === undefined ? part : { text: text.before + text.after };
+    }));
+    const reloads = mentions(code, 'reload'), renamed = applyReplaces(cartText, edits), room = roomIn(renamed, mentions(code, 'cstore'))!;
+    // Every byte of the cart's text is its own but for the data in these runs and for the names on the #include lines.
+    const filesWith = (runs: readonly Run[]) => {
+      const files = new Map(others);
+      let { memory } = room, left = runs;
+      for (const { name, text } of texts) {
+        const placed = place(left, text.stream.length);
+        memory = fill(memory, placed, text.stream);
+        left = leftOf(left, placed);
+        files.set(name, Buffer.from(packed(text, placed, reloads)));
+      }
+      return files.set(cart, Buffer.from(withMemory(renamed, room.memory, memory), 'latin1'));
+    };
+    // The code that PICO-8 runs of the copy.
+    const codeIn = async (files: ReadonlyMap<string, Uint8Array>) => {
+      const byPath = new Map([...files].map(([name, bytes]) => [pathKey(fileInFolderOf(cartPath, name, platform), platform), bytes]));
+      return codeOf(await partsOf(cartPath, byteText(files.get(cart)!), textsOf(async file => byPath.get(pathKey(file, platform))), platform));
+    };
+    let files = filesWith(room.runs), pastedCode = await codeIn(files);
+    if (isCounted && countTokens(pastedCode) > TOKENS && countTokens(codeOf(parts)) <= TOKENS) {
+      // All of the data in the code takes the fewest tokens. A cart without data beside it is that already.
+      if (!isBeside) return undefined;
+      files = filesWith([]);
+      pastedCode = await codeIn(files);
+    }
+    return isTooLong(pastedCode) ? undefined : { files, cart };
+  };
+  return { kind: 'readable', isWhole: !isBeside && !isTooLong(codeOf(parts)), copy };
+}
+
+// Reads each file once, so that the copy of a file is what was judged of it, also where the file is saved meanwhile.
+function readOnce(read: Read, platform: NodeJS.Platform): Read {
+  const found = new Map<string, ReturnType<Read>>();
+  return file => {
+    const key = pathKey(file, platform), bytes = found.get(key) ?? read(file);
+    found.set(key, bytes);
+    return bytes;
+  };
+}
+
+// The parts of the code as pasted gives them, the cart's own with their characters. cartText: as byteText gives it.
+async function partsOf(cartPath: string, cartText: string, textOf: ReadText, platform: NodeJS.Platform): Promise<Part[]> {
+  const parts = await pasted(cartPath, cartText, textOf, platform);
+  return parts.map(part => (part.file === undefined ? { text: Buffer.from(part.text, 'latin1').toString() } : part));
+}
+
+// The text of a generated file, and whether its data lies beside it; unreadable as in Packing.
+type Glyphs = { kind: 'read'; text: TextCode; isBeside: boolean } | { kind: 'unreadable'; file: string };
+
+// The glyphs that a part brings in; undefined where it brings in none, as a part of the cart, any other file than a
+// generated one, and one that is blank or has no glyph.
+async function glyphsOf(cartPath: string, part: Part, textOf: ReadText, platform: NodeJS.Platform): Promise<Glyphs | undefined> {
+  const { file } = part;
+  if (file === undefined) return undefined;
+  const code = await textOf(file), unreadable = (name: string) => ({ kind: 'unreadable' as const, file: baseName(name) });
+  // Only a file with the name of a generated one counts as broken. Others can hold generated code as well: a cart that was
+  // exported to .p8.png and converted back has it in its own, with the record in its first lines, and the developer can have
+  // moved it from there into a .lua. In the form of an export it is not read here, but it runs.
+  const broken = /\.text\.lua$/i.test(file) ? unreadable(file) : undefined;
+  if (code === undefined) return broken;
+  if (part.text.trim() === '' || layoutOf(code) !== undefined || !isGenerated(part.text)) return undefined;
+  const named = dataFileOf(code);
+  let data: Uint8Array | undefined;
+  if (named !== undefined) {
+    // PICO-8 reads the data file by the name in the code, from the cart's folder. Where both files were moved or renamed by
+    // hand, it lies beside the generated file.
+    for (const found of [fileInFolderOf(cartPath, named, platform), dataName(file)]) data ??= dataMemory(await textOf(found) ?? '');
+    if (data === undefined) return unreadable(named);
+  }
+  // The bytes of a text that is no UTF-8 would not be the same in the copy.
+  const text = code.includes('\ufffd') ? undefined : readForm(code, data);
+  if (text === undefined) return broken;
+  if (text.stream.length > 0) return { kind: 'read', text, isBeside: named !== undefined };
+  // A file cut short in its first lines has no code either, but no record that can be read.
+  return readRecord(code) === undefined ? broken : undefined;
+}
+
+// Gives each copy its name: that of the file with a number before it. names: the cart's and those on its #include lines, of
+// which no copy has one, in any case of the letters, so that PICO-8 does not read it in the place of a file that is not
+// there. PICO-8 makes tabs of a file by the .lua in its path, so the name of its copy has one then.
+function copyNames(names: readonly string[]): (file: string) => string {
+  const taken = new Set(names.map(name => pathKey(name, 'win32')));
+  let number = 0;
+  return file => {
+    const base = baseName(file), tabs = hasTabs(file) && !hasTabs(base) ? '.lua' : '';
+    for (;;) {
+      const name = `${++number}${tabs}-${base}`;
+      if (!taken.has(pathKey(name, 'win32'))) return name;
+    }
+  };
+}
+
+// What is left of the runs after data that place has laid into the first of them.
+const leftOf = (runs: readonly Run[], placed: readonly Run[]): Run[] => runs.flatMap(({ address, length }, k) => {
+  const taken = placed[k]?.length ?? 0;
+  return taken < length ? [{ address: address + taken, length: length - taken }] : [];
+});
+
+// The text of a cart with another memory, which differs from its own in runs that roomIn gave. A writer throws where a
+// section of its part cannot be read, of which roomIn gives no run, so each is called only where its part differs.
+function withMemory(text: string, own: Uint8Array, next: Uint8Array): string {
+  const drawn = new Uint8Array(own);
+  drawn.set(next.subarray(0, MUSIC));
+  const graphics = sameBytes(drawn, own) ? text : applyReplaces(text, writeGraphics(text, drawn));
+  if (sameBytes(drawn, next)) return graphics;
+  const sound = writeSound(graphics, next);
+  if (sound.kind === 'refused') throw new Error('The sound of the packed cart was refused, which roomIn rules out.');
+  return applyReplaces(graphics, sound.edits);
+}
