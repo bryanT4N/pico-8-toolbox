@@ -128,6 +128,24 @@ describe('the text after a save by PICO-8, written back', () => {
       assert.deepStrictEqual(writes(A), [saved]);
     });
 
+    // A cart opened before in this window, closed, put there again by git as another editor wrote it, and opened again (m7 flow
+    // Ruling 73).
+    it('at the first save too of a cart opened again, which git replaced while it was closed', async () => {
+      const blank: [string, string[]][] = [['__gfx__', ['0'.repeat(128)]]];
+      const other = cartText([['__lua__', ['print("你好")', 'y=2']], ...blank]), saved = cartText([['__lua__', ['print("你好")', 'y=2', 'x=1']]]);
+      const { document } = await open(cartText([['__lua__', ['print("你好")']], ...blank]));
+      closeDocument(document);
+      await clock.tick(1000);
+      replaceOnDisk(A, other);
+      await clock.tick(2000);
+      openDocument(A, other);
+      await clock.tick(1000);
+      const before = writes(A).length;
+      pico8Saves(A, saved);
+      await clock.tick(STILL_MS);
+      assert.deepStrictEqual(writes(A).slice(before), [saved]);
+    });
+
     it('also while the document has unsaved changes, which it leaves alone', async () => {
       const { document } = await open(BEFORE);
       const typed = `${BEFORE}-- 还在输入\n`;

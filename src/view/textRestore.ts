@@ -271,7 +271,10 @@ export class TextRestore implements CartTexts, vscode.Disposable {
     wasRead();
     while (!this.disposed) {
       if (reading === undefined) return this.goes(cart);
-      if (!anew && this.isAsLeft(cart, reading)) return this.tell(cart, reading);
+      if (!anew && this.isAsLeft(cart, reading)) {
+        if (this.cartFiles.isOpen(cart.uri)) this.leaves(cart, textOf(reading.bytes));
+        return this.tell(cart, reading);
+      }
       let outcome = await this.restored(cart, reading), file: FileState | undefined = reading;
       // An open cart gets what is known at once before VS Code looks at the file.
       if (outcome.rest !== undefined && this.cartFiles.isOpen(cart.uri)) file = await this.put(cart, file, outcome.cart, answers);
@@ -386,9 +389,7 @@ export class TextRestore implements CartTexts, vscode.Disposable {
     const hasMark = await this.marks.knows(cart.uri, isOpen || (cart.file !== undefined && digest !== cart.file.digest));
     const text = hasMark || isOpen || /[\x80-\xff]|\.text\.lua/i.test(latin1(bytes)) ? textOf(bytes) : undefined;
     const layout = text === undefined ? undefined : layoutOf(text);
-    // PICO-8 writes no section that holds only what a blank cart holds, so the first save of a cart opened as another editor
-    // wrote it would else look cut short and wait (m7 flow Ruling 68).
-    cart.sections = isOpen && text !== undefined && layout !== undefined ? savedSections(text, layout) : sectionsOf(layout);
+    this.leaves(cart, text, layout);
     if (text === undefined || layout === undefined) {
       this.uses(cart, [], []);
       return { cart: reading };
@@ -420,6 +421,13 @@ export class TextRestore implements CartTexts, vscode.Disposable {
     };
     const first = await this.codes.restored(cart.uri, heldCode, this.filesOf(cart), cart.typed);
     return 'rest' in first ? { cart: made(first.code), rest: async () => last(await first.rest()) } : last(first);
+  }
+
+  // The sections that the look leaves, of an open cart those that PICO-8 writes of it. PICO-8 writes no section that holds only
+  // what a blank cart holds, so its first save of a cart opened as another editor wrote it would else look cut short and wait,
+  // also where a look while the cart was closed left it as it is (m7 flow Rulings 68 and 73).
+  private leaves(cart: Cart, text: string | undefined, layout = text === undefined ? undefined : layoutOf(text)): void {
+    cart.sections = this.cartFiles.isOpen(cart.uri) && text !== undefined && layout !== undefined ? savedSections(text, layout) : sectionsOf(layout);
   }
 
   private sees(cart: Cart, code: string): void {
