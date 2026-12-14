@@ -2,7 +2,6 @@
 // wants of them, in the form that these carts take (m7 flow Calls 6 and 7).
 import type { Run } from '../cart/blank';
 import { drawnFrom } from './build';
-import { wanted } from './characters';
 import type { Wanted } from './characters';
 import { codeSize } from './codeSize';
 import { beside, formOf, inCode, packed, readForm } from './forms';
@@ -31,8 +30,7 @@ export interface Content { line: string; fonts: readonly FontInput[]; want: Want
 export interface Form { beside: string | undefined; reloads: boolean }
 
 // before: a content that is given again where nothing of it is another, since the stream of a large game takes a while to build.
-export function contentOf(line: string, fonts: readonly FontInput[], strings: readonly string[], before: Content | undefined): Content {
-  const want = wanted(strings, fonts.map(({ code }) => code));
+export function contentOf(line: string, fonts: readonly FontInput[], want: Wanted, before: Content | undefined): Content {
   if (before?.line === line && sameWants(before.fonts, before.want, want)) return before;
   return { line, fonts, want, generated: generate(fonts, want) };
 }
@@ -65,20 +63,25 @@ export const oneText = ({ lua = '', data = '' }: FileTexts): string => (formOf(l
 
 export const lineBreakOf = (text: string): string | undefined => /\r\n|\r|\n/.exec(text)?.[0];
 
-// Whether the files hold more characters than are wanted and are otherwise what the tool would write, so that nothing is wrong
-// with them (m7 flow Call 6): they are what it writes where the characters that they draw are wanted besides. They may also
-// have the code for styles or for reload without a cart here that asks for it, and the data beside where it would fit the code.
-export function holdMore(there: FileTexts, content: Content, form: Form): boolean {
-  const { lua = '', data } = there, { fonts, want } = content, reads = formOf(lua) === 'beside';
-  const text = readForm(lua, data === undefined ? undefined : dataMemory(data));
-  const drawn = text && drawnFrom(text, fonts.map(({ font }) => font));
-  if (drawn === undefined || (reads && form.beside === undefined)) return false;
-  const eol = lineBreakOf(lua)!, own = oneText(there);
-  return (want.styled ? [true] : [false, true]).some(styled => {
-    const more = { ...content, generated: generate(fonts, withDrawn(fonts, want, drawn, styled)) };
-    return (reads && !form.reloads ? [false, true] : [form.reloads])
-      .some(reloads => oneText(textsOf(more, { beside: reads ? form.beside : undefined, reloads }, eol)) === own);
-  });
+// What the files hold, where nothing is wrong with them (m7 flow Call 6): they are what the tool writes for what is wanted,
+// exact, or where the characters that they draw are wanted besides. They may also have the code for styles or for reload
+// without a cart here that asks for it, and the data beside where it would fit the code. before: as for contentOf.
+export function heldIn(there: FileTexts, exact: Content, form: Form, before: Content | undefined): { content: Content; reloads: boolean } | undefined {
+  const { lua = '', data } = there, { line, fonts, want } = exact, reads = formOf(lua) === 'beside', eol = lineBreakOf(lua), own = oneText(there);
+  if (eol === undefined || (reads && form.beside === undefined)) return undefined;
+  const asHeld = (content: Content) => {
+    const reloads = (reads && !form.reloads ? [false, true] : [form.reloads])
+      .find(extra => oneText(textsOf(content, { beside: reads ? form.beside : undefined, reloads: extra }, eol)) === own);
+    return reloads === undefined ? undefined : { content, reloads };
+  };
+  const held = asHeld(exact);
+  if (held !== undefined) return held;
+  const text = readForm(lua, data === undefined ? undefined : dataMemory(data)), drawn = text && drawnFrom(text, fonts.map(({ font }) => font));
+  for (const styled of drawn === undefined ? [] : want.styled ? [true] : [false, true]) {
+    const more = asHeld(contentOf(line, fonts, withDrawn(fonts, want, drawn!, styled), before));
+    if (more !== undefined) return more;
+  }
+  return undefined;
 }
 
 // The wants with the characters that a text draws from each font. One that a font draws of everything that is wanted is wanted

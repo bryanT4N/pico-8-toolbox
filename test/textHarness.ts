@@ -69,29 +69,51 @@ type Told = { cart: vscode.Uri; bytes: Uint8Array | undefined };
 const made: { dispose(): void }[] = [];
 export const logged: string[] = [];
 let time = 0;
+// How long after a save in VS Code the cart is told again.
+export const SAVED_MS = 20;
 
-// The services of one window, whose store has the fonts of these files. carts stands in for TextRestore (m7 flow Call 8):
-// tell tells a cart as it stands on the disk, once its text is restored, and marks keeps what it was told of the #include
-// line. The carts of /ws are at hand, and the changes on the disk of the carts and Lua files there are reported.
+// The services of one window, whose store has the fonts of these files. carts stands in for TextRestore and keeps to what
+// CartTexts says (m7 flow Call 8): a cart is told as it stands on the disk once its text is restored; tell has it looked at,
+// which tells nothing of one that is as it was told last; after a save in VS Code it is told whatever it holds. restored has the
+// texts, by path, of the carts that PICO-8 has rewritten on the disk. marks keeps what was told of the #include line, and
+// marking is called as that is. The carts of /ws are at hand but for those of unknown, and the changes on the disk of the
+// carts and Lua files there are reported.
 export async function windowOn(added: readonly string[] = ['/fonts/sample-12.bdf'], storage = '/storage') {
   const read = new EventEmitter<Told>(), changed = new EventEmitter<StubUri>(), marks: [string, string, boolean][] = [];
-  const carts: CartTexts = {
-    onDidRead: read.event,
-    included: async (cart, name, on) => { marks.push([cart.path, name, on]); },
-  };
-  const watcher = vscode.workspace.createFileSystemWatcher(new RelativePattern('/ws', '**/*.{p8,lua}') as unknown as vscode.GlobPattern);
-  for (const event of [watcher.onDidChange, watcher.onDidCreate, watcher.onDidDelete]) event(file => changed.fire(file as unknown as StubUri));
-  const unknown = new Set<string>();
+  const last = new Map<string, string | undefined>(), restored = new Map<string, string>(), unknown = new Set<string>(), hooks = { marking: () => {} };
   const files = {
     knows: (file: vscode.Uri) => file.path.startsWith('/ws/') && file.path.endsWith('.p8') && !unknown.has(file.path),
     onDidChangeFile: changed.event as unknown as vscode.Event<vscode.Uri>,
   };
+  const standing = (path: string) => (disk.has(`file://${path}`) ? restored.get(path) ?? textAt(stubUri(path)) : undefined);
+  const look = (path: string, isSaved: boolean) => {
+    const text = standing(path);
+    if (!isSaved && last.has(path) && last.get(path) === text) return;
+    last.set(path, text);
+    read.fire({ cart: uriOf(path), bytes: text === undefined ? undefined : encode(text) });
+  };
+  const carts: CartTexts = {
+    onDidRead: read.event,
+    read: async ({ path }) => {
+      if (!files.knows(uriOf(path))) return undefined;
+      await host.reading(stubUri(path));
+      const text = standing(path);
+      return text === undefined ? undefined : encode(text);
+    },
+    included: async (cart, name, on) => {
+      marks.push([cart.path, name, on]);
+      hooks.marking();
+    },
+  };
+  made.push(vscode.workspace.onDidSaveTextDocument(({ uri }) => { if (files.knows(uri)) setTimeout(() => look(uri.path, true), SAVED_MS); }));
+  const watcher = vscode.workspace.createFileSystemWatcher(new RelativePattern('/ws', '**/*.{p8,lua}') as unknown as vscode.GlobPattern);
+  for (const event of [watcher.onDidChange, watcher.onDidCreate, watcher.onDidDelete]) event(file => changed.fire(file as unknown as StubUri));
   const log = { error: (...args: unknown[]) => { logged.push(args.map(String).join(' ')); }, warn: (...args: unknown[]) => { logged.push(args.map(String).join(' ')); } };
   const fonts = new FontStore(uriOf(storage), log), text = new TextFiles(carts, files, fonts, uriOf(storage), log);
   made.push(text, fonts, watcher);
-  const tell = (...told: StubUri[]) => told.forEach(cart => read.fire({ cart: uriOf(cart), bytes: disk.get(cart.toString()) }));
+  const tell = (...told: StubUri[]) => told.forEach(cart => look(cart.path, false));
   for (const file of added) await fonts.add(uriOf(file));
-  return { text, fonts, marks, tell, unknown };
+  return { text, fonts, marks, tell, unknown, restored, hooks };
 }
 export type Window = Awaited<ReturnType<typeof windowOn>>;
 
@@ -101,7 +123,7 @@ export function putFont({ bytes }: Sample, file: string): void {
   host.mtimes.set(uriOf(file).toString(), ++time);
 }
 
-// Another program writes a cart, or deletes it, and it is told once its text is restored.
+// Another program writes a cart, or deletes it, and it is looked at at once.
 export function writeCart(window: Window, cart: StubUri, text: string | undefined): void {
   changeOnDisk(cart, text);
   window.tell(cart);

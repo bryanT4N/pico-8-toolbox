@@ -1,8 +1,9 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { fileInFolderOf, includeLines, recordFile } from '../code/includes';
-import { contentOf, isOver, lineBreakOf, sizeOf, sizeWithData, textsOf } from '../text/fileTexts';
-import type { CodeSize, Content, FileTexts } from '../text/fileTexts';
+import { wanted } from '../text/characters';
+import { contentOf, heldIn, isOver, lineBreakOf, oneText, sizeWithData, textsOf } from '../text/fileTexts';
+import type { CodeSize, Content, FileTexts, Form } from '../text/fileTexts';
 import { formOf } from '../text/forms';
 import { dataName, isDataCart, isGenerated, readRecord, recordLine } from '../text/generated';
 import type { TextRecord } from '../text/generated';
@@ -10,7 +11,7 @@ import { countTokens } from '../text/tokens';
 import { keyOf } from './codeReads';
 import type { FontStore, KnownFont } from './fontStore';
 import { Shelf } from './shelf';
-import { isTextFile } from './textCarts';
+import { decoded, isTextFile, sizeIn, textAt } from './textCarts';
 import type { CartUse, Code } from './textCarts';
 import type { Followed } from './textFiles';
 
@@ -19,7 +20,7 @@ const KEPT_RECORDS = 256;
 // The data goes beside the code where with it the code of some cart takes more than the first, and back into it where that of
 // every cart takes less than the second, so that typing at the edge does not turn it back and forth (m7 flow Call 7).
 const FULL: CodeSize = { bytes: 15460, characters: 65000 }, ROOMY: CodeSize = { bytes: 15000, characters: 64000 };
-// As many sizes are worked out where they are asked for, the others one by one while nothing else waits.
+// As many sizes are worked out where a step asks for them, more of them one by one while nothing else waits.
 const AT_ONCE = 4;
 
 // What the service keeps of a generated file that a cart uses.
@@ -28,29 +29,32 @@ export interface KeptFile {
   readonly uri: vscode.Uri;
   // What its last step found or wrote (writeOrLeave), undefined before the first.
   followed: Followed | undefined;
-  // Where that step left a text that holds more than is wanted: what it had worked out.
-  left: string | undefined;
-  // The code of a cart that was known already is another since the last step.
+  // A person has changed in VS Code what the code of its carts wants since that step.
   isTouched: boolean;
   // That step found a text of another program while code of the carts that was written too was still to be read anew.
   isHeld: boolean;
-  // A size that its form depends on is not known yet.
-  isOpen: boolean;
+  // That step failed, which the log says.
+  isFailing: boolean;
+  // The codes whose sizes its form waits for, the longest first.
+  unsized: readonly Code[];
   // The line of the record that the file had last, undefined where it had none.
   line: string | undefined;
+  // What its carts want, and what it holds, which can be more.
+  exact: Content | undefined;
   content: Content | undefined;
   // The tokens of its code in the form that it has.
   tokens: number;
-  // What the files become once no cart uses them any more, where a person took the last font of this cart away while the cart
-  // on the disk still included them.
+  // What the files become once no cart uses them any more, where a person took the last font of this cart away, or took its first
+  // one back.
   leaving: { cart: vscode.Uri; texts: FileTexts } | undefined;
   // What the views of each cart were told last of the file, by the path key of the cart.
   readonly shown: Map<string, string>;
 }
 
-// What the tool writes for a record whose fonts are found. beside: the path of the data file from the folder of the carts,
-// where the data can lie there; isBeside: it does. reloads: the code of one of the carts names reload.
-export interface Work { record: TextRecord; content: Content; texts: FileTexts; beside: string | undefined; isBeside: boolean; reloads: boolean }
+// What a step makes of a record whose fonts are found. exact: what the carts want; content: what the files hold then, which is
+// texts. isLeft: something of what is there stays that the tool would make otherwise. unsized: the codes whose sizes the form
+// waits for.
+export interface Work { record: TextRecord; exact: Content; content: Content; texts: FileTexts; isLeft: boolean; unsized: readonly Code[] }
 
 // A generated file that a cart's text uses: its name as the #include line has it, the indexes of all lines that include it, and
 // its text, undefined where it is not there.
@@ -63,11 +67,6 @@ export const isByHand = (lua: string | undefined): boolean => lua !== undefined 
 const isSame = (a: string | undefined, b: string | undefined) => a?.replace(/\r\n/g, '\n') === b?.replace(/\r\n/g, '\n');
 
 export const isThere = (file: vscode.Uri) => vscode.workspace.fs.stat(file).then(() => true, () => false);
-
-// Undefined where there is no file. A file that is there and cannot be read is an error, as it may be the developer's.
-export async function textAt(file: vscode.Uri): Promise<string | undefined> {
-  return await isThere(file) ? new TextDecoder().decode(await vscode.workspace.fs.readFile(file)) : undefined;
-}
 
 export const textsAt = async (file: vscode.Uri): Promise<FileTexts> => ({ lua: await textAt(file), data: await textAt(dataUri(file)) });
 
@@ -105,14 +104,23 @@ const isUnder = (a: CodeSize, b: CodeSize, limit: CodeSize) => a.bytes + b.bytes
 // unit of text, and stores no code in more bytes than it has characters.
 const atMost = ({ size, text }: Code): CodeSize => size ?? { bytes: 3 * text.length, characters: 3 * text.length };
 
+// Whether the data goes beside the code. was: whether it lies there, which stays so while sizes are not known that the form
+// depends on, those of the codes unsized, the longest first.
+function goesBeside(codes: readonly Code[], content: Content, was: boolean): { isBeside: boolean; unsized: Code[] } {
+  const added = sizeWithData(content), isRoomy = (code: Code) => isUnder(atMost(code), added, ROOMY);
+  const isFull = ({ size }: Code) => size !== undefined && isOver(size, added, FULL);
+  let unsized = codes.some(isFull) ? [] : codes.filter(code => code.size === undefined && !isRoomy(code));
+  if (unsized.length <= AT_ONCE) {
+    unsized.forEach(sizeIn);
+    unsized = [];
+  }
+  return { isBeside: codes.some(isFull) || (was && !codes.every(isRoomy)), unsized: unsized.sort((a, b) => b.text.length - a.text.length) };
+}
+
 // The generated files that the carts at hand use, and what the tool writes into them.
 export class GeneratedFiles {
   private readonly kept = new Map<string, KeptFile>();
   private readonly shelf: Shelf;
-  // The line that this window remembered last for each file, and the file of each name that was used last, by path keys.
-  private readonly lines = new Map<string, string>();
-  private readonly last = new Map<string, string>();
-  private readonly unmeasured = new Set<Code>();
 
   constructor(private readonly fonts: FontStore, storage: vscode.Uri, log: Pick<vscode.LogOutputChannel, 'error'>) {
     this.shelf = new Shelf(storage, 'textRecords', KEPT_RECORDS, log);
@@ -130,8 +138,8 @@ export class GeneratedFiles {
     const key = keyOf(file), known = this.kept.get(key);
     if (known !== undefined) return known;
     const kept: KeptFile = {
-      key, uri: vscode.Uri.file(file), followed: undefined, left: undefined, isTouched: false, isHeld: false, isOpen: false, line: undefined,
-      content: undefined, tokens: 0, leaving: undefined, shown: new Map(),
+      key, uri: vscode.Uri.file(file), followed: undefined, isTouched: false, isHeld: false, isFailing: false, unsized: [], line: undefined,
+      exact: undefined, content: undefined, tokens: 0, leaving: undefined, shown: new Map(),
     };
     this.kept.set(key, kept);
     return kept;
@@ -151,32 +159,32 @@ export class GeneratedFiles {
     return undefined;
   }
 
-  // The record of a generated file: its own, else the one remembered of it, else that of the file of the same name that was used
-  // last, as where a cart was moved or saved elsewhere without its file (m7 flow Call 5).
+  // The record of a generated file: its own, else the one remembered of it, else that of the file of the same name that a person
+  // changed or ran last, as where a cart was moved or saved elsewhere without its file (m7 flow Call 5).
   async recordOf(file: string, lua: string | undefined): Promise<TextRecord | undefined> {
-    const own = readRecord(lua ?? '') ?? readRecord(decoded(await this.shelf.read(keyOf(file))));
+    const own = readRecord(lua ?? '') ?? readRecord(remembered(await this.shelf.read(keyOf(file))).line);
     if (own !== undefined) return own.record;
-    const named = (await this.shelf.all()).map(decoded).find(text => nameKey(text.split('\n', 1)[0]) === nameKey(file));
-    return readRecord(named ?? '')?.record;
+    const named = (await this.shelf.all()).map(remembered).filter(other => nameKey(other.file) === nameKey(file)).sort((a, b) => b.used - a.used);
+    return named.map(({ line }) => readRecord(line)?.record).find(record => record !== undefined);
   }
 
-  // Remembers the record of a file that is used. The path stands before the record, whose line is read as that of a file.
-  async remember(file: string, record: TextRecord): Promise<void> {
-    const key = keyOf(file), name = nameKey(file), line = recordLine(record);
-    if (this.lines.get(key) === line && this.last.get(name) === key) return;
-    this.lines.set(key, line);
-    this.last.set(name, key);
-    await this.shelf.write(key, new TextEncoder().encode(`${file}\n${line}`));
+  // Remembers the record of a file. isUsed: a person has changed it or run its cart now, and not only opened the project. Another
+  // window may have forgotten or changed what is remembered, so that is read each time. Gives whether nothing was.
+  async remember(file: string, record: TextRecord, isUsed: boolean): Promise<boolean> {
+    const key = keyOf(file), line = recordLine(record), known = remembered(await this.shelf.read(key));
+    if (isUsed || known.line !== line) await this.shelf.write(key, new TextEncoder().encode([file, line, isUsed ? Date.now() : known.used].join('\n')));
+    return known.line === '';
   }
 
   // Nothing is remembered of the file any more, so that it is not made again for a cart that still includes it.
   async forgetRecord(file: string): Promise<void> {
-    this.lines.delete(keyOf(file));
     await this.shelf.forget(keyOf(file));
   }
 
-  // What the tool writes for the record and the carts that use the file; missing: the names of the font files that are not found.
-  async work(kept: KeptFile, record: TextRecord, users: readonly CartUse[], there: FileTexts): Promise<Work | { missing: string[] }> {
+  // What the tool makes of the file for the record and the carts that use it; missing: the names of the font files that are not
+  // found. Where nothing is wrong with what is there, characters that are wanted no more stay, and so does the form of a file
+  // that another program has put there (m7 flow Call 6); isExact: they do not.
+  async work(kept: KeptFile, record: TextRecord, users: readonly CartUse[], there: FileTexts, isExact: boolean): Promise<Work | { missing: string[] }> {
     const { found, record: now } = await this.found(kept.uri, record);
     const missing = record.fonts.filter((_, k) => found[k] === undefined).map(({ file }) => path.basename(file));
     if (missing.length > 0) return { missing };
@@ -184,13 +192,18 @@ export class GeneratedFiles {
     // A text starts in the default font.
     const fonts = [...byCode.filter(({ code }) => code === now.default), ...byCode.filter(({ code }) => code !== now.default)];
     const codes = [...new Set(users.flatMap(({ states }) => states.map(({ code }) => code)))];
-    const content = contentOf(recordLine(now), fonts, codes.flatMap(({ strings }) => strings), kept.content);
-    const reloads = codes.some(code => code.reloads), beside = besideOf(kept.uri.fsPath, users, there);
+    const want = wanted(codes.flatMap(({ strings }) => strings), fonts.map(({ code }) => code));
+    const exact = contentOf(recordLine(now), fonts, want, kept.exact);
+    const form: Form = { beside: besideOf(kept.uri.fsPath, users, there), reloads: codes.some(code => code.reloads) };
+    const held = isExact ? undefined : heldIn(there, exact, form, kept.content);
+    const left = held?.content === exact && kept.followed?.own === oneText(there) ? undefined : held, content = left?.content ?? exact;
     // Where the generated file is gone, its data file tells the form that it had.
-    const was = isBlank(there.lua) ? !isBlank(there.data) : formOf(there.lua!) === 'beside';
-    const isBeside = this.goesBeside(kept, codes, content, was) && beside !== undefined;
+    const was = isBlank(there.lua) ? !isBlank(there.data) : formOf(there.lua!) === 'beside', { isBeside, unsized } = goesBeside(codes, content, was);
     const eol = (isBlank(there.lua) ? undefined : lineBreakOf(there.lua!)) ?? users[0].cart.eol;
-    return { record: now, content, texts: textsOf(content, { beside: isBeside ? beside : undefined, reloads }, eol), beside, isBeside, reloads };
+    const own = textsOf(exact, { ...form, beside: isBeside ? form.beside : undefined }, eol);
+    if (left === undefined) return { record: now, exact, content, texts: own, isLeft: false, unsized };
+    const texts = textsOf(content, { beside: isBeside || was ? form.beside : undefined, reloads: left.reloads }, eol);
+    return { record: now, exact, content, texts, isLeft: unsized.length > 0 || oneText(texts) !== oneText(own), unsized };
   }
 
   // Each font of the record where it is found, and the record with their ids. A font that lies elsewhere in the project than the
@@ -207,43 +220,32 @@ export class GeneratedFiles {
     return { found, record: { ...record, fonts } };
   }
 
-  // Whether the data goes beside the code. While a size is not known that it depends on, the form stays as it is.
-  private goesBeside(kept: KeptFile, codes: readonly Code[], content: Content, was: boolean): boolean {
-    const added = sizeWithData(content), open = codes.filter(code => code.size === undefined && !isUnder(atMost(code), added, ROOMY));
-    kept.isOpen = open.length > AT_ONCE;
-    for (const code of open) {
-      if (kept.isOpen) this.unmeasured.add(code);
-      else code.size = sizeOf(code.text);
-    }
-    return codes.some(({ size }) => size !== undefined && isOver(size, added, FULL)) || (was && !codes.every(code => isUnder(atMost(code), added, ROOMY)));
+  // A file whose form waits for sizes.
+  unsized(): KeptFile | undefined {
+    return this.all().find(({ unsized }) => unsized.length > 0);
   }
 
-  get isMeasured(): boolean {
-    return this.unmeasured.size === 0;
+  // Works out the next size that the file waits for. true: its form is known, as one cart has no room for the data in its code or
+  // as this was the last size.
+  measure(kept: KeptFile): boolean {
+    const [code, ...others] = kept.unsized;
+    kept.unsized = isOver(sizeIn(code), sizeWithData(kept.content!), FULL) ? [] : others;
+    return kept.unsized.length === 0;
   }
 
-  // Works out the next size that is not known yet, and gives the files that waited for the last of them.
-  measure(): KeptFile[] {
-    const [code] = this.unmeasured;
-    code.size ??= sizeOf(code.text);
-    this.unmeasured.delete(code);
-    return this.isMeasured ? this.all().filter(kept => kept.isOpen) : [];
-  }
-
-  // Writes what was worked out. false: another program wrote one of the files since they were read, so that they are to be read
-  // again first, and nothing was written.
-  async put(kept: KeptFile, there: FileTexts, work: Work): Promise<boolean> {
+  // Makes these texts of the files, with the line of their record. false: another program wrote one of the files since they were
+  // read, so that they are to be read again first, and nothing was written.
+  async put(kept: KeptFile, there: FileTexts, texts: FileTexts, line: string): Promise<boolean> {
     const now = await textsAt(kept.uri);
     if (now.lua !== there.lua || now.data !== there.data) return false;
-    await writeTexts(kept.uri, there, work.texts);
-    kept.line = work.content.line;
+    await writeTexts(kept.uri, there, texts);
+    kept.line = line;
     return true;
   }
 
-  // What a view shows of the file is what was worked out.
-  took(kept: KeptFile, { content, texts }: Work): void {
-    kept.content = content;
-    kept.tokens = countTokens(texts.lua!);
+  // The files are as was worked out, which a view shows of them.
+  took(kept: KeptFile, { exact, content, texts, unsized }: Work): void {
+    Object.assign(kept, { exact, content, unsized, tokens: countTokens(texts.lua!) });
   }
 }
 
@@ -252,8 +254,13 @@ export function linesOf(cart: vscode.Uri, cartText: string, file: string): numbe
   return includeLines(cartText).filter(({ name }) => keyOf(fileInFolderOf(cart.fsPath, name, process.platform)) === keyOf(file)).map(({ line }) => line);
 }
 
-const decoded = (bytes: Uint8Array | undefined) => new TextDecoder().decode(bytes);
 const nameKey = (file: string) => keyOf(path.basename(file));
+
+// What is remembered of a file: its path, the line of its record, and when a person changed or ran it last, in milliseconds.
+function remembered(bytes: Uint8Array | undefined): { file: string; line: string; used: number } {
+  const [file = '', line = '', used = '0'] = (decoded(bytes) ?? '').split('\n');
+  return { file, line, used: Number(used) };
+}
 
 // The path of the data file from the folder of the carts, whose code names it. Undefined where the data cannot lie there: where
 // the carts lie in several folders, or where the developer wrote a file of its name (m7 flow Call 7).

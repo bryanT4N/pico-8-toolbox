@@ -85,7 +85,7 @@ describe('the fonts kept', () => {
     const later = store();
     assert.deepStrictEqual([await found(fonts, 'a.bdf', ID12), await found(fonts, 'b.bdf', ID10)], [`${ID12} 12`, `${ID10} 10`]);
     assert.deepStrictEqual([await found(later, 'a.bdf', ID12), await found(later, 'b.bdf', ID10)], [`${ID12} 12`, `${ID10} 10`]);
-    // The id goes before the name.
+    // The name counts for nothing.
     assert.equal(await found(later, 'b.bdf', ID12), `${ID12} 12`);
   });
 
@@ -96,9 +96,35 @@ describe('the fonts kept', () => {
     put('/fonts/a.bdf', TEN);
     assert.equal(await found(fonts, 'a.bdf', ID12), `${ID10} 10`);
     assert.deepStrictEqual([copies(), paths()], [[ID10], 1]);
-    // Another file that records the old id finds it by its name.
+    // Another file that records the old id finds it by that.
     assert.equal(await found(fonts, 'a.bdf', ID12, '/other'), `${ID10} 10`);
     assert.equal(await found(store(), 'a.bdf', ID12), `${ID10} 10`);
+  });
+
+  it('finds a font that was redrawn while its project was closed by the id that the project knows', async () => {
+    put('/fonts/a.bdf', TWELVE);
+    await added(store(), '/fonts/a.bdf');
+    // Other projects are open as it is redrawn, again and again.
+    for (const [bytes, before] of [[TEN, ID12], [EIGHT, ID10]] as const) {
+      put('/fonts/a.bdf', bytes);
+      await found(store(), 'a.bdf', before);
+    }
+    const redrawn = [await found(store(), 'a.bdf', ID12), await found(store(), 'a.bdf', ID10)];
+    disk.delete(keyOf('/fonts/a.bdf'));
+    assert.deepStrictEqual([...redrawn, await found(store(), 'a.bdf', ID12), await found(store(), 'a.bdf', ID8), copies()],
+      [...Array.from({ length: 4 }, () => `${ID8} 8`), [ID8]]);
+  });
+
+  it('knows the last thousand ids of a path, and asks for them before it looks at the file', async () => {
+    const old = Array.from({ length: 1000 }, (_, k) => k.toString(16).padStart(8, '0'));
+    put('/fonts/a.bdf', TWELVE);
+    await added(store(), '/fonts/a.bdf');
+    const [entry] = [...disk.keys()].filter(key => key.startsWith(PATHS));
+    disk.set(entry, new TextEncoder().encode(JSON.stringify({ path: '/fonts/a.bdf', id: ID12, before: old })));
+    put('/fonts/a.bdf', TEN);
+    // With that look the id of the font before is one of the thousand, and the oldest goes.
+    assert.deepStrictEqual([await found(store(), 'a.bdf', old[999]), await found(store(), 'a.bdf', old[999]), await found(store(), 'a.bdf', old[998])],
+      [`${ID10} 10`, undefined, `${ID10} 10`]);
   });
 
   it('keeps the copy of a font that lies at another path too', async () => {
@@ -125,28 +151,25 @@ describe('the fonts kept', () => {
     assert.deepStrictEqual(copies(), [ID12, ID10].sort());
   });
 
-  it('finds a font recorded without an id beside the folder\'s file, below it, above it, and by its base name', async () => {
+  it('finds a font recorded without an id beside the folder\'s file, below it and above it, and nowhere else', async () => {
     put('/ws/a.bdf', TWELVE);
     put('/ws/fonts/b.bdf', TEN);
     put('/fonts/c.bdf', EIGHT);
     const fonts = store();
     await added(fonts, '/fonts/c.bdf');
     assert.deepStrictEqual([await found(fonts, 'a.bdf'), await found(fonts, 'fonts/b.bdf'), await found(fonts, '../a.bdf', undefined, '/ws/carts'),
-      await found(fonts, 'c.bdf'), await found(fonts, 'old/c.bdf'), await found(fonts, 'd.bdf')],
-    [`${ID12} 12`, `${ID10} 10`, `${ID12} 12`, `${ID8} 8`, `${ID8} 8`, undefined]);
+      await found(fonts, 'c.bdf')], [`${ID12} 12`, `${ID10} 10`, `${ID12} 12`, undefined]);
   });
 
-  it('takes the font of the name that was used last', async () => {
-    put('/one/a.bdf', TWELVE);
-    put('/two/a.bdf', TEN);
-    const fonts = store();
-    await added(fonts, '/one/a.bdf');
-    await added(fonts, '/two/a.bdf');
-    const last = await found(fonts, 'a.bdf');
-    // A later window uses the other one.
-    const later = store();
-    await found(later, 'a.bdf', ID12);
-    assert.deepStrictEqual([last, await found(store(), 'a.bdf')], [`${ID10} 10`, `${ID12} 12`]);
+  it('never takes another font of the same file name for one that it does not know, also where another window adds that', async () => {
+    put('/v1/pixel.bdf', TEN);
+    const first = store(), second = store();
+    await added(first, '/v1/pixel.bdf');
+    const older = await found(second, 'pixel.bdf', ID10), unknown = await found(second, 'pixel.bdf', ID12);
+    put('/v2/pixel.bdf', TWELVE);
+    await added(first, '/v2/pixel.bdf');
+    assert.deepStrictEqual([older, unknown, await found(second, 'pixel.bdf', ID12), await found(second, 'pixel.bdf', ID10), await found(second, 'pixel.bdf', ID8)],
+      [`${ID10} 10`, undefined, `${ID12} 12`, `${ID10} 10`, undefined]);
   });
 
   it('says where a font that it finds lies, and nothing of one of which only the copy is left', async () => {
@@ -159,12 +182,23 @@ describe('the fonts kept', () => {
     assert.deepStrictEqual([own, moved, outside, await pathOf('b.bdf', ID10, '/ws')], ['/ws/fonts/a.bdf', '/ws/fonts/a.bdf', '/fonts/b.bdf', undefined]);
   });
 
-  it('goes by the path in the project before the store, whatever font lies there', async () => {
+  it('gives the font that was picked where another one lies at its path in the project, and the one there where it is that font redrawn', async () => {
     put('/fonts/a.bdf', TWELVE);
     put('/ws/a.bdf', TEN);
     const fonts = store();
+    // Nothing else is known of the id.
+    const unknown = await found(fonts, 'a.bdf', ID12);
     await added(fonts, '/fonts/a.bdf');
-    assert.equal(await found(fonts, 'a.bdf', ID12), `${ID10} 10`);
+    const picked = [await found(fonts, 'a.bdf', ID12), await found(store(), 'a.bdf', ID12)], there = await found(fonts, 'a.bdf', ID10);
+    // The copy of the picked one goes before the other font too.
+    disk.delete(keyOf('/fonts/a.bdf'));
+    const copied = await found(store(), 'a.bdf', ID12);
+    // The font in the project is the one that was picked for another folder too, and then it is redrawn.
+    put('/ws/b.bdf', TWELVE);
+    await found(fonts, 'b.bdf', ID12);
+    put('/ws/b.bdf', EIGHT);
+    assert.deepStrictEqual([unknown, ...picked, there, copied, await found(store(), 'b.bdf', ID12), await found(store(), 'b.bdf', ID12)],
+      [`${ID10} 10`, `${ID12} 12`, `${ID12} 12`, `${ID10} 10`, `${ID12} 12`, `${ID8} 8`, `${ID8} 8`]);
   });
 
   it('finds only the font in the project on another computer, and one that another window added', async () => {
@@ -188,7 +222,8 @@ describe('the fonts kept', () => {
       put(`/fonts/${k}.bdf`, numbered(k));
       await added(fonts, `/fonts/${k}.bdf`);
     }
-    // A later window uses the first again, so that the second is the one used longest ago.
+    // A later window uses the first again, of which only the copy is left, so that the second is the one used longest ago.
+    disk.delete(keyOf('/fonts/0.bdf'));
     const later = store();
     await found(later, '0.bdf', idOf(numbered(0)));
     put('/fonts/64.bdf', numbered(64));

@@ -45,7 +45,8 @@ export function fileText(record: string, code: string, eol: string): string {
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
 // A font's code, 1 to 9: the digit of \^f, whose 0 is PICO-8's own font (m7 Calls 7, 8 and 12).
-export const isFontCode = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 9;
+export const FONT_CODES: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+export const isFontCode = (value: unknown): value is number => FONT_CODES.includes(value as number);
 
 function fontOf(value: unknown): RecordFont | undefined {
   if (!isObject(value)) return undefined;

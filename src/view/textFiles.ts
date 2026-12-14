@@ -2,28 +2,31 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { place, roomIn } from '../cart/blank';
 import { CODE_BYTES, CODE_CHARACTERS } from '../text/codeSize';
-import { holdMore, isOver, oneText, sizePacked, sizeWithData } from '../text/fileTexts';
+import { isOver, oneText, sizePacked, sizeWithData } from '../text/fileTexts';
 import type { CodeSize, Content, FileTexts } from '../text/fileTexts';
 import { formOf } from '../text/forms';
-import { dataName, isDataCart, recordLine } from '../text/generated';
+import { dataName, FONT_CODES, isDataCart, recordLine } from '../text/generated';
 import type { TextRecord } from '../text/generated';
 import type { CartFiles } from './cartFiles';
 import { keyOf } from './codeReads';
-import { CODES, FontChanges } from './fontChanges';
+import { FontChanges } from './fontChanges';
 import type { FontChange, FontRefused } from './fontChanges';
 import type { FontStore, FoundFont } from './fontStore';
-import { GeneratedFiles, isBlank, isByHand, isThere, textAt, textsAt } from './generatedFiles';
+import { GeneratedFiles, isBlank, isByHand, isThere, textsAt } from './generatedFiles';
 import type { KeptFile, Work } from './generatedFiles';
-import { documentOf, mayInclude, TextCarts } from './textCarts';
+import { decoded, documentOf, sizeIn, TextCarts } from './textCarts';
 import type { CartUse, TextCart } from './textCarts';
 
 export type { FontChange, FontRefused } from './fontChanges';
 
 // What tells the carts at hand, as TextRestore does (m7 flow Call 8).
 export interface CartTexts {
-  // A cart at hand as it stands on the disk once its text is restored: found, changed, or gone, when bytes is undefined.
+  // A cart at hand as it stands on the disk once its text is restored: found, changed, saved in VS Code, or gone (bytes undefined).
   readonly onDidRead: vscode.Event<{ cart: vscode.Uri; bytes: Uint8Array | undefined }>;
-  // The tool has put the line that includes the file into the cart (on), or has taken it out (m7 flow Call 9).
+  // The cart as onDidRead tells it, read now; undefined where it is gone or not at hand. Rejects where it cannot be read.
+  read(cart: vscode.Uri): Promise<Uint8Array | undefined>;
+  // The tool has put the line that includes the file into the document of the cart (on), or has taken it out (m7 flow Call 9).
+  // To be awaited before the document is saved.
   included(cart: vscode.Uri, name: string, on: boolean): Promise<void>;
 }
 
@@ -39,8 +42,9 @@ export interface ShownText {
 
 // What the follow keeps of a generated file between its steps (m7 Call 11). worked: the text that it worked out at its last
 // step; own: the text of the file that it counts as its own, its last write or the text that it last found in step, whichever
-// came later; replaced: the texts of the file that it has replaced since worked last changed; logged: whether it has logged a
-// leaving since it last found the file in step.
+// came later, and none where it left something there that it would write otherwise (m7 flow Call 6); replaced: the texts of the
+// file that it has replaced since worked last changed; logged: whether it has logged a leaving since it last found the file in
+// step.
 export interface Followed { worked: string; own: string | undefined; replaced: readonly string[]; logged: boolean }
 
 // What a step of the follow does with the text that it works out and the file's text, and what it keeps of the file then, from
@@ -59,10 +63,9 @@ export function writeOrLeave(last: Followed | undefined, text: string, file: str
   return { followed: { ...kept, own: text, replaced: [...kept.replaced, file] }, write: true, log: false };
 }
 
-// How long a text stands still before its change counts (m7 flow Call 6).
-const WAIT_MS = 300;
-// The longest that a run waits for its cart to be told, where VS Code has only just started, and that a generated file waits for
-// the code that another program wrote with it.
+// How long a text stands still before its change counts (m7 flow Call 6), and how long after what failed it is tried again.
+const WAIT_MS = 300, AGAIN_MS = 1000;
+// How long a generated file waits for the code that another program wrote with it, after the last of that was written or told.
 const TOLD_MS = 1000;
 // As many carts are read before VS Code gets a turn, which takes some milliseconds in all.
 const READS_A_TURN = 8;
@@ -75,11 +78,6 @@ async function isOneThere(users: readonly CartUse[]): Promise<boolean> {
   for (const { cart } of users) if (await isThere(cart.uri)) return true;
   return false;
 }
-
-// Whether the files are right but for more characters than the carts want. With its data in the code a file is not right where
-// the code has no room for it.
-const holdsMore = (there: FileTexts, { content, isBeside, beside, reloads }: Work): boolean =>
-  !(isBeside && formOf(there.lua ?? '') === 'code') && holdMore(there, content, { beside, reloads });
 
 // Keeps the generated file of every cart at hand in step with the code of all the carts that include it (m7 flow Call 6), and
 // changes the fonts of a cart (Calls 5 and 10). Whatever writes these files runs one after the other. What a person asked for
@@ -95,8 +93,13 @@ export class TextFiles implements vscode.Disposable {
   private readonly changes: FontChanges;
   // The one wait of each file after a change of it, by its path key.
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
-  // The files that another program wrote and that are not taken up yet, by their path keys, each with the end of the wait for it.
-  private readonly awaited = new Map<string, ReturnType<typeof setTimeout>>();
+  // The files that another program wrote and that are not taken up yet, by their path keys, with the end of the wait for them.
+  private readonly awaited = new Set<string>();
+  private quiet: ReturnType<typeof setTimeout> | undefined;
+  // The carts that VS Code has saved and that are not told again yet, by their path keys.
+  private readonly saved = new Set<string>();
+  // The wait until the files of the code that could not be read are tried again.
+  private again: ReturnType<typeof setTimeout> | undefined;
   private readonly due = new Set<KeptFile>();
   private readonly jobs: (() => Promise<void>)[] = [];
   private isReading = false;
@@ -105,15 +108,17 @@ export class TextFiles implements vscode.Disposable {
 
   constructor(private readonly texts: CartTexts, private readonly atHand: Pick<CartFiles, 'knows' | 'onDidChangeFile'>, fonts: FontStore,
     storage: vscode.Uri, private readonly log: Pick<vscode.LogOutputChannel, 'error' | 'warn'>) {
-    this.carts = new TextCarts(cart => atHand.knows(cart));
+    this.carts = new TextCarts(atHand, texts, log);
     this.files = new GeneratedFiles(fonts, storage, log);
     this.changes = new FontChanges(this.files, this.carts, texts, log);
     // Another scheme at the path of a file, as the other side of a diff, is not its text.
     const typed = ({ uri }: vscode.TextDocument) => { if (uri.scheme === 'file') this.renewLater(uri); };
     this.subscriptions = [
       texts.onDidRead(({ cart, bytes }) => {
-        this.endWait(keyOf(cart.fsPath));
-        this.carts.tell(cart, bytes && new TextDecoder().decode(bytes));
+        const key = keyOf(cart.fsPath);
+        // The carts of a large pull are told a few at a time.
+        if (this.awaited.delete(key)) this.waitOn();
+        this.carts.tell(cart, decoded(bytes), this.saved.delete(key));
         this.start();
       }),
       atHand.onDidChangeFile(file => this.wrote(file)),
@@ -121,9 +126,14 @@ export class TextFiles implements vscode.Disposable {
       vscode.workspace.onDidOpenTextDocument(typed),
       vscode.workspace.onDidCloseTextDocument(typed),
       vscode.workspace.onDidSaveTextDocument(document => {
-        if (document.uri.scheme !== 'file') return;
-        if (atHand.knows(document.uri)) this.carts.tell(document.uri, document.getText());
-        this.renew(document.uri);
+        const { uri } = document;
+        if (uri.scheme !== 'file') return;
+        // What was saved counts until the cart is told again, since PICO-8's characters in it may come back as text.
+        if (atHand.knows(uri)) {
+          this.saved.add(keyOf(uri.fsPath));
+          this.carts.tell(uri, document.getText());
+        }
+        this.renew(uri, true);
       }),
       fonts.onDidChange(() => this.queue(this.files.all())),
     ];
@@ -131,7 +141,7 @@ export class TextFiles implements vscode.Disposable {
 
   dispose(): void {
     this.isDisposed = true;
-    for (const timer of [...this.timers.values(), ...this.awaited.values()]) clearTimeout(timer);
+    for (const timer of [...this.timers.values(), this.quiet, this.again]) clearTimeout(timer);
     this.subscriptions.forEach(subscription => subscription.dispose());
     this.changed.dispose();
   }
@@ -154,7 +164,7 @@ export class TextFiles implements vscode.Disposable {
       });
       const over = content && this.over(content, cart, cartText);
       return {
-        fonts: fonts.sort((a, b) => a.code - b.code), default: record.default, canAdd: fonts.length < CODES.length,
+        fonts: fonts.sort((a, b) => a.code - b.code), default: record.default, canAdd: fonts.length < FONT_CODES.length,
         file: { name: path.basename(used.file), line: used.lines[0] + 1 },
         ...(content && { bytes: content.generated.text.stream.length, tokens: kept!.tokens }), ...(over === undefined ? {} : { over }),
       };
@@ -167,13 +177,20 @@ export class TextFiles implements vscode.Disposable {
   // The generated files of the cart in step with its code as it is now, as before a run. It waits for no other cart and for no
   // step of another file but the one under way, and never rejects: what fails is in the log.
   async inStep(cart: vscode.Uri): Promise<void> {
-    await this.toldSoon(cart);
+    if (!this.atHand.knows(cart)) return;
+    try {
+      // PICO-8 may have just written it, or VS Code has only just started, so that it is not told yet.
+      this.carts.tell(cart, decoded(await this.texts.read(cart)));
+    } catch (error) {
+      this.log.error(`${cart.fsPath} could not be read:`, error);
+    }
     const own = this.carts.find(cart);
-    if (own === undefined) return;
-    this.carts.readAgain();
-    await this.read(own);
-    const files = this.carts.filesOf(own).map(file => this.files.at(file));
-    if (files.length === 0) return;
+    if (own !== undefined) {
+      this.carts.readAgain();
+      await this.read(own);
+    }
+    const files = own === undefined ? [] : this.carts.filesOf(own).map(file => this.files.at(file));
+    if (files.length === 0) return this.start();
     await this.asked(async () => {
       for (const kept of files) {
         this.due.delete(kept);
@@ -213,26 +230,16 @@ export class TextFiles implements vscode.Disposable {
       this.log.error(`The fonts of ${document.uri.fsPath} could not be changed:`, error);
       return { refusal: { kind: 'unexpected' } };
     } finally {
+      // The change may have remembered the first record of its file's name.
+      this.queue(this.unrecorded());
       this.renew(document.uri);
     }
   }
 
-  // One that includes no generated file, or that is not at hand, is not waited for. The text of the others may have to be
-  // restored first, so it is not read here but for its #include lines.
-  private async toldSoon(cart: vscode.Uri): Promise<void> {
-    const key = keyOf(cart.fsPath), isTold = () => !this.atHand.knows(cart) || this.carts.wasTold(cart);
-    if (isTold()) return;
-    const text = documentOf(key)?.getText() ?? await textAt(cart).catch(() => undefined);
-    if (text === undefined || !mayInclude(text) || isTold()) return;
-    await new Promise<void>(resolve => {
-      const done = () => {
-        clearTimeout(timer);
-        told.dispose();
-        resolve();
-      };
-      const told = this.texts.onDidRead(({ cart: other }) => { if (keyOf(other.fsPath) === key) done(); });
-      const timer = setTimeout(done, TOLD_MS);
-    });
+  // The files of which no record is known, as one that a cart includes and that is not there. A record of their name that is
+  // remembered now can make them (m7 flow Call 5), as where the carts of a clone are told in any order.
+  private unrecorded(): KeptFile[] {
+    return this.files.all().filter(({ line }) => line === undefined);
   }
 
   // Whether the file is taken up once it is told: a cart at hand, but for a data file, which is a cart too.
@@ -245,17 +252,17 @@ export class TextFiles implements vscode.Disposable {
   private wrote(file: vscode.Uri): void {
     const key = keyOf(file.fsPath), isCart = this.isCart(file);
     if (isCart && documentOf(key) !== undefined) return;
-    this.endWait(key);
-    this.awaited.set(key, setTimeout(() => {
-      this.endWait(key);
-      this.start();
-    }, TOLD_MS));
+    this.awaited.add(key);
+    this.waitOn();
     if (!isCart) this.renewLater(file);
   }
 
-  private endWait(key: string): void {
-    clearTimeout(this.awaited.get(key));
-    this.awaited.delete(key);
+  private waitOn(): void {
+    clearTimeout(this.quiet);
+    this.quiet = setTimeout(() => {
+      this.awaited.clear();
+      this.start();
+    }, TOLD_MS);
   }
 
   // Whether another program wrote a file of the code that uses the generated file, and that is not taken up yet.
@@ -264,21 +271,30 @@ export class TextFiles implements vscode.Disposable {
     return users.some(({ cart, states }) => [cart.key, ...states.flatMap(({ files }) => [...files])].some(key => this.awaited.has(key)));
   }
 
-  private renewLater(file: vscode.Uri): void {
+  private renewLater(file: vscode.Uri, wait = WAIT_MS): void {
     const key = keyOf(file.fsPath);
     clearTimeout(this.timers.get(key));
-    if (!this.isDisposed) this.timers.set(key, setTimeout(() => this.renew(file), WAIT_MS));
+    if (!this.isDisposed) this.timers.set(key, setTimeout(() => this.renew(file), wait));
   }
 
-  // The text of the file is another, on the disk or in an editor: the carts whose code holds it are read again, and where it is
-  // a generated file or its data file, that file takes a step.
-  private renew(file: vscode.Uri): void {
+  // The text of the file is another, on the disk or in an editor, where VS Code has saved it or not: the carts whose code holds
+  // it are read again, and where it is a generated file or its data file, that file takes a step.
+  private renew(file: vscode.Uri, isSaved = false): void {
     const key = keyOf(file.fsPath);
     clearTimeout(this.timers.get(key));
     this.timers.delete(key);
-    if (!this.isCart(file)) this.endWait(key);
-    this.carts.outdate(file);
+    if (!this.isCart(file)) this.awaited.delete(key);
+    this.carts.outdate(file, isSaved);
     this.queue(this.files.all().filter(kept => kept.key === key || keyOf(dataName(kept.uri.fsPath)) === key));
+  }
+
+  private tryAgain(): void {
+    if (this.again !== undefined || this.isDisposed || !this.carts.hasUnread) return;
+    this.again = setTimeout(() => void this.carts.retry().then(() => {
+      this.again = undefined;
+      this.start();
+      this.tryAgain();
+    }), AGAIN_MS);
   }
 
   private queue(files: readonly KeptFile[]): void {
@@ -312,10 +328,10 @@ export class TextFiles implements vscode.Disposable {
 
   private async read(cart: TextCart): Promise<void> {
     try {
-      const { uses, isNew, isOther } = await this.carts.read(cart);
-      for (const { path: file, isBlank: isGone } of uses) {
+      const { uses, isNew, changed } = await this.carts.read(cart);
+      for (const { key, path: file, isBlank: isGone } of uses) {
         const kept = this.files.at(file);
-        kept.isTouched ||= isOther && !isNew;
+        kept.isTouched ||= changed.has(key);
         // When VS Code starts the carts of a folder are told one after the other, so the first step of their file waits until
         // no more come. A file that is not there is made at once, since PICO-8 stops without it.
         if (isNew && kept.followed === undefined && !isGone) this.renewLater(kept.uri);
@@ -324,6 +340,7 @@ export class TextFiles implements vscode.Disposable {
     } catch (error) {
       this.log.error(`The code of ${cart.uri.fsPath} could not be read:`, error);
     }
+    this.tryAgain();
   }
 
   private async work(): Promise<void> {
@@ -345,18 +362,23 @@ export class TextFiles implements vscode.Disposable {
       this.due.delete(kept);
       return () => this.stepped(kept, false);
     }
-    return this.files.isMeasured ? undefined : async () => this.queue(this.files.measure());
+    const unsized = this.files.unsized();
+    return unsized && (async () => { if (this.files.measure(unsized)) this.due.add(unsized); });
   }
 
-  // A step that fails is in the log, and the next change tries again.
+  // A step that fails is in the log once, and is tried again every second and with the next change.
   private async stepped(kept: KeptFile, isAsked: boolean): Promise<void> {
     const { isTouched } = kept;
     kept.isTouched = false;
     try {
-      if (await this.step(kept, isTouched, isAsked)) return;
+      const isDone = await this.step(kept, isTouched, isAsked);
+      kept.isFailing = false;
+      if (isDone) return;
       this.due.add(kept);
     } catch (error) {
-      this.log.error(`${kept.uri.fsPath} could not be kept in step:`, error);
+      if (!kept.isFailing) this.log.error(`${kept.uri.fsPath} could not be kept in step:`, error);
+      kept.isFailing = true;
+      this.renewLater(kept.uri, AGAIN_MS);
     }
     kept.isTouched ||= isTouched;
   }
@@ -364,9 +386,10 @@ export class TextFiles implements vscode.Disposable {
   // One step of a generated file (m7 flow Call 6). A file that no cart uses, that the developer wrote or one of whose fonts is
   // not found is left. false: the step is to be taken again.
   private async step(kept: KeptFile, isTouched: boolean, isAsked: boolean): Promise<boolean> {
+    if (await this.changes.leaves(kept)) return true;
     const there = await textsAt(kept.uri), users = this.carts.usersOf(kept.key);
     if (users.length === 0) {
-      await this.changes.unused(kept);
+      if (kept.leaving === undefined) this.files.forget(kept);
       return true;
     }
     if (isByHand(there.lua)) {
@@ -384,36 +407,32 @@ export class TextFiles implements vscode.Disposable {
     if (kept.isHeld) return false;
     // VS Code does not tell of the carts in a folder that is renamed or deleted, and nothing is made where they were.
     if (there.lua === undefined && !await isOneThere(users)) return true;
-    this.changes.used(kept);
     const record = await this.files.recordOf(kept.uri.fsPath, there.lua);
     kept.line = record && recordLine(record);
-    const work = record && await this.files.work(kept, record, users, there);
+    const work = record && await this.files.work(kept, record, users, there, isTouched);
     if (this.isDisposed) return true;
     if (record !== undefined && work !== undefined) {
-      if (!('missing' in work) && !await this.follow(kept, there, work, isTouched, isAsked)) return false;
-      await this.files.remember(kept.uri.fsPath, 'missing' in work ? record : work.record);
+      // Without one of its fonts the file is not judged, so the change still counts once that is found.
+      if ('missing' in work) kept.isTouched ||= isTouched;
+      else if (!await this.follow(kept, there, work, isAsked)) return false;
+      if (await this.files.remember(kept.uri.fsPath, 'missing' in work ? record : work.record, isAsked)) this.unrecorded().forEach(other => this.due.add(other));
     }
     this.tell(kept, users, work === undefined ? '' : 'missing' in work ? work.missing : undefined);
     return true;
   }
 
   // false: another program wrote one of the files meanwhile, so that the step is to be taken again.
-  private async follow(kept: KeptFile, there: FileTexts, work: Work, isTouched: boolean, isAsked: boolean): Promise<boolean> {
+  private async follow(kept: KeptFile, there: FileTexts, work: Work, isAsked: boolean): Promise<boolean> {
     const worked = oneText(work.texts), own = oneText(there), last = kept.followed;
-    // Opening a project changes no file that is right (m7 flow Call 6): one that the tool has not written, which holds more than
-    // the carts here want, stays until a character is added to their code or taken out.
-    const wasLeft = kept.left !== undefined && last?.own === own, mayStay = wasLeft ? !isTouched : last?.own !== own;
-    const stays = own !== worked && ((wasLeft && worked === kept.left) || (mayStay && holdsMore(there, work)));
     // A file that is not there is no text of another program, however often it goes. A person who runs the cart has it put right.
     const isGone = isBlank(there.lua) || (formOf(there.lua!) === 'beside' && isBlank(there.data));
     const next = writeOrLeave(last && (isGone || isAsked) ? { ...last, replaced: [] } : last, worked, own);
     const isStray = own === worked && work.texts.data === undefined && there.data !== undefined && isDataCart(there.data);
-    if (!stays && (next.write || isStray) && !await this.files.put(kept, there, work)) return false;
-    if (!stays && next.log) {
+    if ((next.write || isStray) && !await this.files.put(kept, there, work.texts, work.content.line)) return false;
+    if (next.log) {
       this.log.warn(`${kept.uri.fsPath} holds a text again that was already replaced once; it is left as it is until the code or its fonts change.`);
     }
-    kept.followed = stays ? { worked, own, replaced: [], logged: false } : next.followed;
-    kept.left = stays ? worked : undefined;
+    kept.followed = work.isLeft ? { ...next.followed, own: undefined } : next.followed;
     this.files.took(kept, work);
     return true;
   }
@@ -422,9 +441,11 @@ export class TextFiles implements vscode.Disposable {
   private tell(kept: KeptFile, users: readonly CartUse[], lacks: string | string[] | undefined): void {
     const { content, tokens } = kept;
     for (const { cart } of users) {
-      const code = this.carts.codeOf(cart.uri), isFull = content && code?.size && isOver(code.size, sizeWithData(content), LARGEST);
-      const numbers = lacks ?? [tokens, content?.generated.text.stream.length, content?.generated.fonts, isFull && [code!.size, code!.reloads, code!.stores]];
-      const shown = JSON.stringify([kept.line, numbers]);
+      // Only a cart that an editor holds is shown, and to work out the sizes of hundreds takes seconds.
+      const code = documentOf(cart.key) && this.carts.codeOf(cart.uri);
+      const isFull = content !== undefined && code !== undefined && isOver(sizeIn(code), sizeWithData(content), LARGEST);
+      const numbers = [tokens, content?.generated.text.stream.length, content?.generated.fonts, isFull && [code.size, code.reloads, code.stores]];
+      const shown = JSON.stringify([kept.line, lacks ?? numbers]);
       if (kept.shown.get(cart.key) === shown) continue;
       kept.shown.set(cart.key, shown);
       this.changed.fire(cart.uri);
@@ -434,11 +455,11 @@ export class TextFiles implements vscode.Disposable {
   // How far the cart is over what PICO-8 exports, with the data in its blank parts (m7 flow Call 11); undefined where it is not,
   // and where its code has room for the data.
   private over(content: Content, cart: vscode.Uri, cartText: string): number | undefined {
-    const code = this.carts.codeOf(cart);
-    if (code?.size === undefined || !isOver(code.size, sizeWithData(content), LARGEST)) return undefined;
+    const code = this.carts.codeOf(cart), size = code && sizeIn(code);
+    if (code === undefined || size === undefined || !isOver(size, sizeWithData(content), LARGEST)) return undefined;
     const runs = place(roomIn(cartText, code.stores)?.runs ?? [], content.generated.text.stream.length);
     const added = sizePacked(content, runs, code.reloads);
-    const over = Math.max(code.size.bytes + added.bytes - CODE_BYTES, code.size.characters + added.characters - CODE_CHARACTERS);
+    const over = Math.max(size.bytes + added.bytes - CODE_BYTES, size.characters + added.characters - CODE_CHARACTERS);
     return over > 0 ? over : undefined;
   }
 }

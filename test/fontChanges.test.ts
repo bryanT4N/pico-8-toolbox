@@ -6,7 +6,7 @@ import { recordLine } from '../src/text/generated';
 import type { TextRecord } from '../src/text/generated';
 import type { FoundFont } from '../src/view/fontStore';
 import type { FontChange } from '../src/view/textFiles';
-import { cartText } from './helpers';
+import { asSaved, cartText } from './helpers';
 import {
   bytesAdded, changesSince, EIGHT, encode, gameOf, holding, holdingBeside, logged, lua, opened, putFont, RECORD, recordOf, Sample, TEN, textAt, textHooks,
   TWELVE, type, uriOf, Window, windowOn, writeCart,
@@ -54,9 +54,11 @@ describe('the changes of a cart\'s fonts', () => {
   };
 
   describe('the first font', () => {
-    it('makes the file, then puts the line into the document, saves it and tells it', async () => {
-      const { window, document } = await started({ 'lark.p8': bare(TEXT) }), seen: (string | undefined)[] = [];
+    it('makes the file, then puts the line into the document, tells it and saves the document, as a removal and an Undo do', async () => {
+      const { window, document } = await started({ 'lark.p8': bare(TEXT) }), seen: (string | undefined)[] = [], marked: (string | undefined)[] = [];
       host.changed.event(() => seen.push(textAt(OWN)));
+      // Another window that looks at the saved cart has to know of the line.
+      window.hooks.marking = () => marked.push(textAt(A), document.getText());
       const change = made(await add(window, document, '/fonts/sample-12.bdf'));
       assert.deepStrictEqual([seen[0], texts(), document.getText(), document.isDirty], [holding('你好'), [lua(TEXT), holding('你好'), undefined], lua(TEXT), false]);
       assert.deepStrictEqual([change.before, change.after, change.include], [undefined, RECORD, { kind: 'added', line: 5 }]);
@@ -67,6 +69,49 @@ describe('the changes of a cart\'s fonts', () => {
       type(document, lua('print("你好世")'));
       await clock.tick(300);
       assert.deepStrictEqual([textAt(OWN), window.text.holds(change)], [holding('你好世'), false]);
+      await document.save();
+      const removal = made(await window.text.change(asDocument(document), none)), typed = [bare('print("你好世")'), lua('print("你好世")')];
+      await window.text.undo(asDocument(document), removal);
+      assert.deepStrictEqual(marked, [bare(TEXT), lua(TEXT), typed[1], typed[0], typed[0], typed[1]]);
+    });
+
+    it('holds the text of an included cart that PICO-8 has just saved, or that another program holds for a moment', async () => {
+      const SHARED = stubUri('/ws/lib.p8'), shared = cartText([['__lua__', ['y="世界"']]]), cart = ['#include lib.p8', TEXT];
+      for (const isHeld of [false, true]) {
+        const { window, document } = await started({ 'lark.p8': bare(...cart), 'lib.p8': shared });
+        if (isHeld) host.reading = file => { if (file.path === SHARED.path) throw new Error('in use'); };
+        else {
+          window.restored.set(SHARED.path, shared);
+          changeOnDisk(SHARED, asSaved(shared));
+        }
+        await clock.tick(120);
+        made(await add(window, document, '/fonts/sample-12.bdf'));
+        await clock.tick(3000);
+        host.reading = () => undefined;
+        await clock.tick(1000);
+        assert.deepStrictEqual([texts(), logged.splice(0).map(line => /lib\.p8 could not be read.*in use/.test(line))], [[lua(...cart), holding('你好世界'), undefined], isHeld ? [true] : []]);
+        close(window);
+      }
+    });
+
+    it('is the one in the file in every window, where another window knows an older font of its file name', async () => {
+      putFont(TEN, '/fonts/v1/sample-12.bdf');
+      const old: TextRecord = { fonts: [{ code: 1, file: 'sample-12.bdf', id: TEN.id }], default: 1 }, next = [RECORD, { ...old, fonts: [...old.fonts, { code: 2, file: 'sample-12.bdf', id: TWELVE.id }] }];
+      for (const [k, isRemoved] of [true, false].entries()) {
+        const { window, document } = await started({ 'lark.p8': lua(TEXT), 'lark.text.lua': holding('你好', old) }, await windowOn(['/fonts/v1/sample-12.bdf'])), other = await windowOn([]);
+        other.tell(A);
+        await clock.tick(1000);
+        if (isRemoved) made(await window.text.change(asDocument(document), none));
+        await clock.tick(1000);
+        // Added from another folder, which the other window has not heard of.
+        const change = made(await add(window, document, '/fonts/sample-12.bdf'));
+        for (const { tell } of [window, other]) tell(A);
+        await clock.tick(5000);
+        assert.deepStrictEqual([texts(), window.text.holds(change)], [[lua(TEXT), holding('你好', next[k]), undefined], true]);
+        other.text.dispose();
+        close(window);
+        for (const file of [...disk.keys()]) if (file.startsWith('file:///storage/')) disk.delete(file);
+      }
     });
 
     it('holds what is typed and not saved, and leaves the document to the developer\'s next save', async () => {
@@ -258,16 +303,44 @@ describe('the changes of a cart\'s fonts', () => {
       assert.deepStrictEqual(texts(), [lua(TEXT, 'x=1'), holding('你好'), undefined]);
     });
 
-    it('leaves the files for good where the document is closed without a save', async () => {
-      const { window, document } = await started({ 'lark.p8': lua(TEXT), 'lark.text.lua': holding('你好') });
-      type(document, lua(TEXT, 'x=1'));
-      made(await window.text.change(asDocument(document), none));
-      document.isDirty = false;
-      closeDocument(document);
-      await clock.tick(300);
-      writeCart(window, A, bare(TEXT));
+    it('leaves the files for good where the document is closed without a save, also in a window that knows the cart only while it is open', async () => {
+      for (const isKnown of [true, false]) {
+        const { window, document } = await started({ 'lark.p8': lua(TEXT), 'lark.text.lua': holding('你好') });
+        type(document, lua(TEXT, 'x=1'));
+        made(await window.text.change(asDocument(document), none));
+        document.isDirty = false;
+        if (!isKnown) window.unknown.add(A.path);
+        closeDocument(document);
+        await clock.tick(2000);
+        const closed = texts();
+        writeCart(window, A, bare(TEXT));
+        await clock.tick(1000);
+        assert.deepStrictEqual([closed, texts()], [[lua(TEXT), holding('你好'), undefined], [bare(TEXT), holding('你好'), undefined]], `${isKnown}`);
+        close(window);
+      }
+    });
+
+    it('is taken away where its file cannot be deleted at once, which the log says once, and the file goes a second after it can be', async () => {
+      const { window, document } = await started({ 'lark.p8': lua(TEXT), 'lark.text.lua': holding('你好') }), { deleting } = host;
+      const hold = () => { host.deleting = file => { if (file.path === OWN.path) throw new Error('in use'); }; };
+      const isLogged = () => logged.splice(0).map(line => /lark\.text\.lua.*in use/.test(line));
+      hold();
+      const change = made(await window.text.change(asDocument(document), none));
+      await clock.tick(5000);
+      const held = [change.include, texts(), isLogged()];
+      host.deleting = deleting;
       await clock.tick(1000);
-      assert.deepStrictEqual(texts(), [bare(TEXT), holding('你好'), undefined]);
+      assert.deepStrictEqual([held, texts()], [[{ kind: 'removed' }, [bare(TEXT), holding('你好'), undefined], [true]], [bare(TEXT), undefined, undefined]]);
+      // The same for the file of a first font that is taken back, and the font can come again before its file has gone.
+      const first = made(await add(window, document, '/fonts/sample-12.bdf'));
+      hold();
+      assert.equal(await window.text.undo(asDocument(document), first), undefined);
+      await clock.tick(5000);
+      const undone = [texts(), isLogged()], again = made(await add(window, document, '/fonts/sample-12.bdf'));
+      host.deleting = deleting;
+      await clock.tick(5000);
+      assert.deepStrictEqual([undone, again.include, texts()],
+        [[[bare(TEXT), holding('你好'), undefined], [true]], { kind: 'added', line: 5 }, [lua(TEXT), holding('你好'), undefined]]);
     });
 
     it('leaves everything where VS Code does not make the edit', async () => {
@@ -315,6 +388,38 @@ describe('the changes of a cart\'s fonts', () => {
       const change = made(await add(window, document, '/other/sample-10.bdf', EIGHT));
       const next: TextRecord = { fonts: [RECORD.fonts[0], { code: 2, file: 'sample-10.bdf', id: EIGHT.id, only: true }], default: 1 };
       assert.deepStrictEqual([change.after, textAt(OWN)], [next, holding('你好', next)]);
+      // Taken back it is missing again, until the right file is added.
+      assert.equal(await window.text.undo(asDocument(document), change), undefined);
+      const undone = textAt(OWN), [, missing] = (await window.text.shown(uriOf(A), document.getText())).fonts;
+      await clock.tick(2000);
+      assert.deepStrictEqual([undone, textAt(OWN), missing, window.text.holds(change)],
+        [holding('你', one), holding('你', one), { code: 2, name: 'sample-10.bdf', only: true, missing: [] }, false]);
+      assert.equal(await add(window, document, '/right/sample-10.bdf', TEN), undefined);
+      await clock.tick(0);
+      assert.equal(textAt(OWN), holding('你好', one));
+    });
+
+    it('leaves a file that the developer puts in the place of the generated one while the record alone is changed', async () => {
+      const byHand = '-- written by hand\nx=1\n', { writing } = host;
+      let puts = 0;
+      for (let nth = 1, isPut = true; isPut; nth++) {
+        const { window, document } = await started({ 'lark.p8': lua(TEXT), 'lark.text.lua': withRecord(both) });
+        let reads = 0;
+        isPut = false;
+        // At each reading of what the store knows, one after the other.
+        host.reading = file => {
+          if (!file.path.startsWith('/storage/fontPaths/') || ++reads !== nth) return;
+          disk.set(OWN.toString(), encode(byHand));
+          isPut = true;
+          puts++;
+        };
+        await window.text.change(asDocument(document), withoutCode(3));
+        host.reading = () => undefined;
+        if (isPut) assert.equal(textAt(OWN), byHand, `${nth}`);
+        host.writing = writing;
+        close(window);
+      }
+      assert.ok(puts > 0);
     });
 
     it('can be taken away or replaced where another one is not found either, with the record alone', async () => {
@@ -367,14 +472,54 @@ describe('the changes of a cart\'s fonts', () => {
       assert.deepStrictEqual(texts(), [bare(TEXT), holding('世'), undefined]);
     });
 
-    it('another font gives the record before, with what the code wants now', async () => {
+    it('another font gives the file as it was, to which the next step adds what the code wants since', async () => {
       const { window, document } = await started({ 'lark.p8': lua(TEXT), 'lark-2.p8': lua('x=1'), 'lark.text.lua': holding('你好') });
       const change = made(await add(window, document, '/fonts/sample-10.bdf', TEN));
       writeCart(window, B, lua('print("世")'));
       await clock.tick(0);
-      const added = textAt(OWN);
-      assert.deepStrictEqual([added, await undone(window, document, change), document.version],
-        [holding('你好世', two), [lua(TEXT), holding('你好世'), undefined], 1]);
+      const added = textAt(OWN), refused = await window.text.undo(asDocument(document), change), undone = textAt(OWN);
+      await clock.tick(1000);
+      assert.deepStrictEqual([added, refused, undone, textAt(OWN), document.version], [holding('你好世', two), undefined, holding('你好'), holding('你好世'), 1]);
+    });
+
+    it('each change gives the files back as they were, also those that hold more than the cart wants', async () => {
+      const FONTS = ['/fonts/sample-12.bdf', '/fonts/sample-10.bdf'], changed = (next: (record: TextRecord) => TextRecord | undefined) =>
+        (window: Window, document: Document) => window.text.change(asDocument(document), next);
+      const kinds: [string, TextRecord, (window: Window, document: Document) => ReturnType<Window['text']['add']>][] = [
+        ['another font', RECORD, (window, document) => add(window, document, '/fonts/sample-10.bdf')],
+        ['the default', two, changed(record => ({ ...record, default: 2 }))],
+        ['a restriction', two, changed(({ fonts, ...record }) => ({ ...record, fonts: [{ ...fonts[0], only: true }, fonts[1]] }))],
+        ['one of two fonts removed', two, changed(withoutCode(1))],
+        ['the last font removed', RECORD, changed(none)],
+      ];
+      putFont(TEN, '/fonts/sample-10.bdf');
+      for (const [name, record, run] of kinds) {
+        for (const { lua: code, data } of [{ lua: holding('你好世界', record), data: undefined }, holdingBeside('你好世界', true, record)]) {
+          const { window, document } = await started({ 'lark.p8': lua(TEXT), 'lark.text.lua': code, ...(data === undefined ? {} : { 'lark.text.p8': data }) }, await windowOn(FONTS));
+          const before = texts(), change = made(await run(window, document));
+          await clock.tick(1000);
+          assert.notDeepStrictEqual(texts(), before, name);
+          assert.deepStrictEqual([await undone(window, document, change), document.isDirty], [[lua(TEXT), code, data], false], name);
+          close(window);
+          for (const file of [OWN, DATA]) disk.delete(file.toString());
+        }
+      }
+    });
+
+    it('the first font leaves what PICO-8 needs to save the cart with its line under another name, beside it or elsewhere', async () => {
+      for (const folder of ['/ws', '/ws/other']) {
+        const { window, document } = await started({ 'lark.p8': bare(TEXT) });
+        const change = made(await add(window, document, '/fonts/sample-12.bdf'));
+        assert.equal(await window.text.undo(asDocument(document), change), undefined);
+        await clock.tick(3000);
+        const gone = texts(), other = await windowOn([]), saved = stubUri(`${folder}/lark2.p8`);
+        for (const told of [window, other]) writeCart(told, saved, lua(TEXT));
+        await clock.tick(1000);
+        assert.deepStrictEqual([gone, textAt(stubUri(`${folder}/lark.text.lua`))], [[bare(TEXT), undefined, undefined], holding('你好')], folder);
+        other.text.dispose();
+        close(window);
+        for (const file of [saved, OWN]) disk.delete(file.toString());
+      }
     });
 
     it('the last font comes back with every line where it stood and the files', async () => {

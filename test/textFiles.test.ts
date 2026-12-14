@@ -88,7 +88,7 @@ describe('the generated files in step with the code', () => {
   const shown = (window: Window, cart = A) => window.text.shown(uriOf(cart), textAt(cart)!);
 
   it('hold a character 300 ms after it was typed, keep one that was taken out until the save, and let it go at once then', async () => {
-    const window = await started({ 'lark.p8': lua('print("你好")'), 'lark.text.lua': holding('你好') });
+    await started({ 'lark.p8': lua('print("你好")'), 'lark.text.lua': holding('你好') });
     const document = opened(A);
     type(document, lua('print("你好世")'));
     await clock.tick(299);
@@ -102,7 +102,6 @@ describe('the generated files in step with the code', () => {
     await clock.tick(0);
     assert.deepStrictEqual([early, typed, unsaved, textAt(OWN)], [0, holding('你好世'), [holding('你好世'), 1], holding('你世')]);
     // What CartTexts then tells of the save changes nothing, and neither does the service's own write.
-    window.tell(A);
     await clock.tick(1000);
     assert.equal(writes().length, 2);
   });
@@ -129,18 +128,15 @@ describe('the generated files in step with the code', () => {
     assert.deepStrictEqual(texts, [holding('你好世'), holding('你好'), holding('你好界'), holding('你好')]);
   });
 
-  it('hold the characters of every cart that includes them, a broken one too, and let those of a deleted one go', async () => {
+  it('hold the characters of every cart that includes them, a broken one too', async () => {
     const window = await started({ 'lark.p8': lua('print("你好")'), 'lark-2.p8': lua('print("世界")'), 'lark.text.lua': holding('你好') });
     const texts = [textAt(OWN)];
-    writeCart(window, B, undefined);
-    await clock.tick(0);
-    texts.push(textAt(OWN));
     // Each of the second cart's faults, while the first one gets a new character.
     const faults: [string, string, string][] = [
       ['a syntax error', lua('if if', 'print("中")'), '中'], ['an unclosed string', lua('print("国', 'x=1'), '国'],
       ['an unclosed long string', lua('x=[[大', 'y=2'), '大'], ['an include that is not there', lua('#include gone.lua', 'print("小")'), '小'],
     ];
-    const added = '开当得戏', expected = [holding('你好世界'), holding('你好')];
+    const added = '开当得戏', expected = [holding('你好世界')];
     for (const [k, [, text, own]] of faults.entries()) {
       writeCart(window, B, text);
       await clock.tick(0);
@@ -171,10 +167,9 @@ describe('the generated files in step with the code', () => {
     writeCart(window, shared, cartText([['__lua__', ['y="小"']]]));
     await clock.tick(0);
     assert.deepStrictEqual([onDisk, typed, textAt(OWN)], [holding('你好界中'), holding('你好界大中'), holding('你好界大小')]);
+    type(library, 'x=1\n');
     saveDocument(library);
-    changeOnDisk(LIB, undefined);
-    closeDocument(library);
-    await clock.tick(300);
+    await clock.tick(0);
     assert.equal(textAt(OWN), holding('你好小'));
   });
 
@@ -285,21 +280,25 @@ describe('the generated files in step with the code', () => {
     // Once it is gone, or generated, the name is the tool's.
     changeOnDisk(OWN, holding('你'));
     await clock.tick(300);
-    assert.deepStrictEqual([textAt(OWN), textAt(other)], [holding('你好'), holding('你好')]);
-    changeOnDisk(OWN, byHand);
+    assert.deepStrictEqual([textAt(OWN), textAt(other)], [holding('你好'), holding('你好世')]);
+    changeOnDisk(OWN, byHand.replace('世', '界'));
     await clock.tick(300);
-    assert.deepStrictEqual([textAt(OWN), textAt(other), writes().sort()], [byHand, holding('你好世'), ['lark.text.lua', 'menu.text.lua', 'menu.text.lua', 'menu.text.lua']]);
+    assert.deepStrictEqual([textAt(OWN), textAt(other), writes()],
+      [byHand.replace('世', '界'), holding('你好界'), ['menu.text.lua', 'lark.text.lua', 'menu.text.lua']]);
   });
 
   it('are left alone where they cannot be read, which the log says, as they may be the developer\'s', async () => {
     const window = await started({ 'lark.p8': lua('print("你好")') });
-    disk.set(OWN.toString(), encode('-- by hand\n'));
     host.reading = file => { if (file.path === OWN.path) throw new Error('in use'); };
-    window.tell(A);
-    await clock.tick(1000);
+    changeOnDisk(OWN, '-- by hand\n');
+    await clock.tick(5000);
     assert.deepStrictEqual([writes(), textAt(OWN), await shown(window)], [[], '-- by hand\n', { fonts: [], canAdd: true }]);
-    assert.ok(logged.length > 1 && logged.every(line => /lark\..*in use/.test(line)), logged.join('\n'));
+    // Once for the steps, which go on every second, and once for the view that asked.
+    assert.ok(logged.length === 2 && logged.every(line => /lark\..*in use/.test(line)), logged.join('\n'));
     logged.length = 0;
+    host.reading = () => undefined;
+    await clock.tick(2000);
+    assert.deepStrictEqual([writes(), textAt(OWN)], [[], '-- by hand\n']);
   });
 
   it('are made beside a cart that was moved or that PICO-8 saved elsewhere, as soon as it is told, with the characters of every cart there', async () => {
@@ -315,6 +314,33 @@ describe('the generated files in step with the code', () => {
     writeCart(window, saved, lua('print("你好")'));
     await clock.tick(0);
     assert.deepStrictEqual([first, textAt(beside), textAt(OWN)], [holding('你好'), holding('你好世界'), holding('你好')]);
+  });
+
+  it('are made elsewhere with the fonts that a person changed or ran last under their name, whichever project a window read last', async () => {
+    putFont(TEN, '/fonts/sample-10.bdf');
+    const FONTS = ['/fonts/sample-12.bdf', '/fonts/sample-10.bdf'], cart = (folder: string) => stubUri(`/ws/${folder}/lark.p8`);
+    const files = {
+      'one/lark.p8': lua('print("你好")'), 'one/lark.text.lua': holding('你好'), 'two/lark.p8': lua('print("你好")'), 'two/lark.text.lua': holding('你好', recordOf(TEN)),
+    };
+    const window = await started(files, await windowOn(FONTS));
+    // A run of either, then a later window that reads the other one last, while its font is redrawn.
+    const made: boolean[] = [];
+    for (const [k, [used, other, record]] of ([['two', 'one', recordOf(TEN)], ['one', 'two', RECORD]] as const).entries()) {
+      await window.text.inStep(uriOf(cart(used)));
+      const later = await windowOn(FONTS);
+      for (const folder of [used, other]) {
+        later.tell(cart(folder));
+        await clock.tick(1000);
+      }
+      if (other === 'two') putFont(EIGHT, '/fonts/sample-10.bdf');
+      await clock.tick(3000);
+      writeCart(later, stubUri(`/ws/copies-${k}/lark2.p8`), lua('print("你好")'));
+      await clock.tick(0);
+      made.push(textAt(stubUri(`/ws/copies-${k}/lark.text.lua`)) === holding('你好', record));
+      later.text.dispose();
+      later.fonts.dispose();
+    }
+    assert.deepStrictEqual([made, textAt(stubUri('/ws/two/lark.text.lua')) === holding('你好', recordOf(TEN))], [[true, true], false]);
   });
 
   it('name a font in the project from the folder where they are made again', async () => {
@@ -343,10 +369,28 @@ describe('the generated files in step with the code', () => {
     assert.deepStrictEqual([textAt(own), textAt(OWN)], [holding('你好', named('../fonts/sample-10.bdf')), undefined]);
   });
 
-  it('are not made where a cart includes one that is not there and that nothing is remembered of', async () => {
-    const window = await started({ 'lark.p8': lua('print("你好")') });
+  it('are not made where a cart includes one that is not there and that nothing is remembered of, until one of its name is known', async () => {
+    const window = await started({ 'sub/lark.p8': lua('print("你好")') }), sub = stubUri('/ws/sub/lark.p8');
     await clock.tick(1000);
-    assert.deepStrictEqual([writes(), await shown(window)], [[], { fonts: [], canAdd: true }]);
+    assert.deepStrictEqual([writes(), await shown(window, sub)], [[], { fonts: [], canAdd: true }]);
+    // As where the carts of a clone are told in any order.
+    disk.set(OWN.toString(), encode(holding('世界')));
+    writeCart(window, A, lua('print("世界")'));
+    await clock.tick(1000);
+    assert.deepStrictEqual([writes(), textAt(stubUri('/ws/sub/lark.text.lua'))], [['sub/lark.text.lua'], holding('你好')]);
+  });
+
+  it('are made where a cart includes one that is not there once a change of the fonts of another cart makes one of its name known', async () => {
+    putFont(TEN, '/fonts/sample-10.bdf');
+    const window = await started({ 'sub/lark.p8': lua('print("你好")') }, await windowOn(['/fonts/sample-12.bdf', '/fonts/sample-10.bdf']));
+    await clock.tick(1000);
+    // The other cart is open, and its file has not taken a step yet when its fonts change.
+    const two = recordOf(TWELVE, TEN), next = { ...two, default: 2 };
+    disk.set(A.toString(), encode(lua('print("世界")')));
+    disk.set(OWN.toString(), encode(holding('世界', two)));
+    const change = await window.text.change(opened(A) as unknown as vscode.TextDocument, () => next);
+    await clock.tick(1000);
+    assert.deepStrictEqual([change !== undefined && 'edit' in change, textAt(stubUri('/ws/sub/lark.text.lua'))], [true, holding('你好', next)]);
   });
 
   it('are not written where code is moved about without a new character', async () => {
@@ -359,6 +403,7 @@ describe('the generated files in step with the code', () => {
   });
 
   it('are written at once where they lack a character or where their code was changed by hand, when they are first seen', async () => {
+    putFont(TWELVE, '/ws/sample-12.bdf');
     for (const [name, text] of [['lacks', holding('你')], ['by hand', holding('你好').replace('local ', 'local  ')], ['no id', holding('你好').replace(/,"id":"[^"]*"/, '')]]) {
       const window = await started({ 'lark.p8': lua('print("你好")'), 'lark.text.lua': text });
       assert.equal(textAt(OWN), holding('你好'), name);
@@ -429,7 +474,7 @@ describe('the generated files in step with the code', () => {
     ['with their data in the code', (characters: string) => ({ lua: holding(characters), data: undefined })],
     ['with their data in a file beside them', (characters: string) => holdingBeside(characters)],
   ] as const) {
-    it(`${form} are left where they hold more than is wanted, at first sight and after git, until a character is added or taken out`, async () => {
+    it(`${form} are left where they hold more than is wanted, whoever put them there, until a character changes in VS Code or one is lacking`, async () => {
       const there = () => [textAt(OWN), textAt(DATA)];
       // git puts the files of another computer there.
       const pulled = async (characters: string) => {
@@ -444,20 +489,37 @@ describe('the generated files in step with the code', () => {
       if (data !== undefined) disk.set(DATA.toString(), encode(data));
       const window = await started({ 'lark.p8': lua('print("你好")'), 'lark.text.lua': code });
       assert.deepStrictEqual([there(), changesSince()], [[code, data], []]);
-      // Code is moved about, another cart comes with characters that the file has, and the cart is run.
+      // Code is moved about, another cart comes with characters that the file has and goes again, PICO-8 saves the cart with less
+      // text, and it is run.
       writeCart(window, A, lua('x=1', 'print("好你")'));
       writeCart(window, B, lua('print("世")'));
+      await clock.tick(1000);
+      writeCart(window, B, undefined);
+      writeCart(window, A, lua('print("你")'));
       await window.text.inStep(uriOf(A));
       await clock.tick(1000);
       assert.deepStrictEqual([there(), changesSince()], [[code, data], []]);
       writeCart(window, A, lua('print("你好小")'));
       await clock.tick(0);
-      assert.deepStrictEqual(there(), [holding('你好小世'), undefined]);
-      await pulled('你好小世国');
-      writeCart(window, B, lua('x=2'));
-      await clock.tick(0);
       assert.deepStrictEqual(there(), [holding('你好小'), undefined]);
-      await pulled('你好小国');
+      const document = opened(A), saved = async (text: string) => {
+        type(document, text);
+        saveDocument(document);
+        await clock.tick(1000);
+      };
+      await pulled('你好小世国');
+      const { lua: more, data: moreData } = put('你好小世国');
+      await saved(lua('x=2', 'print("小你好")'));
+      type(document, lua('x=2', 'print("小你")'));
+      await clock.tick(1000);
+      assert.deepStrictEqual([there(), changesSince()], [[more, moreData], []]);
+      await saved(document.getText());
+      assert.deepStrictEqual(there(), [holding('你小'), undefined]);
+      await pulled('你小国');
+      type(document, lua('x=2', 'print("小你大")'));
+      await clock.tick(300);
+      assert.deepStrictEqual(there(), [holding('你小大'), undefined]);
+      await pulled('你小大国');
     });
   }
 
@@ -467,23 +529,22 @@ describe('the generated files in step with the code', () => {
     assert.equal(textAt(OWN), fileText(recordLine(RECORD), inCode(text), '\n'));
   });
 
-  it('come to rest where two computers share a disk and have two fonts under one name', async () => {
+  it('are written by the computer that has their font, and left by one that has another font of its file name', async () => {
+    putFont(TEN, '/fonts2/sample-12.bdf');
     disk.set(A.toString(), encode(lua('print("你好")')));
     disk.set(OWN.toString(), encode(holding('你')));
-    // The other computer's font of the name is another one.
-    putFont(TEN, '/fonts2/sample-12.bdf');
-    const windows = [await windowOn(), await windowOn(['/fonts2/sample-12.bdf'], '/storage2')];
-    const told = async () => {
-      windows.forEach(window => window.tell(A));
-      for (let s = 0; s < 60; s++) await clock.tick(1000);
-      return writes().length;
-    };
-    const first = await told(), still = await told();
-    disk.set(A.toString(), encode(lua('print("你好世")')));
-    const changed = await told(), end = await told();
-    assert.ok(first > 0 && first <= 4 && still === first && changed > first && changed <= first + 4 && end === changed, `${[first, still, changed, end]}`);
-    assert.ok(logged.length > 0 && logged.every(line => line.includes('holds a text again that was already replaced once')), logged.join('\n'));
-    logged.length = 0;
+    const other = await windowOn(['/fonts2/sample-12.bdf'], '/storage2');
+    other.tell(A);
+    await clock.tick(1000);
+    const left = [textAt(OWN), (await shown(other)).fonts];
+    const window = await windowOn(), texts: (string | undefined)[] = [];
+    for (const text of ['你好', '你好世']) {
+      disk.set(A.toString(), encode(lua(`print("${text}")`)));
+      for (const { tell } of [other, window]) tell(A);
+      await clock.tick(5000);
+      texts.push(textAt(OWN));
+    }
+    assert.deepStrictEqual([left, texts, writes().length], [[holding('你'), [{ code: 1, name: 'sample-12.bdf', only: false, missing: [] }]], [holding('你好'), holding('你好世')], 2]);
   });
 
   it('are left by one window where the other holds a character that is not saved', async () => {
@@ -541,23 +602,21 @@ describe('the generated files in step with the code', () => {
     host.writing = () => { throw new Error('the disk is full'); };
     changeOnDisk(OWN, holding('你'));
     await window.text.inStep(uriOf(A));
+    // The step is tried again every second, and the log names the failure once.
+    await clock.tick(5000);
     assert.equal(now, holding('你好世'));
-    assert.ok(logged.length > 0 && logged.every(line => line.includes('the disk is full')), logged.join('\n'));
+    assert.ok(logged.length === 1 && logged[0].includes('the disk is full'), logged.join('\n'));
     logged.length = 0;
-    // The next change tries again.
     host.writing = () => undefined;
-    window.tell(A);
-    await clock.tick(0);
+    await clock.tick(1000);
     assert.equal(textAt(OWN), holding('你好世'));
   });
 
   it('follow the other carts where the reading of one fails, which the log says', async () => {
     const window = await started({ 'lark.p8': lua('print("你好")'), 'lark.text.lua': holding('你好') });
-    window.unknown.has = file => {
-      if (file === '/ws/odd.p8') throw new Error('odd');
-      return false;
-    };
-    writeCart(window, B, lua('#include odd.p8', 'print("世")'));
+    // Nothing that is known to happen fails there, so an editor gives no text.
+    host.documents.push({ uri: stubUri('/ws/odd.lua'), isDirty: true, getText: () => { throw new Error('odd'); } });
+    writeCart(window, B, lua('#include odd.lua', 'print("世")'));
     writeCart(window, A, lua('print("你好界")'));
     await clock.tick(0);
     await window.text.inStep(uriOf(B));
@@ -571,7 +630,10 @@ describe('the generated files in step with the code', () => {
     disk.set(A.toString(), encode(lua('print("你好")')));
     disk.set(plain.toString(), encode(cartText([['__lua__', ['print("你好")']]])));
     disk.set(OWN.toString(), encode(holding('你')));
-    names.forEach((cart, k) => disk.set(cart.toString(), encode(lua(`#include slow-${k}.lua`, 'print("世")'))));
+    names.forEach((cart, k) => {
+      disk.set(cart.toString(), encode(lua(`#include slow-${k}.lua`, 'print("世")')));
+      disk.set(`file:///ws/slow-${k}.lua`, encode('x=1\n'));
+    });
     const window = await windowOn(), settled: string[] = [];
     // The files of the other carts lie where nothing answers.
     host.reading = file => (/slow/.test(file.path) ? new Promise<void>(() => undefined) : undefined);
@@ -592,21 +654,24 @@ describe('the generated files in step with the code', () => {
     assert.deepStrictEqual([first, writes().sort()], [['d.text.lua'], ['a', 'b', 'c', 'd'].map(name => `${name}.text.lua`)]);
   });
 
-  it('wait for a run whose cart was not told yet, as right after the start, a second at most, and for none without text', async () => {
-    const late = stubUri('/ws/late.p8'), plain = stubUri('/ws/plain.p8');
-    disk.set(A.toString(), encode(lua('print("你好")')));
-    disk.set(late.toString(), encode(lua('print("世")')));
+  it('are in step for a run whose cart was not told yet, as right after the start or after a save by PICO-8, and hold up none without text', async () => {
+    const SHARED = stubUri('/ws/lib.p8'), plain = stubUri('/ws/plain.p8'), shared = (text: string) => cartText([['__lua__', [`x="${text}"`]]]);
+    disk.set(A.toString(), encode(lua('#include lib.p8', 'print("你好")')));
+    disk.set(SHARED.toString(), encode(shared('世')));
     disk.set(plain.toString(), encode(cartText([['__lua__', ['print("你好")']]])));
     disk.set(OWN.toString(), encode(holding('你')));
-    const window = await windowOn(), settled: string[] = [];
-    for (const cart of [A, late, plain, stubUri('/ws/none.p8')]) void window.text.inStep(uriOf(cart)).then(() => settled.push(cart.path));
-    const after = async (ms: number) => {
-      await clock.tick(ms);
-      return settled.splice(0);
-    };
-    const early = (await after(100)).sort();
-    window.tell(A);
-    assert.deepStrictEqual([early, await after(0), textAt(OWN), await after(899), await after(1)], [['/ws/none.p8', plain.path], [A.path], holding('你好'), [], [late.path]]);
+    const window = await windowOn();
+    await Promise.all([A, plain, stubUri('/ws/none.p8')].map(cart => window.text.inStep(uriOf(cart))));
+    const texts = [textAt(OWN)];
+    window.tell(A, SHARED);
+    await clock.tick(1000);
+    for (const [cart, text] of [[A, lua('#include lib.p8', 'print("你好中")')], [SHARED, shared('界')]] as const) {
+      window.restored.set(cart.path, text);
+      changeOnDisk(cart, asSaved(text));
+      await window.text.inStep(uriOf(A));
+      texts.push(textAt(OWN));
+    }
+    assert.deepStrictEqual(texts, [holding('你好世'), holding('你好中世'), holding('你好中界')]);
   });
 
   it('are put right for a person who runs the cart, also where an older text came back time and again', async () => {
@@ -693,6 +758,7 @@ describe('the two forms of the generated files', () => {
   const game = (sum: number, lines: readonly string[] = TEXT, seed = 1) => lua(...gameOf(sum - added, lines, seed));
   const there = () => [textAt(OWN), textAt(DATA)], inCodeForm = [holding('你好'), undefined];
   const besideForm = (characters = '你好', reloads = false) => Object.values(holdingBeside(characters, reloads));
+  const CHARACTERS = '一七三上下不世两个中为主之乙九也了二于五产人他以们会体作你使光八六出分到制力加动化十发可同后和四国在地多大好如始子字学定实家对小就工年';
 
   // A window with the cart and what is there of its files, once their first step has passed.
   async function started(cart: string, files: (string | undefined)[], others: Record<string, string> = {}): Promise<Window> {
@@ -752,7 +818,8 @@ describe('the two forms of the generated files', () => {
     const held = await told(window, game(15500, ['print("你好世界")']));
     assert.deepStrictEqual([held, logged.splice(0).map(line => /lark\.text\.lua could not be kept in step.*in use/.test(line))], [besideForm(), [true]]);
     host.writing = writing;
-    assert.deepStrictEqual(await told(window, game(15500, ['print("你好世界")'])), besideForm('你好世界'));
+    await clock.tick(1000);
+    assert.deepStrictEqual(there(), besideForm('你好世界'));
   });
 
   it('are in step where git has given the data file other line breaks', async () => {
@@ -807,6 +874,31 @@ describe('the two forms of the generated files', () => {
     assert.deepStrictEqual(there(), [code, data]);
   });
 
+  it('take the form that what they hold needs where that is more than is wanted, and keep it', async () => {
+    // With the two characters that the cart wants of them the sum would be under what takes the data back into the code.
+    const codes = [...Buffer.from(TWELVE.bytes).toString('latin1').matchAll(/^ENCODING (\d+)/gm)].map(([, code]) => Number(code));
+    const MANY = String.fromCodePoint(...codes.filter(code => code >= 0x4e00)), own = 15461 - bytesAdded(MANY);
+    assert.ok(own + added < 15000, `${own + added}`);
+    await started(lua(...gameOf(9000, TEXT)), [holding(MANY), undefined]);
+    const left = [there(), changesSince()], document = opened(A);
+    type(document, lua(...gameOf(own - 1, TEXT)));
+    await clock.tick(300);
+    const under = [there(), changesSince()];
+    type(document, lua(...gameOf(own, TEXT)));
+    await clock.tick(300);
+    const over = [there(), changesSince()];
+    // Back under the limit they stay, until a character changes.
+    type(document, lua(...gameOf(9000, TEXT)));
+    await clock.tick(300);
+    const back = [there(), changesSince()];
+    assert.deepStrictEqual([left, under, over, back],
+      [[[holding(MANY), undefined], []], [[holding(MANY), undefined], []], [besideForm(MANY), ['lark.text.p8', 'lark.text.lua']], [besideForm(MANY), []]]);
+    type(document, lua('print("你好世")'));
+    saveDocument(document);
+    await clock.tick(1000);
+    assert.deepStrictEqual(there(), [holding('你好世'), undefined]);
+  });
+
   it('go beside once the sizes of many carts are known, one after the other', async () => {
     const others = Object.fromEntries(Array.from({ length: 7 }, (_, k) => [`lark-${k}.p8`, game(k === 5 ? 15500 : 15100, TEXT, k + 2)]));
     const window = await started(game(15100), inCodeForm, others);
@@ -818,7 +910,6 @@ describe('the two forms of the generated files', () => {
   });
 
   describe('and the bytes that a cart lacks in its export', () => {
-    const CHARACTERS = '一七三上下不世两个中为主之乙九也了二于五产人他以们会体作你使光八六出分到制力加动化十发可同后和四国在地多大好如始子字学定实家对小就工年';
     const LINES = [`print("${CHARACTERS}")`], inside = bytesAdded(CHARACTERS), { text } = generatedFor(RECORD, [`"${CHARACTERS}"`]);
     // What the generated code adds to the cart's where the blank sheet of the cart takes its data.
     const outside = sizeOf(`${fileText(recordLine(RECORD), packed(text, [{ address: 0, length: text.stream.length }], false), '\n')}\n\n`).bytes;
@@ -841,6 +932,13 @@ describe('the two forms of the generated files', () => {
         told.push(await Promise.all([cart, withSections(cart, FULL)].map(async shown => (await window.text.shown(uriOf(A), shown)).over)));
       }
       assert.deepStrictEqual(told, [[undefined, undefined], [undefined, 1], [undefined, inside - outside], [7, inside - outside + 7]]);
+    });
+
+    it('are counted with what the file holds, as its bytes and tokens are, where that is more than the cart wants', async () => {
+      const window = await started(large(CODE_BYTES - outside + 7, TEXT), besideForm(CHARACTERS));
+      opened(A);
+      const { bytes, tokens, over } = await window.text.shown(uriOf(A), textAt(A)!), [code] = besideForm(CHARACTERS);
+      assert.deepStrictEqual([there(), bytes, tokens, over], [besideForm(CHARACTERS), text.stream.length, countTokens(code!), 7]);
     });
 
     it('are those without a blank part where the code names cstore, and are told again as code is typed', async () => {

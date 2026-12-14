@@ -11,8 +11,9 @@ import { Shelf } from './shelf';
 // A font file of more bytes is refused unread (m7 Call 8), and what is packed in one unpacks to no more, so that a small
 // file cannot take the memory of the extension host.
 export const MAX_FONT_BYTES = 64 * 1024 * 1024;
-// As many paths are kept, those used last (m7 flow Call 4).
+// As many paths are kept, those used last, and for each as many of the ids that its file had before (m7 flow Call 4).
 const KEPT_PATHS = 64;
+const KEPT_IDS = 1000;
 // How long the store waits between two looks at the files.
 const LOOK_MS = 2000;
 
@@ -33,8 +34,8 @@ export interface FoundFont { id: string; font: PixelFont }
 // path: where its file lies; undefined where only the copy is left.
 export interface KnownFont extends FoundFont { path?: string }
 type FontRead = FoundFont | { refusal: FontRefusal | 'tooLarge' | 'notFound' };
-// A path where a font was found, and the id of that font.
-interface KeptPath { path: string; id: string }
+// A path where a font was found, the id of that font, and those of the fonts that lay there before, the last one first.
+interface KeptPath { path: string; id: string; before: readonly string[] }
 
 const isBdf = (bytes: Uint8Array) => Buffer.from(bytes.subarray(0, 9)).toString('latin1') === 'STARTFONT';
 
@@ -51,16 +52,20 @@ function idOf(bytes: Uint8Array): string {
   return createHash('sha1').update(told).digest('hex').slice(0, 8);
 }
 
+// The paths that hold the font of an id, then those that held it before, each with the one used last first.
+const known = (paths: readonly KeptPath[], id: string | undefined) =>
+  (id === undefined ? [] : [...paths.filter(kept => kept.id === id), ...paths.filter(kept => kept.before.includes(id))]);
+
 const statOf = (file: vscode.Uri) => vscode.workspace.fs.stat(file).then(stat => stat, () => undefined);
 // What is another once a file was written, made or deleted.
 const stampOf = (stat: vscode.FileStat | undefined) => (stat === undefined ? '' : `${stat.size} ${stat.mtime}`);
 
 // The fonts of the records of every project (m7 flow Call 4). A copy of each font file that was added or used lies
-// deflated in the global storage of the extension under fonts/<id>, and for each path where one was found its id under
-// fontPaths, so that a font whose file is moved or deleted does no harm. The file at the path goes before the copy, so
-// that a font that its author goes on drawing is taken up as it is saved. The store looks at the files itself: on Windows
-// a watch of a folder keeps the folders above it from being renamed (findings 51), and nothing would tell a developer why
-// after a font was added from there.
+// deflated in the global storage of the extension under fonts/<id>, and for each path where one was found its id and those
+// that its file had before under fontPaths, so that a font whose file is moved or deleted does no harm. The file at the path
+// goes before the copy, so that a font that its author goes on drawing is taken up as it is saved. The store looks at the
+// files itself: on Windows a watch of a folder keeps the folders above it from being renamed (findings 51), and nothing
+// would tell a developer why after a font was added from there.
 export class FontStore implements vscode.Disposable {
   private readonly changed = new vscode.EventEmitter<void>();
   // A font file that was looked up is another, or is there where it was not. What is added is told by no event: whoever adds it
@@ -98,27 +103,35 @@ export class FontStore implements vscode.Disposable {
     return 'refusal' in read ? { refusal: read.refusal === 'notFound' ? 'unreadable' : read.refusal } : read;
   }
 
-  // The font of an entry of the record of a generated file in the folder: that of the file at the entry's path, else of
-  // the path that the store knows for the entry's id, else of the path used last whose base name is the entry's.
-  async find(entry: RecordFont, folder: string): Promise<KnownFont | undefined> {
-    const named = path.join(folder, entry.file), own = await this.at(named);
-    if (!('refusal' in own)) return { ...own, path: named };
-    const name = keyOf(path.basename(entry.file));
-    const among = async (paths: readonly KeptPath[]) => {
-      const known = [paths.find(({ id }) => id === entry.id), paths.find(({ path: file }) => keyOf(path.basename(file)) === name)];
-      for (const kept of known) {
-        const found = kept && await this.from(kept);
+  // The font of an entry of the record of a generated file in the folder: that of the file at the entry's path where it is
+  // the entry's font or that font redrawn, else of a path that the store knows for the entry's id, else whatever lies at the
+  // entry's path. Never another font of the same name: two windows, or two computers, that know different versions of a font
+  // would draw the generated file in turn.
+  async find({ file, id }: RecordFont, folder: string): Promise<KnownFont | undefined> {
+    const named = path.join(folder, file);
+    let own: KnownFont | undefined;
+    // The paths in memory first; another window may have added to those of the storage.
+    for (const isAgain of [false, true]) {
+      if (isAgain || this.paths === undefined) this.paths = await this.keptPaths();
+      // Asked before the look at the file, which renews the entry of its path, and after it, when it holds what other windows saw.
+      const before = known(this.paths, id), read = await this.at(named), paths = [...before, ...known(this.paths, id)];
+      own = 'refusal' in read ? undefined : { ...read, path: named };
+      if (own !== undefined && (own.id === id || paths.some(kept => keyOf(kept.path) === keyOf(named)))) return own;
+      for (const kept of paths) {
+        const found = await this.from(kept);
         if (found !== undefined) return found;
       }
-      return undefined;
-    };
-    return (this.paths && await among(this.paths)) ?? among(this.paths = await this.keptPaths());
+    }
+    return own;
   }
 
-  // The font that lies at a path now, whichever it is, else the copy of the one that lay there.
+  // The font that lies at a path now, whichever it is, else the copy of the one that lay there, which counts as used too.
   private async from(kept: KeptPath): Promise<KnownFont | undefined> {
     const read = await this.at(kept.path);
-    return 'refusal' in read ? this.copy(kept.id) : { ...read, path: kept.path };
+    if (!('refusal' in read)) return { ...read, path: kept.path };
+    const copy = await this.copy(kept.id);
+    if (copy !== undefined) await this.keep(kept.path, kept.id);
+    return copy;
   }
 
   // The font of the file at a path, which is looked at from now on and read again once it is another.
@@ -134,7 +147,8 @@ export class FontStore implements vscode.Disposable {
     try {
       bytes = await vscode.workspace.fs.readFile(uri);
     } catch (error) {
-      this.log.error(`${file} could not be read:`, error);
+      // Once for each time that another program holds it.
+      if (this.looked.get(key)?.stamp !== undefined) this.log.error(`${file} could not be read:`, error);
       this.looked.set(key, { uri, stamp: undefined });
       return { refusal: 'unreadable' };
     }
@@ -177,28 +191,31 @@ export class FontStore implements vscode.Disposable {
   private async keptPaths(): Promise<KeptPath[]> {
     return (await this.shelf.all()).flatMap(bytes => {
       try {
-        const { path: file, id } = JSON.parse(new TextDecoder().decode(bytes));
-        return typeof file === 'string' && typeof id === 'string' ? [{ path: file, id }] : [];
+        const { path: file, id, before } = JSON.parse(new TextDecoder().decode(bytes));
+        return typeof file === 'string' && typeof id === 'string' ? [{ path: file, id, before: Array.isArray(before) ? before : [] }] : [];
       } catch {
         return [];
       }
     });
   }
 
-  // Keeps the font of the id that lies at the path, once in a window, which makes it the one used last. The path is
-  // written before the copy, so that a window that looks for copies without a path finds that of every copy.
-  private keep(file: string, id: string, bytes: Uint8Array): Promise<void> {
+  // Keeps the font of the id that lies at the path, once in a window, which makes it the one used last; without bytes only its
+  // copy is left, which goes on unless another window saw another font there. The path is written before the copy, so that a
+  // window that looks for copies without a path finds that of every copy.
+  private keep(file: string, id: string, bytes?: Uint8Array): Promise<void> {
     const key = keyOf(file);
     if (this.kept.get(key) === id) return this.writes;
     this.kept.set(key, id);
     return this.writes = this.writes.then(async () => {
-      const before = await this.keptPaths(), lay = before.find(kept => keyOf(kept.path) === key);
-      const paths = [{ path: file, id }, ...before.filter(kept => kept !== lay)], dropped = paths.splice(KEPT_PATHS);
-      await this.shelf.write(key, new TextEncoder().encode(JSON.stringify({ path: file, id })));
+      const kept = await this.keptPaths(), lay = kept.find(old => keyOf(old.path) === key);
+      if (bytes === undefined && lay?.id !== id) return void this.kept.delete(key);
+      const before = lay === undefined ? [] : [lay.id, ...lay.before].filter(old => old !== id).slice(0, KEPT_IDS);
+      const entry = { path: file, id, before }, paths = [entry, ...kept.filter(old => old !== lay)], dropped = paths.splice(KEPT_PATHS);
+      await this.shelf.write(key, new TextEncoder().encode(JSON.stringify(entry)));
       for (const old of dropped) await this.shelf.forget(keyOf(old.path));
       this.paths = paths;
       const copy = this.copyOf(id);
-      if (await statOf(copy) === undefined) {
+      if (bytes !== undefined && await statOf(copy) === undefined) {
         try {
           // The fastest level: the others take longer than the reading of the font, for a fifth of the size at most.
           await vscode.workspace.fs.writeFile(copy, zlib.deflateSync(bytes, { level: 1 }));
