@@ -576,6 +576,7 @@ describe('writing sprite, flag and map rows', () => {
 });
 
 // The live story rich: PICO-8 left out the sheet of one row of zeros, so that its first save looked cut short (m7 flow Ruling 68).
+// probes/utf8/q25-sections.js has PICO-8 0.2.7's .p8 writer save each of these carts.
 describe('PICO-8, as it saves a cart,', () => {
   const saved = (lines: string[]) => savedSections(cart(lines), layoutOf(cart(lines))!);
   const DATA = [
@@ -586,9 +587,15 @@ describe('PICO-8, as it saves a cart,', () => {
     assert.deepStrictEqual([saved([...HEAD, '__lua__', 'x=1', ...DATA]), saved([...HEAD, '__lua__', '__gfx__', '__map__'])], [['lua'], ['lua']]);
   });
 
-  it('keeps the code, the label and every other section, and a section of data with one row of a blank cart\'s otherwise written or not read', () => {
-    const others = ['__label__', '0'.repeat(128), '__meta:title__', 'x', '__change_mask__', '0'];
-    assert.deepStrictEqual(saved([...HEAD, '__lua__', ...others]), ['lua', 'label', 'meta', 'changeMask']);
+  it('leaves out a label whose rows are all of colour 0, 128 of them or one, and keeps one with a pixel of another colour', () => {
+    const label = (...rows: string[]) => saved([...HEAD, '__lua__', '__label__', ...rows]);
+    assert.deepStrictEqual([label(...Array<string>(128).fill('0'.repeat(128))), label('0'.repeat(128)), label('', '0'.repeat(128)), label('0'.repeat(127) + '1')],
+      [['lua'], ['lua'], ['lua'], ['lua', 'label']]);
+  });
+
+  it('keeps the code and the other sections, and a section of data with one row of a blank cart\'s otherwise written or not read', () => {
+    const others = ['__meta:title__', 'x', '__change_mask__', '0'];
+    assert.deepStrictEqual(saved([...HEAD, '__lua__', ...others]), ['lua', 'meta', 'changeMask']);
     const kept = [
       // sfx 1 at speed 1, where a blank cart's has 16; a pitch that reads as the blank one; an upper-case digit, which is not
       // read; a row more than the section holds.

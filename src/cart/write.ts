@@ -231,15 +231,20 @@ export function writeGraphics(text: string, next: Uint8Array): TextReplace[] {
   return edits;
 }
 
-// The text of each row of a blank cart, by section, made when it is first asked for.
+// The text of each row of a blank cart, by section, made when it is first asked for; a row of the label is 128 pixels of colour 0.
 let blankRows: ReadonlyMap<string, readonly string[]> | undefined;
-const rowsOf = (memory: Uint8Array) => new Map(Object.entries(ROW_TEXT).map(([section, row]) =>
-  [section, Array.from({ length: rowShape(section as RowSection).capacity }, (_, r) => row(memory, r))]));
+function rowsOf(memory: Uint8Array): Map<string, string[]> {
+  const rows = new Map(Object.entries(ROW_TEXT).map(([section, row]) =>
+    [section, Array.from({ length: rowShape(section as RowSection).capacity }, (_, r) => row(memory, r))]));
+  const { width, capacity } = rowShape('label');
+  return rows.set('label', Array<string>(capacity).fill('0'.repeat(width)));
+}
 
 // The sections of a cart that PICO-8 writes as it saves it (m7 flow Ruling 68). PICO-8 reads the rows that a section lacks as
-// a blank cart's, and it writes nothing of a section of data whose rows all read so: its save of the live story rich, a cart
-// with a sheet of one row of zeros, had no __gfx__, and no section that the cart lacked came with it. A row counts as a
-// blank cart's where it is blank or written as such a row, so that a section that PICO-8 may write counts as written.
+// a blank cart's, and it writes nothing of a section of data whose rows all read so, nor a label all of colour 0: so its
+// .p8 writer of 0.2.7 did for every case of probes/utf8/q25-sections.js, and its save of the live story rich, a cart with a
+// sheet of one row of zeros, had no __gfx__. A row counts as a blank cart's where it is blank or written as such a row, so that
+// a section that PICO-8 may write counts as written.
 export function savedSections(text: string, layout: P8Layout): SectionName[] {
   const blank = blankRows ??= rowsOf(blankMemory());
   const isBlank = (section: SectionName) => blank.has(section) && sectionRows(layout, section).every((line, r) => {
