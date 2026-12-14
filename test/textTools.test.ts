@@ -4,13 +4,12 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import type * as vscode from 'vscode';
 import { includeLines } from '../src/code/includes';
-import { generate } from '../src/text/generate';
 import { fileText, recordLine, TextRecord } from '../src/text/generated';
 import { bytesOf as p8Bytes } from '../src/text/p8scii';
 import type { CartViewDeps } from '../src/view/cartView';
 import type { HostMessage, TextShown } from '../src/view/protocol';
 import type { TextSetting } from '../src/view/textSettings';
-import { asSaved, delay, fixture, fontOf, lsApi } from './helpers';
+import { asSaved, delay, fixture, fontOf, generateFor, lsApi } from './helpers';
 import {
   A, B, hostHooks, lastResult, lines, NOTICE, open, results, stringsAnswer, stringsIn, textOf, undoables, View, ViewOptions, waitFor, world,
 } from './hostHarness';
@@ -77,7 +76,7 @@ async function viewOf(deps: CartViewDeps, uri: StubUri, text: string, setting: T
 // The text that Generate writes for the cart's text and these fonts, the first the default, recorded by their files.
 function expectedFile(text: string, record: TextRecord, eol = '\n', uri: StubUri = A): string {
   const literals = stringsIn(uri, text).map(({ raw }) => raw);
-  const code = generate(record.fonts.map(font => ({ code: font.code, font: F12, only: false })), literals).code;
+  const code = generateFor(record.fonts.map(font => ({ code: font.code, font: F12, only: false })), literals).code;
   return fileText(recordLine(record), code, eol);
 }
 const RECORD12: TextRecord = { fonts: [{ code: 1, file: 'sample-12.bdf' }], default: 1 };

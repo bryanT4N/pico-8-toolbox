@@ -43,6 +43,8 @@ export function codeSize(bytes: ArrayLike<number>): number {
     let best = NONE;
     if (i + 2 >= length) return best;
     for (let j = heads[hashAt(i)], tries = 0; j >= 0 && i - j <= REACH && tries < TRIES; j = before[j], tries++) {
+      // A place further back costs no fewer bits, so it is better only with a longer match.
+      if (bytes[j + best.size] !== bytes[i + best.size]) continue;
       let size = 0;
       while (i + size < length && bytes[j + size] === bytes[i + size]) size++;
       if (size < 3) continue;

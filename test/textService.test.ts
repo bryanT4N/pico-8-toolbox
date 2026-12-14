@@ -5,11 +5,10 @@ import * as fs from 'fs';
 import type * as vscode from 'vscode';
 import type { CartStrings, Incomplete } from '../src/code/ls';
 import type { PixelFont } from '../src/text/font';
-import { generate } from '../src/text/generate';
 import { recordLine } from '../src/text/generated';
 import type { TextShown } from '../src/view/protocol';
 import { recordOf, TextSetting } from '../src/view/textSettings';
-import { cartText, delay, fixture, fontOf, lsApi, range } from './helpers';
+import { cartText, delay, fixture, fontOf, generateFor, lsApi, range } from './helpers';
 import { A, B, hostHooks, LIB, stringsAnswer, stringsIn, texts, waitFor } from './hostHarness';
 
 const a = A as unknown as vscode.Uri;
@@ -154,7 +153,7 @@ describe('the state of a cart\'s text', () => {
     await service.read(a);
     const state = await service.state(a, text);
     const literals = stringsIn(A, text).map(({ raw }) => raw);
-    assert.deepStrictEqual(state.generated, generate([{ code: 1, font: F12, only: false }], literals));
+    assert.deepStrictEqual(state.generated, generateFor([{ code: 1, font: F12, only: false }], literals));
     assert.equal(state.generate, true);
   });
 
@@ -171,7 +170,7 @@ describe('the state of a cart\'s text', () => {
     const state = await service.state(a, text);
     const literals = stringsIn(A, text).map(({ raw }) => raw);
     assert.deepStrictEqual([state.includes.own?.line, state.includes.other?.line], [5, 4]);
-    assert.deepStrictEqual(state.generated, generate([{ code: 1, font: F12, only: false }], literals));
+    assert.deepStrictEqual(state.generated, generateFor([{ code: 1, font: F12, only: false }], literals));
   });
 
   describe('as a view shows it', () => {
@@ -184,7 +183,7 @@ describe('the state of a cart\'s text', () => {
       return service.shown(a, text);
     }
     const generated = (fonts: { code: number; font: PixelFont; only?: boolean }[], text = CODE) =>
-      generate(fonts.map(font => ({ only: false, ...font })), stringsIn(A, text).map(({ raw }) => raw));
+      generateFor(fonts.map(font => ({ only: false, ...font })), stringsIn(A, text).map(({ raw }) => raw));
 
     it('says that reading the text needs PICO-8-LS, and offers to install it only where VS Code does not give it', async () => {
       const service = texts();

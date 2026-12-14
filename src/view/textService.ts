@@ -6,6 +6,7 @@ import { layoutOf, luaCode } from '../cart/p8';
 import { includedFile } from '../code/includes';
 import { lsApiVersion, lsCartStrings, lsPresent } from '../code/ls';
 import type { CartStrings } from '../code/ls';
+import { wanted } from '../text/characters';
 import { generate } from '../text/generate';
 import type { FontInput, Generated } from '../text/generate';
 import { fileText, generatedName, isGenerated, readRecord, recordLine } from '../text/generated';
@@ -15,6 +16,8 @@ import { CodeReads, filesOf, keyOf } from './codeReads';
 import type { CartEntry } from './codeReads';
 import type { FontFiles, FontState } from './fontFiles';
 import type { TextFontShown, TextShown } from './protocol';
+import { writeOrLeave } from './textFiles';
+import type { Followed } from './textFiles';
 import { generatedFile, generatedIncludes, MAX_FONTS, ownInclude, recordOf, settingOf } from './textSettings';
 import type { GeneratedIncludes, TextFont, TextSetting, TextSettingStore } from './textSettings';
 
@@ -43,12 +46,6 @@ export interface TextState {
   generated: Generated | undefined;
   generate: boolean;
 }
-
-// What the keeping in step keeps of a cart between its steps (m7 Call 11). worked: the text that it worked out for the
-// cart's generated file at its last step; own: the text of that file that it counts as its own, its last write or the
-// text it last found in step, whichever came later; replaced: the texts of the file that it has replaced since worked
-// last changed; logged: whether it has logged a leaving since it last found the file in step.
-export interface Followed { worked: string; own: string | undefined; replaced: readonly string[]; logged: boolean }
 
 // What the service keeps of a cart besides its reading. generated: what generate last gave the cart, with what it was
 // given, which the state of a cart whose reading, fonts and included files have not changed gives again without
@@ -146,6 +143,8 @@ async function cartsNamed(file: vscode.Uri): Promise<vscode.Uri[]> {
   }
 }
 
+const generateFor = (fonts: readonly FontInput[], literals: readonly string[]) => generate(fonts, wanted(literals, fonts.map(({ code }) => code)));
+
 const sameInputs = (a: readonly FontInput[], b: readonly FontInput[]) =>
   a.length === b.length && a.every((input, k) => input.code === b[k].code && input.font === b[k].font && input.only === b[k].only);
 
@@ -185,23 +184,7 @@ export function followedText(follow: Follow): string | undefined {
     inputs.push({ code: font.code, font: state, only: font.only === true });
   }
   const eol = /\r\n|\r|\n/.exec(generated)?.[0] ?? '\n';
-  return fileText(line, generate(inputs, literalsOf(reading, follow.other === undefined ? undefined : keyOf(follow.other))).code, eol);
-}
-
-// What a step of the keeping in step does with the text that it works out and the file's text, and what it keeps of the
-// cart then, from what it kept before, last (m7 Call 11). While the text that it works out stands, it replaces a text of
-// the file that is neither its own last write nor the text it last found in step once and not a second time: where a
-// text that it has replaced comes back, it leaves the file, and logs that once until it finds the file in step again. A
-// file found in step holds the text that the follow would write, so it counts as the follow's own, as after its own
-// write, whether this window wrote it or found it so, as after a clone. What tells a second writer, as a second window
-// with another version of a font, from a change of the code is that the same text comes back, whatever the time
-// between. write: the step writes text, and keeps followed only once it has; log: the step logs the leaving.
-export function writeOrLeave(last: Followed | undefined, text: string, file: string): { followed: Followed; write: boolean; log: boolean } {
-  const kept: Followed = { worked: text, own: last?.own, replaced: last?.worked === text ? last.replaced : [], logged: last?.logged ?? false };
-  if (file === text) return { followed: { ...kept, own: text, logged: false }, write: false, log: false };
-  if (file === kept.own) return { followed: { ...kept, own: text }, write: true, log: false };
-  if (kept.replaced.includes(file)) return { followed: { ...kept, logged: true }, write: false, log: !kept.logged };
-  return { followed: { ...kept, own: text, replaced: [...kept.replaced, file] }, write: true, log: false };
+  return fileText(line, generateFor(inputs, literalsOf(reading, follow.other === undefined ? undefined : keyOf(follow.other))).code, eol);
 }
 
 // The state of the text of every cart that a view shows (m7 Calls 8 and 9): the latest reading of the strings of each
@@ -374,7 +357,7 @@ export class TextService extends CodeReads<TextReading, Kept> {
     const left = includes.other === undefined ? undefined : keyOf(includes.other.path);
     const kept = entry.generated;
     if (kept !== undefined && kept.reading === reading && kept.left === left && sameInputs(kept.fonts, inputs)) return kept.result;
-    const result = generate(inputs, literalsOf(reading, left));
+    const result = generateFor(inputs, literalsOf(reading, left));
     entry.generated = { reading, left, fonts: inputs, result };
     return result;
   }

@@ -45,7 +45,8 @@ export function fileText(record: string, code: string, eol: string): string {
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
 // A font's code, 1 to 9: the digit of \^f, whose 0 is PICO-8's own font (m7 Calls 7, 8 and 12).
-export const isFontCode = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 9;
+export const FONT_CODES: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+export const isFontCode = (value: unknown): value is number => FONT_CODES.includes(value as number);
 
 function fontOf(value: unknown): RecordFont | undefined {
   if (!isObject(value)) return undefined;
@@ -72,8 +73,8 @@ function recordIn(line: string): TextRecord | undefined {
   return { fonts, default: defaultCode };
 }
 
-// The record of a file's text and its line as written, which the keeping in step writes back unchanged: the first line
-// that is one, whatever the line breaks (m7 flow Call 3); undefined where none of the first lines is.
+// The record of a file's text and its line as written: the first line that is one, whatever the line breaks (m7 flow Call 3);
+// undefined where none of the first lines is.
 export function readRecord(text: string): { record: TextRecord; line: string } | undefined {
   for (const line of text.split(/\r\n|\r|\n/, FIRST_LINES)) {
     const record = recordIn(line);

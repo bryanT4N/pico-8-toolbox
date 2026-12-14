@@ -11,9 +11,9 @@ import { fontOf } from './helpers';
 const F12 = fontOf('sample-12.bdf'), F10 = fontOf('sample-10.bdf');
 const LITERALS = ['"你好✽龘"', '"\\^f2蛳字"'];
 
-describe('what Generate gives for a cart\'s fonts and literals', () => {
+describe('the generated code of fonts and of what the strings want of them', () => {
   it('builds the default font with every wanted character and a font with only those written after its code', () => {
-    const generated = generate([{ code: 1, font: F12, only: false }, { code: 2, font: F10, only: true }], LITERALS);
+    const generated = generate([{ code: 1, font: F12, only: false }, { code: 2, font: F10, only: true }], wanted(LITERALS, [1, 2]));
     const want = wanted(LITERALS, [1, 2]);
     const built = build([{ font: F12, chars: want.all, code: 1 }, { font: F10, chars: want.after.get(2)!, code: 2 }], false);
     assert.deepEqual(want.after.get(2), ['字', '蛳']);
@@ -27,7 +27,7 @@ describe('what Generate gives for a cart\'s fonts and literals', () => {
   });
 
   it('starts with the default font, whatever its code, and gives every font without only all the wanted characters', () => {
-    const generated = generate([{ code: 2, font: F10, only: false }, { code: 1, font: F12, only: false }], LITERALS);
+    const generated = generate([{ code: 2, font: F10, only: false }, { code: 1, font: F12, only: false }], wanted(LITERALS, [2, 1]));
     const want = wanted(LITERALS, [2, 1]);
     const built = build([{ font: F10, chars: want.all, code: 2 }, { font: F12, chars: want.all, code: 1 }], false);
     assert.deepEqual(generated, {
@@ -38,7 +38,7 @@ describe('what Generate gives for a cart\'s fonts and literals', () => {
 
   it('gives a font with only nothing where no literal writes its code', () => {
     const plain = ['"你好"'];
-    const generated = generate([{ code: 1, font: F12, only: false }, { code: 2, font: F10, only: true }], plain);
+    const generated = generate([{ code: 1, font: F12, only: false }, { code: 2, font: F10, only: true }], wanted(plain, [1, 2]));
     const built = build([{ font: F12, chars: wanted(plain, [1, 2]).all, code: 1 }, { font: F10, chars: [], code: 2 }], false);
     assert.deepEqual([generated.text, generated.fonts], [built.text, [{ code: 1, bytes: built.shares[0], missing: [] }, { code: 2, bytes: 0, missing: [] }]]);
   });
@@ -50,13 +50,13 @@ describe('what Generate gives for a cart\'s fonts and literals', () => {
       const want = wanted(literals, [1]);
       const built = build([{ font: F12, chars: want.all, code: 1 }], true);
       assert.equal(want.styled, true);
-      assert.deepEqual(generate([{ code: 1, font: F12, only: false }], literals).text, built.text);
+      assert.deepEqual(generate([{ code: 1, font: F12, only: false }], want).text, built.text);
     }
   });
 
   it('gives no code and no bytes where no font has a glyph for a wanted character', () => {
     const blank: PixelFont = { size: 8, ascent: 7, descent: 1, glyph: () => undefined };
-    assert.deepEqual(generate([{ code: 1, font: blank, only: false }], ['"字"']),
+    assert.deepEqual(generate([{ code: 1, font: blank, only: false }], wanted(['"字"'], [1])),
       { text: { stream: new Uint8Array(0), before: '', after: '' }, code: '', bytes: 0, tokens: 0, fonts: [{ code: 1, bytes: 0, missing: ['字'] }] });
   });
 });

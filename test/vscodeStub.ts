@@ -373,6 +373,10 @@ export function textDocument(uri: StubUri, initial: string) {
       document.version++;
       document.isDirty = true;
     },
+    save: async () => {
+      await saveDocument(document);
+      return true;
+    },
   };
   return document;
 }

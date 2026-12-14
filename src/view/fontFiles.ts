@@ -1,24 +1,8 @@
 import * as vscode from 'vscode';
-import * as zlib from 'zlib';
 import { pathKey } from '../code/includes';
 import { readFont } from '../text/font';
-import type { FontRefusal, PixelFont, Unpack } from '../text/font';
-
-// A font file of more bytes is refused unread (m7 Call 8), and what is packed in one unpacks to no more, so that a small
-// file cannot take the memory of the extension host.
-export const MAX_FONT_BYTES = 64 * 1024 * 1024;
-
-// Node's zlib for the reading of one font, which gives so many bytes in all. A limit for each call would not do: a WOFF
-// inflates its tables one by one, and any number of them can stand for the same few bytes of the file.
-function unpackWithin(bytes: number): Unpack {
-  let left = bytes;
-  const limited = (unpack: (data: Uint8Array, options: { maxOutputLength: number }) => Uint8Array) => (data: Uint8Array) => {
-    const unpacked = unpack(data, { maxOutputLength: left });
-    left -= unpacked.length;
-    return unpacked;
-  };
-  return { inflate: limited(zlib.inflateSync), brotli: limited(zlib.brotliDecompressSync), gunzip: limited(zlib.gunzipSync) };
-}
+import type { FontRefusal, PixelFont } from '../text/font';
+import { MAX_FONT_BYTES, unpackWithin } from './fontStore';
 
 // The font of a file, or why it is not one: a refusal of the reader, a file over MAX_FONT_BYTES, or no file at the path.
 export type FontRead = PixelFont | { refusal: FontRefusal | 'tooLarge' | 'notFound' };
