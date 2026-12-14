@@ -501,6 +501,22 @@ describe('pixel fonts', () => {
     assert.deepEqual(['A', 'B', 'C'].map(character => picture(font, character)), [disc, disc, disc]);
   });
 
+  it('counts a line for the rows whose centre it crosses, and no other, where it ends in the middle of a pixel or close to it', () => {
+    // The curve of the first passes the centre of the row under the baseline at the end of one of its lines, which comes out
+    // a hair over that centre: were the row counted for this line too, and not only for the next, its ink would run on to the
+    // right. The second has a corner at the centre of the third row, where one line ends and the next starts. The glyph after
+    // them has points enough for their odd ones.
+    const near = [200, 400, 300, -292, 400, -16, 400, 600, 200, 600], corner = [200, 0, 600, 0, 600, 600, 200, 600, 300, 250];
+    const font = fontOf(outlineFile([near, corner, onGrid(200)], [[1], [], []])), blank = '..........';
+    assert.deepEqual(picture(font, 'A'), [blank, blank, ...new Array(5).fill('..##......'), '...#......', '...#......', blank]);
+    assert.deepEqual(picture(font, 'B'), [blank, blank, '..####....', '..####....', ...new Array(3).fill('...###....'), '..####....', blank, blank]);
+  });
+
+  it('gives a glyph without an advance no ink, also where its outline lies left of the origin', () => {
+    const font = fontOf(cffFile({ glyphs: ['endchar', '-300 0 rmoveto 200 hlineto 300 vlineto -200 hlineto endchar'].map(charstring) }, 0));
+    assert.deepEqual(font.glyph(65), { advance: 0, w: 0, h: 0, x: 0, y: 0, rows: [] });
+  });
+
   it('cuts the ink of an outline outside the glyph\'s cell on every side', () => {
     const square = (left: number, bottom: number, right: number, top: number) => [left, bottom, right, bottom, right, top, left, top];
     const font = fontOf(outlineFile([square(-300, -500, 500, 300), square(400, 500, 1300, 1100), square(-300, -500, 1300, 1100)], []));
