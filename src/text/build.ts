@@ -19,15 +19,16 @@
 // The stops below cannot be met by a font that readFont gives (m7 Call 4): a glyph that advances by less than 1 or more
 // than 16 counts as lacking, ink outside a glyph's cell is cut, and a line is 16 rows at most.
 import { cell, PixelFont } from './font';
-import { literal, read } from './p8scii';
+import type { TextCode } from './forms';
+import { read } from './p8scii';
 import { encode } from './rangeCoder';
 
 // chars: the characters wanted of the font, each one code point or one of PICO-8's own; code: from 1 to 9, each once.
 export interface FontChars { font: PixelFont; chars: readonly string[]; code: number }
-// For each font in the order given: its count of glyphs, the characters wanted of it that it has no glyph for in the
-// order wanted, and its share of the stream, the bytes by which the stream grew over its glyphs; the shares add up to
-// the stream.
-export interface Built { bytes: Uint8Array; code: string; glyphs: number[]; missing: string[][]; shares: number[] }
+// text: the stream and the code that reads it. For each font in the order given: its count of glyphs, the characters wanted
+// of it that it has no glyph for in the order wanted, and its share of the stream, the bytes by which the stream grew over
+// its glyphs; the shares add up to the stream.
+export interface Built { text: TextCode; glyphs: number[]; missing: string[][]; shares: number[] }
 
 const PARAM = '0123456789abcdefghijklmnopqrstuvwxyz';
 function p(n: number): string {
@@ -315,8 +316,9 @@ function params(styled: boolean): string {
 }
 
 // fonts: in the order of their ids, which count from 1; id0 is the font a text starts in. classes: those of all fonts
-// in the stream's order, each with its font's id. data: the Lua expression of the stream.
-function runtime(data: string, fonts: readonly Placed[], classes: readonly StreamClass[], id0: number, S: boolean): string {
+// in the stream's order, each with its font's id. The code is given in two parts, before and after the Lua that declares
+// the decoder's state and gives d the stream, which each form writes in its own way (forms.ts).
+function runtime(fonts: readonly Placed[], classes: readonly StreamClass[], id0: number, S: boolean): { before: string; after: string } {
   const M = fonts.length > 1;
   const fallback = needsFallback(classes);
   const list = classes.map(c => row(c, M ? c.font : undefined)).join(',');
@@ -331,10 +333,10 @@ function runtime(data: string, fonts: readonly Placed[], classes: readonly Strea
   const decorate = S
     ? `    k=sub(k,1,${HEAD})..(w[117] and "\\b"..${Pz}[13]..sub(k,${BLANK[0]},${BLANK[1]})..${Qz}[13] or "")..(v or "")..sub(k,${HEAD + 1})..(w[111] and "\\^-o"..sub(k,${HEAD + 1}) or "")..r\n`
     : '';
-  return `do
+  const before = `do
 local ${M ? `G,u,_p=${tab(() => '{}')}` : 'g,u,_p={}'},{},print
-local n,d,p,r,c={},${data},1,1>>>16,0
-local function bit(k)
+`;
+  const after = `local function bit(k)
  while r<128 do r<<=8 c=c<<8|ord(d,p)>>>16 p+=1 end
  local a,b=n[k] or 1,n[k+2048] or 1
  local q=r/(a+b)*a
@@ -451,16 +453,19 @@ ${M ? `  if (q<1) q=z
 end
 end
 `;
+  return { before, after };
 }
 
-// The first font is the one a text starts in; the stream goes into the code as a literal.
+// The first font is the one a text starts in.
 export function build(fonts: readonly FontChars[], styled: boolean): Built {
   const sets: Placed[] = fonts.map(f => ({ code: f.code, id: 0, set: classesOf(f.font, f.chars, styled) }));
   for (const f of sets) {
     if (!Number.isInteger(f.code) || f.code < 1 || f.code > 9 || sets.some(o => o !== f && o.code === f.code)) throw new Error(`no font code ${f.code}`);
   }
   const missing = sets.map(f => f.set.missing);
-  if (sets.every(f => f.set.classes.length === 0)) return { bytes: new Uint8Array(0), code: '', glyphs: sets.map(() => 0), missing, shares: sets.map(() => 0) };
+  if (sets.every(f => f.set.classes.length === 0)) {
+    return { text: { stream: new Uint8Array(0), before: '', after: '' }, glyphs: sets.map(() => 0), missing, shares: sets.map(() => 0) };
+  }
   // A font's id is its place among the fonts by how far PICO-8's own characters stand under the top of its line.
   const byDepth = [...sets].sort((a, b) => a.set.nat - b.set.nat);
   byDepth.forEach((f, k) => { f.id = k + 1; });
@@ -469,5 +474,5 @@ export function build(fonts: readonly FontChars[], styled: boolean): Built {
   const { bytes, marks } = encode(classes);
   const shares = sets.map(f => classes.reduce((n, c, k) => n + (c.font === f.id ? marks[k] : 0), 0));
   const glyphs = sets.map(f => f.set.classes.reduce((n, c) => n + c.glyphs.length, 0));
-  return { bytes, code: runtime(literal(bytes), byDepth, classes, sets[0].id, styled), glyphs, missing, shares };
+  return { text: { stream: bytes, ...runtime(byDepth, classes, sets[0].id, styled) }, glyphs, missing, shares };
 }

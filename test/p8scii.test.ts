@@ -1,7 +1,7 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
-import { bytesOf, literal, read, TEXT, textOf } from '../src/text/p8scii';
-import { fixture } from './helpers';
+import { bytesOf, literal, literalBytes, read, TEXT, textOf } from '../src/text/p8scii';
+import { fixture, randomOf } from './helpers';
 
 // The lines of a cart's __lua__ section, joined by line feeds.
 function luaOf(name: string): string {
@@ -41,5 +41,18 @@ describe('PICO-8 characters', () => {
   it('writes bytes as a string literal of PICO-8 that escapes only 0, 10, 13, 34 and 92', () => {
     assert.equal(literal([0, 49, 10, 13, 34, 92, 228]), '"\\0001\\n\\r\\"\\\\ノ"');
     assert.equal(literal([0, 97]), '"\\0a"');
+  });
+
+  it('reads the bytes back from every literal that it writes, zeros before digits among them', () => {
+    const random = randomOf(43), few = [0, 48, 57, 10, 13, 34, 92, 110, 114, 128, 139];
+    const drawn = Array.from({ length: 400 }, (_, k) => Array.from({ length: random.below(40) }, () => (k % 2 ? random.below(256) : few[random.below(few.length)])));
+    for (const bytes of [[], Array.from({ length: 256 }, (_, b) => b), [0], [0, 48], [0, 0, 49], ...drawn]) {
+      assert.deepEqual(literalBytes(literal(bytes)), Uint8Array.from(bytes), literal(bytes));
+    }
+  });
+
+  it('reads no bytes from a text that it would not write so', () => {
+    const others = ['', '"', 'a', '"a', 'a"', '\'a\'', '[[a]]', '"a"b"', '"a" ', '"\\"', '"\\q"', '"\\1"', '"\\000"', '"\\00"', '"\n"', '"你"', '"\u{1d622}"'];
+    assert.deepEqual(others.map(literalBytes), others.map(() => undefined));
   });
 });

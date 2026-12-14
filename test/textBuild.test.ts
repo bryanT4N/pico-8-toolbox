@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as zlib from 'zlib';
 import { build } from '../src/text/build';
 import { PixelFont, readFont } from '../src/text/font';
+import { inCode } from '../src/text/forms';
 import { countTokens } from '../src/text/tokens';
 import { fixture, fontOf } from './helpers';
 
@@ -34,15 +35,15 @@ describe('the stream and the code of text', () => {
     it(`gives the stream, the code, the glyphs, the missing characters and the shares expected for ${name}`, () => {
       const golden = goldenOf(name);
       const built = build(golden.fonts.map(f => ({ font: fontOf(f.file), chars: [...f.wanted], code: f.code })), golden.styled);
-      assert.equal(Buffer.from(built.bytes).toString('hex'), golden.stream);
-      assert.equal(built.bytes.length, golden.bytes);
-      const lua = bytesOf(`golden/${name}.lua`);
-      assert.equal(built.code, UTF8.decode(lua));
-      assert.ok(Buffer.from(built.code, 'utf8').equals(lua));
+      assert.equal(Buffer.from(built.text.stream).toString('hex'), golden.stream);
+      assert.equal(built.text.stream.length, golden.bytes);
+      const lua = bytesOf(`golden/${name}.lua`), code = inCode(built.text);
+      assert.equal(code, UTF8.decode(lua));
+      assert.ok(Buffer.from(code, 'utf8').equals(lua));
       assert.deepEqual(built.glyphs, golden.fonts.map(f => f.glyphs));
       assert.deepEqual(built.missing, golden.fonts.map(f => [...f.missing]));
       assert.deepEqual(built.shares, golden.fonts.map(f => f.bytes));
-      assert.equal(countTokens(built.code), golden.tokens);
+      assert.equal(countTokens(code), golden.tokens);
     });
   }
 
@@ -58,7 +59,7 @@ describe('the stream and the code of text', () => {
       read++;
       for (const styled of [false, true]) {
         const built = build([{ font, chars, code: 1 }, { font: fontOf('sample-7.bdf'), chars, code: 2 }], styled);
-        assert.ok(built.bytes.length > 0 && built.code !== '', `${file}, styled ${styled}`);
+        assert.ok(built.text.stream.length > 0 && inCode(built.text) !== '', `${file}, styled ${styled}`);
       }
     }
     // Seven of the BDF files, and sample-12 as TrueType outlines, as WOFF and as a strike.
@@ -69,14 +70,15 @@ describe('the stream and the code of text', () => {
     const built = build([{ font: fontWith([['A', 20], ['B', 0], ['C', 5]]), chars: ['A', 'B', 'C', 'D'], code: 1 }], false);
     assert.deepEqual(built.missing, [['A', 'B', 'D']]);
     assert.deepEqual(built.glyphs, [1]);
-    assert.equal(built.shares[0], built.bytes.length);
+    assert.equal(built.shares[0], built.text.stream.length);
   });
 
   it('gives an empty code and an empty stream where no font has a glyph for a character wanted', () => {
-    const none = fontWith([['A', 5]]);
+    const none = fontWith([['A', 5]]), text = { stream: new Uint8Array(0), before: '', after: '' };
     const built = build([{ font: none, chars: ['B', 'C'], code: 1 }, { font: none, chars: [], code: 2 }], true);
-    assert.deepEqual(built, { bytes: new Uint8Array(0), code: '', glyphs: [0, 0], missing: [['B', 'C'], []], shares: [0, 0] });
-    assert.deepEqual(build([], false), { bytes: new Uint8Array(0), code: '', glyphs: [], missing: [], shares: [] });
+    assert.deepEqual(built, { text, glyphs: [0, 0], missing: [['B', 'C'], []], shares: [0, 0] });
+    assert.deepEqual(build([], false), { text, glyphs: [], missing: [], shares: [] });
+    assert.equal(inCode(text), '');
   });
 
   it('draws a character that PICO-8 holds as the bytes of one before it with that one\'s glyph, and leaves out U+0000', () => {
