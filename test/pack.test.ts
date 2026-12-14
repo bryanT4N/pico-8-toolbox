@@ -457,13 +457,17 @@ describe('the cause where a cart with glyph data is not exported', () => {
     assert.equal(await codeOfCopy(copy), await ownCodeIn(files));
   });
 
-  it('keeps in that copy the developer\'s code after the generated code in its file, of which only the generated code is left out', async () => {
+  it('keeps in that copy the developer\'s code around the generated code in its file, of which only the generated code is left out', async () => {
     const lua = generatedFiles('game', ONE, 'code')['game.text.lua'];
-    // What PICO-8 runs of the copy: x=1, the two line breaks that it puts after a .lua and that of the cart's line; or, where
-    // x=1 is in a tab of its own, nothing of the first tab and that of the second, with the breaks of the cart's two lines.
+    const included = (tabs: number) => cartOf(tabs === 0 ? ['#include own.lua'] : span(0, tabs - 1).map(tab => `#include own.lua:${tab}`));
+    // What PICO-8 runs of the copy: the developer's lines, each tab once, with the two line breaks that it puts after the last
+    // tab of a .lua and the break of each line of the cart; nothing of a tab that held the generated code alone.
     const cases: [string, Files, string][] = [
-      ['after it', { 'game.p8': cartOf(['#include own.lua']), 'own.lua': `${lua}x=1\n` }, 'x=1\n\n\n\n'],
-      ['in a tab after it', { 'game.p8': cartOf(['#include own.lua:0', '#include own.lua:1']), 'own.lua': `${lua}-->8\nx=1\n` }, '\nx=1\n\n\n\n'],
+      ['after it', { 'game.p8': included(0), 'own.lua': `${lua}x=1\n` }, 'x=1\n\n\n\n'],
+      ['in a tab after it', { 'game.p8': included(2), 'own.lua': `${lua}-->8\nx=1\n` }, '\nx=1\n\n\n\n'],
+      ['before and after it', { 'game.p8': included(0), 'own.lua': `a=1\n${lua}y=2\n` }, 'a=1\ny=2\n\n\n\n'],
+      ['in a tab before it, which begins a tab', { 'game.p8': included(2), 'own.lua': `a=1\n-->8\n${lua}y=2\n` }, 'a=1\ny=2\n\n\n\n'],
+      ['in tabs before and after it, which is a tab of its own', { 'game.p8': included(3), 'own.lua': `a=1\n-->8\n${lua}-->8\nz=3\n` }, 'a=1\n\nz=3\n\n\n\n'],
     ];
     for (const [name, files, code] of cases) {
       const { cause, judged: [copy, ...more] } = await causeOf(files);

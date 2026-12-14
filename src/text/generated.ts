@@ -100,6 +100,16 @@ function recordIn(line: string): TextRecord | undefined {
   return { fonts, default: defaultCode, ...(removed === undefined ? {} : { removed }) };
 }
 
+// Where the generated code begins in the text before the Lua of its data, whose lines end in line feeds: at the last line there
+// that is the mark or a record, or at the mark just before that record, as fileText writes them; 0 where none is.
+export function generatedStart(text: string): number {
+  const lines = text.split('\n');
+  let k = lines.length - 1;
+  while (k >= 0 && lines[k] !== MARK && recordIn(lines[k]) === undefined) k--;
+  if (k > 0 && lines[k - 1] === MARK) k--;
+  return lines.slice(0, Math.max(k, 0)).reduce((start, line) => start + line.length + 1, 0);
+}
+
 // The record of a file's text and its line as written: the first line that is one, whatever the line breaks (m7 flow Call 3);
 // undefined where none of the first lines is.
 export function readRecord(text: string): { record: TextRecord; line: string } | undefined {

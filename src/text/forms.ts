@@ -12,7 +12,7 @@ import { fill } from '../cart/blank';
 import { place } from '../cart/runs';
 import type { Run } from '../cart/runs';
 import { blankMemory, MEMORY_SIZE, MUSIC, SFX } from '../cart/memory';
-import { hasConflict, isGenerated } from './generated';
+import { generatedStart, hasConflict, isGenerated } from './generated';
 import { bytesOf, literal, literalBytes, textOf } from './p8scii';
 
 // The generated code without the Lua of its data: the stream of glyphs, and the code before and after that Lua, its lines
@@ -83,8 +83,10 @@ const READS = '\nlocal n,d,p,r,c';
 // The end of the generated code: two lines that stand together nowhere else in it, which a code cut short lacks.
 const END = '\nend)\nend\n';
 
-// What follows the generated code in its file, after these two lines: code of the developer, as a .lua can have.
-export const codeAfter = ({ after }: TextCode): string => after.slice(after.indexOf(END) + END.length);
+// The developer's code around the generated code in its file, of a text that readForm gave of the whole file: what stands
+// before the generated code's first line, and what follows these two lines.
+export const codeAround = ({ before, after }: TextCode): { before: string; after: string } =>
+  ({ before: before.slice(0, generatedStart(before)), after: after.slice(after.indexOf(END) + END.length) });
 
 // A code cut around the Lua of its data, whatever its line breaks; undefined for a text without that Lua, for a code cut
 // short, for one in which git left a conflict, wherever it is, and for one that holds the Lua twice, as where both versions

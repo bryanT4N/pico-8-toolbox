@@ -16,7 +16,7 @@ import { codeOf, hasTabs, pasted } from '../code/pasted';
 import type { Part } from '../code/pasted';
 import { mentions } from '../code/tokens';
 import { CODE_CHARACTERS, CODE_TOKENS } from '../text/codeSize';
-import { codeAfter, dataFileOf, packed, readForm } from '../text/forms';
+import { codeAround, dataFileOf, packed, readForm } from '../text/forms';
 import type { TextCode } from '../text/forms';
 import { dataMemory, dataName, isGenerated, readRecord } from '../text/generated';
 import { bytesOf, sameBytes } from '../text/p8scii';
@@ -73,9 +73,9 @@ export async function packCart(cartPath: string, read: Read, platform: NodeJS.Pl
   const isTooLong = (code: string) => isCounted && bytesOf(code.replace(/\ufffd/g, ' ')).length > CODE_CHARACTERS;
 
   // The name of the cart's copy, the copies of the other files that its #include lines name, all in one folder, and the edits of
-  // these lines that name them; texts: the generated files, each with the name of its copy. bare: the generated code is left
-  // out, so that the copy of its file holds only the developer's code after it; where there is none, the file has no copy and
-  // its line is left out, as an empty line.
+  // these lines that name them; texts: the generated files, each with the name of its copy. bare: only the generated code is
+  // left out of its file, whose copy keeps the developer's code on both sides of it; where nothing else is left, the file has
+  // no copy and its line is left out, as an empty line.
   const linked = async (bare: boolean) => {
     const cart = (platform === 'win32' ? path.win32 : path.posix).basename(cartPath), lines = includeLines(cartText), layout = layoutOf(cartText)!;
     const nameOf = copyNames([cart, ...lines.map(({ name }) => name)]), others = new Map<string, Uint8Array>(), copies = new Map<string, string>();
@@ -86,7 +86,7 @@ export async function packCart(cartPath: string, read: Read, platform: NodeJS.Pl
       const part = included[k], file = part.file!, key = pathKey(file, platform), text = generated.get(part);
       // Its line stays, so that PICO-8 names the file as the developer does.
       if (part.missing) continue;
-      const kept = text !== undefined && bare ? keptAfter(text) : undefined;
+      const kept = text !== undefined && bare ? withoutGenerated(text) : undefined;
       if (kept === '') {
         edits.push({ start: layout.lines[line].start, end: layout.lines[line].end, text: '' });
         continue;
@@ -215,12 +215,12 @@ function copyNames(names: readonly string[]): (file: string) => string {
   };
 }
 
-// The developer's code after the generated code in its file, as the copy of the file without the generated code holds it.
-// Before a tab's mark the line break that ends the generated code stays, without which PICO-8 would not take the mark for one
-// (pasted.ts), so that each tab of the copy is that tab of the file without the generated code.
-function keptAfter(text: TextCode): string {
-  const after = codeAfter(text);
-  return /^-->8(?:\n|$)/.test(after) ? `\n${after}` : after;
+// The developer's file without its generated code: the code on both sides of it. Before a tab's mark the line break that ends
+// the generated code stays, without which PICO-8 would not take the mark for one (pasted.ts), so that each tab of the copy is
+// that tab of the file without the generated code, and each #include line names the same tab as in the cart.
+function withoutGenerated(text: TextCode): string {
+  const { before, after } = codeAround(text);
+  return before + (/^-->8(?:\n|$)/.test(after) ? '\n' : '') + after;
 }
 
 // What is left of the runs after data that place has laid into the first of them.
