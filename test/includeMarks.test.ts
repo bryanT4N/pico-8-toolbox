@@ -201,6 +201,27 @@ describe('the #include line of the generated file, held against a PICO-8 that ha
         assert.deepStrictEqual([textOn(A), await saves(game(code, 'x=1'))], [game(code), game(code, 'x=1')]);
       });
 
+      // Sonnet's assessment, R3 (m7 flow Task 10): after a restart, the mark holds the cart as the window before left it, so that
+      // the developer's next save in VS Code finds a digest that is not that of the file it writes.
+      it('keeps holding it through a save in VS Code after the window restarts, as the window opens or later', async () => {
+        for (const [on, atOnce] of [[true, true], [true, false], [false, true], [false, false]] as const) {
+          close();
+          disk.clear();
+          host.documents = [];
+          host.cartWrites = [];
+          const [held, older] = on ? [withLine, game] : [game, withLine];
+          const { restore, document } = on ? await withFont(code) : await opened(withLine(code));
+          if (!on) await changeLine(restore, document, game(code), false);
+          close();
+          window();
+          if (!atOnce) await clock.tick(1000);
+          edit(document, held(code, 'y=1'));
+          await saveDocument(document);
+          await clock.tick(1000);
+          assert.deepStrictEqual([textOn(A), await saves(older(code, 'x=1'))], [held(code, 'y=1'), held(code, 'x=1')], `on: ${on}, as it opens: ${atOnce}`);
+        }
+      });
+
       it('holds it in another window too, which was open when the font was added', async () => {
         const other = otherWindow()(() => window());
         await clock.tick(1000);

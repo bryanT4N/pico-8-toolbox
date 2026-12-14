@@ -6,7 +6,7 @@ import { applyReplaces } from '../src/cart/write';
 import { includeEdit, includeLines, includeNames, includeRemoval } from '../src/code/includes';
 import { beside, inCode, readForm } from '../src/text/forms';
 import {
-  dataCart, dataMemory, dataName, fileText, generatedName, isDataCart, isGenerated, readRecord, recordLine, TextRecord, withDefault, withOnly, withoutFont,
+  dataCart, dataMemory, dataName, fileText, generatedName, isCutShort, isDataCart, isGenerated, readRecord, recordLine, TextRecord, withDefault, withOnly, withoutFont,
 } from '../src/text/generated';
 import { cartText, firstDiff, fixture, randomOf, sfxLine } from './helpers';
 
@@ -95,6 +95,12 @@ describe('the generated file', () => {
     const written = ['-- the text of the game\nlocal lines={"你好"}\n', `${FIRST} and mine\n${PREFIX}\n`, `${FIRST}x`, ` ${FIRST}\n`, `\n${FIRST}\n`];
     assert.deepStrictEqual([generated.map(isGenerated), written.map(isGenerated)], [generated.map(() => true), written.map(() => false)]);
   });
+
+  // Whose data never reached the disk before a crash, as Windows leaves a file of NUL bytes (m7 flow Task 10).
+  it('is its own where it holds a NUL byte, as a file cut short', () => {
+    const cut = ['\0'.repeat(4096), `${FIRST}\n${LINE}\n${'\0'.repeat(100)}`, '-- the text of the game\n\0\0\0\n'];
+    assert.deepStrictEqual([cut.map(isGenerated), cut.map(isCutShort), ['', ' \n', 'x'].map(isCutShort)], [[true, true, true], [true, true, true], [true, true, false]]);
+  });
 });
 
 // The fonts of a record, each [code, file] or [code, file, true] for one with only, and the default.
@@ -176,6 +182,11 @@ describe('the data file of the generated file', () => {
     const made = [blankMemory(), golden].flatMap(memory => ['\n', '\r\n'].map(eol => dataCart(memory).replace(/\n/g, eol)));
     const own = [...made, '', '\r\n \n'];
     assert.deepEqual([own.map(isDataCart), written.map(isDataCart)], [own.map(() => true), written.map(() => false)]);
+  });
+
+  it('is its own where it holds a NUL byte, as a file cut short, in any part of it (m7 flow Task 10)', () => {
+    const file = dataCart(golden);
+    assert.deepEqual(['\0'.repeat(4096), file.replace(FIRST, '\0'.repeat(FIRST.length)), `${file.slice(0, 50)}${'\0'.repeat(200)}`].map(isDataCart), [true, true, true]);
   });
 
   it('gives the memory that it was made of, with which the code beside it reads back, whatever the line breaks', () => {

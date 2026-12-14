@@ -15,7 +15,7 @@ import {
 const A = stubUri('/ws/lark.p8'), B = stubUri('/ws/lark-2.p8'), OWN = stubUri('/ws/lark.text.lua'), DATA = stubUri('/ws/lark.text.p8');
 // The cart of lua without the line.
 const bare = (...lines: string[]) => cartText([['__lua__', ['-- lark', ...lines]]]);
-const TEXT = 'print("你好")';
+const TEXT = 'print("你好")', CHARACTERS = TEXT.slice('print("'.length, -'")'.length);
 
 describe('the changes of a cart\'s fonts', () => {
   const clock = textHooks();
@@ -132,7 +132,7 @@ describe('the changes of a cart\'s fonts', () => {
       assert.deepStrictEqual([texts(), changesSince()], [[lua(...game), code, data], ['lark.text.p8', 'lark.text.lua']]);
     });
 
-    it('takes a number where the developer wrote the file of the cart\'s name or another cart uses it, and writes over one that no cart uses', async () => {
+    it('takes a number where the developer wrote the file of the cart\'s name or another cart uses it, and takes up the record of one that no cart uses', async () => {
       const byHand = '-- by hand\n', other = cartText([['__lua__', ['#include lark-2.text.lua', 'print("世")']]]);
       const { window, document } = await started({
         'lark.p8': bare(TEXT), 'b.p8': other, 'lark.text.lua': byHand, 'lark-2.text.lua': holding('世'), 'lark-3.text.lua': holding('国'),
@@ -154,6 +154,39 @@ describe('the changes of a cart\'s fonts', () => {
       await window.text.undo(asDocument(document), change);
       await clock.tick(1000);
       assert.deepStrictEqual(texts(), [lua(TEXT), undefined, undefined]);
+    });
+
+    describe('where the cart lost the line by another route, as a deletion by hand, a merge or a mark that was let go (m7 flow Ruling 78)', () => {
+      // The record that the file holds: other codes, another default and a restriction.
+      const left: TextRecord = { fonts: [{ code: 2, file: 'sample-12.bdf', id: TWELVE.id }, { code: 5, file: 'sample-10.bdf', id: TEN.id, only: true }], default: 2 };
+      const added: TextRecord = { ...left, fonts: [{ code: 1, file: 'sample-8.bdf', id: EIGHT.id }, ...left.fonts] };
+      async function withoutLine() {
+        putFont(TEN, '/fonts/sample-10.bdf');
+        return started({ 'lark.p8': bare(TEXT), 'lark.text.lua': holding(CHARACTERS, left) }, await windowOn(['/fonts/sample-12.bdf', '/fonts/sample-10.bdf']));
+      }
+
+      it('takes up the record of its file, with its codes, default and restriction, adds itself to it and puts the line back', async () => {
+        const { window, document } = await withoutLine(), change = made(await add(window, document, '/fonts/sample-8.bdf', EIGHT));
+        assert.deepStrictEqual([change.before, recordLine(change.after!), change.include, texts(), window.marks],
+          [left, recordLine(added), { kind: 'added', line: 5 }, [lua(TEXT), holding(CHARACTERS, added), undefined], [PLACED]]);
+      });
+
+      it('takes back with its Undo the line and its own font alone, so that the next first font takes up the record again', async () => {
+        const { window, document } = await withoutLine();
+        assert.equal(await window.text.undo(asDocument(document), made(await add(window, document, '/fonts/sample-8.bdf', EIGHT))), undefined);
+        await clock.tick(1000);
+        const undone = texts(), again = made(await add(window, document, '/fonts/sample-8.bdf'));
+        assert.deepStrictEqual([undone, again.before, recordLine(again.after!), texts()],
+          [[bare(TEXT), holding(CHARACTERS, left), undefined], left, recordLine(added), [lua(TEXT), holding(CHARACTERS, added), undefined]]);
+      });
+
+      it('starts anew where the fonts of the record were taken away by the Undo of a first font that made the file', async () => {
+        const { window, document } = await started({ 'lark.p8': bare(TEXT) });
+        assert.equal(await window.text.undo(asDocument(document), made(await add(window, document, '/fonts/sample-12.bdf'))), undefined);
+        await clock.tick(1000);
+        const again = made(await add(window, document, '/fonts/sample-10.bdf', TEN));
+        assert.deepStrictEqual([again.before, again.after, texts()], [undefined, recordOf(TEN), [lua(TEXT), holding(CHARACTERS, recordOf(TEN)), undefined]]);
+      });
     });
 
     it('goes into the text as it is once the files are written', async () => {

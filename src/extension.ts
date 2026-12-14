@@ -3,6 +3,7 @@ import * as os from 'os';
 import * as vscode from 'vscode';
 import { openCartView } from './commands/openCartView';
 import { convertCommand, exportCommand, runCommand, showCodeCommand } from './commands/cartCommands';
+import { compareKept, followKeptDiff, KEPT_SCHEME, KeptDocuments, restoreKept, tellCut } from './commands/keptCommands';
 import { SHOW_IN_CART_VIEW, showInCartView } from './commands/showInCartView';
 import { CartHoverProvider, HOVER_SELECTOR } from './hover/hoverProvider';
 import { Pico8Actions } from './pico8/actions';
@@ -151,6 +152,12 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('pico-8-toolbox.showCode', (uri?: vscode.Uri) => showCodeCommand(uri)),
     vscode.commands.registerCommand('pico-8-toolbox.selectPico8', () => actions.selectPico8()),
     vscode.languages.registerHoverProvider(HOVER_SELECTOR, new CartHoverProvider({ shared, palette, transparency, showTransparency, codePalettes, recent })),
+    // The versions that the tool's writes replaced, and the one message that those writes show by themselves (m7 flow Task 10).
+    vscode.workspace.registerTextDocumentContentProvider(KEPT_SCHEME, new KeptDocuments(restore)),
+    vscode.commands.registerCommand('pico-8-toolbox.compareKept', (uri?: vscode.Uri) => compareKept(restore, uri)),
+    vscode.commands.registerCommand('pico-8-toolbox.restoreKept', () => restoreKept(restore)),
+    restore.onDidCut(cut => void tellCut(cut)),
+    ...followKeptDiff(),
   );
   // Open Cart View and Run on a .lua file wait for this key, so that Lua projects without carts, which do not activate
   // the extension, do not get the buttons.

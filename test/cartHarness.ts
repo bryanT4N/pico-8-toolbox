@@ -76,7 +76,7 @@ export function cartHooks() {
   // The services of a window, started as the extension starts them, with what onDidRead tells: the path of each cart and its
   // text, undefined for one that is gone.
   function window(pico8Folder?: () => Promise<string>) {
-    const log = { error: (...args: unknown[]) => { logged.push(args.map(String).join(' ')); } };
+    const line = (...args: unknown[]) => { logged.push(args.map(String).join(' ')); }, log = { error: line, warn: line };
     const cartFiles = new CartFiles(cartDisk, pico8Folder, 'win32');
     const restore = new TextRestore(cartFiles, cartDisk, uriOf(stubUri('/storage')), log);
     const told: [string, string | undefined][] = [];

@@ -18,7 +18,7 @@ export class EventEmitter<T> {
   dispose(): void { this.listeners.clear(); }
 }
 
-export interface StubUri { scheme: string; path: string; fsPath: string; toString(): string }
+export interface StubUri { scheme: string; path: string; fsPath: string; query?: string; toString(): string }
 
 export function stubUri(path: string, fsPath = path): StubUri {
   return { scheme: 'file', path, fsPath, toString: () => 'file://' + path };
@@ -213,8 +213,10 @@ export function tell(file: StubUri): void {
 }
 
 // The disk of carts on the same files as workspace.fs: the stand-in for Node's fs. Its paths may have backslashes, as those
-// that a service makes on Windows.
+// that a service makes on Windows. Each call but a read is recorded in host.diskCalls, by its name and the path.
 const uriOfPath = (file: string) => stubUri(file.replace(/\\/g, '/'));
+const isSameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((byte, i) => byte === b[i]);
+const called = (name: string, uri: StubUri) => host.diskCalls.push(`${name} ${uri.path}`);
 export const cartDisk: CartDisk = {
   read: async file => {
     const uri = uriOfPath(file), key = uri.toString();
@@ -223,11 +225,42 @@ export const cartDisk: CartDisk = {
     const bytes = disk.get(key);
     return bytes === undefined || (host.sizes.get(key) ?? bytes.length) > 1_048_576 ? undefined : { bytes, id: String(host.ids.get(key) ?? 1) };
   },
-  write: async (file, bytes) => {
+  // host.cartWriting runs before the file is read, as another program can write it before the write takes the lock.
+  write: async (file, was, bytes, allows) => {
     const uri = uriOfPath(file);
+    called('write', uri);
     await host.cartWriting(uri);
+    const current = disk.get(uri.toString());
+    if (current === undefined || !isSameBytes(current, was)) return 'changed';
+    if (allows !== undefined && !allows(current)) return 'refused';
     host.cartWrites.push({ path: uri.path, text: new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes) });
     writeInPlace(uri, bytes);
+    return 'written';
+  },
+  // The time of a file of the tool's own is that of the clock of the computer, as no test's clock stands in for Date.
+  save: async (file, bytes) => {
+    const uri = uriOfPath(file);
+    called('save', uri);
+    await host.saving(uri);
+    disk.set(uri.toString(), bytes);
+    host.mtimes.set(uri.toString(), Date.now());
+  },
+  list: async folder => {
+    const prefix = `${uriOfPath(folder).toString()}/`;
+    return [...disk.keys()].filter(key => key.startsWith(prefix) && !key.slice(prefix.length).includes('/'))
+      .map(key => ({ name: key.slice(prefix.length), size: host.sizes.get(key) ?? disk.get(key)!.length, time: host.mtimes.get(key) ?? 0 }));
+  },
+  touch: async file => {
+    const uri = uriOfPath(file);
+    called('touch', uri);
+    if (!disk.has(uri.toString())) return false;
+    host.mtimes.set(uri.toString(), Date.now());
+    return true;
+  },
+  remove: async file => {
+    const uri = uriOfPath(file);
+    called('remove', uri);
+    return disk.delete(uri.toString());
   },
   tracks: async file => {
     const { path } = uriOfPath(file);
@@ -329,6 +362,10 @@ export class TabInputText {
 
 export class TabInputCustom {
   constructor(readonly uri: StubUri, readonly viewType: string) {}
+}
+
+export class TabInputTextDiff {
+  constructor(readonly original: StubUri, readonly modified: StubUri) {}
 }
 
 // setText is how workspace.applyEdit changes a document that textDocument made.
@@ -533,6 +570,9 @@ export const host = {
   // What cartDisk.write wrote, in order, and what happens while it writes, before the disk changes.
   cartWrites: [] as { path: string; text: string }[],
   cartWriting: (uri: StubUri): unknown => undefined,
+  // Every call of cartDisk but a read, in order, and what happens while it saves a file, before the disk changes.
+  diskCalls: [] as string[],
+  saving: (uri: StubUri): unknown => undefined,
   // Every watch that cartDisk.watch began, and whether one of the folder cannot begin.
   ownWatches: [] as OwnWatch[],
   watchFails: (folder: string): boolean => false,
@@ -548,6 +588,10 @@ export const host = {
   extensionsChanged: new EventEmitter<void>(),
   // window.onDidChangeWindowState, which a test fires where the window would get or lose the focus.
   windowStateChanged: new EventEmitter<{ focused: boolean }>(),
+  // window.tabGroups.onDidChangeTabs and onDidChangeTabGroups, which a test fires where the tabs would change.
+  tabsChanged: new EventEmitter<void>(),
+  // The providers of documents that workspace.registerTextDocumentContentProvider registered, by their schemes.
+  contentProviders: new Map<string, unknown>(),
 };
 
 export function resetHost(): void {
@@ -601,6 +645,8 @@ export function resetHost(): void {
   host.cartReading = () => undefined;
   host.cartWrites = [];
   host.cartWriting = () => undefined;
+  host.diskCalls = [];
+  host.saving = () => undefined;
   host.ownWatches = [];
   host.watchFails = () => false;
   host.isTracked = () => false;
@@ -615,6 +661,8 @@ export function resetHost(): void {
   host.foldersChanged.dispose();
   host.extensionsChanged.dispose();
   host.windowStateChanged.dispose();
+  host.tabsChanged.dispose();
+  host.contentProviders.clear();
 }
 
 // The bundle that vscode.l10n.t looks its messages up in while translated runs, as VS Code does in another language.
@@ -725,6 +773,7 @@ const vscode = {
   WorkspaceEdit,
   TabInputCustom,
   TabInputText,
+  TabInputTextDiff,
   ViewColumn: { Beside: -2 },
   TextEditorRevealType,
   ConfigurationTarget: { Global: 1, Workspace: 2, WorkspaceFolder: 3 },
@@ -744,6 +793,8 @@ const vscode = {
       if (!/^\w[\w\d+.-]*$/.test(scheme)) throw new Error('[UriError]: Scheme contains illegal characters.');
       return { scheme, path, fsPath: path, toString: () => value };
     },
+    from: ({ scheme, path, query = '' }: { scheme: string; path: string; query?: string }): StubUri =>
+      ({ scheme, path, query, fsPath: path, toString: () => `${scheme}:${path}${query === '' ? '' : `?${query}`}` }),
   },
   // A message with a comment comes as an object.
   l10n: {
@@ -844,12 +895,29 @@ const vscode = {
         host.fileDeletes.push(key);
         changeOnDisk(uri, undefined);
       },
+      // A file moved in the place of another, where overwrite is given, which counts as a write of that one, as host.writing
+      // and host.fileWrites see it, and leaves it with another id.
+      rename: async (source: StubUri, target: StubUri, options?: { overwrite?: boolean }) => {
+        await host.writing(target);
+        const bytes = disk.get(source.toString());
+        if (!bytes) throw FileSystemError.FileNotFound(source);
+        if (disk.has(target.toString()) && options?.overwrite !== true) throw new FileSystemError('file exists ' + target.toString(), 'FileExists');
+        host.fileWrites.push({ uri: target.toString(), bytes });
+        changeOnDisk(source, undefined);
+        replaceOnDisk(target, bytes);
+      },
+    },
+    registerTextDocumentContentProvider: (scheme: string, provider: unknown) => {
+      host.contentProviders.set(scheme, provider);
+      return registration();
     },
   },
   window: {
     tabGroups: {
       get all() { return host.tabGroups; },
       get activeTabGroup() { return { activeTab: host.activeTab === undefined ? undefined : { input: host.activeTab } }; },
+      get onDidChangeTabs() { return host.tabsChanged.event; },
+      get onDidChangeTabGroups() { return host.tabsChanged.event; },
     },
     onDidChangeWindowState: host.windowStateChanged.event,
     showInformationMessage: notify('information'),

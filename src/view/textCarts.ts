@@ -6,7 +6,7 @@ import { mentions } from '../code/tokens';
 import { tellingStrings, wanted } from '../text/characters';
 import { sizeOf } from '../text/fileTexts';
 import type { CodeSize } from '../text/fileTexts';
-import { FONT_CODES, isGenerated } from '../text/generated';
+import { FONT_CODES, isCutShort, isGenerated } from '../text/generated';
 import { isTextFile, keyOf } from './cartFiles';
 import type { CartFiles } from './cartFiles';
 import type { CartTexts } from './textRestore';
@@ -21,8 +21,7 @@ export interface Code { text: string; strings: readonly string[]; reloads: boole
 
 export const sizeIn = (code: Code): CodeSize => code.size ??= sizeOf(code.text);
 
-// A generated file that a cart includes, or a file of such a name that is not there. isBlank: there is no file, or nothing but
-// blank lines in it.
+// A generated file that a cart includes, or a file of such a name that is not there. isBlank: there is no file, or one cut short.
 export interface UsedFile { key: string; path: string; isBlank: boolean }
 
 // A cart as it stands in one place: its code, the generated files that it includes, and the path keys of the other files of its
@@ -261,7 +260,7 @@ export class TextCarts {
       const key = keyOf(file), text = await this.textOf(vscode.Uri.file(file), key);
       // The strings of a generated file are no text of the cart, while those of a file of such a name that the developer wrote are.
       if (isTextFile(file) && (text === undefined || isGenerated(text))) {
-        uses.set(key, { key, path: file, isBlank: (text ?? '').trim() === '' });
+        uses.set(key, { key, path: file, isBlank: text === undefined || isCutShort(text) });
         return undefined;
       }
       files.add(key);

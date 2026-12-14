@@ -137,8 +137,10 @@ export function type(document: ReturnType<typeof textDocument>, text: string): v
 export const opened = (file: StubUri) => openDocument(file, decode(disk.get(file.toString())!));
 
 export const textAt = (file: StubUri) => { const bytes = disk.get(file.toString()); return bytes && decode(bytes); };
+// A file is written under a name of its own and renamed into its place, which counts as its write.
+const isTemp = (file: string) => file.endsWith('.tmp');
 // The files of the project that the services wrote, in order, each by its path.
-export const writes = () => host.fileWrites.map(({ uri }) => uri).filter(uri => uri.startsWith('file:///ws/')).map(uri => uri.slice('file:///ws/'.length));
+export const writes = () => host.fileWrites.map(({ uri }) => uri).filter(uri => uri.startsWith('file:///ws/') && !isTemp(uri)).map(uri => uri.slice('file:///ws/'.length));
 // The same with the files that they deleted, each with a - before it, as of the last call.
 const done: string[] = [];
 export const changesSince = () => done.splice(0);
@@ -153,7 +155,7 @@ export function textHooks() {
     logged.length = 0;
     done.length = 0;
     host.workspaceFolders = ['/ws'];
-    const note = (file: StubUri, sign = '') => { if (file.path.startsWith('/ws/')) done.push(sign + file.path.slice('/ws/'.length)); };
+    const note = (file: StubUri, sign = '') => { if (file.path.startsWith('/ws/') && !isTemp(file.path)) done.push(sign + file.path.slice('/ws/'.length)); };
     host.writing = file => {
       host.mtimes.set(file.toString(), ++time);
       note(file);

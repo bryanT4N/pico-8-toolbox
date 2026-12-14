@@ -107,12 +107,16 @@ export function readRecord(text: string): { record: TextRecord; line: string } |
   return undefined;
 }
 
-// Whether a file of the generated file's name is PICO-8 Toolbox's to write over (m7 Call 7): its text holds nothing but
-// blank lines, as a file left empty by a write cut short, which must not keep a font from the cart for ever; its first
-// line, whatever the line breaks, is the mark; or it has a record, as a generated file whose first line was edited by
-// hand or has git's line of a conflict before it. A file of that name written by hand is the developer's.
+// Whether a file was cut short: it holds nothing but blank lines, as one left empty by a write cut short, or a NUL byte, as
+// one whose data never reached the disk before a crash (m7 flow Task 10). No text of a developer holds a NUL byte.
+export const isCutShort = (text: string): boolean => text.trim() === '' || text.includes('\0');
+
+// Whether a file of the generated file's name is PICO-8 Toolbox's to write over (m7 Call 7): it was cut short, which must
+// not keep a font from the cart for ever; its first line, whatever the line breaks, is the mark; or it has a record, as a
+// generated file whose first line was edited by hand or has git's line of a conflict before it. A file of that name
+// written by hand is the developer's.
 export function isGenerated(text: string): boolean {
-  return text.trim() === '' || text.split(/\r\n|\r|\n/, 1)[0] === MARK || readRecord(text) !== undefined;
+  return isCutShort(text) || text.split(/\r\n|\r|\n/, 1)[0] === MARK || readRecord(text) !== undefined;
 }
 
 // Whether git left a conflict in a text of these files: no line of theirs begins as its marks do.
@@ -140,10 +144,11 @@ export function dataCart(memory: Uint8Array): string {
 }
 
 // Whether a file of a data file's name is PICO-8 Toolbox's to write over or delete, and no cart of the developer: its only
-// code is the mark; or it holds nothing but blank lines, as a file left empty by a write cut short (isGenerated).
+// code is the mark; or it was cut short (isCutShort).
 export function isDataCart(text: string): boolean {
+  if (isCutShort(text)) return true;
   const layout = layoutOf(text);
-  return layout === undefined ? text.trim() === '' : luaCode(text, layout) === MARK;
+  return layout !== undefined && luaCode(text, layout) === MARK;
 }
 
 // The memory that a data file holds, as readForm takes it; undefined where the text is no data file or not whole: where a

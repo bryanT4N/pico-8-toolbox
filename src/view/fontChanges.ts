@@ -91,23 +91,34 @@ export class FontChanges {
     throw new Error('Another program keeps writing the generated file.');
   }
 
-  // next: the record after the change from the one before, each undefined without a font.
+  // next: the record after the change from the one before, each undefined without a font. A first font takes up the record of its
+  // file where the cart lost the line by another route, as a deletion by hand, a merge or a mark that was let go, and puts the
+  // line back with that record and the font added: else the codes, the default and the restrictions of that record would be gone.
+  // After the removal of the last font on the Text page, or the Undo of a first font, it starts anew (m7 flow Ruling 78).
   private make(document: vscode.TextDocument, next: (record: TextRecord | undefined, file: vscode.Uri) => Promise<TextRecord | undefined>):
     Promise<FontChange | FontRefused | undefined> {
     return this.retried(async () => {
       const used = await this.files.usedBy(document.uri, document.getText()), file = used?.file ?? await this.newFile(document.uri);
       const uri = vscode.Uri.file(file), texts = await textsAt(uri), name = used?.name ?? path.basename(file);
-      const before = used && await this.files.recordOf(file, texts.lua), after = await next(before, uri);
-      if (lineOf(before) === lineOf(after)) return undefined;
+      const left = used === undefined ? await this.leftIn(file, texts.lua) : undefined;
+      const before = used ? await this.files.recordOf(file, texts.lua) : left, after = await next(before, uri);
+      if (lineOf(before) === lineOf(after) && left === undefined) return undefined;
       const kept = this.files.at(file);
       const made = after === undefined ? await this.removed(document, kept, name)
         : await this.orBack(kept, texts, () => this.written(document, kept, texts, before, after, used === undefined ? name : undefined));
       if (made === AGAIN || !('edit' in made)) return made;
       const change: FontChange = { file, before, after, ...made };
       this.earlier.set(change, { texts, name });
-      await this.files.remember(file, (change.after ?? before)!, true);
+      await this.files.remember(file, (change.after ?? before)!, true, used === undefined);
+      if (after === undefined) await this.files.takenAway(file, before!);
       return change;
     });
+  }
+
+  // The record of a generated file whose cart has lost the line, unless a person took its fonts away.
+  private async leftIn(file: string, lua: string | undefined): Promise<TextRecord | undefined> {
+    const read = readRecord(lua ?? '');
+    return read === undefined || await this.files.isTakenAway(file, read.record) ? undefined : read.record;
   }
 
   // The file of a cart's first font: beside the cart and of its name, with a number where the developer wrote the file of that
@@ -200,23 +211,24 @@ export class FontChanges {
     const kept = this.files.at(file), there = await textsAt(kept.uri), read = readRecord(there.lua ?? '');
     if (read !== undefined) kept.line = recordLine(read.record);
     if (isByHand(there.lua) || !this.holds(change)) return changedMeanwhile(document.uri.toString());
-    // The line of the last font comes back after the files, that of the first one goes before them.
+    // The line of the last font comes back after the files, that of a first one goes before them.
     const line = async (on: boolean) => {
       const undone = include && await this.edit(document, edit.inverse, edit.versions, name, on);
       return undone && 'refusal' in undone ? undone : undefined;
     };
+    const isFirst = include?.kind === 'added', refusal = isFirst ? await line(false) : undefined;
+    if (refusal !== undefined) return refusal;
     if (before !== undefined) {
+      // A first font that took up the record of its file takes back its line and its font alone (m7 flow Ruling 78).
       return this.orBack(kept, there, async () => {
         await writeTexts(kept.uri, there, heldBefore(texts, there));
-        const refusal = await line(true);
-        if (refusal !== undefined) return refusal;
+        const back = isFirst ? undefined : await line(true);
+        if (back !== undefined) return back;
         Object.assign(kept, { followed: undefined, line: lineOf(before) });
         await this.files.remember(file, before, true);
         return undefined;
       });
     }
-    const refusal = await line(false);
-    if (refusal !== undefined) return refusal;
     if (include === undefined) {
       // The cart had the line before, and the file was not there or had no record. A file that stayed would keep the font for the
       // cart, so it goes as it came, and so does what is remembered of it, from which it would be made again.
@@ -225,9 +237,11 @@ export class FontChanges {
       await this.files.forgetRecord(file);
     } else if (!this.isIncluded(kept.uri.fsPath, keyOf(document.uri.fsPath))) {
       // What is remembered of the file stays, as a PICO-8 that has loaded the cart with the line can still save it elsewhere. A
-      // copy of the cart that has come to use the file meanwhile keeps it as it is.
-      const now = await textsAt(kept.uri);
-      await writeTexts(kept.uri, now, heldBefore(texts, now));
+      // copy of the cart that has come to use the file meanwhile keeps it as it is. The fonts that the file holds then were
+      // taken away by the person, so that the next first font starts anew (m7 flow Ruling 78).
+      const now = await textsAt(kept.uri), left = heldBefore(texts, now), record = readRecord(left.lua ?? '')?.record;
+      await writeTexts(kept.uri, now, left);
+      if (record !== undefined) await this.files.takenAway(file, record);
     }
     return undefined;
   }

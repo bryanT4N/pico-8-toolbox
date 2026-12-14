@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { layoutOf, sectionRows } from '../cart/p8';
 import { applyReplaces } from '../cart/write';
+import type { IncludeChange } from '../cart/writeCheck';
 import { includedFile, includeEdit, includeRemoval } from '../code/includes';
 import { digestOf } from './cartDisk';
 import type { FileState } from './cartDisk';
@@ -32,16 +33,19 @@ function markOf(bytes: Uint8Array): Mark | undefined {
   }
 }
 
-// The lines of the cart's text that include the file of the mark, however they write its name, by their indexes. A line counts
-// by its own text, also where a comment or a string stands around it, as while `--[[` is typed above it.
-function linesOf(cart: vscode.Uri, text: string, { name }: Mark): number[] {
-  const layout = layoutOf(text), file = includedFile(cart.fsPath, name, process.platform);
-  if (layout === undefined || file === undefined) return [];
-  return sectionRows(layout, 'lua').filter(row => {
-    const written = /^[ \t]*#include (.*)$/.exec(text.slice(layout.lines[row].start, layout.lines[row].end))?.[1];
-    const its = written === undefined ? undefined : includedFile(cart.fsPath, written, process.platform);
-    return its !== undefined && keyOf(its) === keyOf(file);
-  });
+// Whether a line of the cart's text includes the file of the mark, however it writes its name. A line counts by its own text,
+// also where a comment or a string stands around it, as while `--[[` is typed above it.
+function isLineOf(cart: vscode.Uri, line: string, { name }: Mark): boolean {
+  const file = includedFile(cart.fsPath, name, process.platform), written = /^[ \t]*#include (.*)$/.exec(line)?.[1];
+  const its = written === undefined ? undefined : includedFile(cart.fsPath, written, process.platform);
+  return file !== undefined && its !== undefined && keyOf(its) === keyOf(file);
+}
+
+// The lines of the cart's text that include the file of the mark, by their indexes.
+function linesOf(cart: vscode.Uri, text: string, mark: Mark): number[] {
+  const layout = layoutOf(text);
+  if (layout === undefined) return [];
+  return sectionRows(layout, 'lua').filter(row => isLineOf(cart, text.slice(layout.lines[row].start, layout.lines[row].end), mark));
 }
 
 // The #include line held against a PICO-8 that had the cart open before the tool changed the line (m7 flow Call 9). PICO-8
@@ -98,6 +102,12 @@ export class IncludeMarks implements vscode.Disposable {
   async writes(cart: vscode.Uri, digest: string): Promise<void> {
     const mark = this.marks.get(keyOf(cart.fsPath));
     if (mark !== undefined && mark.left !== digest) await this.put({ ...mark, left: digest });
+  }
+
+  // The change of the line that held made of the cart's text, as the check of the write knows it (m7 flow Task 10).
+  change(cart: vscode.Uri): IncludeChange | undefined {
+    const mark = this.marks.get(keyOf(cart.fsPath));
+    return mark && { on: mark.on, isLine: line => isLineOf(cart, line, mark) };
   }
 
   // The text of the cart as it is to stand on the disk: with the change where PICO-8 has written its older cart over it, else
