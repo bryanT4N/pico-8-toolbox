@@ -28,4 +28,12 @@ describe('the compressed size of code', () => {
     assert.equal(codeSize(Uint8Array.from({ length: CODE_CHARACTERS }, () => random.below(256))), 65535);
     for (const code of ['x', 'x=1', 'print(1)']) assert.equal(codeSize([...code].map(char => char.charCodeAt(0))), code.length, code);
   });
+
+  it('counts what stands again at most 32,768 bytes back once, and what is further back as new', () => {
+    // Bytes without a 0, which a block of plain bytes cannot hold, so that all of them lie in one.
+    const random = randomOf(71), bytes = Array.from({ length: 32769 }, () => 1 + random.below(255));
+    const again = (back: number) => codeSize([...bytes.slice(0, back), ...bytes.slice(0, 600)]);
+    assert.ok(again(32768) > 32768 && again(32768) < 32768 + 60, String(again(32768)));
+    assert.equal(again(32769), 32769 + 600);
+  });
 });

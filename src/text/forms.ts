@@ -11,6 +11,7 @@
 import { fill, place } from '../cart/blank';
 import type { Run } from '../cart/blank';
 import { blankMemory, MEMORY_SIZE, MUSIC, SFX } from '../cart/memory';
+import { hasConflict, isGenerated } from './generated';
 import { bytesOf, literal, literalBytes, textOf } from './p8scii';
 
 // The generated code without the Lua of its data: the stream of glyphs, and the code before and after that Lua, its lines
@@ -80,24 +81,29 @@ const READS = '\nlocal n,d,p,r,c';
 const END = '\nend\nend\n';
 
 // A code cut around the Lua of its data, whatever its line breaks; undefined for a text without that Lua, for a code cut
-// short, and for one that holds the Lua twice, as git leaves two versions that conflict.
+// short, for one in which git left a conflict, wherever it is, and for one that holds the Lua twice, as where both versions
+// of a conflict were kept.
 function cut(code: string, lua: RegExp): { lua: RegExpExecArray; before: string; after: string } | undefined {
   const text = code.replace(/\r\n?/g, '\n'), found = lua.exec(text);
-  if (found === null || text.split(READS).length !== 2) return undefined;
+  if (found === null || hasConflict(text) || text.split(READS).length !== 2) return undefined;
   const after = text.slice(found.index + found[0].length);
   return after.includes(END) ? { lua: found, before: text.slice(0, found.index), after } : undefined;
 }
 
-// The form of a generated code, or of the whole text of a generated file.
+// Whether a text is a generated file's without code, as where no font has a glyph wanted.
+const holdsNoCode = (text: string) => isGenerated(text) && text.split(/\r\n?|\n/).every(line => line.trim() === '' || line.startsWith('-- '));
+
+// The form of a generated code, or of the whole text of a generated file. One without code counts as in the code.
 export function formOf(code: string): 'code' | 'beside' | undefined {
-  if (code === '' || cut(code, IN_CODE) !== undefined) return 'code';
+  if (holdsNoCode(code) || cut(code, IN_CODE) !== undefined) return 'code';
   return cut(code, BESIDE) === undefined ? undefined : 'beside';
 }
 
 // The text of a code in one of the forms under development; of the whole text of a generated file, before then holds the
-// file's first lines too. data: the memory of the file beside the cart, without which the form beside gives undefined.
+// file's first lines too. data: the memory of the file beside the cart, as dataMemory gives it, without which the form
+// beside gives undefined.
 export function readForm(code: string, data?: Uint8Array): TextCode | undefined {
-  if (code === '') return { stream: new Uint8Array(0), before: '', after: '' };
+  if (holdsNoCode(code)) return { stream: new Uint8Array(0), before: '', after: '' };
   const own = cut(code, IN_CODE);
   if (own !== undefined) {
     const stream = literalBytes(own.lua[1]);

@@ -1,6 +1,8 @@
-// The generated file of a cart: its name, and its text with the record of the fonts it was generated with (m7 Call 7).
+// The names and texts of the files that are generated for a cart: the generated file, with the record of the fonts it was
+// generated with (m7 Call 7), and its data file, a cart beside it that holds the glyph data where the code does not (m7
+// flow Call 7).
 import { blankMemory } from '../cart/memory';
-import { layoutOf, luaCode, rowShape } from '../cart/p8';
+import { layoutOf, luaCode, readP8, rowShape } from '../cart/p8';
 import { gffRow, gfxRow, mapRow, sfxRow } from '../cart/write';
 
 // file: the font's path from the cart's folder with /, or its base name for a font outside that folder, since the file
@@ -76,8 +78,10 @@ export function isGenerated(text: string): boolean {
   return text.trim() === '' || text.split(/\r\n|\r|\n/, 1)[0] === MARK || readRecord(text) !== undefined;
 }
 
-// The name of the data file of a generated file, the cart beside it from which its code reads the glyph data where the code
-// does not hold it (m7 flow Call 7). The name of a generated file ends in .text.lua, in any case.
+// Whether git left a conflict in a text of these files: no line of theirs begins as its marks do.
+export const hasConflict = (text: string): boolean => /^(?:<{7}|\|{7}|={7}|>{7})/m.test(text);
+
+// The name of the data file of a generated file, whose own name ends in .text.lua, in capitals or not.
 export function dataName(generated: string): string {
   return generated.slice(0, -'.lua'.length) + '.p8';
 }
@@ -103,4 +107,12 @@ export function dataCart(memory: Uint8Array): string {
 export function isDataCart(text: string): boolean {
   const layout = layoutOf(text);
   return layout === undefined ? text.trim() === '' : luaCode(text, layout) === MARK;
+}
+
+// The memory that a data file holds, as readForm takes it; undefined where the text is no data file or not whole: where a
+// section cannot be read, whose bytes would be a blank cart's, and where git left a conflict.
+export function dataMemory(text: string): Uint8Array | undefined {
+  const read = readP8(text);
+  if (read.kind !== 'cart' || read.cart.unreadable.length > 0 || !isDataCart(text) || hasConflict(text)) return undefined;
+  return read.cart.memory;
 }

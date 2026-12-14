@@ -131,7 +131,12 @@ describe('the generated code read back', () => {
     }
   });
 
-  it('gives the text without a glyph from an empty code', () => assert.deepEqual([formOf(''), readForm('')], ['code', NOTHING]));
+  it('gives the text without a glyph from an empty code and from a generated file without code', () => {
+    const record = recordLine({ fonts: [{ code: 1, file: 'a.bdf', only: true }], default: 1 });
+    for (const written of ['', ...BREAKS.map(eol => fileText(record, inCode(NOTHING), eol))]) {
+      assert.deepEqual([formOf(written), readForm(written)], ['code', NOTHING]);
+    }
+  });
 
   it('gives nothing for a code cut short anywhere', () => {
     for (const { form, code, memory } of formsOf(textOfCase('one-plain'))) {
@@ -153,15 +158,40 @@ describe('the generated code read back', () => {
     }
   });
 
-  it('gives nothing for another Lua file, for a packed code and for what git leaves of two versions', () => {
+  it('gives nothing for another Lua file and for a packed code', () => {
+    const text = textOfCase('one-plain'), { memory } = beside(text, 'a.text.p8', false);
+    const others = ['x=1\nprint("你好")\n', '-- the text of the game\n', '-- the text of the game\n-- in two lines\n', 'do\nlocal g,u,_p={},{},print\nend\nend\n',
+      fileText('-- pico-8 toolbox text: {}', 'x=1\n', '\n'), packed(text, runsOf([[768, 1118]]), true)];
+    for (const written of others) assert.deepEqual([formOf(written), readForm(written, memory)], [undefined, undefined], written.slice(0, 80));
+  });
+
+  // What git writes where two versions of a file differ in one line; base: that line before both, as diff3 shows it too.
+  const conflict = (lines: readonly string[], at: number, theirs: string, base: string[] = []) =>
+    [...lines.slice(0, at), '<<<<<<< HEAD', lines[at], ...base, '=======', theirs, '>>>>>>> menu', ...lines.slice(at + 1), ''].join('\n');
+
+  it('gives nothing for a generated file with a conflict of git, whichever line it is in, the record and the list of classes among them', () => {
+    const text = textOfCase('one-plain'), records = ['fonts/a.bdf', 'a.bdf'].map(file => recordLine({ fonts: [{ code: 1, file }], default: 1 }));
+    for (const { form, code, memory } of formsOf(text)) {
+      const lines = fileText(records[0], code, '\n').split('\n').slice(0, -1), list = lines.findIndex(line => line.startsWith('local q=split"'));
+      assert.equal(formOf(lines.join('\n') + '\n'), form);
+      const merged = [
+        ...lines.map((line, at) => conflict(lines, at, line + ' ')), conflict(lines, 1, records[1]), conflict(lines, 1, records[1], ['||||||| 091e08b', records[0]]),
+        conflict(lines, list, lines[list].replace(',94,', ',95,')), conflict(fileText(records[0], '', '\n').split('\n').slice(0, -1), 1, records[1]),
+      ];
+      const read = merged.flatMap(written => ['\n', '\r\n'].map(eol => written.replace(/\n/g, eol)))
+        .filter(file => formOf(file) !== undefined || readForm(file, memory) !== undefined);
+      // Where the marks stand in those that are read, by the line of the first.
+      assert.deepEqual(read.map(file => file.split(/\r?\n/).indexOf('<<<<<<< HEAD')), [], form);
+    }
+  });
+
+  it('gives nothing where both versions of the data were kept without the marks', () => {
     const text = textOfCase('one-plain'), other = textOfCase('kana-plain'), { code, memory } = beside(text, 'a.text.p8', false);
     const lua = (of: TextCode, form: string) => form.slice(of.before.length, form.length - of.after.length);
-    const conflict = (ours: string, theirs: string) => `${text.before}<<<<<<< HEAD\n${ours}=======\n${theirs}>>>>>>> menu\n${text.after}`;
     const own = lua(text, inCode(text)), theirs = lua(other, inCode(other)), ownBeside = lua(text, code);
-    const others = [
-      'x=1\nprint("你好")\n', '-- the text of the game\n', '\n', 'do\nlocal g,u,_p={},{},print\nend\nend\n', packed(text, runsOf([[768, 1118]]), true),
-      conflict(own, theirs), conflict(own, ownBeside), conflict(ownBeside, own), conflict(ownBeside, ownBeside),
-    ];
-    for (const written of others) assert.deepEqual([formOf(written), readForm(written, memory)], [undefined, undefined], written.slice(0, 80));
+    for (const both of [own + theirs, own + ownBeside, ownBeside + own, ownBeside + ownBeside]) {
+      const written = text.before + both + text.after;
+      assert.deepEqual([formOf(written), readForm(written, memory)], [undefined, undefined]);
+    }
   });
 });
