@@ -47,6 +47,22 @@
    "back": "a=\"おかねかたりません\" b=\"▶開始♥\" c=\"❎ok\" d=\"トす\" e=\"られた\"\n"
   },
   {
+   "name": "words in PICO-8's katakana with hiragana after them",
+   "code": "a=\"アイテムなし\" b=\"ナイフかう\" c=\"カニおちた/ウミない\" d=\"クリアハゆ😐\"\n",
+   "known": [],
+   "stays": [],
+   "back": "a=\"アイテムなし\" b=\"ナイフかう\" c=\"カニおちた/ウミない\" d=\"クリアハゆ😐\"\n"
+  },
+  {
+   "name": "a kanji after a word in katakana that is known",
+   "code": "a=\"アイテムなし\" b=\"クリアハゆ😐\"\n",
+   "known": [
+    "後"
+   ],
+   "stays": [],
+   "back": "a=\"アイテムなし\" b=\"クリア後\"\n"
+  },
+  {
    "name": "one kana that PICO-8 lacks among its own",
    "code": "a=\"はネ▒▤めから\" b=\"スタネ⬇️もトする\" c=\"おかねネ▒😐ない\" d=\"このさきにはなにもないようネ▒き。\"\n",
    "known": [],
@@ -2178,6 +2194,16 @@
    "known": [
     "森"
    ],
+   "chars": []
+  },
+  {
+   "text": "\"アイテムなし\"",
+   "known": [],
+   "chars": []
+  },
+  {
+   "text": "\"ナイフかう\"",
+   "known": [],
    "chars": []
   },
   {

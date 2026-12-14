@@ -87,6 +87,12 @@ describe('the characters a cart wants', () => {
     assert.deepEqual([styled, plain].map(strings => strings.map(raw => wants(['"a"', raw], []).styled)), [styled.map(() => true), plain.map(() => false)]);
   });
 
+  it('wants of Japanese that PICO-8 never rewrote only what is written, where a katakana and the hiragana after it have the bytes of a character', () => {
+    // ムなし has the bytes of 쮥 and フかう those of 矜, which the game would draw in their place once a font held it.
+    check(['"アイテムなし"', '"ナイフかう"'], [], { more: [], after: [], outside: [] });
+    check(['"アイテムなし"', '"\\^f2ゲームにもどる"'], [2], { more: [...'しどなにもるアイゲテムー'], after: [[2, [...'どにもるゲムー']]], outside: ['ど', 'ゲ', 'ー'] });
+  });
+
   describe('of a text that PICO-8 rewrote', () => {
     it('are those of the text, also the ones outside PICO-8\'s set, where its bytes tell it', () => {
       const strings = ['"你好，世界"', '"\\^f2生命·3 ♥"', '[[第一行\n第二行]]'];

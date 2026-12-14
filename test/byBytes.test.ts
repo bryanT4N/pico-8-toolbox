@@ -16,7 +16,7 @@ const NONE: ReadonlySet<string> = new Set();
 const back = (code: string) => restoreTokens(code, NONE, () => false);
 
 describe('the text that PICO-8 rewrote, told by its bytes', () => {
-  it('has the 17 expected outputs for code and the 12 for strings', () => assert.deepEqual([CASES.length, PERHAPS.length], [17, 12]));
+  it('has the 19 expected outputs for code and the 14 for strings', () => assert.deepEqual([CASES.length, PERHAPS.length], [19, 14]));
 
   for (const { name, code, known, stays, back: expected } of CASES) {
     it(`gives the code expected for "${name}", with the same bytes`, () => {
@@ -30,6 +30,13 @@ describe('the text that PICO-8 rewrote, told by its bytes', () => {
     for (const { text, known, chars } of PERHAPS) {
       assert.deepEqual(perhaps(text, new Set(known)), chars, `${text} ${known}`);
       assert.deepEqual(bytesOf(restoreToken(text, new Set(known))), bytesOf(text), `${text} ${known}`);
+    }
+  });
+
+  it('leaves Japanese that PICO-8 never rewrote, where a katakana and the hiragana after it have the bytes of a character', () => {
+    // PICO-8 lacks ー and the kana with a voicing mark, for which it has the marks ゛ and ゜ alone.
+    for (const text of ['"ゲームなし"', '"ゲームにもどる"', '"ゲームなし/チームなし"', '"バスかボートか"', '"ホ゛ムなし"']) {
+      assert.deepEqual([restoreToken(text, NONE), perhaps(text, NONE)], [text, []]);
     }
   });
 

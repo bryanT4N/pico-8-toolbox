@@ -1,8 +1,8 @@
 // The text of code that PICO-8 rewrote, told by the bytes of each string and comment alone (m7 flow Call 8, findings 48
-// and 52). PICO-8 reads the same bytes whether or not a piece is written as its character, so a wrong guess alone changes
-// no game. But it makes an odd character of PICO-8's own kana or of data in the developer's source, and once wanted has
-// brought its glyph into a font, the generated print draws it in their place. known, in every function here: the
-// characters outside PICO-8's set that the cart is known to hold, as its generated file does.
+// and 52). PICO-8 reads the same bytes whether or not a piece is written as its character, so a wrong guess alone
+// changes no game. But it makes an odd character of PICO-8's own kana or of data in the developer's source, and once
+// wanted has brought its glyph into a font, the generated print draws it in their place. known, in every function here:
+// the characters outside PICO-8's set that the cart is known to hold, as its generated file does.
 import { tokensOf } from '../code/tokens';
 import { bytesOf, read, sameBytes } from './p8scii';
 import { Piece, pieces } from './restore';
@@ -35,10 +35,14 @@ function weigh(text: string): Weighed[] {
 
 // How many times its bytes a clear character weighs.
 const CLEAR = 8;
+// One kana, PICO-8's own or one that it lacks; one katakana, or one of the marks ゛, ゜ and ー that follow one in a word.
+const KANA = /^[\u3040-\u30ff]$/, KATAKANA = /^[\u309b\u309c\u30a0-\u30ff]$/;
 
 // Which pieces of a text are its characters (taken), whether they weigh at least as much as the rest (carried), and
 // whether one of them is clear or known (sure).
-// - A strong one is always a character: PICO-8's kana and data make such a sequence too, but seldom.
+// - Data seldom make a strong one, but the last katakana of a word makes one with two hiragana after it, as in
+//   アイテムなし and ゲームなし, which PICO-8 never rewrote. So where every strong one stands right after a katakana and
+//   none is clear, none is a character; with nothing known this also leaves a rewritten クリア後 as it is.
 // - Two bytes are a pair that PICO-8's kana make by themselves, as トす, so they are a character only where no other kana
 //   stands in the text, as in Russian. A weak pair, where Latin letters with accents lie, is made of hiragana alone, as
 //   れた; it must besides be known, or stand beside two others, as a middle dot among Chinese.
@@ -46,10 +50,12 @@ const CLEAR = 8;
 //   bytes are PICO-8's ネ and one of ▒, 🐱 and ⬇️, which no kana text and hardly any data hold one after the other.
 function judge(text: string, known: ReadonlySet<string>) {
   const cut = weigh(text);
-  const alone = cut.every(piece => piece.char !== undefined || piece.weight === 0);
+  const isClear = ({ char, strong }: Weighed) => char !== undefined && strong && (known.has(char) || KANA.test(char));
+  const isKatakana = (piece: Weighed | undefined) => piece !== undefined && piece.char === undefined && KATAKANA.test(piece.text);
+  const words = cut.every((piece, i) => piece.char === undefined || !piece.strong || (isKatakana(cut[i - 1]) && !isClear(piece)));
+  const alone = cut.every(piece => piece.char !== undefined || (piece.weight === 0 && !KANA.test(piece.text)));
   const many = cut.filter(piece => piece.char !== undefined && !piece.weak).length >= 2;
-  const isTaken = ({ char, strong, weak }: Weighed) => char !== undefined && (strong || (alone && (!weak || many || known.has(char))));
-  const isClear = ({ char, strong }: Weighed) => char !== undefined && strong && (known.has(char) || (char >= '\u3040' && char <= '\u30ff'));
+  const isTaken = ({ char, strong, weak }: Weighed) => char !== undefined && (strong ? !words : alone && (!weak || many || known.has(char)));
   const taken = cut.filter(isTaken);
   const weight = taken.reduce((sum, piece) => sum + piece.weight * (isClear(piece) ? CLEAR : 1), 0);
   const rest = cut.reduce((sum, piece) => sum + (isTaken(piece) ? 0 : piece.weight), 0);
