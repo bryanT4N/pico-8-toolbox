@@ -32,6 +32,14 @@ describe('PICO-8 characters', () => {
     assert.deepEqual(bytesOf(textOf(all)), all);
   });
 
+  it('gives the bytes of each character whatever stands beside it', () => {
+    const random = randomOf(44), few = ['a', '\0', '\n', '"', '⬇️', '⬇', '\ufe0f', '🅾️', '🅾', '🐱', 'あ', '好', '\u{1d622}', 'é', '¹'];
+    for (let k = 0; k < 200; k++) {
+      const text = Array.from({ length: random.below(30) }, () => few[random.below(few.length)]).join('');
+      assert.deepEqual(bytesOf(text), read(text).flatMap(item => item.bytes), JSON.stringify(text));
+    }
+  });
+
   it('holds the same bytes for the code of a cart before and after PICO-8 saved it', () => {
     const before = luaOf('saved-before.p8'), after = luaOf('saved-after.p8');
     assert.notEqual(after, before);

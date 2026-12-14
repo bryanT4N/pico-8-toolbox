@@ -55,8 +55,15 @@ function ownAt(text: string, i: number): string | undefined {
   return undefined;
 }
 
+// No character of PICO-8's set holds ASCII beside other characters, so the ASCII of a text is its bytes: the code of a game is
+// little else, and is looked up in an instant.
 export function bytesOf(text: string): number[] {
-  return read(text).flatMap(item => item.bytes);
+  const bytes: number[] = [];
+  for (const [run] of text.matchAll(/[\0-\x7f]+|[^\0-\x7f]+/g)) {
+    if (run.charCodeAt(0) < 0x80) for (let i = 0; i < run.length; i++) bytes.push(run.charCodeAt(i));
+    else for (const item of read(run)) bytes.push(...item.bytes);
+  }
+  return bytes;
 }
 
 // Whether two lists of bytes hold the same bytes.
