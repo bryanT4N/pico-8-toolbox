@@ -6,7 +6,7 @@ import { applyReplaces } from '../src/cart/write';
 import { includeEdit, includeLines, includeNames, includeRemoval } from '../src/code/includes';
 import { beside, inCode, readForm } from '../src/text/forms';
 import {
-  dataCart, dataMemory, dataName, fileText, generatedName, isDataCart, isGenerated, readRecord, recordLine, TextRecord, withDefault, withOnly, withoutFont,
+  dataCart, dataMemory, dataName, fileText, generatedName, isCutShort, isDataCart, isGenerated, readRecord, recordLine, TextRecord, withDefault, withOnly, withoutFont,
 } from '../src/text/generated';
 import { cartText, firstDiff, fixture, randomOf, sfxLine } from './helpers';
 
@@ -46,6 +46,13 @@ describe('the generated file', () => {
     assert.equal(recordLine(RECORD), LINE);
     assert.equal(recordLine({ fonts: [RECORD.fonts[1], RECORD.fonts[0]], default: 1 }), LINE);
     assert.equal(recordLine({ fonts: [{ only: true, id: '99999999', file: 'b.ttf', code: 2 }, KEPT.fonts[0]], default: 1 }), KEPT_LINE);
+  });
+
+  // m7 flow Ruling 82.
+  it('records after the default that a person took the fonts away, and reads that mark, and no other value of it', () => {
+    const marked = recordLine({ ...RECORD, removed: true }), line = (value: string) => `${LINE.slice(0, -1)},"removed":${value}}`;
+    assert.deepStrictEqual([marked, readRecord(fileText(marked, 'a=1\n', '\n'))], [line('true'), { record: { ...RECORD, removed: true }, line: marked }]);
+    for (const value of ['false', 'null', '1', '"true"']) assert.equal(readRecord(fileText(line(value), 'a=1\n', '\n')), undefined, value);
   });
 
   it('holds the line that marks it, the record and the code, each line break the cart\'s, and two lines where there is no code', () => {
@@ -94,6 +101,12 @@ describe('the generated file', () => {
       `${FIRST}\n<<<<<<< HEAD\n${LINE}\n=======\n${KEPT_LINE}\n>>>>>>> other\n`, `<<<<<<< HEAD\n${FIRST}\n${LINE}\n=======\n`];
     const written = ['-- the text of the game\nlocal lines={"你好"}\n', `${FIRST} and mine\n${PREFIX}\n`, `${FIRST}x`, ` ${FIRST}\n`, `\n${FIRST}\n`];
     assert.deepStrictEqual([generated.map(isGenerated), written.map(isGenerated)], [generated.map(() => true), written.map(() => false)]);
+  });
+
+  // Whose data never reached the disk before a crash, as Windows leaves a file of NUL bytes (m7 flow Task 10).
+  it('is its own where it holds a NUL byte, as a file cut short', () => {
+    const cut = ['\0'.repeat(4096), `${FIRST}\n${LINE}\n${'\0'.repeat(100)}`, '-- the text of the game\n\0\0\0\n'];
+    assert.deepStrictEqual([cut.map(isGenerated), cut.map(isCutShort), ['', ' \n', 'x'].map(isCutShort)], [[true, true, true], [true, true, true], [true, true, false]]);
   });
 });
 
@@ -176,6 +189,11 @@ describe('the data file of the generated file', () => {
     const made = [blankMemory(), golden].flatMap(memory => ['\n', '\r\n'].map(eol => dataCart(memory).replace(/\n/g, eol)));
     const own = [...made, '', '\r\n \n'];
     assert.deepEqual([own.map(isDataCart), written.map(isDataCart)], [own.map(() => true), written.map(() => false)]);
+  });
+
+  it('is its own where it holds a NUL byte, as a file cut short, in any part of it (m7 flow Task 10)', () => {
+    const file = dataCart(golden);
+    assert.deepEqual(['\0'.repeat(4096), file.replace(FIRST, '\0'.repeat(FIRST.length)), `${file.slice(0, 50)}${'\0'.repeat(200)}`].map(isDataCart), [true, true, true]);
   });
 
   it('gives the memory that it was made of, with which the code beside it reads back, whatever the line breaks', () => {

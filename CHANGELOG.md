@@ -33,4 +33,5 @@ This file lists the main changes in each version of PICO-8 Toolbox, in the style
 - Text that a save by PICO-8 rewrote in a cart's code comes back at once, while a cart that git put there stays as git put it until it is opened.
 - `.p8` files, and the `.lua` files that PICO-8-LS takes for PICO-8 Lua, are read and written in UTF-8 by default.
 - PICO-8-LS, which the marketplace installs together with PICO-8 Toolbox.
+- Versions of a cart from before each write-back of its text, kept for 30 days, with a command that compares the cart with one of them and restores it. Each write-back is checked at the last moment, made under a lock on Windows, and completed after a crash cut it short.
 - The tab list spans its row once its tabs have left out their icons.

@@ -12,5 +12,7 @@
   "command.showCode": "Show Code",
   "command.selectPico8": "Select PICO-8…",
   "submenu.export": "Export",
-  "config.pico8Path": "Absolute path of the PICO-8 executable, such as `C:/Program Files/pico-8/pico8.exe`. When it is empty, PICO-8 Toolbox looks in the usual install locations of PICO-8."
+  "config.pico8Path": "Absolute path of the PICO-8 executable, such as `C:/Program Files/pico-8/pico8.exe`. When it is empty, PICO-8 Toolbox looks in the usual install locations of PICO-8.",
+  "command.compareKept": "Compare with a Version Before the Toolbox's Changes…",
+  "command.restoreKept": "Restore This Version"
 }

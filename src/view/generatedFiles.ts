@@ -5,11 +5,12 @@ import { wanted } from '../text/characters';
 import { contentOf, heldIn, isOver, lineBreakOf, oneText, sizeWithData, textsOf } from '../text/fileTexts';
 import type { CodeSize, Content, FileTexts, Form, Sized } from '../text/fileTexts';
 import { formOf, readForm } from '../text/forms';
-import { dataMemory, dataName, isDataCart, isGenerated, readRecord, recordLine } from '../text/generated';
+import { dataMemory, dataName, isCutShort, isDataCart, isGenerated, readRecord, recordLine } from '../text/generated';
 import type { TextRecord } from '../text/generated';
 import { countTokens } from '../text/tokens';
 import { isTextFile, keyOf } from './cartFiles';
 import type { FontStore, FoundFont } from './fontStore';
+import { renamed, TEMP_MS } from './ownFiles';
 import { Shelf } from './shelf';
 import { decoded, sizeIn, textAt } from './textCarts';
 import type { CartUse, Code } from './textCarts';
@@ -59,7 +60,8 @@ export interface Work { record: TextRecord; exact: Content; content: Content; te
 export interface UsedText { file: string; name: string; lines: number[]; lua: string | undefined }
 
 const dataUri = (file: vscode.Uri) => vscode.Uri.file(dataName(file.fsPath));
-export const isBlank = (text: string | undefined): boolean => (text ?? '').trim() === '';
+// A file that is not there, or cut short (m7 flow Task 10).
+export const isBlank = (text: string | undefined): boolean => text === undefined || isCutShort(text);
 export const isByHand = (lua: string | undefined): boolean => lua !== undefined && !isGenerated(lua);
 // Two texts of a data file are the same whatever line breaks git has given them.
 const isSame = (a: string | undefined, b: string | undefined) => a?.replace(/\r\n/g, '\n') === b?.replace(/\r\n/g, '\n');
@@ -88,7 +90,30 @@ async function remove(file: vscode.Uri): Promise<void> {
   }
 }
 
-const write = (file: vscode.Uri, text: string) => vscode.workspace.fs.writeFile(file, new TextEncoder().encode(text));
+// The file of a generated file's name and .tmp beside it, and that of its data file.
+const tempsOf = (file: vscode.Uri) => [file, dataUri(file)].map(uri => vscode.Uri.file(`${uri.fsPath}.tmp`));
+
+// A file is written whole into the file of its name and .tmp beside it, which is renamed into its place in one step, so that
+// PICO-8 never reads it written in part and a crash leaves it as it was (m7 flow Task 10, Ruling 84).
+async function write(file: vscode.Uri, text: string): Promise<void> {
+  const temp = vscode.Uri.file(`${file.fsPath}.tmp`);
+  await vscode.workspace.fs.writeFile(temp, new TextEncoder().encode(text));
+  try {
+    await renamed(temp.fsPath, file.fsPath);
+  } catch (error) {
+    await vscode.workspace.fs.delete(temp).then(undefined, () => undefined);
+    throw error;
+  }
+}
+
+// Takes away a temporary file of the generated file or of its data file that a window left as it ended, which only a person
+// would else (m7 flow Ruling 84). One younger than TEMP_MS can be a write under way.
+export async function sweep(file: vscode.Uri): Promise<void> {
+  for (const temp of tempsOf(file)) {
+    const time = await vscode.workspace.fs.stat(temp).then(({ mtime }) => mtime, () => undefined);
+    if (time !== undefined && Date.now() - time > TEMP_MS) await vscode.workspace.fs.delete(temp).then(undefined, () => undefined);
+  }
+}
 
 // Makes of the files that are there the next ones, and writes only what is another. The data file comes before the Lua that
 // reads it and goes after the Lua that reads it no more, so that PICO-8 finds no Lua without its data (m7 flow Call 7). What

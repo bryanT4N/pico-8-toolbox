@@ -1,11 +1,12 @@
 import * as vscode from 'vscode';
 import { layoutOf, sectionRows } from '../cart/p8';
 import { applyReplaces } from '../cart/write';
+import type { IncludeChange } from '../cart/writeCheck';
 import { includedFile, includeEdit, includeRemoval } from '../code/includes';
 import { digestOf } from './cartDisk';
 import type { FileState } from './cartDisk';
 import type { CartDocuments, CartEdit } from './cartDocuments';
-import { keyOf } from './cartFiles';
+import { isCart, keyOf } from './cartFiles';
 import { Shelf } from './shelf';
 
 // Of as many carts the last change of the line is remembered.
@@ -32,16 +33,19 @@ function markOf(bytes: Uint8Array): Mark | undefined {
   }
 }
 
-// The lines of the cart's text that include the file of the mark, however they write its name, by their indexes. A line counts
-// by its own text, also where a comment or a string stands around it, as while `--[[` is typed above it.
-function linesOf(cart: vscode.Uri, text: string, { name }: Mark): number[] {
-  const layout = layoutOf(text), file = includedFile(cart.fsPath, name, process.platform);
-  if (layout === undefined || file === undefined) return [];
-  return sectionRows(layout, 'lua').filter(row => {
-    const written = /^[ \t]*#include (.*)$/.exec(text.slice(layout.lines[row].start, layout.lines[row].end))?.[1];
-    const its = written === undefined ? undefined : includedFile(cart.fsPath, written, process.platform);
-    return its !== undefined && keyOf(its) === keyOf(file);
-  });
+// Whether a line of the cart's text includes the file of the mark, however it writes its name. A line counts by its own text,
+// also where a comment or a string stands around it, as while `--[[` is typed above it.
+function isLineOf(cart: vscode.Uri, line: string, { name }: Mark): boolean {
+  const file = includedFile(cart.fsPath, name, process.platform), written = /^[ \t]*#include (.*)$/.exec(line)?.[1];
+  const its = written === undefined ? undefined : includedFile(cart.fsPath, written, process.platform);
+  return file !== undefined && its !== undefined && keyOf(its) === keyOf(file);
+}
+
+// The lines of the cart's text that include the file of the mark, by their indexes.
+function linesOf(cart: vscode.Uri, text: string, mark: Mark): number[] {
+  const layout = layoutOf(text);
+  if (layout === undefined) return [];
+  return sectionRows(layout, 'lua').filter(row => isLineOf(cart, text.slice(layout.lines[row].start, layout.lines[row].end), mark));
 }
 
 // The #include line held against a PICO-8 that had the cart open before the tool changed the line (m7 flow Call 9). PICO-8
@@ -50,25 +54,31 @@ function linesOf(cart: vscode.Uri, text: string, { name }: Mark): number[] {
 // the cart with the line as the tool left it. What tells its older cart from a change that the developer wants:
 // - PICO-8 writes a cart in place, as VS Code does, where git puts another file there, with another id (findings 49).
 // - PICO-8 leaves no character outside its set in a code, so a code with one was written by an editor.
-// - What the developer takes out or puts in themselves in VS Code is seen as an edit of the document.
+// - What the developer takes out or puts in themselves in VS Code is seen as an edit of the document. Another window learns
+//   of it from the storage, which a save in VS Code waits for, so that the file is never written before (m7 flow Task 10).
 export class IncludeMarks implements vscode.Disposable {
   private readonly shelf: Shelf;
   private readonly marks = new Map<string, Mark>();
+  // The marks of the storage, read as the window begins; a save meanwhile waits for them.
   private readonly loaded: Promise<void>;
-  // What is asked of the storage, one after the other, so that a mark that ends never takes the next one with it.
+  private isLoaded = false;
+  // What is asked of the storage, one after the other, so that a mark that ends never takes the next one with it; and the last
+  // change of each cart's mark that is asked and not yet done.
   private steps: Promise<void> = Promise.resolve();
+  private readonly asked = new Map<string, Promise<void>>();
   private readonly subscriptions: vscode.Disposable[];
 
   constructor(documents: CartDocuments, storage: vscode.Uri, log: Pick<vscode.LogOutputChannel, 'error'>) {
     this.shelf = new Shelf(storage, 'includes', KEPT, log);
     this.loaded = this.shelf.all().then(all => {
       for (const mark of all.map(markOf)) if (mark !== undefined && !this.marks.has(mark.cart)) this.marks.set(mark.cart, mark);
+      this.isLoaded = true;
     });
     this.subscriptions = [
       documents.onDidEdit(edit => void this.loaded.then(() => this.edited(edit))),
-      vscode.workspace.onWillSaveTextDocument(({ document }) => {
-        const { uri } = document;
-        if (uri.scheme === 'file' && this.marks.has(keyOf(uri.fsPath))) void this.writes(uri, digestOf(new TextEncoder().encode(document.getText())));
+      vscode.workspace.onWillSaveTextDocument(event => {
+        const { uri } = event.document, key = keyOf(uri.fsPath);
+        if (isCart(uri) && (!this.isLoaded || this.marks.has(key) || this.asked.has(key))) event.waitUntil(this.saves(uri, event.document.getText()));
       }),
     ];
   }
@@ -94,10 +104,27 @@ export class IncludeMarks implements vscode.Disposable {
     return this.marks.has(key);
   }
 
+  // A document of the cart is about to be saved. What this window has to tell the storage of the line is there before VS Code
+  // writes the file, so that another window that looks at the file then knows it, however soon (m7 flow Task 10): the end of the
+  // mark where a person has taken the line out of the document or put it back, else the digest of what VS Code writes. Only an
+  // edit ends the mark, as the text of a document can be PICO-8's older cart that VS Code has read, which the mark still holds.
+  private async saves(cart: vscode.Uri, text: string): Promise<void> {
+    await this.loaded;
+    const key = keyOf(cart.fsPath);
+    if (this.marks.has(key)) await this.writes(cart, digestOf(new TextEncoder().encode(text)));
+    await this.asked.get(key);
+  }
+
   // The tool, or VS Code, is about to write the cart with bytes of this digest.
   async writes(cart: vscode.Uri, digest: string): Promise<void> {
     const mark = this.marks.get(keyOf(cart.fsPath));
     if (mark !== undefined && mark.left !== digest) await this.put({ ...mark, left: digest });
+  }
+
+  // The change of the line that held made of the cart's text, as the check of the write knows it (m7 flow Task 10).
+  change(cart: vscode.Uri): IncludeChange | undefined {
+    const mark = this.marks.get(keyOf(cart.fsPath));
+    return mark && { on: mark.on, isLine: line => isLineOf(cart, line, mark) };
   }
 
   // The text of the cart as it is to stand on the disk: with the change where PICO-8 has written its older cart over it, else
@@ -149,11 +176,19 @@ export class IncludeMarks implements vscode.Disposable {
   private put({ cart, name, on, id, left }: Mark): Promise<void> {
     const mark: Mark = { cart, name, on, id, left };
     this.marks.set(cart, mark);
-    return this.steps = this.steps.then(() => this.shelf.write(cart, new TextEncoder().encode(JSON.stringify(mark))));
+    return this.ask(cart, () => this.shelf.write(cart, new TextEncoder().encode(JSON.stringify(mark))));
   }
 
   private end(key: string): Promise<void> {
     this.marks.delete(key);
-    return this.steps = this.steps.then(() => this.shelf.forget(key));
+    return this.ask(key, () => this.shelf.forget(key));
+  }
+
+  // The shelf never rejects.
+  private ask(key: string, change: () => Promise<void>): Promise<void> {
+    const step = this.steps = this.steps.then(change);
+    this.asked.set(key, step);
+    void step.then(() => { if (this.asked.get(key) === step) this.asked.delete(key); });
+    return step;
   }
 }

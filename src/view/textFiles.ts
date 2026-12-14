@@ -13,7 +13,7 @@ import type { CartFiles } from './cartFiles';
 import { FontChanges } from './fontChanges';
 import type { FontChange, FontRefused } from './fontChanges';
 import type { FontStore, FoundFont } from './fontStore';
-import { asItStands, GeneratedFiles, isBlank, isByHand, isThere, textsAt } from './generatedFiles';
+import { asItStands, GeneratedFiles, isBlank, isByHand, isThere, sweep, textsAt } from './generatedFiles';
 import type { KeptFile, Work } from './generatedFiles';
 import type { TextFontShown, TextShown } from './protocol';
 import { decoded, documentOf, sizeIn, TextCarts } from './textCarts';
@@ -375,8 +375,10 @@ export class TextFiles implements vscode.Disposable {
 
   // One step of a generated file (m7 flow Call 6). A file that no cart uses, that the developer wrote or one of whose fonts is
   // not found is left. false: the step is to be taken again. One that a person asked for waits for a font that is looked for
-  // by its name; any other does not, so that it holds up no step of another file (m7 flow Ruling 63).
+  // by its name; any other does not, so that it holds up no step of another file (m7 flow Ruling 63). A temporary file of its
+  // name that a window left as it ended goes first (Ruling 84).
   private async step(kept: KeptFile, isTouched: boolean, isAsked: boolean, isRun: boolean): Promise<boolean> {
+    await sweep(kept.uri);
     const there = await textsAt(kept.uri), users = this.carts.usersOf(kept.key);
     if (users.length === 0) {
       this.files.forget(kept);

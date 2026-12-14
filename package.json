@@ -107,6 +107,17 @@
         "command": "pico-8-toolbox.selectPico8",
         "title": "%command.selectPico8%",
         "category": "PICO-8"
+      },
+      {
+        "command": "pico-8-toolbox.compareKept",
+        "title": "%command.compareKept%",
+        "category": "PICO-8"
+      },
+      {
+        "command": "pico-8-toolbox.restoreKept",
+        "title": "%command.restoreKept%",
+        "icon": "$(discard)",
+        "category": "PICO-8"
       }
     ],
     "configuration": {
@@ -184,6 +195,14 @@
         {
           "command": "pico-8-toolbox.showCode",
           "when": "activeCustomEditorId == pico-8-toolbox.cart"
+        },
+        {
+          "command": "pico-8-toolbox.compareKept",
+          "when": "resourceFilename =~ /\\.p8$/i"
+        },
+        {
+          "command": "pico-8-toolbox.restoreKept",
+          "when": "false"
         }
       ],
       "editor/title": [
@@ -216,6 +235,16 @@
           "command": "pico-8-toolbox.convert",
           "group": "1_cart@1",
           "when": "activeCustomEditorId == pico-8-toolbox.cartImage"
+        },
+        {
+          "command": "pico-8-toolbox.compareKept",
+          "group": "1_cart@2",
+          "when": "resourceFilename =~ /\\.p8$/i"
+        },
+        {
+          "command": "pico-8-toolbox.restoreKept",
+          "group": "navigation",
+          "when": "pico-8-toolbox.keptDiff && activeEditor == workbench.editors.textDiffEditor"
         }
       ],
       "pico-8-toolbox.export": [
@@ -251,6 +280,11 @@
         {
           "command": "pico-8-toolbox.openCartView",
           "group": "pico-8-toolbox@3",
+          "when": "resourceFilename =~ /\\.p8$/i && !explorerResourceIsFolder"
+        },
+        {
+          "command": "pico-8-toolbox.compareKept",
+          "group": "pico-8-toolbox@4",
           "when": "resourceFilename =~ /\\.p8$/i && !explorerResourceIsFolder"
         }
       ]

@@ -62,4 +62,29 @@ describe('what the tool remembers by itself', () => {
     await mine.forget('a');
     assert.deepStrictEqual(errors.map(message => message.replace(/^.*(could not be .*):$/, '$1')), ['could not be written', 'could not be deleted']);
   });
+
+  // m7 flow Task 10.
+  it('writes a file whole beside its place and renames it there, so that a write that fails leaves what was there', async () => {
+    const mine = shelf();
+    await mine.write('a', bytes('one'));
+    const written = host.fileWrites.map(({ uri }) => uri.replace(A, 'a').replace(/\.[0-9a-f]{8}\.tmp$/, '.tmp'));
+    host.writing = file => { if (file.toString() === A) throw new Error('the window ended'); };
+    await mine.write('a', bytes('two'));
+    assert.deepStrictEqual([written, [...disk.keys()], await mine.read('a'), errors.length], [['a.tmp', 'a'], [A], bytes('one'), 1]);
+    errors.length = 0;
+  });
+
+  it('leaves out the files that a window left as it wrote, and deletes those older than a minute when it starts', async () => {
+    const mine = shelf();
+    await mine.write('a', bytes('one'));
+    const old = `${A}.0badf00d.tmp`, recent = `${A}.00c0ffee.tmp`;
+    for (const [file, time] of [[old, Date.now() - 2 * 60 * 1000], [recent, Date.now()]] as const) {
+      disk.set(file, bytes('in part'));
+      host.mtimes.set(file, time);
+    }
+    const all = (await mine.all()).map(thing => new TextDecoder().decode(thing));
+    shelf();
+    for (let turns = 0; turns < 20; turns++) await settle();
+    assert.deepStrictEqual([all, [...disk.keys()].sort()], [['one'], [A, recent].sort()]);
+  });
 });

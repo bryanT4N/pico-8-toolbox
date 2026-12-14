@@ -3,6 +3,8 @@ import { cartFormat } from '../cart/cart';
 import type { P8Layout, SectionName } from '../cart/cart';
 import { layoutOf, luaCode, sectionRows } from '../cart/p8';
 import { savedSections } from '../cart/write';
+import { allowsWrite } from '../cart/writeCheck';
+import type { IncludeChange } from '../cart/writeCheck';
 import { fileInFolderOf, includeNames } from '../code/includes';
 import { CartCodes, isSavedCode } from './cartCodes';
 import type { Restored } from './cartCodes';
@@ -12,6 +14,9 @@ import { CartDocuments } from './cartDocuments';
 import { isTextFile, keyOf } from './cartFiles';
 import type { CartFiles } from './cartFiles';
 import { IncludeMarks } from './includeMarks';
+import { KeptVersions } from './keptVersions';
+import type { KeptVersion, WriteBack } from './keptVersions';
+import { delay } from './ownFiles';
 
 // How long the changes of a cart that VS Code reports stand still before it is read (m7 Call 14), how far apart two equal
 // readings of a cart are that may just be written, and how long one is given that looks cut short (m7 flow Call 8).
@@ -42,8 +47,11 @@ interface Due { answers: boolean; anew: boolean; readers: Reader[] }
 interface Reader { resolve(bytes: Uint8Array | undefined): void; reject(error: unknown): void }
 
 // What a look makes of a cart: the cart as it is to be; rest: that is what is known at once, and more may come of this;
-// hasMark: its #include line was put in or taken out; file and remember as in Restored.
-interface Outcome extends Partial<Pick<Restored, 'file' | 'remember'>> { cart: Reading; rest?(): Promise<Outcome>; hasMark?: boolean }
+// include: its #include line was put in or taken out so; file and remember as in Restored.
+interface Outcome extends Partial<Pick<Restored, 'file' | 'remember'>> { cart: Reading; rest?(): Promise<Outcome>; include?: IncludeChange }
+
+// A version kept of a cart whose write was cut off, and whose file another program has changed since.
+export interface CutWrite { cart: vscode.Uri; version: KeptVersion }
 
 interface Cart {
   readonly uri: vscode.Uri;
@@ -71,9 +79,11 @@ interface Cart {
   // found them.
   seen?: Set<string>;
   readonly typed: Set<string>;
+  // The reading of the look whose write met another program's hold, which writes no more; and what was said of the bytes of
+  // the last write-back that was refused or met such a hold, which is said once for them.
+  busy?: Reading;
+  said?: { digest: string; kinds: Set<'refused' | 'busy'> };
 }
-
-const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 // The lines that are not ASCII, without the space around them: one that is indented later is the same.
 const notAscii = (text: string) => text.split(/\r\n|\r|\n/).filter(line => /[^\0-\x7f]/.test(line)).map(line => line.trim());
 
@@ -109,10 +119,13 @@ function withCode(text: string, layout: P8Layout, code: string): string {
 // (Rulings 47, 54 and 64). An open cart is answered at once, within the time that VS Code takes to look at a changed file, so
 // that its editor never shows what PICO-8 wrote. The looks at one cart run one after the other, and no open cart waits for
 // another; the others are worked eight at a time, as a window can open on thousands, and git can change as many at once.
+// Every write keeps the version that it replaces, is checked against the reading that its text was made of, and is flushed; a
+// write that was cut off is put back before the next look at its cart (m7 flow Rulings 75 and 83).
 export class TextRestore implements CartTexts, vscode.Disposable {
   private readonly documents = new CartDocuments();
   private readonly codes: CartCodes;
   private readonly marks: IncludeMarks;
+  private readonly kept: KeptVersions;
   private readonly carts = new Map<string, Cart>();
   // The carts with a generated file that include the cart of the key: it uses that file too.
   private readonly sharers = new Map<string, Set<Cart>>();
@@ -125,11 +138,21 @@ export class TextRestore implements CartTexts, vscode.Disposable {
   private disposed = false;
   private readonly tells = new vscode.EventEmitter<{ cart: vscode.Uri; bytes: Uint8Array | undefined }>();
   readonly onDidRead = this.tells.event;
+  private readonly cuts = new vscode.EventEmitter<CutWrite>();
+  // Told once, in one window, for the person to compare the cart with the version.
+  readonly onDidCut = this.cuts.event;
 
   constructor(private readonly cartFiles: CartFiles, private readonly disk: CartDisk, storage: vscode.Uri,
-    private readonly log: Pick<vscode.LogOutputChannel, 'error'>) {
+    private readonly log: Pick<vscode.LogOutputChannel, 'error' | 'warn'>) {
     this.codes = new CartCodes(disk, storage, log);
     this.marks = new IncludeMarks(this.documents, storage, log);
+    this.kept = new KeptVersions(disk, vscode.Uri.joinPath(storage, 'kept').fsPath, log, (cart, version) => {
+      if (!this.disposed) this.cuts.fire({ cart: vscode.Uri.file(cart), version });
+    });
+    // The carts at hand that were put back are looked at anew, as after a save by PICO-8.
+    void this.kept.settleAll().then(carts => {
+      for (const cart of carts.map(file => vscode.Uri.file(file))) if (!this.disposed && cartFiles.knows(cart)) this.ask(this.cartOf(cart), { answers: true, anew: true });
+    }, error => log.error('The writes of carts that were cut off could not be looked for:', error));
     const answer = (file: vscode.Uri) => {
       if (cartFiles.knows(file)) this.ask(this.cartOf(file), { answers: true });
     };
@@ -142,6 +165,7 @@ export class TextRestore implements CartTexts, vscode.Disposable {
       this.marks,
       this.documents,
       this.tells,
+      this.cuts,
       cartFiles.onDidFind(file => this.finds(file)),
       cartFiles.onDidWrite(answer),
       cartFiles.onDidChangeFile(file => this.changes(file)),
@@ -180,6 +204,30 @@ export class TextRestore implements CartTexts, vscode.Disposable {
   async included(cart: vscode.Uri, name: string, on: boolean): Promise<void> {
     await this.marks.set(cart, name, on);
     if (this.cartFiles.knows(cart)) this.ask(this.cartOf(cart), { anew: true });
+  }
+
+  // The versions that the tool's writes replaced of the cart, the one kept last first (m7 flow Task 10).
+  versions(cart: vscode.Uri): Promise<KeptVersion[]> {
+    return this.kept.versions(cart.fsPath);
+  }
+
+  keptBytes(version: string): Promise<Uint8Array | undefined> {
+    return this.kept.bytesOf(version);
+  }
+
+  // Writes the version over the cart, after the looks at it so far, as another program's save, and looks at it as after a save
+  // by PICO-8. false where the version or the cart is gone, or the cart could not be written; an error goes to the log too.
+  async restoreKept(uri: vscode.Uri, version: string): Promise<boolean> {
+    const restore = () => this.kept.restore(uri.fsPath, version).catch(error => {
+      this.log.error(`${uri.fsPath} could not be written back as it was in the version that was chosen:`, error);
+      return false;
+    });
+    if (!this.cartFiles.knows(uri)) return restore();
+    const cart = this.cartOf(uri);
+    let isDone = false;
+    await (cart.looks = cart.looks.then(async () => { isDone = await restore(); }));
+    this.now(cart, { answers: true, anew: true });
+    return isDone;
   }
 
   private cartOf(uri: vscode.Uri): Cart {
@@ -264,10 +312,16 @@ export class TextRestore implements CartTexts, vscode.Disposable {
 
   // One look, which gives the cart as it tells it. A cart that was written while it was worked, as by a second save, is worked
   // again from the start, so that no text is written over one that it was not made of. A write that fails is logged, and the
-  // next change tries again.
-  private async step(cart: Cart, { answers, anew }: Due): Promise<Uint8Array | undefined> {
-    const wasRead = this.documents.reads(cart.uri);
-    let reading = answers ? await this.still(cart) : await this.readingOf(cart);
+  // next change tries again. The writes of the cart that were cut off are looked for beside its first reading, and one that
+  // was put back as it was before makes the look read again, as after a save by PICO-8 (m7 flow Task 10, Ruling 83).
+  private async step(cart: Cart, due: Due): Promise<Uint8Array | undefined> {
+    const wasRead = this.documents.reads(cart.uri), settled = this.kept.settle(cart.uri.fsPath).catch(error => {
+      this.log.error(`The writes of ${cart.uri.fsPath} that were cut off could not be looked for:`, error);
+      return false;
+    });
+    const [isBack, first] = await Promise.all([settled, this.firstReading(cart, due.answers)]);
+    let answers = isBack || due.answers, reading = isBack ? await this.firstReading(cart, true) : first;
+    const anew = isBack || due.anew;
     wasRead();
     while (!this.disposed) {
       if (reading === undefined) return this.goes(cart);
@@ -275,12 +329,22 @@ export class TextRestore implements CartTexts, vscode.Disposable {
         if (this.cartFiles.isOpen(cart.uri)) this.leaves(cart, textOf(reading.bytes));
         return this.tell(cart, reading);
       }
-      let outcome = await this.restored(cart, reading), file: FileState | undefined = reading;
-      // An open cart gets what is known at once before VS Code looks at the file.
-      if (outcome.rest !== undefined && this.cartFiles.isOpen(cart.uri)) file = await this.put(cart, file, outcome.cart, answers);
+      let outcome = await this.restored(cart, reading), file: Reading | undefined = reading;
+      // An open cart gets what is known at once before VS Code looks at the file. The change of the #include line is one of
+      // the reading, which the write of what comes later finds made.
+      if (outcome.rest !== undefined && this.cartFiles.isOpen(cart.uri)) file = await this.put(cart, file, outcome.cart, answers, outcome.include);
       if (outcome.rest !== undefined && file !== undefined) outcome = await outcome.rest();
       const stays = await this.stays(cart, reading, outcome);
-      if (file !== undefined && !stays) file = await this.put(cart, file, outcome.cart, answers);
+      // Where the write locks, a reading that it needs no write of is told only once it stands still, so that the follow never
+      // takes up a part of a save. One that has changed meanwhile is looked at at once, as the rest of a save needs a write.
+      if (this.disk.locks && answers && file === reading && (stays || outcome.cart.digest === reading.digest)) {
+        const still = await this.still(cart, reading, true);
+        if (still?.digest !== reading.digest) {
+          reading = still;
+          continue;
+        }
+      }
+      if (file !== undefined && !stays) file = await this.put(cart, file, outcome.cart, answers, file === reading ? outcome.include : undefined);
       if (file !== undefined) {
         cart.isDone = file.digest === outcome.cart.digest;
         if (cart.isDone || stays) cart.file = { id: file.id, digest: file.digest };
@@ -288,10 +352,17 @@ export class TextRestore implements CartTexts, vscode.Disposable {
         await outcome.remember?.(cart.isDone || stays ? cart.file : undefined);
         return outcome.cart.bytes;
       }
-      reading = await this.still(cart);
+      reading = await this.firstReading(cart, true);
       answers = true;
     }
     return undefined;
+  }
+
+  // The reading that a look starts from. Where a program may be writing the cart it is one that stands still, but where the
+  // write locks the cart: the write compares under the lock what is on the disk with the reading, so that one made while PICO-8
+  // still wrote is written over by nothing, and the look begins again (m7 flow Ruling 83).
+  private firstReading(cart: Cart, answers: boolean): Promise<Reading | undefined> {
+    return answers && !this.disk.locks ? this.still(cart) : this.readingOf(cart);
   }
 
   // Whether nothing has happened to the cart since the last look, which left it as it is to be.
@@ -306,8 +377,8 @@ export class TextRestore implements CartTexts, vscode.Disposable {
   // left, in this window or one before: the same id with other bytes. git is asked last, and only where the text would change.
   // Where git is still writing the repository, or did not answer in time, the cart stays for now and is looked at again once git
   // is done, which takes no place among the carts that are worked meanwhile (Ruling 71).
-  private async stays(cart: Cart, { id, digest }: Reading, { cart: next, file, hasMark }: Outcome): Promise<boolean> {
-    if (hasMark || next.digest === digest || this.cartFiles.isOpen(cart.uri)) return false;
+  private async stays(cart: Cart, { id, digest }: Reading, { cart: next, file, include }: Outcome): Promise<boolean> {
+    if (include !== undefined || next.digest === digest || this.cartFiles.isOpen(cart.uri)) return false;
     const left = cart.file ?? file;
     if (left !== undefined && left.id === id && left.digest !== digest) return false;
     const tracked = await this.disk.tracks(cart.uri.fsPath);
@@ -315,20 +386,38 @@ export class TextRestore implements CartTexts, vscode.Disposable {
     return tracked !== false;
   }
 
-  // Writes the cart as it is to be over the file, and gives the file as it is then, the same where writing failed; undefined
-  // where it has changed since it was read.
-  private async put(cart: Cart, file: FileState, next: Reading, answers: boolean): Promise<FileState | undefined> {
-    if (next.digest === file.digest) return file;
+  // Writes the cart as it is to be over the file, the reading that it was made of, and gives the file as it is then, the same
+  // where nothing was written; undefined where it has changed since that reading. The write keeps the version that it
+  // replaces, and is checked against the reading before the cart is locked: it may change no more than the characters that a
+  // line shows for the bytes that PICO-8 holds, and the #include line where include says so (m7 flow Task 10). The lock then
+  // finds the file the same as the reading, or nothing is written. Where the write does not lock, a reading that answers no
+  // change waits until the cart stands still, as before.
+  private async put(cart: Cart, file: Reading, next: Reading, answers: boolean, include?: IncludeChange): Promise<Reading | undefined> {
+    if (next.digest === file.digest || cart.busy === file) return file;
     await this.marks.writes(cart.uri, next.digest);
-    const again = answers ? await this.readingOf(cart) : await this.still(cart, file);
-    if (this.disposed || again?.digest !== file.digest) return undefined;
+    const was = this.disk.locks || answers ? file : await this.still(cart, file);
+    if (this.disposed || was === undefined || was.digest !== file.digest) return undefined;
+    let written: WriteBack;
     try {
-      await this.disk.write(cart.uri.fsPath, next.bytes);
-      return next;
+      written = await this.kept.write(cart.uri.fsPath, was.bytes, next.bytes, current => allowsWrite(current, next.bytes, include));
     } catch (error) {
       this.log.error(`The text of ${cart.uri.fsPath} could not be written back after a save by PICO-8:`, error);
       return file;
     }
+    if (written === 'busy') cart.busy = file;
+    if (written === 'refused' || written === 'busy') this.says(cart, file, written);
+    return written === 'changed' ? undefined : written === 'written' ? next : file;
+  }
+
+  // A write-back that the check refused, or that met another program's hold of the cart, is told once for the bytes that it was
+  // made of, however often it is tried (m7 flow Ruling 83).
+  private says(cart: Cart, { digest }: Reading, kind: 'refused' | 'busy'): void {
+    if (cart.said?.digest !== digest) cart.said = { digest, kinds: new Set() };
+    if (cart.said.kinds.has(kind)) return;
+    cart.said.kinds.add(kind);
+    const { fsPath } = cart.uri;
+    this.log.error(kind === 'refused' ? `The text of ${fsPath} was not written back: it differs from the file in more than the characters that PICO-8 rewrote.`
+      : `The text of ${fsPath} could not be written back after a save by PICO-8: another program kept the file open.`);
   }
 
   // An open cart that a reading finds without a cart in it, as the empty file that New File or Save As makes, has seen nothing yet,
@@ -341,13 +430,15 @@ export class TextRestore implements CartTexts, vscode.Disposable {
   }
 
   // The cart once two readings in a row are equal. One that looks cut short is given more time, and is then taken as it is.
-  // first: what a reading made just now gave.
-  private async still(cart: Cart, first?: FileState): Promise<Reading | undefined> {
+  // first: what a reading made just now gave. isEager: the first reading of a cart that is there and is not first is given
+  // as it is.
+  private async still(cart: Cart, first?: FileState, isEager = false): Promise<Reading | undefined> {
     let last = first ?? await this.readingOf(cart), wait = STILL_MS, isGiven = false;
     for (;;) {
       await delay(wait);
       if (this.disposed) return undefined;
       const again = await this.readingOf(cart);
+      if (isEager && again !== undefined && again.digest !== last?.digest) return again;
       if (again?.digest !== last?.digest) wait = STILL_MS;
       else if (isGiven || !this.looksCut(cart, again)) return again;
       else {
@@ -404,6 +495,7 @@ export class TextRestore implements CartTexts, vscode.Disposable {
     const held = !hasMark ? text : await this.marks.held(cart.uri, text, {
       id, digest, saved: isSavedCode(code.split('\n')), byEditor: this.saves.has(cart.key),
     });
+    const include = held === text ? undefined : this.marks.change(cart.uri);
     const names = /\.text\.lua/i.test(held) ? includeNames(held) : [];
     const pathsOf = (is: (name: string) => boolean) => names.filter(is).map(name => fileInFolderOf(cart.uri.fsPath, name, process.platform));
     this.uses(cart, pathsOf(isTextFile), pathsOf(name => cartFormat(name) === 'p8'));
@@ -417,7 +509,7 @@ export class TextRestore implements CartTexts, vscode.Disposable {
     const last = ({ code: back, file, remember }: Restored): Outcome => {
       this.sees(cart, back);
       return {
-        cart: made(back), file, hasMark: held !== text,
+        cart: made(back), file, include,
         remember: async left => {
           await remember(left);
           if (isOpen) void this.codes.readAhead(back);
@@ -425,7 +517,7 @@ export class TextRestore implements CartTexts, vscode.Disposable {
       };
     };
     const first = await this.codes.restored(cart.uri, heldCode, this.filesOf(cart), cart.typed);
-    return 'rest' in first ? { cart: made(first.code), rest: async () => last(await first.rest()) } : last(first);
+    return 'rest' in first ? { cart: made(first.code), include, rest: async () => last(await first.rest()) } : last(first);
   }
 
   // The sections that the look leaves, of an open cart those that PICO-8 writes of it. PICO-8 writes no section that holds only

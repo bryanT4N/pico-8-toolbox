@@ -510,5 +510,12 @@
   "not in the font: {0}": "字体中缺少：{0}",
   "The font file cannot be found": "找不到字体文件",
   "Set as Default Font": "设为默认字体",
-  "Remove Font": "移除字体"
+  "Remove Font": "移除字体",
+  "Select a version of {0} to compare with the file": "选择要与文件比较的 {0} 版本",
+  "No version of {0} from before the toolbox's changes is kept.": "没有留存工具改写前的 {0} 版本。",
+  "Save or revert the changes of {0} first.": "请先保存或还原 {0} 的更改。",
+  "Writing back the text of {0} was cut off, and the file has changed since.": "{0} 的文字写回被中断，之后文件又有改动。",
+  "Compare with the Version Before": "与之前的版本比较",
+  "{0} could not be restored. Try again in a moment.": "无法还原 {0}，请稍后重试。",
+  "{0} is restored to the version of {1}.": "已将 {0} 还原为 {1} 的版本。"
 }

@@ -1,8 +1,9 @@
 // The stub goes first, so that the glue below finds it in place of the vscode module.
-import './vscodeStub';
+import { disk, host } from './vscodeStub';
 import * as assert from 'assert';
+import { fileText, recordLine } from '../src/text/generated';
 import type { TextRecord } from '../src/text/generated';
-import { GeneratedFiles } from '../src/view/generatedFiles';
+import { GeneratedFiles, sweep, writeTexts } from '../src/view/generatedFiles';
 import type { KeptFile } from '../src/view/generatedFiles';
 import type { CartUse, Code } from '../src/view/textCarts';
 import { gameOf, holding, RECORD, textHooks, uriOf, windowOn } from './textHarness';
@@ -52,5 +53,68 @@ describe('the sizes that the form of a generated file waits for', () => {
     const given = [measured(files), sized(others), measured(files), sized(others), files.unsized()];
     // The largest code is the first one worked out.
     assert.deepStrictEqual(given, [first, 0, second, 1, undefined]);
+  });
+});
+
+describe('the generated files, written whole (m7 flow Task 10)', () => {
+  const clock = textHooks();
+  const LUA = uriOf('/ws/lark.text.lua');
+  const at = (path: string) => { const bytes = disk.get(`file://${path}`); return bytes && new TextDecoder().decode(bytes); };
+  const temps = () => [...disk.keys()].filter(key => key.endsWith('.tmp'));
+  // A generated file as it is and as it is to be.
+  const [BEFORE, AFTER] = ['x=1\n', 'x=2\n'].map(code => fileText(recordLine(RECORD), code, '\n'));
+  const before = () => disk.set(LUA.toString(), new TextEncoder().encode(BEFORE));
+  // The rename into the Lua file's place fails so often, with this error.
+  function refused(times: number, error: () => Error): void {
+    const { writing } = host;
+    host.writing = file => {
+      if (file.path === '/ws/lark.text.lua' && times-- > 0) throw error();
+      writing(file);
+    };
+  }
+
+  it('are written beside their place under a name of their own and renamed there, the data file first', async () => {
+    await writeTexts(LUA, {}, { lua: 'code', data: 'data' });
+    assert.deepStrictEqual([host.fileWrites.map(({ uri }) => uri.slice('file:///ws/'.length)), at('/ws/lark.text.lua'), at('/ws/lark.text.p8'), temps()],
+      [['lark.text.p8.tmp', 'lark.text.p8', 'lark.text.lua.tmp', 'lark.text.lua'], 'code', 'data', []]);
+  });
+
+  it('are renamed into their place again every 10 ms where Windows refuses it, as while PICO-8 reads the file', async () => {
+    before();
+    for (const error of [() => Object.assign(new Error('EBUSY: resource busy or locked, rename'), { code: 'EBUSY' }),
+      () => Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' })]) {
+      refused(3, error);
+      const writes = writeTexts(LUA, { lua: BEFORE }, { lua: AFTER });
+      await clock.tick(29);
+      const waiting = at('/ws/lark.text.lua');
+      await clock.tick(1);
+      await writes;
+      assert.deepStrictEqual([waiting, at('/ws/lark.text.lua'), temps()], [BEFORE, AFTER, []]);
+      before();
+    }
+  });
+
+  it('are left as they were, without a file beside, where the rename is refused for half a second or fails otherwise', async () => {
+    before();
+    refused(50, () => Object.assign(new Error('EBUSY: resource busy or locked, rename'), { code: 'EBUSY' }));
+    const writes = assert.rejects(writeTexts(LUA, { lua: BEFORE }, { lua: AFTER }), /EBUSY/);
+    await clock.tick(490);
+    await writes;
+    refused(1, () => new Error('the disk is full'));
+    await assert.rejects(writeTexts(LUA, { lua: BEFORE }, { lua: AFTER }), /the disk is full/);
+    assert.deepStrictEqual([at('/ws/lark.text.lua'), temps()], [BEFORE, []]);
+  });
+
+  it('take away a temporary file of their names that a window left as it ended, and not one that a write may still be making, nor one of another file', async () => {
+    const left = (name: string, age: number) => {
+      disk.set(`file:///ws/${name}`, new TextEncoder().encode('x=1'));
+      host.mtimes.set(`file:///ws/${name}`, Date.now() - age);
+    };
+    for (const name of ['lark.text.lua.tmp', 'lark.text.p8.tmp', 'other.text.lua.tmp']) left(name, 2 * 60 * 1000);
+    await sweep(LUA);
+    const old = temps();
+    left('lark.text.lua.tmp', 1000);
+    await sweep(LUA);
+    assert.deepStrictEqual([old, temps()], [['file:///ws/other.text.lua.tmp'], ['file:///ws/other.text.lua.tmp', 'file:///ws/lark.text.lua.tmp']]);
   });
 });

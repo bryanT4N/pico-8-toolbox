@@ -254,6 +254,8 @@ describe('the generated files in step with the code', () => {
       ['a conflict from the first line', ['<<<<<<< HEAD', first, record, ...code, '=======', first, theirs, ...code, '>>>>>>> menu'].join('\n')],
       ['no record that can be read', `${MARK}\n-- pico-8 toolbox text: {"fonts":\nx=1\n`], ['nothing but the mark', `${MARK}\n`],
       ['deleted again', undefined], ['and again', undefined], ['empty again', ''],
+      // A crash before its data reached the disk (m7 flow Task 10).
+      ['NUL bytes', '\0'.repeat(right.length)], ['NUL bytes after its first lines', `${first}\n${record}\n${'\0'.repeat(200)}`],
     ];
     for (const [name, text] of damages) {
       changeOnDisk(OWN, text);
@@ -268,6 +270,16 @@ describe('the generated files in step with the code', () => {
     later.tell(A);
     await clock.tick(0);
     assert.equal(textAt(OWN), right);
+  });
+
+  // m7 flow Ruling 84.
+  it('take away a temporary file of their names that a window left as it ended, as they are looked at', async () => {
+    await started({ 'lark.p8': lua('print("你好")'), 'lark.text.lua': holding('你好') });
+    disk.set('file:///ws/lark.text.lua.tmp', encode('x=1'));
+    host.mtimes.set('file:///ws/lark.text.lua.tmp', Date.now() - 2 * 60 * 1000);
+    changeOnDisk(OWN, undefined);
+    await clock.tick(300);
+    assert.deepStrictEqual([disk.has('file:///ws/lark.text.lua.tmp'), textAt(OWN)], [false, holding('你好')]);
   });
 
   it('are never made of a file that the developer wrote, whose strings are the cart\'s own and which shows no font', async () => {
@@ -888,6 +900,15 @@ describe('the two forms of the generated files', () => {
     const window = await started(game(15500), besideForm());
     assert.deepStrictEqual(changesSince(), []);
     assert.deepStrictEqual([await told(window, game(15500, ['print("你好世界")'])), changesSince()], [besideForm('你好世界'), ['lark.text.p8', 'lark.text.lua']]);
+  });
+
+  it('make again a data file or a Lua file that a crash left as NUL bytes, as their own (m7 flow Task 10)', async () => {
+    const [code, data] = besideForm();
+    for (const left of [[code, '\0'.repeat(data!.length)], ['\0'.repeat(code!.length), data]]) {
+      const window = await started(game(15500), left);
+      assert.deepStrictEqual(there(), besideForm());
+      window.text.dispose();
+    }
   });
 
   it('keep the data that the Lua file reads where the Lua file cannot be written', async () => {
