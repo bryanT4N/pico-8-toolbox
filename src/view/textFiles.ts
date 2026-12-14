@@ -1,9 +1,10 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { place, roomIn } from '../cart/blank';
+import type { EditRefusal } from '../cart/refusal';
 import { CODE_BYTES, CODE_CHARACTERS } from '../text/codeSize';
 import { isOver, oneText, sizePacked, sizeWithData } from '../text/fileTexts';
-import type { CodeSize, Content, FileTexts } from '../text/fileTexts';
+import type { CodeSize, FileTexts, Sized } from '../text/fileTexts';
 import { formOf } from '../text/forms';
 import { dataName, FONT_CODES, isDataCart, recordLine } from '../text/generated';
 import type { TextRecord } from '../text/generated';
@@ -12,7 +13,7 @@ import type { CartFiles } from './cartFiles';
 import { FontChanges } from './fontChanges';
 import type { FontChange, FontRefused } from './fontChanges';
 import type { FontStore, FoundFont } from './fontStore';
-import { GeneratedFiles, isBlank, isByHand, isThere, textsAt } from './generatedFiles';
+import { asItStands, GeneratedFiles, isBlank, isByHand, isThere, textsAt } from './generatedFiles';
 import type { KeptFile, Work } from './generatedFiles';
 import type { TextFontShown, TextShown } from './protocol';
 import { decoded, documentOf, sizeIn, TextCarts } from './textCarts';
@@ -128,7 +129,8 @@ export class TextFiles implements vscode.Disposable {
     this.changed.dispose();
   }
 
-  // The text of the cart for its text as given, with the numbers of the last step of its generated file.
+  // The text of the cart for its text as given, with the numbers of the last step of its generated file; where a font of its record
+  // is not found, the file takes no step, and the numbers are those of the file as it stands (m7 flow Ruling 59).
   async shown(cart: vscode.Uri, cartText: string): Promise<TextShown> {
     const none: TextShown = { fonts: [], canAdd: true };
     try {
@@ -136,7 +138,10 @@ export class TextFiles implements vscode.Disposable {
       const read = used && await this.files.recordOf(used.file, used.lua);
       if (used === undefined || read === undefined) return none;
       const { found, record } = await this.files.found(vscode.Uri.file(used.file), read), kept = this.files.find(keyOf(used.file));
-      const content = !found.includes(undefined) && kept?.content?.line === recordLine(record) ? kept.content : undefined;
+      const isFound = !found.includes(undefined);
+      const content = isFound && kept?.content?.line === recordLine(record) ? kept.content : undefined;
+      const numbers = content !== undefined ? { held: content, tokens: kept!.tokens }
+        : isFound || used.lua === undefined ? undefined : await asItStands(vscode.Uri.file(used.file), used.lua);
       const fonts = record.fonts.map(({ code, file, only }, k): TextFontShown => {
         const font = found[k]?.font, share = content?.generated.fonts.find(own => own.code === code);
         return {
@@ -144,11 +149,11 @@ export class TextFiles implements vscode.Disposable {
           ...(share && { bytes: share.bytes }), missing: share?.missing ?? [],
         };
       });
-      const over = content && this.over(content, cart, cartText);
+      const over = numbers && this.over(numbers.held, cart, cartText);
       return {
         fonts: fonts.sort((a, b) => a.code - b.code), default: record.default, canAdd: fonts.length < FONT_CODES.length,
         file: { name: path.basename(used.file), line: used.lines[0] + 1 },
-        ...(content && { bytes: content.generated.text.stream.length, tokens: kept!.tokens }), ...(over === undefined ? {} : { over }),
+        ...(numbers && { bytes: numbers.held.generated.text.stream.length, tokens: numbers.tokens }), ...(over === undefined ? {} : { over }),
       };
     } catch (error) {
       this.log.error(`The generated file of ${cart.fsPath} could not be read:`, error);
@@ -203,11 +208,11 @@ export class TextFiles implements vscode.Disposable {
     return this.changes.holds(change);
   }
 
-  undo(document: vscode.TextDocument, change: FontChange): Promise<FontRefused | undefined> {
+  undo(document: vscode.TextDocument, change: FontChange): Promise<{ refusal: EditRefusal } | undefined> {
     return this.changeOf(document, () => this.changes.undo(document, change));
   }
 
-  private async changeOf<T>(document: vscode.TextDocument, change: () => Promise<T>): Promise<T | FontRefused> {
+  private async changeOf<T>(document: vscode.TextDocument, change: () => Promise<T>): Promise<T | { refusal: EditRefusal }> {
     try {
       return await this.asked(change);
     } catch (error) {
@@ -437,7 +442,7 @@ export class TextFiles implements vscode.Disposable {
 
   // How far the cart is over what PICO-8 exports, with the data in its blank parts (m7 flow Call 11); undefined where it is not,
   // and where its code has room for the data.
-  private over(content: Content, cart: vscode.Uri, cartText: string): number | undefined {
+  private over(content: Sized, cart: vscode.Uri, cartText: string): number | undefined {
     const code = this.carts.codeOf(cart), size = code && sizeIn(code);
     if (code === undefined || size === undefined || !isOver(size, sizeWithData(content), LARGEST)) return undefined;
     const runs = place(roomIn(cartText, code.stores)?.runs ?? [], content.generated.text.stream.length);

@@ -133,6 +133,21 @@ describe('the text tools in the host', () => {
       [['Removed the font', '', ''], { fonts: [{ ...RECORD.fonts[0], code: 2 }], default: 2 }, included(TEXT)]);
   });
 
+  // An Undo writes back what the files held, which needs no font, so that a font that is not found refuses none.
+  it('undoes the removal of a font that is not found, which comes back as it was', async () => {
+    const made: TextRecord = { fonts: [{ code: 1, file: 'gone.bdf', id: '0123abcd' }, { ...RECORD.fonts[0], code: 2 }], default: 1 };
+    putFont(TWELVE, '/carts/sample-12.bdf');
+    const { view } = await viewOf(included(TEXT), { 'a.text.lua': written(made) });
+    await view.act({ type: 'removeFont', code: 1 });
+    const removed = lastResult(view.posted)!;
+    await clock.tick(1000);
+    await view.act({ type: 'undo', id: removed.id });
+    const undone = lastResult(view.posted)!, shown = await shownLast(view.posted);
+    assert.deepStrictEqual([lines(removed), lines(undone), undone.outcome, textAt(OWN), view.document.getText(), undoables(view.posted).at(-1)],
+      [['Removed the font', '', ''], ['Undid the change', '', ''], 'done', written(made), included(TEXT), null]);
+    assert.deepStrictEqual(shown?.fonts.map(({ code, name, size }) => [code, name, size]), [[1, 'gone.bdf', undefined], [2, 'sample-12.bdf', 12]]);
+  });
+
   it('opens the dialog in the cart\'s folder, then in that of the font given last, and refuses a file that is no font it can use with its sentence', async () => {
     disk.set('file:///fonts/notes.txt', encode('not a font'));
     for (const name of ['start-collection.ttc', 'sample-12.offgrid.ttf', 'sample-20.bdf']) disk.set(`file:///fonts/${name}`, fs.readFileSync(fixture(`text/${name}`)));

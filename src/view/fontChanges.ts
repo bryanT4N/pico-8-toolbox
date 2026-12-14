@@ -192,9 +192,10 @@ export class FontChanges {
   }
 
   // change: as add or change gave it, not a copy. The files are again what they were before it where they held something, whatever
-  // of that can be drawn now, and a file that the change made stays, for the reason that the last font leaves its files (m7 flow
-  // Call 5). For the follow another program has put them there, so that it adds what was typed since and leaves them else.
-  async undo(document: vscode.TextDocument, change: FontChange): Promise<FontRefused | undefined> {
+  // of that can be drawn now, so that no font needs to be found for it, and a file that the change made stays, for the reason that
+  // the last font leaves its files (m7 flow Call 5). For the follow another program has put them there, so that it adds what was
+  // typed since and leaves them else.
+  async undo(document: vscode.TextDocument, change: FontChange): Promise<{ refusal: EditRefusal } | undefined> {
     const { file, before, edit, include } = change, { texts, name } = this.earlier.get(change)!;
     const kept = this.files.at(file), there = await textsAt(kept.uri), read = readRecord(there.lua ?? '');
     if (read !== undefined) kept.line = recordLine(read.record);

@@ -538,10 +538,11 @@ describe('the info of the Text page', () => {
     assert.deepStrictEqual(shown(textInfo(early, 1)), { none: false, lines: [F12, '', ''] });
   });
 
-  it('gives the bytes for which the export has no room in place of the tokens, where the cart is over its capacity', () => {
+  // The one number that matters then, which a line cut at its end would hide (m7 flow Ruling 60).
+  it('gives only the bytes for which the export has no room, where the cart is over its capacity', () => {
     const over: TextShown = { ...steady, bytes: 12345, over: 1234 };
     is(textInfo(over), {
-      kind: 'item', title: 'lark.text.lua', properties: [text('Glyph data 12,345 bytes'), text('1,234 bytes over the cart\'s capacity')],
+      kind: 'item', title: 'lark.text.lua', properties: [text('1,234 bytes over the cart\'s capacity')],
       relations: [{ kind: 'include', text: 'included in lark.p8, line 6' }],
     });
   });
@@ -576,7 +577,7 @@ describe('the info of the Text page', () => {
     assert.deepStrictEqual(shown(textInfo(big, 1)).lines.slice(1, 2), ['1,234,567 bytes']);
     assert.deepStrictEqual(shown(textInfo(steady, undefined, zhStrings), zhStrings),
       { none: false, lines: ['lark.text.lua', '字形数据 5,805 字节 · 692 个标记', '在 lark.p8 第 6 行包含'] });
-    assert.deepStrictEqual(shown(textInfo({ ...big, over: 4321 }, undefined, zhStrings), zhStrings).lines.slice(1, 2), ['字形数据 1,234,567 字节 · 超出卡带容量 4,321 字节']);
+    assert.deepStrictEqual(shown(textInfo({ ...big, over: 4321 }, undefined, zhStrings), zhStrings).lines.slice(1, 2), ['超出卡带容量 4,321 字节']);
     const two: TextShown = { ...steady, fonts: [font12, { ...font10, only: true }] };
     assert.deepStrictEqual(shown(textInfo(two, 2, zhStrings), zhStrings),
       { none: false, lines: [F10, '4,588 字节 · 仅包含写在 \\^f2 之后的字符', '字体中缺少：蛳、孬、鲅'] });

@@ -597,8 +597,13 @@ svg {
   margin-left: auto;
 }
 
-/* Undo keeps 6 px before Play or More; where neither shows, as on the Text page with no font selected, it stands at the
-   right end (m7 flow Call 10). */
+/* Undo keeps 6 px before Play or More. Where neither shows, as on the Text page with no font selected, it stands at the
+   right end, where the tiles and the tab list end, 10 px inside the view, as the info bar's own padding is 8 px (m7 flow
+   Call 10). */
+.acts .undo {
+  margin-right: 2px;
+}
+
 .acts .undo:has(~ .abtn:not([hidden])) {
   margin-right: 6px;
 }

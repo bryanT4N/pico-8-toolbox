@@ -532,7 +532,7 @@ function sfxMove(event: KeyboardEvent, columns: number, version: number): ViewMe
 // has no menu, so that the buttons show only for the Undo of a result (m7 flow Call 10).
 function buttonsShown(): boolean {
   if (artTab() !== undefined) return true;
-  if (textPage() !== undefined) return hasMenu() || result?.tab === 'text';
+  if (textPage() !== undefined) return hasMenu() || (result?.tab === 'text' && result.undo);
   if (!shown || soundTab() === undefined) return false;
   return soundTarget() !== undefined || result?.tab === state.tab || playback.state !== 'stopped' || (clipboard !== null && shown.data.format === 'p8');
 }

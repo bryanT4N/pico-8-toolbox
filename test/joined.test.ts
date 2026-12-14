@@ -157,10 +157,13 @@ describe('the restoration and the follow together', () => {
     const { files, told } = services();
     let isInStep = false;
     void files.inStep(uriOf(plain), true).then(() => { isInStep = true; });
-    await clock.tick(50);
-    const unread = others.filter(cart => !told.includes(cart.path)).length;
-    release();
-    await clock.tick(2000);
-    assert.deepStrictEqual([isInStep, unread], [true, 300]);
+    // It has come while the other carts are held; they are let go after, so that the story ends either way.
+    try {
+      await clock.tick(50);
+      assert.deepStrictEqual([isInStep, others.filter(cart => !told.includes(cart.path)).length], [true, 300]);
+    } finally {
+      release();
+      await clock.tick(2000);
+    }
   });
 });

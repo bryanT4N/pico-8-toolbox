@@ -45,7 +45,8 @@ export type LoadedCart =
 
 // The webview copies only the call shown in its info bar, which is far shorter.
 const MAX_COPY = 200;
-// The longest that the first show of a view waits for the readings of the cart's code and for its generated files.
+// The longest that the first show of a view waits for the generated files of its cart; the reading of the code has a wait
+// of its own (CodePalettes.soon).
 const SOON_MS = 300;
 
 // Settles once the step does, whether it fails or not, or after SOON_MS.

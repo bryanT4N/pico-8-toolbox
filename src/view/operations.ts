@@ -23,7 +23,7 @@ import type { AppliedEdit } from './edits';
 import { samePreset, withPreset } from './presets';
 import type { Preset } from './presets';
 import type { EditTab, HostMessage, OperationResult, ResultTab } from './protocol';
-import { fileName, wordEditRefusal, wordFontChange, wordFontMissing, wordPresetResult, wordResult } from './results';
+import { fileName, wordEditRefusal, wordFontChange, wordPresetResult, wordResult } from './results';
 import type { CodeNote } from './results';
 import { resultStrings } from './strings';
 import { textAt } from './textCarts';
@@ -508,12 +508,11 @@ export class Operations implements vscode.Disposable {
   // The Undo of a change of the fonts gives the cart and the generated files what they held before it, while they are as it
   // left them, and its result shows on the Text tab (m7 flow Call 10). One that is refused leaves Undo as it was: where the
   // cart or the record changed meanwhile, which ends the Undo, it says nothing more; else its refusal shows, as where VS Code
-  // did not make the edit or a font that it would bring back is not found.
+  // did not make the edit. It writes back what the files held, so a font that is not found refuses none.
   private async undoFonts(last: Extract<LastChange, { kind: 'fonts' }>): Promise<void> {
     const refused = await this.deps.text.undo(this.source.document!, last.change);
     if (refused !== undefined) {
-      if ('notFound' in refused) this.show(wordFontMissing(nextId(), refused.notFound, resultStrings()));
-      else if (refused.refusal.kind !== 'changedMeanwhile') this.refuse('text', 'change', refused.refusal);
+      if (refused.refusal.kind !== 'changedMeanwhile') this.refuse('text', 'change', refused.refusal);
       this.post({ type: 'undoable', id: this.undoable() });
       return;
     }

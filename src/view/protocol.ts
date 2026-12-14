@@ -151,9 +151,9 @@ export interface ViewData {
 export interface TextFontShown { code: number; name: string; size?: number; only: boolean; bytes?: number; missing: string[] }
 
 // The text of a cart as a view shows it (m7 flow Call 10): its fonts, by code, with the default; canAdd: it has fewer than
-// nine. file: its generated file, with the line of the cart that includes it, counted from 1. Once they are worked out,
-// bytes: those of the glyph data; tokens: those of the generated code; over: the bytes that the export of the cart lacks
-// room for, where it does.
+// nine. file: its generated file, with the line of the cart that includes it, counted from 1. Once they are worked out, or
+// as the file stands where a font is not found (m7 flow Ruling 59), bytes: those of the glyph data; tokens: those of the
+// generated code; over: the bytes that the export of the cart lacks room for, where it does.
 export interface TextShown {
   fonts: TextFontShown[]; default?: number; canAdd: boolean;
   file?: { name: string; line: number }; bytes?: number; tokens?: number; over?: number;

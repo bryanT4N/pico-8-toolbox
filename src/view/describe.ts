@@ -498,9 +498,9 @@ export const fontCode = (code: number) => `\\^f${code}`;
 export const grouped = (value: number) => String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
 // The Text page (m7 flow Call 10). Without a font, No font as a none. With nothing selected: line 1 the generated file
-// that the cart includes; line 2 the bytes of the glyph data and the tokens of the generated code, or in place of the
-// tokens the bytes for which the cart has no room in its export, each once it is worked out; line 3, as a link, the line of
-// the cart that includes the file, with cart the cart's name. A font selected, by its code: its file; the bytes of its
+// that the cart includes; line 2 the bytes of the glyph data and the tokens of the generated code, each once it is worked
+// out, or only the bytes for which the cart has no room in its export, the one number that matters then (m7 flow Ruling
+// 60); line 3, as a link, the line of the cart that includes the file, with cart the cart's name. A font selected, by its code: its file; the bytes of its
 // share of the glyph data and whether it holds only the characters written after its code, or that its file is not found
 // alone; and the characters that the cart writes and it lacks.
 export function describeText(shown: TextShown, font: number | undefined, cart: string, strings: WebviewStrings): Info {
@@ -516,9 +516,9 @@ export function describeText(shown: TextShown, font: number | undefined, cart: s
     return { kind: 'item', title: name, properties, relations };
   }
   const { bytes, tokens, over } = shown;
-  const properties = [
+  const properties = over !== undefined ? [text(format(strings.overCart, grouped(over)))] : [
     ...(bytes === undefined ? [] : [text(format(strings.glyphData, grouped(bytes)))]),
-    ...(over !== undefined ? [text(format(strings.overCart, grouped(over)))] : tokens === undefined ? [] : [text(format(strings.tokenCount, grouped(tokens)))]),
+    ...(tokens === undefined ? [] : [text(format(strings.tokenCount, grouped(tokens)))]),
   ];
   const include: InfoPart = { kind: 'include', text: format(strings.includedIn, cart, shown.file.line) };
   return { kind: 'item', title: shown.file.name, properties, relations: [include] };

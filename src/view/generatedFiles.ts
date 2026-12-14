@@ -3,9 +3,9 @@ import * as vscode from 'vscode';
 import { fileInFolderOf, includeLines, recordFile } from '../code/includes';
 import { wanted } from '../text/characters';
 import { contentOf, heldIn, isOver, lineBreakOf, oneText, sizeWithData, textsOf } from '../text/fileTexts';
-import type { CodeSize, Content, FileTexts, Form } from '../text/fileTexts';
-import { formOf } from '../text/forms';
-import { dataName, isDataCart, isGenerated, readRecord, recordLine } from '../text/generated';
+import type { CodeSize, Content, FileTexts, Form, Sized } from '../text/fileTexts';
+import { formOf, readForm } from '../text/forms';
+import { dataMemory, dataName, isDataCart, isGenerated, readRecord, recordLine } from '../text/generated';
 import type { TextRecord } from '../text/generated';
 import { countTokens } from '../text/tokens';
 import { isTextFile, keyOf } from './cartFiles';
@@ -66,6 +66,18 @@ const isSame = (a: string | undefined, b: string | undefined) => a?.replace(/\r\
 export const isThere = (file: vscode.Uri) => vscode.workspace.fs.stat(file).then(() => true, () => false);
 
 export const textsAt = async (file: vscode.Uri): Promise<FileTexts> => ({ lua: await textAt(file), data: await textAt(dataUri(file)) });
+
+// What a generated file holds as it stands, its form read as it is, with the data file that it reads, and the tokens of its code;
+// undefined where it cannot be read so. Its numbers are those that a view shows where a font of its record is not found, as the
+// file is not worked out again then and still runs (m7 flow Ruling 59).
+export async function asItStands(file: vscode.Uri, lua: string): Promise<{ held: Sized; tokens: number } | undefined> {
+  const read = readRecord(lua), text = lua.replace(/\r\n?/g, '\n');
+  if (read === undefined) return undefined;
+  const code = text.slice(text.indexOf(read.line) + read.line.length).replace(/^\n/, '');
+  const data = formOf(code) === 'beside' ? await textAt(dataUri(file)) : undefined;
+  const generated = readForm(code, data === undefined ? undefined : dataMemory(data));
+  return generated && { held: { line: read.line, generated: { text: generated, fonts: [] } }, tokens: countTokens(lua) };
+}
 
 async function remove(file: vscode.Uri): Promise<void> {
   try {
