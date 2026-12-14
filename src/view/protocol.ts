@@ -2,6 +2,7 @@ import type { Matching } from '../art/fit';
 import type { ArtTarget, Rect } from '../art/target';
 import { MAP_ROWS, PART_COUNT } from '../cart/parts';
 import type { PartUse } from '../cart/parts';
+import type { Run } from '../cart/runs';
 import type { CartAnalysis } from '../analysis/usage';
 import type { MusicSelection, SoundTarget } from '../sound/target';
 import type { InfoPart } from './describe';
@@ -153,11 +154,17 @@ export interface TextFontShown { code: number; name: string; size?: number; only
 // The text of a cart as a view shows it (m7 flow Call 10): its fonts, by code, with the default; canAdd: it has fewer than
 // nine. file: its generated file, with the line of the cart that includes it, counted from 1. Once they are worked out, or
 // as the file stands where a font is not found (m7 flow Ruling 59), bytes: those of the glyph data; tokens: those of the
-// generated code; over: the bytes that the export of the cart lacks room for, where it does.
+// generated code; over: the bytes that the export of the cart lacks room for, where it does. room: what the text takes of
+// the room of the cart, which the page shows in bars under the fonts, also without a font (m7 room).
 export interface TextShown {
   fonts: TextFontShown[]; default?: number; canAdd: boolean;
-  file?: { name: string; line: number }; bytes?: number; tokens?: number; over?: number;
+  file?: { name: string; line: number }; bytes?: number; tokens?: number; over?: number; room?: TextRoomShown;
 }
+
+// The room that the text of a cart takes in an export (m7 room): own, the compressed bytes of the cart's own code; text,
+// those that the generated code adds to them; runs, the blank parts of the memory that the export fills with the glyph
+// data, none where the code holds the data.
+export interface TextRoomShown { own: number; text: number; runs: Run[] }
 
 // A place where the code sets a colour, as a view shows it: the file's name, and the line counted from 1.
 export interface CodePlaceShown { file: string; line: number }
@@ -395,7 +402,6 @@ export type StringKey =
   | 'transparentTo'
   | 'addFont'
   | 'noFont'
-  | 'noFontText'
   | 'fontDefault'
   | 'fontPixels'
   | 'pico8Font'
@@ -409,7 +415,9 @@ export type StringKey =
   | 'notInFont'
   | 'fontNotFound'
   | 'setDefaultFont'
-  | 'removeFont';
+  | 'removeFont'
+  | 'roomCode'
+  | 'roomShared';
 
 export type WebviewStrings = Record<StringKey, string>;
 

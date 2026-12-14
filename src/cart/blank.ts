@@ -1,42 +1,9 @@
 import { firstUnreadable, GRAPHICS_SECTIONS, SOUND_SECTIONS } from './cart';
-import { MEMORY_SIZE, MUSIC, SFX, SFX_SIZE } from './memory';
+import { SFX } from './memory';
 import { readP8 } from './p8';
+import { blankRuns, NOTES } from './runs';
+import type { Run } from './runs';
 import { writeSound } from './write';
-
-// A stretch of a cart's memory.
-export interface Run { address: number; length: number }
-
-// The fewest zeros that make a blank part of the sheet, the map or the flags, and the bytes that an sfx's 32 notes take.
-const SHORTEST = 32, NOTES = 64;
-
-// The blank parts of a memory (m7 flow Call 11): the runs of zeros of the sheet, the map and the flags, which lie one after
-// the other, and the notes of each sfx without one, whatever its speed and its loop. The longest first, so that data lies
-// in few runs, then by address. Which of a cart's can be written, roomIn says.
-export function blankRuns(memory: Uint8Array): Run[] {
-  const runs: Run[] = [];
-  for (let address = 0, end = 0; address < MUSIC; address = end + 1) {
-    end = address;
-    while (end < MUSIC && memory[end] === 0) end++;
-    if (end - address >= SHORTEST) runs.push({ address, length: end - address });
-  }
-  for (let address = SFX; address < MEMORY_SIZE; address += SFX_SIZE) {
-    if (memory.subarray(address, address + NOTES).every(byte => byte === 0)) runs.push({ address, length: NOTES });
-  }
-  return runs.sort((a, b) => b.length - a.length || a.address - b.address);
-}
-
-// The first of the runs that take that many bytes, the last of them as far as it is needed; all of them where they take
-// fewer.
-export function place(runs: readonly Run[], length: number): Run[] {
-  const placed: Run[] = [];
-  let left = length;
-  for (const run of runs) {
-    if (left <= 0) break;
-    placed.push({ address: run.address, length: Math.min(run.length, left) });
-    left -= run.length;
-  }
-  return placed;
-}
 
 // A copy of the memory with the bytes in the runs in their order, as many of them as the runs take.
 export function fill(memory: Uint8Array, runs: readonly Run[], bytes: Uint8Array): Uint8Array {
@@ -66,7 +33,7 @@ export function roomIn(text: string, stores: boolean): { memory: Uint8Array; run
   const runs = blankRuns(memory), notes = runs.filter(run => run.address >= SFX);
   const graphics = firstUnreadable(read.cart, GRAPHICS_SECTIONS) === undefined;
   const sound = firstUnreadable(read.cart, SOUND_SECTIONS) === undefined && takesAny(text, memory, notes);
-  return { memory, runs: runs.filter(run => (run.address < MUSIC ? graphics : sound)) };
+  return { memory, runs: runs.filter(run => (run.address < SFX ? graphics : sound)) };
 }
 
 // Whether the writer takes any bytes in these notes of a cart. PICO-8 takes the slide off every silent note of a cart of

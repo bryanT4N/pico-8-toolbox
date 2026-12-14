@@ -1,7 +1,7 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
-import type { Run } from '../src/cart/blank';
+import type { Run } from '../src/cart/runs';
 import { MEMORY_SIZE, MUSIC, sfxBase } from '../src/cart/memory';
 import { layoutOf, readP8, sectionLines } from '../src/cart/p8';
 import { musicRow, sfxRow } from '../src/cart/write';
@@ -294,9 +294,10 @@ describe('the packed copy of a cart', () => {
     }
   });
 
-  it('leaves in the code what finds no room, and all of it in a cart without a blank part', async () => {
-    for (const parts of [[{ address: 0x2400, length: 100 }, notesOf(3), notesOf(7), notesOf(60), { address: 0x3010, length: 40 }], []]) {
-      const files = { 'game.p8': cartOf(['#include game.text.lua', 'reload()'], memoryWith(...parts)), ...generatedFiles('game', ONE, 'beside', true) };
+  it('leaves in the code what finds no room, and all of it in a cart without a blank part, whose blank flags take nothing', async () => {
+    for (const parts of [[{ address: 0x2400, length: 100 }, notesOf(3), notesOf(7), notesOf(60)], []]) {
+      const flags = { address: 0x3010, length: 40 };
+      const files = { 'game.p8': cartOf(['#include game.text.lua', 'reload()'], memoryWith(...parts, flags)), ...generatedFiles('game', ONE, 'beside', true) };
       const [found] = await packedIn(files, await pack(files));
       assert.deepEqual([found.runs, found.stream], [parts, ONE.stream]);
       assert.equal(found.code, codeWith(files, 'game.text.lua', parts, true));

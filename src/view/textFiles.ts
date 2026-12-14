@@ -1,6 +1,7 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { place, roomIn } from '../cart/blank';
+import { roomIn } from '../cart/blank';
+import { place } from '../cart/runs';
 import type { EditRefusal } from '../cart/refusal';
 import { CODE_BYTES, CODE_CHARACTERS } from '../text/codeSize';
 import { isOver, oneText, sizePacked, sizeWithData } from '../text/fileTexts';
@@ -15,9 +16,9 @@ import type { FontChange, FontRefused } from './fontChanges';
 import type { FontStore, FoundFont } from './fontStore';
 import { asItStands, GeneratedFiles, isBlank, isByHand, isThere, sweep, textsAt } from './generatedFiles';
 import type { KeptFile, Work } from './generatedFiles';
-import type { TextFontShown, TextShown } from './protocol';
-import { decoded, documentOf, sizeIn, TextCarts } from './textCarts';
-import type { CartUse, TextCart } from './textCarts';
+import type { TextFontShown, TextRoomShown, TextShown } from './protocol';
+import { aloneIn, decoded, documentOf, sizeIn, TextCarts } from './textCarts';
+import type { CartUse, Code, TextCart } from './textCarts';
 import type { CartTexts } from './textRestore';
 
 export type { FontChange, FontRefused } from './fontChanges';
@@ -84,6 +85,11 @@ export class TextFiles implements vscode.Disposable {
   // The wait until the files of the code that could not be read are tried again.
   private again: ReturnType<typeof setTimeout> | undefined;
   private readonly due = new Set<KeptFile>();
+  // The carts without a generated file whose text a view showed, by their path keys, with their code as it was worked out
+  // from their own, alone, and the path keys of the files that it includes, until one of these changes: so that the bars of
+  // the room show such a change as well, and a show of a cart whose code is the same, as at each stroke of a drawing, takes
+  // no reading of its files (m7 room).
+  private readonly shownCarts = new Map<string, { uri: vscode.Uri; alone: string; code: Code; files: ReadonlySet<string> }>();
   private readonly jobs: (() => Promise<void>)[] = [];
   private isReading = false;
   private isWorking = false;
@@ -107,7 +113,10 @@ export class TextFiles implements vscode.Disposable {
       atHand.onDidChangeFile(file => this.wrote(file)),
       vscode.workspace.onDidChangeTextDocument(({ document }) => typed(document)),
       vscode.workspace.onDidOpenTextDocument(typed),
-      vscode.workspace.onDidCloseTextDocument(typed),
+      vscode.workspace.onDidCloseTextDocument(document => {
+        this.shownCarts.delete(keyOf(document.uri.fsPath));
+        typed(document);
+      }),
       vscode.workspace.onDidSaveTextDocument(document => {
         const { uri } = document;
         if (uri.scheme !== 'file') return;
@@ -137,7 +146,8 @@ export class TextFiles implements vscode.Disposable {
     try {
       const used = await this.files.usedBy(cart, cartText);
       const read = used && await this.files.recordOf(used.file, used.lua);
-      if (used === undefined || read === undefined) return none;
+      const code = this.carts.codeOf(cart) ?? this.codeShown(cart, cartText) ?? await this.codeToShow(cart, cartText);
+      if (used === undefined || read === undefined) return { ...none, room: this.room(undefined, code, cartText).room };
       const { found, record } = await this.files.found(vscode.Uri.file(used.file), read, true), kept = this.files.find(keyOf(used.file));
       const isFound = !found.includes(undefined);
       const content = isFound && kept?.content?.line === recordLine(record) ? kept.content : undefined;
@@ -150,11 +160,11 @@ export class TextFiles implements vscode.Disposable {
           ...(share && { bytes: share.bytes }), missing: share?.missing ?? [],
         };
       });
-      const over = numbers && this.over(numbers.held, cart, cartText);
+      const { room, over } = this.room(numbers?.held, code, cartText);
       return {
         fonts: fonts.sort((a, b) => a.code - b.code), default: record.default, canAdd: fonts.length < FONT_CODES.length,
         file: { name: path.basename(used.file), line: used.lines[0] + 1 },
-        ...(numbers && { bytes: numbers.held.generated.text.stream.length, tokens: numbers.tokens }), ...(over === undefined ? {} : { over }),
+        ...(numbers && { bytes: numbers.held.generated.text.stream.length, tokens: numbers.tokens }), ...(over === undefined ? {} : { over }), room,
       };
     } catch (error) {
       this.log.error(`The generated file of ${cart.fsPath} could not be read:`, error);
@@ -274,6 +284,11 @@ export class TextFiles implements vscode.Disposable {
     clearTimeout(this.timers.get(key));
     this.timers.delete(key);
     if (!this.isCart(file)) this.awaited.delete(key);
+    for (const [cart, { uri, files }] of this.shownCarts) {
+      if (!files.has(key)) continue;
+      this.shownCarts.delete(cart);
+      this.changed.fire(uri);
+    }
     this.carts.outdate(file, isSaved);
     this.queue(this.files.all().filter(kept => kept.key === key || keyOf(dataName(kept.uri.fsPath)) === key));
   }
@@ -438,7 +453,8 @@ export class TextFiles implements vscode.Disposable {
       // Only a cart that an editor holds is shown, and to work out the sizes of hundreds takes seconds.
       const code = documentOf(cart.key) && this.carts.codeOf(cart.uri);
       const isFull = content !== undefined && code !== undefined && isOver(sizeIn(code), sizeWithData(content), LARGEST);
-      const numbers = [tokens, content?.generated.text.stream.length, content?.generated.fonts, isFull && [code.size, code.reloads, code.stores]];
+      // The bars of the room show the size of the cart's own code, which a file that it includes changes as well.
+      const numbers = [tokens, content?.generated.text.stream.length, content?.generated.fonts, code && sizeIn(code), isFull && [code.reloads, code.stores]];
       const shown = JSON.stringify([kept.line, lacks ?? numbers]);
       if (kept.shown.get(cart.key) === shown) continue;
       kept.shown.set(cart.key, shown);
@@ -446,14 +462,31 @@ export class TextFiles implements vscode.Disposable {
     }
   }
 
-  // How far the cart is over what PICO-8 exports, with the data in its blank parts (m7 flow Call 11); undefined where it is not,
-  // and where its code has room for the data.
-  private over(content: Sized, cart: vscode.Uri, cartText: string): number | undefined {
-    const code = this.carts.codeOf(cart), size = code && sizeIn(code);
-    if (code === undefined || size === undefined || !isOver(size, sizeWithData(content), LARGEST)) return undefined;
+  // The code of a cart that is not known as a view showed it last, where it is the same.
+  private codeShown(cart: vscode.Uri, cartText: string): Code | undefined {
+    const shown = this.shownCarts.get(keyOf(cart.fsPath));
+    return shown !== undefined && shown.alone === aloneIn(cartText).alone ? shown.code : undefined;
+  }
+
+  // The code of a cart that is not known, whose files the view of the cart follows from now on.
+  private async codeToShow(cart: vscode.Uri, cartText: string): Promise<Code> {
+    const { code, files } = await this.carts.stateFor(cart, cartText);
+    this.shownCarts.set(keyOf(cart.fsPath), { uri: cart, alone: aloneIn(cartText).alone, code, files });
+    return code;
+  }
+
+  // What the text of the cart takes of the room of its code and memory in an export (m7 room), and how far the cart is then
+  // over what PICO-8 exports, where it is (m7 flow Call 11). Where the code has room for the data, the data stays there;
+  // otherwise it lies in the blank parts of the memory, the longest first, and the code holds what they do not take.
+  private room(content: Sized | undefined, code: Code, cartText: string): { room: TextRoomShown; over?: number } {
+    const size = sizeIn(code);
+    const base = { own: size.bytes, text: 0, runs: [] };
+    if (content === undefined) return { room: base };
+    const inCode = sizeWithData(content);
+    if (!isOver(size, inCode, LARGEST)) return { room: { ...base, text: inCode.bytes } };
     const runs = place(roomIn(cartText, code.stores)?.runs ?? [], content.generated.text.stream.length);
     const added = sizePacked(content, runs, code.reloads);
     const over = Math.max(size.bytes + added.bytes - CODE_BYTES, size.characters + added.characters - CODE_CHARACTERS);
-    return over > 0 ? over : undefined;
+    return { room: { ...base, text: added.bytes, runs }, ...(over > 0 ? { over } : {}) };
   }
 }

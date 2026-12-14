@@ -248,12 +248,11 @@ export function webviewStrings(): WebviewStrings {
     imageSprites: vscode.l10n.t('{0}: {1} × {2} sprites from pixel {3}, {4}'),
     allTransparent: vscode.l10n.t('all pixels are transparent'),
     transparentTo: vscode.l10n.t('transparent pixels become colour {0}'),
-    // The Text page (m7 Call 12, m7 flow Call 10): its tool and the notice of a cart without a font; a font's tile, with
-    // its size and PICO-8's own font last; the info lines, with nothing selected and of a font, whose numbers {0} the page
-    // groups by thousands; and the menu of a font.
+    // The Text page (m7 Call 12, m7 flow Call 10): its tool; a font's tile, with its size and PICO-8's own font last; the
+    // info lines, without a font, with nothing selected and of a font, whose numbers {0} the page groups by thousands; the
+    // menu of a font; and the names of the bars of the room that are not those of tabs (m7 room).
     addFont: vscode.l10n.t('Add Font…'),
     noFont: vscode.l10n.t('No font'),
-    noFontText: vscode.l10n.t('With a pixel font added, print draws Chinese and other text outside PICO-8\'s character set.'),
     fontDefault: vscode.l10n.t('Default'),
     fontPixels: vscode.l10n.t('{0} px'),
     pico8Font: vscode.l10n.t('PICO-8\'s font'),
@@ -268,6 +267,8 @@ export function webviewStrings(): WebviewStrings {
     fontNotFound: vscode.l10n.t('The font file cannot be found'),
     setDefaultFont: vscode.l10n.t('Set as Default Font'),
     removeFont: vscode.l10n.t('Remove Font'),
+    roomCode: vscode.l10n.t('Code'),
+    roomShared: vscode.l10n.t('Shared'),
   };
 }
 

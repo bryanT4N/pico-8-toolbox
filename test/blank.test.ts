@@ -1,8 +1,9 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
-import { blankRuns, fill, place, roomIn } from '../src/cart/blank';
-import type { Run } from '../src/cart/blank';
-import { blankMemory, MEMORY_SIZE, MUSIC, SFX, sfxBase } from '../src/cart/memory';
+import { fill, roomIn } from '../src/cart/blank';
+import { blankMemory, FLAGS, MEMORY_SIZE, MUSIC, SFX, sfxBase } from '../src/cart/memory';
+import { blankRuns, place } from '../src/cart/runs';
+import type { Run } from '../src/cart/runs';
 import { readP8, sectionLines } from '../src/cart/p8';
 import { applyReplaces, writeGraphics, writeSound } from '../src/cart/write';
 import { firstDiff, fixture, randomOf, sfxLine } from './helpers';
@@ -17,8 +18,15 @@ const memoryOfCart = () => Buffer.from(EXPECTED.memory, 'base64');
 const full = () => new Uint8Array(MEMORY_SIZE).fill(1);
 
 describe('the blank parts of a cart', () => {
-  it('are the ones expected of a cart with content of its own, the longest first and then by address', () =>
-    assert.deepEqual(blankRuns(memoryOfCart()), runsOf(EXPECTED.runs)));
+  it('are the ones expected of a cart with content of its own, but for the flags, the longest first and then by address', () => {
+    // The runs of the probe went on into the flags, which take no data any more (m7 room).
+    const expected = runsOf(EXPECTED.runs)
+      .map(({ address, length }) => ({ address, length: address < FLAGS ? Math.min(length, FLAGS - address) : length }))
+      .filter(({ address, length }) => (address < FLAGS || address >= SFX) && length >= 32)
+      .sort((a, b) => b.length - a.length || a.address - b.address);
+    assert.notDeepEqual(expected, runsOf(EXPECTED.runs));
+    assert.deepEqual(blankRuns(memoryOfCart()), expected);
+  });
 
   it('are none in a full memory and in 31 zeros, and one in 32', () => {
     const short = full().fill(0, 100, 131), enough = full().fill(0, 100, 132);
@@ -34,10 +42,10 @@ describe('the blank parts of a cart', () => {
     assert.deepEqual(blankRuns(memory), [{ address: sfxBase(5), length: 64 }]);
   });
 
-  it('run through the sheet, the map and the flags as one, and never into the music', () => {
+  it('run through the sheet and the map as one, and never into the flags or the music', () => {
     const notes = Array.from({ length: 64 }, (_, sfx) => ({ address: sfxBase(sfx), length: 64 }));
-    for (const memory of [blankMemory(), new Uint8Array(MEMORY_SIZE)]) assert.deepEqual(blankRuns(memory), [{ address: 0, length: MUSIC }, ...notes]);
-    assert.ok(blankRuns(memoryOfCart()).every(({ address, length }) => address + length <= MUSIC || address >= SFX));
+    for (const memory of [blankMemory(), new Uint8Array(MEMORY_SIZE)]) assert.deepEqual(blankRuns(memory), [{ address: 0, length: FLAGS }, ...notes]);
+    assert.ok(blankRuns(memoryOfCart()).every(({ address, length }) => address + length <= FLAGS || address >= SFX));
   });
 });
 
@@ -80,7 +88,7 @@ describe('the room that a cart has for data', () => {
   // the same with an instrument, whose note bit 15 keeps PICO-8 from it.
   const slides: [string, string[]] = ['__sfx__', [sfxLine('00100000', ['18050']), sfxLine('00100000', ['18001'])]];
   const instrument: [string, string[]] = ['__sfx__', [...slides[1], sfxLine('00100000', ['18850'])]];
-  const ALL = 'all its blank parts', GRAPHICS = 'the blank parts of its sheet, map and flags', NOTES = 'its blank notes';
+  const ALL = 'all its blank parts', GRAPHICS = 'the blank parts of its sheet and map', NOTES = 'its blank notes';
   const CARTS: [string, string, string][] = [
     ['basic.p8', inFile('basic.p8'), ALL], ['sparse.p8', inFile('sparse.p8'), ALL], ['a cart of code alone', cartOf(43, [CODE]), ALL],
     ['a cart in CR LF', cartOf(43, [...DRAWN, slides]).replace(/\n/g, '\r\n'), ALL], ['a cart of version 11', cartOf(11, [...DRAWN, slides]), ALL],

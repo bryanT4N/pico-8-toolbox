@@ -29,9 +29,8 @@ const ICONS = {
   sfx: { size: 14, box: 14, stroke: 1.3, shapes: [path('M1 7h2l1.5-4 2.5 8 2-6 1.5 2H13')] },
   music: { size: 14, box: 14, stroke: 1.3, shapes: [path('M5 11V2.5l7-1.5v8.5'), circle(3.5, 11, 1.8), circle(10.5, 9.5, 1.8)] },
   label: { size: 14, box: 14, stroke: 1.3, shapes: [rect(1.5, 2, 11, 10, 1), path('M2 10l3-3 2.5 2.5L9.5 7l3 3')] },
-  // The tab of the Text page, a T, and the glyph of its notices, the same T larger (m7 Call 12).
+  // The tab of the Text page, a T (m7 Call 12).
   text: { size: 14, box: 14, stroke: 1.3, shapes: [path('M2.5 4.5v-2h9v2M7 2.5v9M5 11.5h4')] },
-  letter: { size: 28, box: 28, stroke: 1.8, shapes: [path('M6 9V5h16v4M14 5v18M10 23h8')] },
   copy: { size: 13, box: 16, stroke: 1.4, shapes: [rect(5.5, 5.5, 8, 8, 1.2), path('M10.5 3.5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v6.5a1 1 0 0 0 1 1h.5')] },
   check: { size: 13, box: 16, stroke: 1.6, shapes: [path('M3 8.5l3 3 7-7')] },
   chevronUp: { size: 12, box: 12, stroke: 1.3, shapes: [path('M3 7.5l3-3 3 3')] },

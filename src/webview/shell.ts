@@ -46,7 +46,7 @@ export interface Line1Buttons {
 
 // What cannot be shown, why, and the button that helps, if any.
 export interface NoticeView {
-  glyph: 'warning' | 'fileX' | 'letter';
+  glyph: 'warning' | 'fileX';
   title: string;
   text: string;
   button?: { text: string; secondary?: boolean; press(): void };

@@ -59,7 +59,7 @@ function wantOf(strings: readonly string[]): string {
 
 // The code of a cart's text as a cart of its own, so that the sheets and the sounds of hundreds of backups are not kept, with
 // its line break. A text that is no cart has no code.
-function aloneIn(text: string): { alone: string; eol: string } {
+export function aloneIn(text: string): { alone: string; eol: string } {
   const layout = layoutOf(text), code = layout === undefined ? '' : luaCode(text, layout);
   return { alone: `pico-8 cartridge // http://www.pico-8.com\nversion 42\n__lua__\n${code}`, eol: layout?.eol ?? '\n' };
 }
@@ -251,6 +251,14 @@ export class TextCarts {
     const { uri } = document, { alone, eol } = aloneIn(document.getText()), state = await this.stateOf(uri, alone, unsaved());
     if (this.stale.size === 0 && this.reads.size === 0) this.endReadings();
     return { cart: { uri, key: keyOf(uri.fsPath), eol }, states: [state] };
+  }
+
+  // A cart as its text has it, with the unsaved changes of the files that it includes, for a cart that is not known, as one
+  // without a generated file (m7 room).
+  async stateFor(cart: vscode.Uri, cartText: string): Promise<CartState> {
+    const state = await this.stateOf(cart, aloneIn(cartText).alone, unsaved());
+    if (this.stale.size === 0 && this.reads.size === 0) this.endReadings();
+    return state;
   }
 
   // changes: the documents whose texts count in the place of their files.
