@@ -334,10 +334,12 @@ export function closeDocument(document: StubDocument): void {
 
 // VS Code saves the document, in the order of its events: the save that begins, the file written in place, then the
 // document without unsaved changes, and the save that is done. written runs once the file is written and before the
-// document is told of it, which takes a while in VS Code.
+// document is told of it, which takes a while in VS Code. As in VS Code, the file is written once what the listeners of the
+// save that begins gave waitUntil is done.
 export async function saveDocument(document: ReturnType<typeof textDocument>, written: () => unknown = () => undefined): Promise<void> {
-  const { willSave, changed, saved } = host;
-  willSave.fire({ document });
+  const { willSave, changed, saved } = host, waits: PromiseLike<unknown>[] = [];
+  willSave.fire({ document, reason: 1, waitUntil: thenable => { waits.push(thenable); } });
+  if (waits.length > 0) await Promise.all(waits);
   writeInPlace(document.uri, document.getText());
   await written();
   document.isDirty = false;
@@ -528,7 +530,7 @@ function windowState() {
     // onDidChangeTextDocument, which workspace.applyEdit fires; reason: 1 for an undo, as in VS Code.
     changed: new EventEmitter<{ document: StubDocument; contentChanges: unknown[]; reason?: number }>(),
     // onWillSaveTextDocument and onDidSaveTextDocument, which saveDocument fires.
-    willSave: new EventEmitter<{ document: StubDocument }>(),
+    willSave: new EventEmitter<{ document: StubDocument; reason: number; waitUntil(thenable: PromiseLike<unknown>): void }>(),
     saved: new EventEmitter<StubDocument>(),
     // onDidOpenTextDocument and onDidCloseTextDocument, which openDocument and closeDocument fire, and the first also a
     // document that workspace.openTextDocument or applyEdit opens from the disk.

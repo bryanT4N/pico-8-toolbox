@@ -303,6 +303,31 @@ describe('the #include line of the generated file, held against a PICO-8 that ha
     });
   }
 
+  // The live story windows-line-file (m7 flow Task 10, round 3). The code is ASCII alone, so that the save of VS Code in the
+  // second window has the bytes that a save by PICO-8 of its older cart would have: only the storage tells the two apart. Here
+  // the second window's storage takes its time to forget the mark, and the first looks at the cart meanwhile.
+  it('puts back no line that a person takes out of a cart of ASCII alone in a second window and saves at once, however quickly the first looks', async () => {
+    const first = await opened(game(ASCII)), inSecond = otherWindow();
+    const document = inSecond(() => openDocument(A, game(ASCII)));
+    inSecond(() => window());
+    await clock.tick(1000);
+    await changeLine(first.restore, first.document, withLine(ASCII), true);
+    inSecond(() => readAgain(document));
+    await clock.tick(1000);
+    let forget!: () => void;
+    const forgotten = new Promise<void>(resolve => { forget = resolve; });
+    host.deleting = async uri => { if (uri.path.startsWith('/storage/includes/')) await forgotten; };
+    inSecond(() => edit(document, game(ASCII)));
+    const saving = inSecond(() => saveDocument(document));
+    await clock.tick(1000);
+    forget();
+    await saving;
+    await clock.tick(1000);
+    readAgain(first.document);
+    await clock.tick(1000);
+    assert.deepStrictEqual([textOn(A), writes(A), await saves(game(ASCII, 'x=1'))], [game(ASCII), [], game(ASCII, 'x=1')]);
+  });
+
   it('is not ended by a window that sees the cart as VS Code has saved it in another one, but by a save of PICO-8 with the line', async () => {
     const log = { error: assert.fail } as never, [first, second] = [1, 2].map(() => new IncludeMarks(new CartDocuments(), uriOf(stubUri('/storage')), log));
     const held = async (marks: IncludeMarks, digest: string, text: string, byEditor = false) => {
