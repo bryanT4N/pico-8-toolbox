@@ -1,5 +1,5 @@
 // The stub goes first, so that the glue below finds it in place of the vscode module.
-import { stubUri } from './vscodeStub';
+import './vscodeStub';
 import * as assert from 'assert';
 import type { TextRecord } from '../src/text/generated';
 import { GeneratedFiles } from '../src/view/generatedFiles';
