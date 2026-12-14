@@ -119,10 +119,12 @@ describe('the characters a cart wants', () => {
     });
 
     it('are those of the text among many of PICO-8\'s kana, where it holds a kana that PICO-8 lacks or a character that the generated file holds', () => {
-      const start = ['"はじめから"', '"\\^f2おかねがない"'], forest = ['"\\^f2森のおくへ"'];
+      const start = ['"はじめから"', '"\\^f2おかねがない"'], forest = ['"\\^f2森のおくへ"'], potions = ['"\\^f2ポーション×3"'];
       check(start, [2], { more: [...'いおかがじなねはめら'], after: [[2, [...'いおかがなね']]], outside: ['が', 'じ'] });
       check(forest, [2], { more: [...'おくのへ森'], after: [[2, [...'おくのへ森']]], outside: ['森'] });
-      assert.deepEqual([wants(start.map(asSaved), [2]), wants(forest.map(asSaved), [2], '森')], [wants(start, [2]), wants(forest, [2])]);
+      check(potions, [2], { more: [...'×シポョンー'], after: [[2, [...'3×シポョンー']]], outside: ['×', 'ポ', 'ー'] });
+      assert.deepEqual([wants(start.map(asSaved), [2]), wants(forest.map(asSaved), [2], '森'), wants(potions.map(asSaved), [2], '×')],
+        [wants(start, [2]), wants(forest, [2]), wants(potions, [2])]);
     });
 
     it('leave out such a character that has no shape of its own', () =>

@@ -16,7 +16,7 @@ const NONE: ReadonlySet<string> = new Set();
 const back = (code: string) => restoreTokens(code, NONE, () => false);
 
 describe('the text that PICO-8 rewrote, told by its bytes', () => {
-  it('has the 19 expected outputs for code and the 14 for strings', () => assert.deepEqual([CASES.length, PERHAPS.length], [19, 14]));
+  it('has the 24 expected outputs for code and the 16 for strings', () => assert.deepEqual([CASES.length, PERHAPS.length], [24, 16]));
 
   for (const { name, code, known, stays, back: expected } of CASES) {
     it(`gives the code expected for "${name}", with the same bytes`, () => {
@@ -39,6 +39,9 @@ describe('the text that PICO-8 rewrote, told by its bytes', () => {
       assert.deepEqual([restoreToken(text, NONE), perhaps(text, NONE)], [text, []]);
     }
   });
+
+  it('restores an emoji in Japanese with the U+FE0F after it, which no font holds and so nothing knows', () =>
+    assert.equal(restoreToken(asSaved('"がんばれ❤\u{fe0f}"'), new Set('がば❤')), '"がんばれ❤\u{fe0f}"'));
 
   it('restores the whole code that PICO-8 saved, and changes nothing of the code before the save', () => {
     const luaOf = (name: string) => {
