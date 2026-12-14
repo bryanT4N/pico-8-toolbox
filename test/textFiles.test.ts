@@ -272,6 +272,16 @@ describe('the generated files in step with the code', () => {
     assert.equal(textAt(OWN), right);
   });
 
+  // m7 flow Ruling 84.
+  it('take away a temporary file of their names that a window left as it ended, as they are looked at', async () => {
+    await started({ 'lark.p8': lua('print("你好")'), 'lark.text.lua': holding('你好') });
+    disk.set('file:///ws/lark.text.lua.tmp', encode('x=1'));
+    host.mtimes.set('file:///ws/lark.text.lua.tmp', Date.now() - 2 * 60 * 1000);
+    changeOnDisk(OWN, undefined);
+    await clock.tick(300);
+    assert.deepStrictEqual([disk.has('file:///ws/lark.text.lua.tmp'), textAt(OWN)], [false, holding('你好')]);
+  });
+
   it('are never made of a file that the developer wrote, whose strings are the cart\'s own and which shows no font', async () => {
     const byHand = '-- the text of the game\nlocal d="世"\n', other = stubUri('/ws/menu.text.lua');
     const window = await started({ 'lark.p8': lua('#include menu.text.lua', 'print("你好")'), 'lark.text.lua': byHand, 'menu.text.lua': holding('你') });

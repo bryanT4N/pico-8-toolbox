@@ -1409,7 +1409,7 @@ describe('the text after a save by PICO-8, written back', () => {
     });
   });
 
-  describe('safely: keeping the bytes that each write replaces, checked at the last moment, and put back where it was cut off (m7 flow Task 10)', () => {
+  describe('safely: keeping the bytes that each write replaces, checked before the cart is locked, and put back where it was cut off (m7 flow Task 10)', () => {
     const entries = () => [...disk.keys()].filter(key => key.startsWith('file:///storage/kept/open/'));
     const shown = () => host.notifications.splice(0).map(({ kind, message, items }) => [kind, message, items]);
     // The diffs that were opened, with the uri of the version as its scheme, path and query.
@@ -1440,14 +1440,66 @@ describe('the text after a save by PICO-8, written back', () => {
     // The text of the version after the start, of PICO-8's save, and the start of the text after: what a write cut off leaves.
     const mix = () => new Uint8Array([...encode(BEFORE).subarray(0, 100), ...encode(AFTER).subarray(100)]);
 
-    it('keeps the cart as PICO-8 saved it before the text goes back, and closes the write after', async () => {
+    it('keeps the cart as PICO-8 saved it in an entry before the text goes back, and makes the version and closes the entry after the cart is flushed', async () => {
       const { restore } = await open(BEFORE);
       writeInPlace(A, AFTER);
       await clock.tick(STILL_MS);
       const [version, ...more] = await restore.versions(uriOf(A));
       const calls = host.diskCalls.map(call => call.replace(/\/storage\/kept\/open\/.*/, 'entry').replace(/\/storage\/kept\/.*/, 'version'));
       assert.deepStrictEqual([textOn(A), more, decode((await restore.keptBytes(version.name))!), calls, entries()],
-        [BEFORE, [], AFTER, ['touch version', 'save version', 'save entry', 'write /ws/a.p8', 'remove entry'], []]);
+        [BEFORE, [], AFTER, ['create entry', 'write /ws/a.p8', 'flush /ws/a.p8', 'touch version', 'save version', 'remove entry'], []]);
+    });
+
+    // Ruling 83: on Windows the lock compares the file with the reading that the text was made of.
+    it('where the write locks the cart, as on Windows, writes the text back at the first reading, without waiting for the cart to stand still', async () => {
+      host.locks = true;
+      await open(BEFORE);
+      host.cartReads.length = 0;
+      const readings: number[] = [];
+      host.cartWriting = () => { readings.push(host.cartReads.length); };
+      writeInPlace(A, AFTER);
+      await clock.tick(0);
+      assert.deepStrictEqual([readings, writes(A), textOn(A)], [[1], [BEFORE], BEFORE]);
+    });
+
+    it('where the write locks the cart, writes nothing over a reading made while PICO-8 still wrote, and looks again', async () => {
+      host.locks = true;
+      await open(BEFORE);
+      // The first reading finds the first half of the save, and PICO-8 writes the rest before the lock is taken.
+      let isFirst = true;
+      host.cartWriting = () => {
+        if (isFirst) disk.set(A.toString(), encode(AFTER));
+        isFirst = false;
+      };
+      writeInPlace(A, AFTER.slice(0, AFTER.length / 2));
+      await clock.tick(0);
+      assert.deepStrictEqual([host.diskCalls.filter(call => call === 'write /ws/a.p8').length, writes(A), textOn(A)], [2, [BEFORE], BEFORE]);
+    });
+
+    it('where the write locks the cart, looks at once at the next reading of one that needs no write, as where PICO-8 had only begun its save', async () => {
+      host.locks = true;
+      await open(BEFORE);
+      // The first reading finds the file emptied as the save begins, and the next one the whole save.
+      const parts = ['', AFTER];
+      host.cartReading = file => {
+        const part = file.path === A.path ? parts.shift() : undefined;
+        if (part !== undefined) disk.set(A.toString(), encode(part));
+      };
+      tell(A);
+      await clock.tick(STILL_MS);
+      assert.deepStrictEqual([writes(A), textOn(A)], [[BEFORE], BEFORE]);
+    });
+
+    it('where the write locks the cart, tells a reading that needs no write only once the cart stands still, and never a part of a save', async () => {
+      host.locks = true;
+      const { told } = await open(cart('x=1'));
+      told.length = 0;
+      const whole = cart('x=1', 'y=2');
+      writeInPlace(A, whole.slice(0, 20));
+      await clock.tick(STILL_MS / 2);
+      writeInPlace(A, whole);
+      await clock.tick(1000);
+      assert.deepStrictEqual([told, writes(A)], [[[A.path, whole]], []]);
     });
 
     // Opus D1. On Windows no program writes the cart between the reading under the lock and the write, so that a second save can
@@ -1465,22 +1517,57 @@ describe('the text after a save by PICO-8, written back', () => {
       assert.deepStrictEqual([writes(A), textOn(A)], [[`${BEFORE}${line}\n`], `${BEFORE}${line}\n`]);
     });
 
-    it('writes nothing, and says so in the log, where the text differs from the file in more than the characters that PICO-8 rewrote', async () => {
-      await open(BEFORE);
+    // A restoration whose code has a character more than the reading.
+    function withFault(): () => void {
       const { restored } = CartCodes.prototype;
-      // A fault of the restoration: a line of the code with a character more.
-      const fault = <T extends { code: string }>(made: T): T => ({ ...made, code: made.code.replace('?s', '?s2') });
+      const fault = <T extends { code: string }>(made: T): T => ({ ...made, code: made.code.replace('?s', '?s2').replace('print("你好")', 'print("你好!")') });
       CartCodes.prototype.restored = async function (this: CartCodes, ...args: Parameters<CartCodes['restored']>) {
         const made = await restored.apply(this, args);
         return 'rest' in made ? { ...fault(made), rest: async () => fault(await made.rest()) } : fault(made);
       };
+      return () => { CartCodes.prototype.restored = restored; };
+    }
+
+    // Minor 1 of the review: the first write of a cart that uses a generated file, the write of the rest, and the look after
+    // VS Code reads the file again meet the same fault.
+    it('says once for the reading that a write-back was refused, or met another program\'s hold of the cart, and takes no lock for one that it refuses', async () => {
+      const known = ['#include a.text.lua', 'print("你好")', SCORE], line = 'print("森のおくへ")';
+      onDisk(FILE, generated('你好').lua);
+      onDisk(B, cart('#include a.text.lua', line));
+      onDisk(A, cart(...known));
+      openDocument(A, cart(...known));
+      window();
+      await clock.tick(1000);
+      host.diskCalls.length = 0;
+      const said = [];
+      const undo = withFault();
+      try {
+        pico8Saves(A, cart(...known, line, KANA));
+        await clock.tick(5000);
+        said.push([host.diskCalls.filter(call => call === 'write /ws/a.p8').length, logged.splice(0)]);
+      } finally {
+        undo();
+      }
+      host.cartWriting = () => 'busy';
+      pico8Saves(A, cart(...known, line, SCORE));
+      await clock.tick(5000);
+      said.push([textOn(A) === asSaved(cart(...known, line, SCORE)), logged.splice(0)]);
+      assert.deepStrictEqual(said, [
+        [0, ['The text of /ws/a.p8 was not written back: it differs from the file in more than the characters that PICO-8 rewrote.']],
+        [true, ['The text of /ws/a.p8 could not be written back after a save by PICO-8: another program kept the file open.']],
+      ]);
+    });
+
+    it('writes nothing, and says so in the log, where the text differs from the file in more than the characters that PICO-8 rewrote', async () => {
+      await open(BEFORE);
+      const undo = withFault();
       try {
         writeInPlace(A, AFTER);
         await clock.tick(STILL_MS);
         assert.deepStrictEqual([writes(A), textOn(A), entries(), logged.splice(0)],
           [[], AFTER, [], ['The text of /ws/a.p8 was not written back: it differs from the file in more than the characters that PICO-8 rewrote.']]);
       } finally {
-        CartCodes.prototype.restored = restored;
+        undo();
       }
     });
 
@@ -1532,23 +1619,41 @@ describe('the text after a save by PICO-8, written back', () => {
       assert.deepStrictEqual([await documents.provideTextDocumentContent(kept), decode((await restore.keptBytes(second.name))!)], [AFTER, asSaved(`${BEFORE}x=2\n`)]);
     });
 
-    it('writes the version over the cart, keeping the cart as it was, and its text back as after a save by PICO-8, but not while the document has unsaved changes', async () => {
+    it('writes the version over the cart, keeping the cart as it was, and its text back as after a save by PICO-8, and says so, but not while the document has unsaved changes, nor from another group', async () => {
       const { restore, document } = await open(BEFORE);
       writeInPlace(A, AFTER);
       await clock.tick(1000);
       host.pick = items => items[0];
       await compareKept(restore, uriOf(A));
+      const [version] = await restore.versions(uriOf(A));
       host.activeTab = new TabInputTextDiff(host.executed.find(([id]) => id === 'vscode.diff')![1] as never, A);
       editDocument(document, `${BEFORE}x=2\n`);
-      await restoreKept(restore);
+      await restoreKept(restore, uriOf(A));
       const refused = [shown(), textOn(A)];
       await saveDocument(document);
       await clock.tick(1000);
-      await restoreKept(restore);
+      // The button in the title of another group, whose editor shows another file.
+      await restoreKept(restore, uriOf(B));
+      const elsewhere = [shown(), textOn(A)];
+      await restoreKept(restore, uriOf(A));
       await clock.tick(1000);
       const versions = await Promise.all((await restore.versions(uriOf(A))).map(async ({ name }) => decode((await restore.keptBytes(name))!)));
-      assert.deepStrictEqual(refused, [[['error', 'Save or revert the changes of a.p8 first.', []]], BEFORE]);
-      assert.deepStrictEqual([textOn(A), versions.sort()], [BEFORE, [AFTER, `${BEFORE}x=2\n`].sort()]);
+      assert.deepStrictEqual([refused, elsewhere], [[[['error', 'Save or revert the changes of a.p8 first.', []]], BEFORE], [[], `${BEFORE}x=2\n`]]);
+      assert.deepStrictEqual([textOn(A), versions.sort(), shown()],
+        [BEFORE, [AFTER, `${BEFORE}x=2\n`].sort(), [['information', `a.p8 is restored to the version of ${timeOf(version.time)}.`, []]]]);
+    });
+
+    it('says that a version could not be restored where it is gone', async () => {
+      const { restore } = await open(BEFORE);
+      writeInPlace(A, AFTER);
+      await clock.tick(1000);
+      host.pick = items => items[0];
+      await compareKept(restore, uriOf(A));
+      host.activeTab = new TabInputTextDiff(host.executed.find(([id]) => id === 'vscode.diff')![1] as never, A);
+      const [version] = await restore.versions(uriOf(A));
+      disk.delete(`file:///storage/kept/${version.name}`);
+      await restoreKept(restore, undefined);
+      assert.deepStrictEqual([shown(), textOn(A)], [[['error', 'a.p8 could not be restored. Try again in a moment.', []]], BEFORE]);
     });
 
     it('shows Restore This Version while the active tab is a diff of a version kept', async () => {

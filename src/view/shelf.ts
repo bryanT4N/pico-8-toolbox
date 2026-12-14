@@ -1,18 +1,15 @@
 import { createHash, randomBytes } from 'crypto';
 import * as vscode from 'vscode';
-
-// A temporary file that is older was left by a window that ended while it wrote.
-const TEMP_MS = 60 * 1000;
-const isTemp = (name: string) => name.endsWith('.tmp');
+import { isTemp, renamed, TEMP_MS } from './ownFiles';
 
 // What the tool remembers by itself of one kind, a file for each thing in a folder of the extension's global storage, named
 // by the SHA-1 of its key (m7 flow Call 5). The global state is for what a person sets: each window writes it whole, as it
 // knows it, so that a write which no click started could take out what was just set in another window. Here two windows
 // write over each other's only where they remember the same thing. Of the files those written last are kept.
 // Nothing rests on what is remembered alone: what cannot be read counts as not remembered, a failure is written to the
-// log, and no method rejects. A file is written whole beside its place under a name of its own and renamed there, so that a
-// crash leaves what was there, or nothing between VS Code's deletion of the file and the rename (m7 flow Task 10); a reader still
-// looks whether it is whole, as it may meet a file of an earlier build.
+// log, and no method rejects. A file is written whole beside its place under a name of its own and renamed there in one step,
+// so that a crash leaves what was there (m7 flow Task 10, Ruling 84); a reader still looks whether it is whole, as it may meet a
+// file of an earlier build.
 export class Shelf {
   private readonly folder: vscode.Uri;
 
@@ -29,7 +26,7 @@ export class Shelf {
     const file = this.fileOf(key), temp = vscode.Uri.joinPath(this.folder, `${this.nameOf(key)}.${randomBytes(4).toString('hex')}.tmp`);
     try {
       await vscode.workspace.fs.writeFile(temp, bytes);
-      await vscode.workspace.fs.rename(temp, file, { overwrite: true });
+      await renamed(temp.fsPath, file.fsPath);
     } catch (error) {
       await vscode.workspace.fs.delete(temp).then(undefined, () => undefined);
       this.log.error(`${file.fsPath} could not be written:`, error);

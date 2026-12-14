@@ -50,16 +50,23 @@ export async function compareKept(kept: Kept, uri: vscode.Uri | undefined): Prom
   if (picked !== undefined) await showKept(cart, picked.version);
 }
 
-// Refused while a document of the cart has unsaved changes, which the write would leave behind as another program's.
-export async function restoreKept(kept: Kept): Promise<void> {
+// Refused while a document of the cart has unsaved changes, which the write would leave behind as another program's. The title
+// bar of another group, whose editor shows another file, passes that file, and the button does nothing there.
+export async function restoreKept(kept: Kept, uri: vscode.Uri | undefined): Promise<void> {
   const diff = keptDiff();
-  if (diff === undefined) return;
+  if (diff === undefined || (uri !== undefined && uri.toString() !== diff.cart.toString())) return;
   const name = path.basename(diff.cart.fsPath), key = keyOf(diff.cart.fsPath);
   if (vscode.workspace.textDocuments.some(({ uri, isDirty }) => isDirty && uri.scheme === 'file' && keyOf(uri.fsPath) === key)) {
     void vscode.window.showErrorMessage(vscode.l10n.t('Save or revert the changes of {0} first.', name));
     return;
   }
-  await kept.restoreKept(diff.cart, diff.kept.query);
+  // The version as the list shows it, before the write keeps the cart's bytes as one of its own.
+  const version = (await kept.versions(diff.cart).catch((): KeptVersion[] => [])).find(({ name: kept }) => kept === diff.kept.query);
+  if (version !== undefined && await kept.restoreKept(diff.cart, version.name)) {
+    void vscode.window.showInformationMessage(vscode.l10n.t('{0} is restored to the version of {1}.', name, timeOf(version.time)));
+  } else {
+    void vscode.window.showErrorMessage(vscode.l10n.t('{0} could not be restored. Try again in a moment.', name));
+  }
 }
 
 // The one message that the safe writes show by themselves: a write that was cut off, whose cart another program has changed since.

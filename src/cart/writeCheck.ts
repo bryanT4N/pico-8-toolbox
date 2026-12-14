@@ -1,7 +1,7 @@
-// The check of every write-back at the last moment (m7 flow Task 10). It reads both texts anew from their bytes and shares no
-// code with the restoration of the text, so that an error there cannot pass it by the same route: a write-back changes only
-// which characters a line of __lua__ shows for the bytes that PICO-8 holds, and puts in or takes out the #include line that a
-// held mark puts back or takes out.
+// The check of every write-back, on the reading that its text was made of, before the cart is locked (m7 flow Task 10, Ruling
+// 83). It reads both texts anew from their bytes and shares no code with the restoration of the text, so that an error there
+// cannot pass it by the same route: a write-back changes only which characters a line of __lua__ shows for the bytes that
+// PICO-8 holds, and puts in or takes out the #include line that a held mark puts back or takes out.
 import { bytesOf, sameBytes } from '../text/p8scii';
 
 // The #include line that a held mark puts in (on) or takes out, told by its text.

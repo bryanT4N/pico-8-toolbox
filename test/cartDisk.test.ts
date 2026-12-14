@@ -63,41 +63,45 @@ describe('the files of carts on the disk', () => {
     assert.equal(await nodeDisk.read(fileOf('sub.p8')), undefined);
   });
 
-  it('writes a file in place, shorter or longer, only where it holds what the bytes were made from and the check allows them, and makes none where there is none any more', async () => {
+  it('writes a file in place, shorter or longer, only where it holds what the bytes were made from, and makes none where there is none any more', async () => {
     const file = fileOf('a.p8');
     put(file, 'a longer text');
     const { id } = (await nodeDisk.read(file))!, results: string[] = [];
     let was = 'a longer text';
     for (const text of ['short', 'a text that is longer than the first', '']) {
-      results.push(await nodeDisk.write(file, encode(was), encode(text), current => Buffer.from(current).toString() === was));
+      results.push(await nodeDisk.write(file, encode(was), encode(text)));
       assert.deepEqual([fs.readFileSync(file, 'utf8'), (await nodeDisk.read(file))!.id], [text, id]);
       was = text;
     }
     put(file, 'another program wrote this');
-    results.push(await nodeDisk.write(file, encode(''), encode('x')), await nodeDisk.write(file, encode('another program wrote that'), encode('x')));
-    results.push(await nodeDisk.write(file, encode('another program wrote this'), encode('x'), () => false));
+    // Readings that are empty, of the file's length with other bytes, and the file without its last byte.
+    for (const reading of ['', 'another program wrote that', 'another program wrote thi']) results.push(await nodeDisk.write(file, encode(reading), encode('x')));
     const left = fs.readFileSync(file, 'utf8');
     fs.unlinkSync(file);
     results.push(await nodeDisk.write(file, encode(''), encode('x')));
-    assert.deepEqual([results, left, fs.existsSync(file)], [['written', 'written', 'written', 'changed', 'changed', 'refused', 'changed'], 'another program wrote this', false]);
+    assert.deepEqual([results, left, fs.existsSync(file)], [['written', 'written', 'written', 'changed', 'changed', 'changed', 'changed'], 'another program wrote this', false]);
   });
 
   // What the writes do through their handles and to the folders, in order (m7 flow Task 10).
   function recorded() {
-    const calls: string[] = [], { open, rename, unlink } = fs.promises, name = (file: unknown) => path.basename(String(file));
+    const calls: string[] = [], { open, rename, unlink, utimes } = fs.promises, name = (file: unknown) => path.basename(String(file));
     const wrap = (file: string, handle: fs.promises.FileHandle) => {
       for (const method of ['read', 'write', 'truncate', 'sync', 'datasync', 'close'] as const) {
         const real = (handle[method] as (...args: unknown[]) => Promise<unknown>).bind(handle);
         (handle as unknown as Record<string, unknown>)[method] = async (...args: unknown[]) => {
           calls.push(`${method} ${file}`);
-          return real(...args);
+          const result = await real(...args);
+          // A read that finds the end of the file.
+          if (method === 'read' && (result as fs.promises.FileReadResult<Uint8Array>).bytesRead === 0) calls[calls.length - 1] = `read the end of ${file}`;
+          return result;
         };
       }
       return handle;
     };
+    // The lock is one of the flags that libuv takes as a number.
     fs.promises.open = (async (file: fs.PathLike, flags?: string | number) => {
       const handle = await open(file, flags);
-      calls.push(`open ${name(file)} ${flags === 'r' || flags === 'w' ? flags : 'for a write'}`);
+      calls.push(`open ${name(file)} ${typeof flags === 'string' ? flags : 'locked'}`);
       return wrap(name(file), handle);
     }) as typeof open;
     fs.promises.rename = (async (from: fs.PathLike, to: fs.PathLike) => {
@@ -108,10 +112,17 @@ describe('the files of carts on the disk', () => {
       calls.push(`unlink ${name(file)}`);
       return unlink(file);
     }) as typeof unlink;
-    return { calls, end: () => Object.assign(fs.promises, { open, rename, unlink }) };
+    fs.promises.utimes = (async (file: fs.PathLike, ...times: [fs.TimeLike, fs.TimeLike]) => {
+      calls.push(`utimes ${name(file)}`);
+      return utimes(file, ...times);
+    }) as typeof utimes;
+    return { calls, end: () => Object.assign(fs.promises, { open, rename, unlink, utimes }) };
   }
+  // Linux and macOS flush a folder after a name in it is new, and have no lock.
+  const folderFlushed = (folder: string) => (process.platform === 'win32' ? [] : [`open ${folder} r`, `sync ${folder}`, `close ${folder}`]);
+  const forWrite = process.platform === 'win32' ? 'locked' : 'r+';
 
-  it('keeps the bytes that a write replaces and opens its entry, each flushed, before it opens the cart, and flushes the cart before it closes the entry', async () => {
+  it('writes and flushes the entry with the bytes that a write replaces before it opens the cart, holds the cart for the write alone, and makes the version after the flush of the cart', async () => {
     const cart = fileOf('a.p8'), storage = fileOf('kept'), log = { error: assert.fail, warn: assert.fail };
     put(cart, 'as PICO-8 saved it');
     const kept = new KeptVersions(nodeDisk, storage, log, assert.fail), { calls, end } = recorded();
@@ -121,18 +132,30 @@ describe('the files of carts on the disk', () => {
     } finally {
       end();
     }
-    // The temporary files have names of their own, and so does the entry, which the version and the window name. The version and
-    // the entry are written side by side.
+    // The entry is named by the version, the window's process and the time, and the temporary file of the version by the process.
     const version = fs.readdirSync(storage).find(file => file !== 'open')!;
-    const steps = calls.map(call => call.replace(version, 'version').replace(/version\.\d+\.\d+\.\d+-\d+\.tmp/, 'entry temp').replace(/version\.\d+-\d+\.tmp/, 'version temp')
-      .replace(/version\.\d+\.\d+/, 'entry'));
+    const steps = calls.map(call => call.replace(version, 'version').replace(/version\.\d+-\d+\.tmp/, 'version temp').replace(/version\.\d+\.\d+-\d+/, 'entry'));
     assert.deepStrictEqual([written, fs.readFileSync(cart, 'utf8'), fs.readFileSync(path.join(storage, version), 'utf8'), fs.readdirSync(path.join(storage, 'open'))],
       ['written', 'restored', 'as PICO-8 saved it', []]);
-    const opened = steps.indexOf('open a.p8 for a write'), before = steps.slice(0, opened);
-    assert.deepStrictEqual([before.filter(step => step.includes('version')), before.filter(step => step.includes('entry')), before.length, steps.slice(opened)], [
-      ['open version temp w', 'write version temp', 'sync version temp', 'close version temp', 'rename to version'],
-      ['open entry temp w', 'write entry temp', 'sync entry temp', 'close entry temp', 'rename to entry'], 10,
-      ['open a.p8 for a write', 'read a.p8', 'write a.p8', 'truncate a.p8', 'datasync a.p8', 'close a.p8', 'unlink entry']]);
+    assert.deepStrictEqual(steps, [
+      'open entry wx', 'write entry', 'sync entry', 'close entry', ...folderFlushed('open'),
+      `open a.p8 ${forWrite}`, 'read a.p8', 'read the end of a.p8', 'write a.p8', 'truncate a.p8', 'close a.p8',
+      'open a.p8 r+', 'datasync a.p8', 'close a.p8',
+      'utimes version', 'open version temp w', 'write version temp', 'sync version temp', 'close version temp', 'rename to version', ...folderFlushed('kept'),
+      'unlink entry']);
+  });
+
+  it('touches the time of a cart that a write leaves as long or longer once the lock is let go, and not of one that it shortens', async () => {
+    const file = fileOf('a.p8');
+    put(file, 'one');
+    const { calls, end } = recorded();
+    try {
+      for (const [was, text] of [['one', 'two'], ['two', 'three'], ['three', 'x']]) await nodeDisk.write(file, encode(was), encode(text));
+    } finally {
+      end();
+    }
+    const writes = calls.join(', ').split(`open a.p8 ${forWrite}, read a.p8, read the end of a.p8, write a.p8, truncate a.p8, close a.p8`);
+    assert.deepStrictEqual(writes, ['', ', utimes a.p8, ', ', utimes a.p8, ', '']);
   });
 
   // The lock is libuv's UV_FS_O_EXLOCK, which Windows alone has; other systems write through the handle without it.
@@ -176,10 +199,46 @@ describe('the files of carts on the disk', () => {
     assert.equal(Buffer.from((await nodeDisk.read(file))!.bytes).toString(), 'one');
   });
 
+  // A timer of Windows wakes at the same ticks in every program, so that a write that waited for one alone could meet a program
+  // that reads the file at each tick at every try.
+  it('tries an open that another program refuses again at once before it waits for the timer, as a reader holds the file for less than a millisecond', async () => {
+    const file = fileOf('a.p8'), { open } = fs.promises, { setTimeout: timer } = global, waits: (number | undefined)[] = [];
+    put(file, 'one');
+    let refusals = 2;
+    fs.promises.open = (async (name: fs.PathLike, flags?: string | number) => {
+      if (name === file && refusals-- > 0) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+      return open(name, flags);
+    }) as typeof open;
+    global.setTimeout = ((run: () => void, ms?: number) => {
+      waits.push(ms);
+      return timer(run, ms);
+    }) as typeof setTimeout;
+    try {
+      assert.deepStrictEqual([await nodeDisk.write(file, encode('one'), encode('two')), fs.readFileSync(file, 'utf8'), waits], ['written', 'two', []]);
+    } finally {
+      fs.promises.open = open;
+      global.setTimeout = timer;
+    }
+  });
+
+  it('makes a file of its own under a new name only, renames one over another, and flushes a file without a lock', async () => {
+    const folder = fileOf('kept', 'open'), file = path.join(folder, 'entry');
+    await nodeDisk.create(file, encode('one'));
+    await assert.rejects(nodeDisk.create(file, encode('two')), { code: 'EEXIST' });
+    put(fileOf('kept', 'b'), 'two');
+    await nodeDisk.rename(fileOf('kept', 'b'), file);
+    await nodeDisk.flush(file);
+    await nodeDisk.flush(fileOf('none.p8'));
+    const there = await Promise.all([folder, file, fileOf('none'), fileOf('kept', 'b')].map(name => nodeDisk.isThere(name)));
+    assert.deepStrictEqual([fs.readFileSync(file, 'utf8'), there], ['two', [true, true, false, false]]);
+  });
+
   it('saves a file of its own whole or not at all, and lists, touches and removes the files of a folder', async () => {
     const folder = fileOf('kept', 'open'), file = path.join(folder, 'a');
     await nodeDisk.save(file, encode('one'));
-    const listed = await nodeDisk.list(folder), before = fs.statSync(file).mtimeMs;
+    put(path.join(folder, 'b'), 'two');
+    const listed = (await nodeDisk.list(folder, name => name !== 'b')).concat(await nodeDisk.list(folder, name => name === 'b')), before = fs.statSync(file).mtimeMs;
+    fs.unlinkSync(path.join(folder, 'b'));
     await delay(20);
     const touched = [await nodeDisk.touch(file), await nodeDisk.touch(path.join(folder, 'b'))], after = fs.statSync(file).mtimeMs;
     const { rename } = fs.promises;
@@ -191,7 +250,7 @@ describe('the files of carts on the disk', () => {
     }
     const removed = [await nodeDisk.remove(file), await nodeDisk.remove(file)];
     assert.deepStrictEqual([listed.map(({ name, size }) => [name, size]), touched, after > before, fs.readdirSync(folder), removed, await nodeDisk.list(fileOf('none'))],
-      [[['a', 3]], [true, false], true, [], [true, false], []]);
+      [[['a', 3], ['b', 3]], [true, false], true, [], [true, false], []]);
   });
 
   // The paths that a watch tells, and how often it ended.

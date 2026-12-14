@@ -48,6 +48,13 @@ describe('the generated file', () => {
     assert.equal(recordLine({ fonts: [{ only: true, id: '99999999', file: 'b.ttf', code: 2 }, KEPT.fonts[0]], default: 1 }), KEPT_LINE);
   });
 
+  // m7 flow Ruling 82.
+  it('records after the default that a person took the fonts away, and reads that mark, and no other value of it', () => {
+    const marked = recordLine({ ...RECORD, removed: true }), line = (value: string) => `${LINE.slice(0, -1)},"removed":${value}}`;
+    assert.deepStrictEqual([marked, readRecord(fileText(marked, 'a=1\n', '\n'))], [line('true'), { record: { ...RECORD, removed: true }, line: marked }]);
+    for (const value of ['false', 'null', '1', '"true"']) assert.equal(readRecord(fileText(line(value), 'a=1\n', '\n')), undefined, value);
+  });
+
   it('holds the line that marks it, the record and the code, each line break the cart\'s, and two lines where there is no code', () => {
     const code = 'a=1\nprint(a)\n';
     assert.equal(fileText(LINE, code, '\n'), `${FIRST}\n${LINE}\na=1\nprint(a)\n`);

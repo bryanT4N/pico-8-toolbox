@@ -24,7 +24,7 @@ describe('the check of a write-back at the last moment (m7 flow Task 10)', () =>
   it('allows the text back where every line of __lua__ holds the bytes that PICO-8 holds and every other byte stays', () => {
     assert.deepStrictEqual([allows(SAVED, RESTORED), allows(RESTORED, SAVED), allows(SAVED, SAVED)], [true, true, true]);
     // Line breaks, a BOM and the lines after ##end_p8, which PICO-8 does not read, stay as they are.
-    const crlf = (text: string) => `﻿${text.replace(/\n/g, '\r\n')}##end_p8\r\nprint("${han(5)}")\r\n`;
+    const crlf = (text: string) => `\ufeff${text.replace(/\n/g, '\r\n')}##end_p8\r\nprint("${han(5)}")\r\n`;
     assert.equal(allows(crlf(SAVED), crlf(RESTORED)), true);
   });
 
@@ -44,7 +44,7 @@ describe('the check of a write-back at the last moment (m7 flow Task 10)', () =>
   it('refuses any byte outside the rows of __lua__ that is another, line breaks among them', () => {
     const changed = [
       RESTORED.replace('0123', '0124'), RESTORED.replace('version 42', 'version 43'), RESTORED.replace('__sfx__\n', '__sfx__\r\n'),
-      RESTORED.replace('-- lark\n', '-- lark\r\n'), `${RESTORED}\n`, RESTORED.slice(0, -1), `﻿${RESTORED}`,
+      RESTORED.replace('-- lark\n', '-- lark\r\n'), `${RESTORED}\n`, RESTORED.slice(0, -1), `\ufeff${RESTORED}`,
     ];
     assert.deepStrictEqual(changed.map(text => allows(SAVED, text)), changed.map(() => false));
   });

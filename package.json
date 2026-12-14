@@ -244,7 +244,7 @@
         {
           "command": "pico-8-toolbox.restoreKept",
           "group": "navigation",
-          "when": "pico-8-toolbox.keptDiff"
+          "when": "pico-8-toolbox.keptDiff && activeEditor == workbench.editors.textDiffEditor"
         }
       ],
       "pico-8-toolbox.export": [

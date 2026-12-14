@@ -3,7 +3,7 @@ import { disk, host } from './vscodeStub';
 import * as assert from 'assert';
 import { fileText, recordLine } from '../src/text/generated';
 import type { TextRecord } from '../src/text/generated';
-import { GeneratedFiles, writeTexts } from '../src/view/generatedFiles';
+import { GeneratedFiles, sweep, writeTexts } from '../src/view/generatedFiles';
 import type { KeptFile } from '../src/view/generatedFiles';
 import type { CartUse, Code } from '../src/view/textCarts';
 import { gameOf, holding, RECORD, textHooks, uriOf, windowOn } from './textHarness';
@@ -81,7 +81,8 @@ describe('the generated files, written whole (m7 flow Task 10)', () => {
 
   it('are renamed into their place again every 10 ms where Windows refuses it, as while PICO-8 reads the file', async () => {
     before();
-    for (const error of [() => Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'Unknown' }), () => Object.assign(new Error('denied'), { code: 'NoPermissions' })]) {
+    for (const error of [() => Object.assign(new Error('EBUSY: resource busy or locked, rename'), { code: 'EBUSY' }),
+      () => Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' })]) {
       refused(3, error);
       const writes = writeTexts(LUA, { lua: BEFORE }, { lua: AFTER });
       await clock.tick(29);
@@ -95,12 +96,25 @@ describe('the generated files, written whole (m7 flow Task 10)', () => {
 
   it('are left as they were, without a file beside, where the rename is refused for half a second or fails otherwise', async () => {
     before();
-    refused(50, () => Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'Unknown' }));
+    refused(50, () => Object.assign(new Error('EBUSY: resource busy or locked, rename'), { code: 'EBUSY' }));
     const writes = assert.rejects(writeTexts(LUA, { lua: BEFORE }, { lua: AFTER }), /EBUSY/);
     await clock.tick(490);
     await writes;
     refused(1, () => new Error('the disk is full'));
     await assert.rejects(writeTexts(LUA, { lua: BEFORE }, { lua: AFTER }), /the disk is full/);
     assert.deepStrictEqual([at('/ws/lark.text.lua'), temps()], [BEFORE, []]);
+  });
+
+  it('take away a temporary file of their names that a window left as it ended, and not one that a write may still be making, nor one of another file', async () => {
+    const left = (name: string, age: number) => {
+      disk.set(`file:///ws/${name}`, new TextEncoder().encode('x=1'));
+      host.mtimes.set(`file:///ws/${name}`, Date.now() - age);
+    };
+    for (const name of ['lark.text.lua.tmp', 'lark.text.p8.tmp', 'other.text.lua.tmp']) left(name, 2 * 60 * 1000);
+    await sweep(LUA);
+    const old = temps();
+    left('lark.text.lua.tmp', 1000);
+    await sweep(LUA);
+    assert.deepStrictEqual([old, temps()], [['file:///ws/other.text.lua.tmp'], ['file:///ws/other.text.lua.tmp', 'file:///ws/lark.text.lua.tmp']]);
   });
 });

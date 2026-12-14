@@ -10,6 +10,7 @@ import type { TextRecord } from '../text/generated';
 import { countTokens } from '../text/tokens';
 import { isTextFile, keyOf } from './cartFiles';
 import type { FontStore, FoundFont } from './fontStore';
+import { renamed, TEMP_MS } from './ownFiles';
 import { Shelf } from './shelf';
 import { decoded, sizeIn, textAt } from './textCarts';
 import type { CartUse, Code } from './textCarts';
@@ -89,27 +90,28 @@ async function remove(file: vscode.Uri): Promise<void> {
   }
 }
 
-// A file is written whole into the file of its name and .tmp beside it, which is renamed into its place, so that PICO-8 never
-// reads it written in part (m7 flow Task 10). VS Code deletes the file just before the rename, so that a crash between the two
-// leaves it missing, as a deletion by hand does. Windows refuses the rename while PICO-8 reads the file, so a refused one is
-// tried again every RENAME_MS, RENAME_TRIES times in all.
-const RENAME_MS = 10, RENAME_TRIES = 50;
-const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-const isRefused = (error: unknown) => (error as vscode.FileSystemError).code === 'NoPermissions' || /\b(EBUSY|EPERM|EACCES)\b/.test(String(error));
+// The file of a generated file's name and .tmp beside it, and that of its data file.
+const tempsOf = (file: vscode.Uri) => [file, dataUri(file)].map(uri => vscode.Uri.file(`${uri.fsPath}.tmp`));
 
+// A file is written whole into the file of its name and .tmp beside it, which is renamed into its place in one step, so that
+// PICO-8 never reads it written in part and a crash leaves it as it was (m7 flow Task 10, Ruling 84).
 async function write(file: vscode.Uri, text: string): Promise<void> {
   const temp = vscode.Uri.file(`${file.fsPath}.tmp`);
   await vscode.workspace.fs.writeFile(temp, new TextEncoder().encode(text));
-  for (let tries = 1; ; tries++) {
-    try {
-      return await vscode.workspace.fs.rename(temp, file, { overwrite: true });
-    } catch (error) {
-      if (!isRefused(error) || tries === RENAME_TRIES) {
-        await vscode.workspace.fs.delete(temp).then(undefined, () => undefined);
-        throw error;
-      }
-    }
-    await delay(RENAME_MS);
+  try {
+    await renamed(temp.fsPath, file.fsPath);
+  } catch (error) {
+    await vscode.workspace.fs.delete(temp).then(undefined, () => undefined);
+    throw error;
+  }
+}
+
+// Takes away a temporary file of the generated file or of its data file that a window left as it ended, which only a person
+// would else (m7 flow Ruling 84). One younger than TEMP_MS can be a write under way.
+export async function sweep(file: vscode.Uri): Promise<void> {
+  for (const temp of tempsOf(file)) {
+    const time = await vscode.workspace.fs.stat(temp).then(({ mtime }) => mtime, () => undefined);
+    if (time !== undefined && Date.now() - time > TEMP_MS) await vscode.workspace.fs.delete(temp).then(undefined, () => undefined);
   }
 }
 
@@ -201,29 +203,12 @@ export class GeneratedFiles {
     return named.map(({ line }) => readRecord(line)?.record).find(record => record !== undefined);
   }
 
-  // Remembers the record of a file. isUsed: a person has changed it or run its cart now, and not only opened the project; isFirst:
-  // a first font made it, so that what a person took away of the file before counts no more. Another window may have forgotten
-  // or changed what is remembered, so that is read each time. Gives whether nothing was.
-  async remember(file: string, record: TextRecord, isUsed: boolean, isFirst = false): Promise<boolean> {
-    const key = keyOf(file), line = recordLine(record), known = remembered(await this.shelf.read(key)), taken = isFirst ? '' : known.taken;
-    if (isUsed || known.line !== line || taken !== known.taken) await this.store(key, { file, line, used: isUsed ? Date.now() : known.used, taken });
+  // Remembers the record of a file. isUsed: a person has changed it or run its cart now, and not only opened the project. Another
+  // window may have forgotten or changed what is remembered, so that is read each time. Gives whether nothing was.
+  async remember(file: string, record: TextRecord, isUsed: boolean): Promise<boolean> {
+    const key = keyOf(file), line = recordLine(record), known = remembered(await this.shelf.read(key));
+    if (isUsed || known.line !== line) await this.shelf.write(key, new TextEncoder().encode([file, line, isUsed ? Date.now() : known.used].join('\n')));
     return known.line === '';
-  }
-
-  // A person has taken away the fonts of the record, by the removal of the last font on the Text page or the Undo of a first font,
-  // so that the next first font of a cart without the line does not take that record up (m7 flow Ruling 78).
-  async takenAway(file: string, record: TextRecord): Promise<void> {
-    const key = keyOf(file);
-    await this.store(key, { ...remembered(await this.shelf.read(key)), file, taken: recordLine(record) });
-  }
-
-  // Whether a person has taken away the fonts of the record, which the file holds.
-  async isTakenAway(file: string, record: TextRecord): Promise<boolean> {
-    return remembered(await this.shelf.read(keyOf(file))).taken === recordLine(record);
-  }
-
-  private store(key: string, { file, line, used, taken }: Remembered): Promise<void> {
-    return this.shelf.write(key, new TextEncoder().encode([file, line, used, taken].join('\n')));
   }
 
   // Nothing is remembered of the file any more, so that it is not made again for a cart that still includes it.
@@ -303,13 +288,10 @@ export function linesOf(cart: vscode.Uri, cartText: string, file: string): numbe
 
 const nameKey = (file: string) => keyOf(path.basename(file));
 
-// What is remembered of a file: its path, the line of its record, when a person changed or ran it last, in milliseconds, and the
-// line of the record whose fonts a person took away, empty where none was.
-interface Remembered { file: string; line: string; used: number; taken: string }
-
-function remembered(bytes: Uint8Array | undefined): Remembered {
-  const [file = '', line = '', used = '0', taken = ''] = (decoded(bytes) ?? '').split('\n');
-  return { file, line, used: Number(used), taken };
+// What is remembered of a file: its path, the line of its record, and when a person changed or ran it last, in milliseconds.
+function remembered(bytes: Uint8Array | undefined): { file: string; line: string; used: number } {
+  const [file = '', line = '', used = '0'] = (decoded(bytes) ?? '').split('\n');
+  return { file, line, used: Number(used) };
 }
 
 // The path of the data file from the folder of the carts, whose code names it. Undefined where the data cannot lie there: where

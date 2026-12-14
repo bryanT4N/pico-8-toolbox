@@ -2,6 +2,7 @@ import Module = require('module');
 import * as path from 'path';
 import type { Memento } from 'vscode';
 import type { CartDisk, Tracked } from '../src/view/cartDisk';
+import { ownFiles } from '../src/view/ownFiles';
 
 export class Disposable {
   constructor(private readonly callOnDispose: () => void) {}
@@ -217,7 +218,21 @@ export function tell(file: StubUri): void {
 const uriOfPath = (file: string) => stubUri(file.replace(/\\/g, '/'));
 const isSameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((byte, i) => byte === b[i]);
 const called = (name: string, uri: StubUri) => host.diskCalls.push(`${name} ${uri.path}`);
+const missing = (uri: StubUri) => Object.assign(new Error(`ENOENT: no such file, ${uri.path}`), { code: 'ENOENT' });
+// The rename of the tool's own files, Node's in the product: a write of the file in its place, with another id, as
+// host.writing and host.fileWrites see it.
+ownFiles.rename = async (from, to) => {
+  const source = uriOfPath(from), target = uriOfPath(to);
+  await host.writing(target);
+  const bytes = disk.get(source.toString());
+  if (!bytes) throw missing(source);
+  host.fileWrites.push({ uri: target.toString(), bytes });
+  changeOnDisk(source, undefined);
+  replaceOnDisk(target, bytes);
+};
 export const cartDisk: CartDisk = {
+  // As on Windows where a test sets host.locks.
+  get locks() { return host.locks; },
   read: async file => {
     const uri = uriOfPath(file), key = uri.toString();
     host.cartReads.push(uri.path);
@@ -225,19 +240,30 @@ export const cartDisk: CartDisk = {
     const bytes = disk.get(key);
     return bytes === undefined || (host.sizes.get(key) ?? bytes.length) > 1_048_576 ? undefined : { bytes, id: String(host.ids.get(key) ?? 1) };
   },
-  // host.cartWriting runs before the file is read, as another program can write it before the write takes the lock.
-  write: async (file, was, bytes, allows) => {
+  // host.cartWriting runs before the file is read, as another program can write it before the write takes the lock; where it
+  // gives 'busy', another program holds the file.
+  write: async (file, was, bytes) => {
     const uri = uriOfPath(file);
     called('write', uri);
-    await host.cartWriting(uri);
+    if (await host.cartWriting(uri) === 'busy') return 'busy';
     const current = disk.get(uri.toString());
     if (current === undefined || !isSameBytes(current, was)) return 'changed';
-    if (allows !== undefined && !allows(current)) return 'refused';
     host.cartWrites.push({ path: uri.path, text: new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes) });
     writeInPlace(uri, bytes);
     return 'written';
   },
+  flush: async file => { called('flush', uriOfPath(file)); },
   // The time of a file of the tool's own is that of the clock of the computer, as no test's clock stands in for Date.
+  // host.saving runs before the disk changes, for a new file as for a saved one.
+  create: async (file, bytes, meanwhile) => {
+    const uri = uriOfPath(file);
+    called('create', uri);
+    if (disk.has(uri.toString())) throw Object.assign(new Error(`EEXIST: file already exists, ${uri.path}`), { code: 'EEXIST' });
+    await host.saving(uri);
+    disk.set(uri.toString(), bytes);
+    host.mtimes.set(uri.toString(), Date.now());
+    meanwhile?.();
+  },
   save: async (file, bytes) => {
     const uri = uriOfPath(file);
     called('save', uri);
@@ -245,10 +271,23 @@ export const cartDisk: CartDisk = {
     disk.set(uri.toString(), bytes);
     host.mtimes.set(uri.toString(), Date.now());
   },
-  list: async folder => {
+  list: async (folder, accepts = () => true) => {
     const prefix = `${uriOfPath(folder).toString()}/`;
-    return [...disk.keys()].filter(key => key.startsWith(prefix) && !key.slice(prefix.length).includes('/'))
+    return [...disk.keys()].filter(key => key.startsWith(prefix) && !key.slice(prefix.length).includes('/') && accepts(key.slice(prefix.length)))
       .map(key => ({ name: key.slice(prefix.length), size: host.sizes.get(key) ?? disk.get(key)!.length, time: host.mtimes.get(key) ?? 0 }));
+  },
+  // A folder is there where a file lies in it, or where host.directories has it.
+  isThere: async file => {
+    const key = uriOfPath(file).toString();
+    return disk.has(key) || host.directories.has(key) || [...disk.keys()].some(other => other.startsWith(`${key}/`));
+  },
+  rename: async (from, to) => {
+    const source = uriOfPath(from), target = uriOfPath(to), bytes = disk.get(source.toString());
+    called('rename', target);
+    if (!bytes) throw missing(source);
+    disk.delete(source.toString());
+    disk.set(target.toString(), bytes);
+    host.mtimes.set(target.toString(), host.mtimes.get(source.toString()) ?? 0);
   },
   touch: async file => {
     const uri = uriOfPath(file);
@@ -570,9 +609,11 @@ export const host = {
   // What cartDisk.write wrote, in order, and what happens while it writes, before the disk changes.
   cartWrites: [] as { path: string; text: string }[],
   cartWriting: (uri: StubUri): unknown => undefined,
-  // Every call of cartDisk but a read, in order, and what happens while it saves a file, before the disk changes.
+  // Every call of cartDisk but a read, in order, and what happens while it saves a file, before the disk changes. locks: its
+  // writes hold the cart under a lock, as on Windows.
   diskCalls: [] as string[],
   saving: (uri: StubUri): unknown => undefined,
+  locks: false,
   // Every watch that cartDisk.watch began, and whether one of the folder cannot begin.
   ownWatches: [] as OwnWatch[],
   watchFails: (folder: string): boolean => false,
@@ -647,6 +688,7 @@ export function resetHost(): void {
   host.cartWriting = () => undefined;
   host.diskCalls = [];
   host.saving = () => undefined;
+  host.locks = false;
   host.ownWatches = [];
   host.watchFails = () => false;
   host.isTracked = () => false;

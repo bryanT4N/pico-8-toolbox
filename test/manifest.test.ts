@@ -43,7 +43,7 @@ describe('manifest', () => {
   it('activates for the languages of PICO-8-LS and in workspaces with carts', () => {
     assert.deepEqual(pkg.activationEvents, ['onLanguage:pico-8', 'onLanguage:pico-8-lua', 'workspaceContains:**/*.p8']);
   });
-  it('puts Open Cart View in the title bar of a .p8 outside its cart view and of a .lua once active, then Run on any cart and on a .lua once active, the Export menu in both cart views and Show Code in the cart view of a .p8, in that order, puts Convert in the overflow of the cart view of a .p8.png and the comparison with a kept version in that of a .p8, Restore This Version in the title bar of a diff with a kept version, lists HTML, Binary, .p8.png for a .p8 only and Sprite Sheet in the Export menu in that order, and matches .lua in any case', () => {
+  it('puts Open Cart View in the title bar of a .p8 outside its cart view and of a .lua once active, then Run on any cart and on a .lua once active, the Export menu in both cart views and Show Code in the cart view of a .p8, in that order, puts Convert in the overflow of the cart view of a .p8.png and the comparison with a kept version in that of a .p8, Restore This Version in the title bar of the group whose active tab is a diff with a kept version, lists HTML, Binary, .p8.png for a .p8 only and Sprite Sheet in the Export menu in that order, and matches .lua in any case', () => {
     assert.deepEqual(pkg.contributes.menus['editor/title'].map((m: any) => [m.command ?? m.submenu, m.group, m.when]), [
       ['pico-8-toolbox.openCartView', 'navigation', `${P8} && activeCustomEditorId != pico-8-toolbox.cart`],
       ['pico-8-toolbox.openCartView', 'navigation', `${LUA} && pico-8-toolbox.active`],
@@ -52,7 +52,7 @@ describe('manifest', () => {
       ['pico-8-toolbox.showCode', 'navigation@3', 'activeCustomEditorId == pico-8-toolbox.cart'],
       ['pico-8-toolbox.convert', '1_cart@1', 'activeCustomEditorId == pico-8-toolbox.cartImage'],
       ['pico-8-toolbox.compareKept', '1_cart@2', P8],
-      ['pico-8-toolbox.restoreKept', 'navigation', 'pico-8-toolbox.keptDiff']]);
+      ['pico-8-toolbox.restoreKept', 'navigation', 'pico-8-toolbox.keptDiff && activeEditor == workbench.editors.textDiffEditor']]);
     assert.deepEqual(pkg.contributes.menus['pico-8-toolbox.export'].map((m: any) => [m.command, m.when]), [
       ['pico-8-toolbox.exportHtml', undefined], ['pico-8-toolbox.exportBin', undefined],
       ['pico-8-toolbox.exportP8png', P8], ['pico-8-toolbox.exportSheet', undefined]]);

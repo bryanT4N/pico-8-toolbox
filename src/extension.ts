@@ -155,7 +155,7 @@ export function activate(context: vscode.ExtensionContext): void {
     // The versions that the tool's writes replaced, and the one message that those writes show by themselves (m7 flow Task 10).
     vscode.workspace.registerTextDocumentContentProvider(KEPT_SCHEME, new KeptDocuments(restore)),
     vscode.commands.registerCommand('pico-8-toolbox.compareKept', (uri?: vscode.Uri) => compareKept(restore, uri)),
-    vscode.commands.registerCommand('pico-8-toolbox.restoreKept', () => restoreKept(restore)),
+    vscode.commands.registerCommand('pico-8-toolbox.restoreKept', (uri?: vscode.Uri) => restoreKept(restore, uri)),
     restore.onDidCut(cut => void tellCut(cut)),
     ...followKeptDiff(),
   );

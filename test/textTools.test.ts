@@ -71,8 +71,9 @@ describe('the text tools in the host', () => {
     assert.ok(shown?.bytes !== undefined && shown.tokens !== undefined);
     await view.act({ type: 'undo', id: result.id });
     const undone = lastResult(view.posted)!;
-    // The file stays for a PICO-8 that holds the cart with its line (m7 flow Call 5).
-    assert.deepStrictEqual([view.document.getText(), textAt(A), textAt(OWN), lines(undone), undone.tab], [bare(TEXT), bare(TEXT), holding('你好'), ['Undid the change', '', ''], 'text']);
+    // The file stays for a PICO-8 that holds the cart with its line (m7 flow Call 5), its record marked as taken away (Ruling 82).
+    assert.deepStrictEqual([view.document.getText(), textAt(A), textAt(OWN), lines(undone), undone.tab],
+      [bare(TEXT), bare(TEXT), holding('你好', { ...RECORD, removed: true }), ['Undid the change', '', ''], 'text']);
     assert.deepStrictEqual([(await shownLast(view.posted))?.fonts, undoables(view.posted).at(-1)], [[], null]);
   });
 
@@ -89,9 +90,9 @@ describe('the text tools in the host', () => {
     await clock.tick(1000);
     await view.act({ type: 'removeFont', code: 1 });
     const last = lastResult(view.posted)!;
-    // The file stays with the record that it had (m7 flow Call 5).
+    // The file stays with the record that it had (m7 flow Call 5), marked as taken away (Ruling 82).
     assert.deepStrictEqual([lines(one), lines(last), last.undo, view.document.getText(), textAt(A), textAt(OWN)],
-      [['Removed the font', '', ''], ['Removed the font', 'removed the #include from a.p8', ''], true, bare(TEXT), bare(TEXT), holding('你好')]);
+      [['Removed the font', '', ''], ['Removed the font', 'removed the #include from a.p8', ''], true, bare(TEXT), bare(TEXT), holding('你好', { ...RECORD, removed: true })]);
     await clock.tick(1000);
     await view.act({ type: 'undo', id: last.id });
     assert.deepStrictEqual([view.document.getText(), textAt(A), textAt(OWN), lines(lastResult(view.posted)!)], [included(TEXT), included(TEXT), holding('你好'), ['Undid the change', '', '']]);
