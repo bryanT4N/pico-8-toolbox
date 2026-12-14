@@ -144,6 +144,7 @@
   "PICO-8 did not create {0}. It printed: {1}": "PICO-8 未生成 {0}。其输出为：{1}",
   "PICO-8 did not create {0} and printed nothing.": "PICO-8 未生成 {0}，且没有任何输出。",
   "PICO-8 did not finish the export within 2 minutes.": "PICO-8 未在 2 分钟内完成导出。",
+  "The cart's code is over PICO-8's limit of 15,616 compressed bytes, so it cannot be exported.": "卡带的代码压缩后超过 PICO-8 的上限 15,616 字节，无法导出。",
   "PICO-8 Toolbox could not write {0}: {1}": "PICO-8 Toolbox 无法写入 {0}：{1}",
   "{0} already exists.": "{0} 已存在。",
   "Save As…": "另存为…",

@@ -10,6 +10,10 @@ export interface Part { text: string; file?: string; missing?: true }
 // As many tabs as PICO-8 takes of a file.
 const TABS = 16;
 
+// Whether PICO-8 makes tabs of a file that does not start as a cart, which it does where its path has .lua, be it in the
+// name of a folder.
+export const hasTabs = (file: string): boolean => /\.lua/i.test(file);
+
 // What PICO-8 0.2.7 pastes of a file. It cuts a file that starts as a cart into its tabs, and so it does any other file
 // with .lua in its path. It takes the tab that the line names after the colon, a hexadecimal number, or for no number and
 // for -1 all tabs with nothing between them; a number that is no tab of the file gives nothing. It takes a file that is
@@ -18,7 +22,7 @@ const TABS = 16;
 // is neither, its count of the characters of a program over its limit (PICO-8-LS's test of its limits).
 function textPasted(file: string, text: string, tab: string | undefined): string {
   const layout = layoutOf(text), plain = text.replace(/^\ufeff|\r/g, '');
-  if (layout === undefined && !/\.lua/i.test(file)) return plain + '\n';
+  if (layout === undefined && !hasTabs(file)) return plain + '\n';
   const tabs = (layout === undefined ? plain + '\n\n' : luaCode(text, layout)).split('\n-->8\n').slice(0, TABS);
   const named = parseInt(tab ?? '', 16);
   return Number.isNaN(named) || named === -1 ? tabs.join('') : tabs[named] ?? '';

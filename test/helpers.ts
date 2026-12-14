@@ -10,6 +10,9 @@ import type { PlayListener } from '../src/pico8/player';
 import type { PlayItem } from '../src/sound/playable';
 import { readFont } from '../src/text/font';
 import type { PixelFont, Unpack } from '../src/text/font';
+import { beside, inCode, readForm } from '../src/text/forms';
+import type { TextCode } from '../src/text/forms';
+import { dataCart, fileText, recordLine } from '../src/text/generated';
 import { read, textOf } from '../src/text/p8scii';
 import type { AuditionPlayer } from '../src/view/audition';
 
@@ -27,6 +30,22 @@ export function fontOf(name: string): PixelFont {
   const font = readFont(new Uint8Array(fs.readFileSync(fixture(`text/${name}`))), unpack);
   if ('refusal' in font) throw new Error(`${name} refused as ${font.refusal}`);
   return font;
+}
+
+// The text of a case of test/fixtures/text/golden/, read from its code.
+export function goldenText(name: string): TextCode {
+  const text = readForm(fs.readFileSync(fixture(`text/golden/${name}.lua`), 'utf8'));
+  if (text === undefined) throw new Error(`${name} is no generated code`);
+  return text;
+}
+
+// The generated file <stem>.text.lua of a text, with its data in its code or in the data file <stem>.text.p8 beside it, by
+// their paths from the cart's folder. reloads: as beside takes it.
+export function generatedFiles(stem: string, text: TextCode, form: 'code' | 'beside', reloads = false): Record<string, string> {
+  const record = recordLine({ fonts: [{ code: 1, file: 'fonts/a.bdf', id: '0123abcd' }], default: 1 });
+  if (form === 'code') return { [`${stem}.text.lua`]: fileText(record, inCode(text), '\n') };
+  const { code, memory } = beside(text, `${stem}.text.p8`, reloads);
+  return { [`${stem}.text.lua`]: fileText(record, code, '\n'), [`${stem}.text.p8`]: dataCart(memory) };
 }
 
 // What PICO-8 writes for a text: every character by its bytes, each byte from 0x80 up as PICO-8's own character.

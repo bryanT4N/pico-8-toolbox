@@ -100,6 +100,12 @@ export function formOf(code: string): 'code' | 'beside' | undefined {
   return cut(code, BESIDE) === undefined ? undefined : 'beside';
 }
 
+// The data file that a generated code of the form beside reads, by its path from the cart's folder; undefined for any other.
+export function dataFileOf(code: string): string | undefined {
+  const name = formOf(code) === 'beside' ? literalBytes(cut(code, BESIDE)!.lua[1]) : undefined;
+  return name && textOf(name);
+}
+
 // The text of a code in one of the forms under development; of the whole text of a generated file, before then holds the
 // file's first lines too. data: the memory of the file beside the cart, as dataMemory gives it, without which the form
 // beside gives undefined.
