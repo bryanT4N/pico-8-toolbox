@@ -1,0 +1,12 @@
+{
+ "golden": "kana-styled",
+ "form": "packed",
+ "runs": [
+  [
+   768,
+   1203
+  ]
+ ],
+ "guard": false,
+ "tokens": 969
+}

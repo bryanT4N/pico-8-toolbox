@@ -1,7 +1,7 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
 import { bytesOf, read, textOf } from '../src/text/p8scii';
-import { merge, restore } from '../src/text/restore';
+import { merge, restore, wholeLines } from '../src/text/restore';
 import { asSaved, fixture, randomOf } from './helpers';
 import type { Random } from './helpers';
 
@@ -292,6 +292,63 @@ describe('the text after a save by PICO-8', () => {
       // The first character of the line of dialogue, put in the line below it, which the pairing pairs.
       const first = [...lines[1]][7], changed = `${lines[2].slice(0, -1)}${first}"`;
       assert.equal(merge(text, [saved[0], saved[1], asSaved(changed), saved[3]].join('\n')), [lines[0], lines[1], `${lines[2].slice(0, -1)}${asSaved(first)}"`, lines[3]].join('\n'));
+    });
+
+    describe('binary data and kana in a block that changed as a whole (m7 Ruling 28)', () => {
+      // A character of the line s=, and the first of the line of dialogue, whose three bytes are kana of PICO-8.
+      const kanji = [...lines[2]][3], first = [...lines[1]][7];
+      // A string of binary data and one of kana that hold the bytes of those characters as PICO-8's own characters.
+      const data = `d="${textOf([0x80, 0x81, ...bytesOf(kanji), 0x90])}"`, kana = `k="${textOf([0xa2, 0xa4, ...bytesOf(first), 0xa6])}"`;
+      const block = [lines[0], lines[1], data, lines[2], kana, lines[3]], before = block.join('\n');
+      const merged = (edited: readonly string[]) => merge(before, asSaved(edited.join('\n')));
+
+      it('leaves the data and the kana as PICO-8 wrote them, and brings the text back whole, in a block commented, indented, and commented with a line put in', () => {
+        assert.ok(read(data.slice(3, -1)).every(item => item.own) && read(kana.slice(3, -1)).every(item => item.own && /[぀-ヿ]/u.test(item.text)));
+        const commented = block.map(line => `--${line}`), indented = block.map(line => `  ${line}`);
+        const putIn = [...commented.slice(0, 3), 'x=0', ...commented.slice(3)];
+        assert.deepStrictEqual([commented, indented, putIn].map(merged), [commented, indented, putIn].map(edited => edited.join('\n')));
+      });
+
+      it('leaves the data and the kana as PICO-8 wrote them, and brings the text back whole, where a part of the block changed and the rest did not', () => {
+        const part = (from: number, to: number) => block.map((line, k) => (k >= from && k <= to ? `--${line}` : line));
+        assert.deepStrictEqual([part(1, 4), part(2, 3)].map(merged), [part(1, 4), part(2, 3)].map(edited => edited.join('\n')));
+      });
+
+      it('writes as the character a sequence of its bytes that came into a changed line between other neighbours than where the replaced lines held it as PICO-8\'s own', () => {
+        const typed = block.map((line, k) => `--${k === 2 ? `d="${textOf([0x86, ...bytesOf(kanji), 0x87])}"` : line}`);
+        const want = typed.map((line, k) => (k === 2 ? `--d="${textOf([0x86])}${kanji}${textOf([0x87])}"` : line));
+        assert.equal(merged(typed), want.join('\n'));
+      });
+
+      it('writes as the character a sequence that the replaced lines held both as it and as PICO-8\'s own between the same two neighbours', () => {
+        const both = [`t="${kanji}"`, `e="${textOf(bytesOf(kanji))}"`];
+        assert.equal(merge(both.join('\n'), asSaved(both.map(line => `--${line}`).join('\n'))), [`--t="${kanji}"`, `--e="${kanji}"`].join('\n'));
+      });
+    });
+  });
+
+  it('keeps in a paired line a character that the text now writes where the text before has another of the same bytes (m7 Ruling 29)', () => {
+    // A lone surrogate and U+FFFD have the same bytes.
+    assert.equal(merge('s="�" x=1', 's="\ud83d" x=1'), 's="\ud83d" x=1');
+  });
+
+  describe('the whole lines of another code (m7 areas Ruling 27)', () => {
+    const [NI, HAO] = [0x4f60, 0x597d].map(point => String.fromCodePoint(point));
+
+    it('writes each line that has the bytes of a line of text of the other code as that line, wherever it stands, and no other line, also one that holds the bytes of its characters', () => {
+      const said = `s="${NI}${HAO}"`, data = asSaved(`d="${NI}"`);
+      assert.equal(wholeLines(`a=1\n${said}\nb=2`, [data, asSaved(said), 'b=2', asSaved(`${said} x`), asSaved(said)].join('\n')), [data, said, 'b=2', asSaved(`${said} x`), said].join('\n'));
+    });
+
+    it('takes the line of text where the other code holds the same bytes as PICO-8 wrote them before it', () => {
+      assert.equal(wholeLines(`${asSaved(NI)}\n${NI}`, asSaved(NI)), NI);
+    });
+
+    it('keeps a character that the line holds already, and leaves as given a line that would hold other bytes', () => {
+      // A lone surrogate and U+FFFD have the same bytes. An arrow alone beside a U+FE0F would read as one byte.
+      const arrow = '\u{2b05}', selector = '\u{fe0f}';
+      assert.equal(wholeLines('\ufffd', '\ud83d'), '\ud83d');
+      assert.equal(wholeLines(arrow + asSaved(selector), asSaved(arrow) + selector), asSaved(arrow) + selector);
     });
   });
 

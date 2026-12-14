@@ -1,0 +1,12 @@
+{
+ "golden": "two-styled-small",
+ "form": "packed",
+ "runs": [
+  [
+   768,
+   1168
+  ]
+ ],
+ "guard": false,
+ "tokens": 1052
+}

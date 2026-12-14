@@ -1,0 +1,119 @@
+{
+ "cases": [
+  {
+   "name": "strings and comments",
+   "code": "x=\"ノやきハしやヤも😐ノま∧フˇ😐\" -- フててノま█ヘく😐\n// ヘにひヒ▤🅾️ヒ∧♥ハと❎\nprint(\"フ⬆️かハ➡️や \"..hp..\"/20\",8,24,11)\n",
+   "known": [],
+   "stays": [],
+   "back": "x=\"你好，世界\" -- 第一行\n// 说明文字\nprint(\"生命 \"..hp..\"/20\",8,24,11)\n"
+  },
+  {
+   "name": "one character that nothing tells of",
+   "code": "a={\"ヒ▤に\",\"ハ…す\"} b=\"ハも█ハせ⬅️\"\n",
+   "known": [],
+   "stays": [],
+   "back": "a={\"ヒ▤に\",\"ハ…す\"} b=\"开始\"\n"
+  },
+  {
+   "name": "one character that the cart is known to hold",
+   "code": "a={\"ヒ▤に\",\"ハ…す\"} b=\"ハも█ハせ⬅️\"\n",
+   "known": [
+    "是"
+   ],
+   "stays": [],
+   "back": "a={\"是\",\"ハ…す\"} b=\"开始\"\n"
+  },
+  {
+   "name": "a middle dot and accents among Chinese",
+   "code": "a=\"ハと❎ハやけるほヒˇぬヒ♪な\" b=\"cafれた\" c=\"dれたjれき vu\"\n",
+   "known": [],
+   "stays": [],
+   "back": "a=\"字形·数据\" b=\"cafれた\" c=\"dれたjれき vu\"\n"
+  },
+  {
+   "name": "accents that the cart is known to hold",
+   "code": "a=\"ハと❎ハやけるほヒˇぬヒ♪な\" b=\"cafれた\" c=\"dれたjれき vu\"\n",
+   "known": [
+    "é"
+   ],
+   "stays": [],
+   "back": "a=\"字形·数据\" b=\"café\" c=\"déjれき vu\"\n"
+  },
+  {
+   "name": "PICO-8's kana and symbols",
+   "code": "a=\"スタネ⬇️もト\" b=\"おかねかたりません\" c=\"▶ホ∧⬅️ハせ⬅️♥\" d=\"❎ok\"\n",
+   "known": [],
+   "stays": [],
+   "back": "a=\"スタネ⬇️もト\" b=\"おかねかたりません\" c=\"▶開始♥\" d=\"❎ok\"\n"
+  },
+  {
+   "name": "a long string over lines, of which one stays",
+   "code": "a=[[フててノま█ヘく😐\nフててノむ😐ヘく😐\nフててノま웃ヘく😐]]\n",
+   "known": [],
+   "stays": [
+    1
+   ],
+   "back": "a=[[第一行\nフててノむ😐ヘく😐\n第三行]]\n"
+  },
+  {
+   "name": "code outside strings",
+   "code": "なまえ=1 ヒて=2 if (なまえ==1) x=\"ノやきハしや\"\n",
+   "known": [],
+   "stays": [],
+   "back": "なまえ=1 ヒて=2 if (なまえ==1) x=\"你好\"\n"
+  },
+  {
+   "name": "Korean, Russian and an emoji",
+   "code": "a=\"ムˇ☉ミ✽ˇメˇ▤ム░まムあ⬆️\" b=\"オかカ█オまオのオふカ🐱\" c=\"ユか▤█ユか▤█\"\n",
+   "known": [],
+   "stays": [],
+   "back": "a=\"안녕하세요\" b=\"Привет\" c=\"😀😀\"\n"
+  },
+  {
+   "name": "an unclosed string and a long comment",
+   "code": "a=\"ノやきハしやノま∧フˇ😐\n--[[ ヒはそホ♥⌂\nヘよ▤ヒう웃ノま█ヘく😐 ]] b=1 --[==[ ヒうちフめ⧗ヒえか ]]\n",
+   "known": [],
+   "stays": [],
+   "back": "a=\"你好世界\n--[[ 注释\n还有一行 ]] b=1 --[==[ 未结束 ]]\n"
+  },
+  {
+   "name": "data",
+   "code": "d=\"z\\n⬅️。ナ😐Cわ◆ひ○&⬇️ᵉひ✽よ★#J➡️d$6ル&゜オに¹🅾️のの2け☉\\\\¥い●ュ?¥<へ¹しlトLTルa*、Wャxさ:j∧もけxマ⁵ヌ⁵z@」DujWL0まフシやれkすIゆれら{{>-センpヘP✽ワxハ9ソロ¥.セkB⧗ュ$Kᶜ`う よ^Nヤ▶@ヲた♪-?⁙ヲキ「⁴む-&qz85Q+そヨうw1アえNV▮<rVンU_★ュDリ$チて(に=?くめタ⁷ナうとYZ웃‖Hヌまuホは]3ミKサ@▶ᶠね'゛ヲモ¹I¹そ⁶んちエつめめeは❎1□゛。⁶*9るBセコWケフ☉ム(2ンさ●ᵉツM▤◝、チ⬆️EヤQRゃと[…<cメ●フ♪=⬇️^な-'Y_ᶠッ⬆️☉Wむつ▶∧◀aLエ2‖サ2I⬇️dᵉリるサノᶜ+xさもなを\\\"ぬま\"\n",
+   "known": [],
+   "stays": [],
+   "back": "d=\"z\\n⬅️。ナ😐Cわ◆ひ○&⬇️ᵉひ✽よ★#J➡️d$6ル&゜オに¹🅾️のの2け☉\\\\¥い●ュ?¥<へ¹しlトLTルa*、Wャxさ:j∧もけxマ⁵ヌ⁵z@」DujWL0まフシやれkすIゆれら{{>-センpヘP✽ワxハ9ソロ¥.セkB⧗ュ$Kᶜ`う よ^Nヤ▶@ヲた♪-?⁙ヲキ「⁴む-&qz85Q+そヨうw1アえNV▮<rVンU_★ュDリ$チて(に=?くめタ⁷ナうとYZ웃‖Hヌまuホは]3ミKサ@▶ᶠね'゛ヲモ¹I¹そ⁶んちエつめめeは❎1□゛。⁶*9るBセコWケフ☉ム(2ンさ●ᵉツM▤◝、チ⬆️EヤQRゃと[…<cメ●フ♪=⬇️^な-'Y_ᶠッ⬆️☉Wむつ▶∧◀aLエ2‖サ2I⬇️dᵉリるサノᶜ+xさもなを\\\"ぬま\"\n"
+  }
+ ],
+ "perhaps": [
+  {
+   "text": "\"ヒ▤に\"",
+   "chars": [
+    "是"
+   ]
+  },
+  {
+   "text": "\"ハも█ハせ⬅️\"",
+   "chars": []
+  },
+  {
+   "text": "cafれた",
+   "chars": []
+  },
+  {
+   "text": "\"スタネ⬇️もト\"",
+   "chars": [
+    "ー"
+   ]
+  },
+  {
+   "text": "\"ヘのほう\"",
+   "chars": [
+    "買"
+   ]
+  },
+  {
+   "text": "\"\"",
+   "chars": []
+  }
+ ]
+}

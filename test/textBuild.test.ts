@@ -62,7 +62,7 @@ describe('the stream and the code of text', () => {
       }
     }
     // Seven of the BDF files, and sample-12 as TrueType outlines, as WOFF and as a strike.
-    assert.equal(read, 10);
+    assert.equal(read, 11);
   });
 
   it('counts a glyph that advances by 20 and one that advances by 0 as missing', () => {
