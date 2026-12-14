@@ -1,4 +1,9 @@
-// The generated file of a cart: its name, and its text with the record of the fonts it was generated with (m7 Call 7).
+// The names and texts of the files that are generated for a cart: the generated file, with the record of the fonts it was
+// generated with (m7 Call 7), and its data file, a cart beside it that holds the glyph data where the code does not (m7
+// flow Call 7).
+import { blankMemory } from '../cart/memory';
+import { layoutOf, luaCode, readP8, rowShape } from '../cart/p8';
+import { gffRow, gfxRow, mapRow, sfxRow } from '../cart/write';
 
 // file: the font's path from the cart's folder with /, or its base name for a font outside that folder, since the file
 // may be published (m7 design). only: the font holds only the characters written after its code.
@@ -71,4 +76,43 @@ export function readRecord(text: string): { record: TextRecord; line: string } |
 // that is still followed. A file of that name written by hand is the developer's.
 export function isGenerated(text: string): boolean {
   return text.trim() === '' || text.split(/\r\n|\r|\n/, 1)[0] === MARK || readRecord(text) !== undefined;
+}
+
+// Whether git left a conflict in a text of these files: no line of theirs begins as its marks do.
+export const hasConflict = (text: string): boolean => /^(?:<{7}|\|{7}|={7}|>{7})/m.test(text);
+
+// The name of the data file of a generated file, whose own name ends in .text.lua, in capitals or not.
+export function dataName(generated: string): string {
+  return generated.slice(0, -'.lua'.length) + '.p8';
+}
+
+const DATA_SECTIONS = [['gfx', gfxRow], ['gff', gffRow], ['map', mapRow], ['sfx', sfxRow]] as const;
+
+// The text of a data file, a cart whose only code is the mark (m7 flow Call 7). memory: as beside of forms.ts gives it, its
+// music that of a blank cart. PICO-8 reads the rows that a section lacks as a blank cart's, so each section ends with the
+// last row that differs. Version 43 keeps PICO-8 from taking slides off silent notes, so that each sfx loads as the bytes
+// that it was made from.
+export function dataCart(memory: Uint8Array): string {
+  const blank = blankMemory();
+  const sections = DATA_SECTIONS.flatMap(([name, row]) => {
+    let count = rowShape(name).capacity;
+    while (count > 0 && row(memory, count - 1) === row(blank, count - 1)) count--;
+    return count === 0 ? [] : [`__${name}__`, ...Array.from({ length: count }, (_, r) => row(memory, r))];
+  });
+  return ['pico-8 cartridge // http://www.pico-8.com', 'version 43', '__lua__', MARK, ...sections, ''].join('\n');
+}
+
+// Whether a file of a data file's name is PICO-8 Toolbox's to write over or delete, and no cart of the developer: its only
+// code is the mark; or it holds nothing but blank lines, as a file left empty by a write cut short (isGenerated).
+export function isDataCart(text: string): boolean {
+  const layout = layoutOf(text);
+  return layout === undefined ? text.trim() === '' : luaCode(text, layout) === MARK;
+}
+
+// The memory that a data file holds, as readForm takes it; undefined where the text is no data file or not whole: where a
+// section cannot be read, whose bytes would be a blank cart's, and where git left a conflict.
+export function dataMemory(text: string): Uint8Array | undefined {
+  const read = readP8(text);
+  if (read.kind !== 'cart' || read.cart.unreadable.length > 0 || !isDataCart(text) || hasConflict(text)) return undefined;
+  return read.cart.memory;
 }

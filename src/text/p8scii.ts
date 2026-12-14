@@ -85,3 +85,11 @@ export function literal(bytes: ArrayLike<number>): string {
   }
   return s + '"';
 }
+
+const ESCAPED: Readonly<Record<string, string>> = { '0': '\0', '000': '\0', n: '\n', r: '\r', '"': '"', '\\': '\\' };
+
+// The bytes of a string literal that literal wrote; undefined for any other text.
+export function literalBytes(text: string): Uint8Array | undefined {
+  const bytes = bytesOf(text.slice(1, -1).replace(/\\(000|0|[nr"\\])/g, (_, escape: string) => ESCAPED[escape]));
+  return literal(bytes) === text ? Uint8Array.from(bytes) : undefined;
+}

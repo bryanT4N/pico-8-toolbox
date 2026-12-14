@@ -3,23 +3,28 @@
 import { build } from './build';
 import { Literal, wanted } from './characters';
 import type { PixelFont } from './font';
+import { inCode } from './forms';
+import type { TextCode } from './forms';
 import { countTokens } from './tokens';
 
 // code: from 1 to 9, each once. only: the font holds only the characters written after its code.
 export interface FontInput { code: number; font: PixelFont; only: boolean }
+// text: what every form of the code is made of; code: the form with the data in the code.
 // bytes: the stream's length; tokens: PICO-8's count of the code's tokens. For each font in the order given: its share
 // of the stream, and the characters outside PICO-8's set that are wanted of it and that it has no glyph for, since PICO-8
 // draws those of its own set that a font lacks.
-export interface Generated { code: string; bytes: number; tokens: number; fonts: { code: number; bytes: number; missing: string[] }[] }
+export interface Generated { text: TextCode; code: string; bytes: number; tokens: number; fonts: { code: number; bytes: number; missing: string[] }[] }
 
 // fonts: the default first, as a text starts in the first font, then the others by code.
 export function generate(fonts: readonly FontInput[], literals: readonly Literal[]): Generated {
   const want = wanted(literals, fonts.map(font => font.code));
   const built = build(fonts.map(({ code, font, only }) => ({ font, code, chars: only ? want.after.get(code) ?? [] : want.all })), want.styled);
+  const lua = inCode(built.text);
   return {
-    code: built.code,
-    bytes: built.bytes.length,
-    tokens: countTokens(built.code),
+    text: built.text,
+    code: lua,
+    bytes: built.text.stream.length,
+    tokens: countTokens(lua),
     fonts: fonts.map(({ code }, k) => ({ code, bytes: built.shares[k], missing: built.missing[k].filter(char => want.outside.has(char)) })),
   };
 }

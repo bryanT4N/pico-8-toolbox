@@ -2,6 +2,7 @@ import * as assert from 'assert';
 import { build } from '../src/text/build';
 import { Literal, wanted } from '../src/text/characters';
 import type { PixelFont } from '../src/text/font';
+import { inCode } from '../src/text/forms';
 import { generate } from '../src/text/generate';
 import { bytesOf, textOf } from '../src/text/p8scii';
 import { countTokens } from '../src/text/tokens';
@@ -22,7 +23,7 @@ describe('what Generate gives for a cart\'s fonts and literals', () => {
     const built = build([{ font: F12, chars: want.all, code: 1 }, { font: F10, chars: want.after.get(2)!, code: 2 }], false);
     assert.deepEqual(want.after.get(2), ['蛳', '字']);
     assert.deepEqual(generated, {
-      code: built.code, bytes: built.bytes.length, tokens: countTokens(built.code),
+      text: built.text, code: inCode(built.text), bytes: built.text.stream.length, tokens: countTokens(inCode(built.text)),
       fonts: [{ code: 1, bytes: built.shares[0], missing: ['龘'] }, { code: 2, bytes: built.shares[1], missing: ['蛳'] }],
     });
     // The characters of PICO-8's own set that a font lacks are drawn by PICO-8, so only those outside the set are missing.
@@ -35,7 +36,7 @@ describe('what Generate gives for a cart\'s fonts and literals', () => {
     const want = wanted(LITERALS, [2, 1]);
     const built = build([{ font: F10, chars: want.all, code: 2 }, { font: F12, chars: want.all, code: 1 }], false);
     assert.deepEqual(generated, {
-      code: built.code, bytes: built.bytes.length, tokens: countTokens(built.code),
+      text: built.text, code: inCode(built.text), bytes: built.text.stream.length, tokens: countTokens(inCode(built.text)),
       fonts: [{ code: 2, bytes: built.shares[0], missing: ['龘', '蛳'] }, { code: 1, bytes: built.shares[1], missing: ['龘'] }],
     });
   });
@@ -44,7 +45,7 @@ describe('what Generate gives for a cart\'s fonts and literals', () => {
     const plain = [lit('"你好"', '你好')];
     const generated = generate([{ code: 1, font: F12, only: false }, { code: 2, font: F10, only: true }], plain);
     const built = build([{ font: F12, chars: wanted(plain, [1, 2]).all, code: 1 }, { font: F10, chars: [], code: 2 }], false);
-    assert.deepEqual([generated.code, generated.fonts], [built.code, [{ code: 1, bytes: built.shares[0], missing: [] }, { code: 2, bytes: 0, missing: [] }]]);
+    assert.deepEqual([generated.text, generated.fonts], [built.text, [{ code: 1, bytes: built.shares[0], missing: [] }, { code: 2, bytes: 0, missing: [] }]]);
   });
 
   it('draws styled text where a literal\'s value asks for a style, whatever its raw text', () => {
@@ -54,13 +55,13 @@ describe('what Generate gives for a cart\'s fonts and literals', () => {
       const want = wanted(literals, [1]);
       const built = build([{ font: F12, chars: want.all, code: 1 }], true);
       assert.equal(want.styled, true);
-      assert.deepEqual(generate([{ code: 1, font: F12, only: false }], literals).code, built.code);
+      assert.deepEqual(generate([{ code: 1, font: F12, only: false }], literals).text, built.text);
     }
   });
 
   it('gives no code and no bytes where no font has a glyph for a wanted character', () => {
     const blank: PixelFont = { size: 8, ascent: 7, descent: 1, glyph: () => undefined };
     assert.deepEqual(generate([{ code: 1, font: blank, only: false }], [lit('"字"', '字')]),
-      { code: '', bytes: 0, tokens: 0, fonts: [{ code: 1, bytes: 0, missing: ['字'] }] });
+      { text: { stream: new Uint8Array(0), before: '', after: '' }, code: '', bytes: 0, tokens: 0, fonts: [{ code: 1, bytes: 0, missing: ['字'] }] });
   });
 });
