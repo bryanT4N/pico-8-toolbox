@@ -5,7 +5,8 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { defaultExportName, ExportFormat, ExportOutcome, ExportRequest, exportBaseName, exportTargets, exportWithPico8, interpretExport, pico8Outputs } from '../src/pico8/export';
-import { fixture, repoFile } from './helpers';
+import { cartText, fixture, repoFile } from './helpers';
+import childProcess = require('child_process');
 
 // Replaces a method for the length of a run. The export module looks the method up on the same object at each call.
 async function patched<T, K extends keyof T>(target: T, key: K, replacement: T[K], run: () => Promise<void>): Promise<void> {
@@ -40,6 +41,43 @@ describe('export', () => {
   });
   it('reads the CRLF line breaks that PICO-8 prints on Windows', () =>
     assert.deepEqual(interpretExport('html', 'g', 'EXPORT: g.html\r\ng.js\r\ng.html\r\n', ['g.js']), { kind: 'failed', output: 'g.js\ng.html' }));
+  // What PICO-8 prints of code that it cannot compress into a cartridge, in an export to .p8.png and in one to HTML or a
+  // binary, whose files it writes all the same, with an empty game in them (findings 42).
+  const TOO_LARGE = ['could not compress code', 'failed: code block too large'];
+  const WITH_CODE = ['html', 'bin', 'p8png'] as const;
+  it('reads code that is too large by what PICO-8 printed, with and without the files there', () => {
+    for (const format of WITH_CODE) {
+      const files = pico8Outputs(format, 'g');
+      for (const said of TOO_LARGE) {
+        for (const created of [[], files]) {
+          const printed = [`EXPORT: ${files[0]}`, said, ...created, ''].join('\r\n');
+          assert.deepEqual(interpretExport(format, 'g', printed, created), { kind: 'tooLarge' }, `${format}, ${said}, ${created.length} files`);
+        }
+      }
+    }
+  });
+  it('reads an included file that is not there before the size of the code, which PICO-8 then names too, and gives what it printed, with and without the files there', () => {
+    const missing = ['could not #include file:', 'enemies.lua'];
+    for (const format of WITH_CODE) {
+      const files = pico8Outputs(format, 'g');
+      for (const after of [[], ...TOO_LARGE.map(said => [said])]) {
+        for (const created of [[], files]) {
+          const printed = [...missing, '', ...after, ...created];
+          assert.deepEqual(interpretExport(format, 'g', [`EXPORT: ${files[0]}`, ...printed, ''].join('\r\n'), created),
+            { kind: 'failed', output: printed.join('\n').trim() }, `${format}, ${after}, ${created.length} files`);
+        }
+      }
+    }
+  });
+  it('goes by the files alone for the sprite sheet and a .p8, for which PICO-8 neither compresses the code nor reads an included file', () => {
+    for (const format of ['sheet', 'p8'] as const) {
+      const files = pico8Outputs(format, 'cart');
+      for (const said of ['exported spritesheet', 'could not #include file:\nenemies.lua', ...TOO_LARGE]) {
+        assert.deepEqual(interpretExport(format, 'cart', `EXPORT: ${files[0]}\n${said}\n`, files), { kind: 'ok' });
+        assert.deepEqual(interpretExport(format, 'cart', `EXPORT: ${files[0]}\n${said}\n`, []), { kind: 'failed', output: said });
+      }
+    }
+  });
   it('names the files PICO-8 makes', () => {
     assert.deepEqual(pico8Outputs('html', 'g'), ['g.html', 'g.js']);
     assert.deepEqual(pico8Outputs('bin', 'g'), ['g.bin']);
@@ -193,5 +231,43 @@ describe('export', () => {
     assert.equal(leftovers.length, 1);
     assert.deepEqual(outcome, { kind: 'ok', files: [dest], leftovers });
     assert.equal(fs.readFileSync(dest, 'utf8'), fixture('basic.p8')); assert.equal(fs.readFileSync(leftovers[0], 'utf8'), 'old');
+  });
+  // A cart and the file that it includes, as a packed copy gives them.
+  const packedCart = () => new Map(Object.entries({ 'game.p8': cartText([['__lua__', ['#include 1-a.lua']]]), '1-a.lua': 'a=1\n' }).map(([name, text]) => [name, Buffer.from(text)]));
+  it('exports the cart of the files that it is given, which lie in a folder of the temporary folder', async () => {
+    const dest = path.join(destRoot, 'my game.p8.png'), files = packedCart();
+    assert.deepEqual(await exportTo('p8png', dest, { cartPath: 'in/game.p8', files }), { kind: 'ok', files: [dest] });
+    assert.equal(fs.readFileSync(dest, 'utf8'), 'in/game.p8');
+    files.delete('1-a.lua');
+    assert.deepEqual(await exportTo('p8png', path.join(destRoot, 'other.p8.png'), { cartPath: 'in/game.p8', files }),
+      { kind: 'failed', output: 'could not #include file:\n1-a.lua\ncould not compress code' });
+    assert.deepEqual([fs.readdirSync(destRoot), fs.readdirSync(tempRoot)], [['my game.p8.png'], []]);
+  });
+  it('reports files of a packed cart that cannot be written, and starts no PICO-8', async () => {
+    const full = Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+    await patched(fs.promises, 'writeFile', async () => { throw full; }, async () => {
+      const outcome = await exportTo('p8png', path.join(destRoot, 'c.p8.png'), { pico8: { file: 'no-pico8', args: [] }, cartPath: 'in/game.p8', files: packedCart() });
+      assert.equal(path.basename(where(outcome)), 'in');
+      assert.equal((outcome as { error: string }).error, full.message);
+    });
+    assert.deepEqual([fs.readdirSync(destRoot), fs.readdirSync(tempRoot)], [[], []]);
+  });
+  it('makes the folder of a packed cart in the temporary folder of Windows where PICO-8 on Windows opens nothing in the own one, whose path has characters outside ASCII', async () => {
+    const own = path.join(tempRoot, '张三'), windowsTemp = path.join(tempRoot, 'windows');
+    fs.mkdirSync(own); fs.mkdirSync(windowsTemp);
+    const { spawn } = childProcess, folders: string[] = [];
+    const started = ((file: string, args: readonly string[], options: childProcess.SpawnOptions) => {
+      folders.push(path.dirname(String(options.cwd)));
+      return spawn(file, args, options);
+    }) as unknown as typeof childProcess.spawn;
+    const packed = { cartPath: 'in/game.p8', files: packedCart() };
+    await patched(childProcess, 'spawn', started, async () => {
+      for (const [k, more] of [{ ...packed, platform: 'win32' as const }, { platform: 'win32' as const }, { ...packed, platform: 'linux' as const }].entries()) {
+        assert.equal((await exportTo('p8png', path.join(destRoot, `${k}.p8.png`), { tempRoot: own, windowsTemp, ...more })).kind, 'ok');
+      }
+    });
+    // PICO-8 reads a cart by its whole path and only writes into the folder, whatever the path of that is.
+    assert.deepEqual(folders, [windowsTemp, own, own]);
+    assert.deepEqual([fs.readdirSync(own), fs.readdirSync(windowsTemp)], [[], []]);
   });
 });

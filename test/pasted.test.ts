@@ -31,9 +31,14 @@ describe('the code of a cart with its included files pasted in', () => {
     assert.deepStrictEqual(found, [{ text: 'C:\\g\\sub\\a.lua\n\n', file: 'C:\\g\\sub\\a.lua' }, { text: '\n' }]);
   });
 
-  it('marks a file that cannot be read as missing, and gives nothing for it or for a tab that the file does not have', async () =>
+  it('marks as missing what PICO-8 does not include: a file that cannot be read, and a tab from 0 to f that the file does not have', async () => {
     assert.deepStrictEqual(await partsOf(lua('#include gone.lua', '#include d.p8:9', 'q=1')),
-      [{ text: '', file: '/g/gone.lua', missing: true }, { text: '\n' }, { text: '', file: '/g/d.p8' }, { text: '\nq=1' }]));
+      [{ text: '', file: '/g/gone.lua', missing: true }, { text: '\n' }, { text: '', file: '/g/d.p8', missing: true }, { text: '\nq=1' }]);
+    // Of a cart without code, and of a .lua, PICO-8 has tab 0 alone. Another number, and a tab of a file that has none, is no error.
+    const files = { ...FILES, 'none.p8': cartText([['__gfx__', ['00']]]), 'e.lua': '', 't.txt': 'x=1' }, names = ['none.p8:0', 'none.p8:1', 'e.lua:0', 'e.lua:1', 'd.p8:10', 'd.p8:-2', 't.txt:7'];
+    const marked = await Promise.all(names.map(async name => (await partsOf(lua(`#include ${name}`), files))[0].missing));
+    assert.deepStrictEqual(marked, [undefined, true, undefined, true, undefined, undefined, undefined]);
+  });
 
   it('reads the tab after the colon as a hexadecimal number, and takes the whole file for none and for -1', async () => {
     const tabs = Array.from({ length: 18 }, (_, k) => `t${k}=1`);

@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { defaultPico8Paths, locatePico8, pico8CanOpen, pico8Program } from '../src/pico8/locate';
+import { defaultPico8Paths, locatePico8, pico8CanOpen, pico8Program, readableTempRoot } from '../src/pico8/locate';
 
 describe('finding PICO-8', () => {
   it('lists the usual places of PICO-8', () => {
@@ -39,5 +39,11 @@ describe('finding PICO-8', () => {
     assert.equal(pico8CanOpen('C:/Users/Some One/game.p8', 'win32'), true);
     assert.equal(pico8CanOpen('C:/游戏/game.p8', 'win32'), false);
     assert.equal(pico8CanOpen('/home/u/游戏/game.p8', 'linux'), true);
+  });
+  it('gives the temporary folder in which PICO-8 reads files: the own one, or that of Windows where it opens nothing there', () => {
+    const own = 'C:\\Users\\张三\\Temp', windows = 'C:\\Windows\\Temp';
+    assert.equal(readableTempRoot('C:\\Users\\u\\Temp', 'win32', windows), 'C:\\Users\\u\\Temp');
+    assert.deepEqual([readableTempRoot(own, 'win32', windows), readableTempRoot(own, 'win32', own)], [windows, undefined]);
+    assert.equal(readableTempRoot('/tmp/张三', 'linux', windows), '/tmp/张三');
   });
 });

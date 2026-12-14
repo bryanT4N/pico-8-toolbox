@@ -8,19 +8,27 @@ import { lsCartCode, showingWait } from '../code/ls';
 import { readText } from '../commands/openCartView';
 import type { CartSource } from '../view/cartView';
 import {
-  defaultExportName, EXPORT_EXTENSIONS, ExportFormat, ExportOutcome, exportBaseName, exportTargets, exportWithPico8, needsLabel,
+  defaultExportName, EXPORT_EXTENSIONS, ExportFormat, ExportOutcome, ExportRequest, exportBaseName, exportTargets, exportWithPico8, holdsCode,
+  needsLabel, PACKED_FOLDER,
 } from './export';
 import { locatePico8, pico8CanOpen, pico8Program } from './locate';
+import { packCart } from './pack';
 
 const EXPORT_TIMEOUT_MS = 2 * 60 * 1000;
 
+// inStep: brings the generated file of a cart in step with the cart's code on the disk (m7 flow Call 11).
 export interface Pico8ActionsOptions {
   args?: readonly string[];
   platform?: NodeJS.Platform;
   isFile?: (file: string) => boolean;
+  inStep?: (cart: vscode.Uri) => Promise<void>;
 }
 
 type Job = 'export' | 'convert';
+
+// What comes of an export. PICO-8 is not started where the code has more characters than it exports, nor where the glyphs
+// cannot be read, with the name of the file that they lack: it would export a broken game without a word.
+type CartOutcome = ExportOutcome | { kind: 'unreadable'; file: string } | { kind: 'tooLong' };
 
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 
@@ -34,6 +42,8 @@ function isFileOnDisk(file: string): boolean {
 
 const exists = (file: string) => fs.promises.stat(file).then(() => true, () => false);
 
+const readFile = (file: string) => fs.promises.readFile(file).catch(() => undefined);
+
 const fileName = (uri: vscode.Uri) => path.posix.basename(uri.path);
 
 const cartBase = (cartPath: string) => path.basename(cartPath).replace(/\.p8(\.png)?$/i, '');
@@ -46,7 +56,7 @@ const labelMessage = () =>
 const unsafeNameMessage = () => vscode.l10n.t(
   'PICO-8 Toolbox does not export HTML or a binary under a name that has spaces, commas or characters outside ASCII, or that starts with a hyphen. Choose another name.');
 
-function problemMessage(outcome: Exclude<ExportOutcome, { kind: 'ok' }>, name: string, job: Job): string {
+function problemMessage(outcome: Exclude<CartOutcome, { kind: 'ok' }>, name: string, job: Job): string {
   switch (outcome.kind) {
     case 'noLabel':
       return labelMessage();
@@ -58,6 +68,12 @@ function problemMessage(outcome: Exclude<ExportOutcome, { kind: 'ok' }>, name: s
       return job === 'convert'
         ? vscode.l10n.t('PICO-8 did not finish the conversion within 2 minutes.')
         : vscode.l10n.t('PICO-8 did not finish the export within 2 minutes.');
+    case 'tooLarge':
+      return vscode.l10n.t('The cart\'s code is over PICO-8\'s limit of 15,616 compressed bytes, so it cannot be exported.');
+    case 'tooLong':
+      return vscode.l10n.t('The cart\'s code is over PICO-8\'s limit of 65,535 characters, so it cannot be exported.');
+    case 'unreadable':
+      return vscode.l10n.t('{0} cannot be read, so the cart cannot be exported.', outcome.file);
     case 'failed':
       return outcome.output === ''
         ? vscode.l10n.t('PICO-8 did not create {0} and printed nothing.', name)
@@ -109,11 +125,13 @@ export class Pico8Actions {
   private readonly args: readonly string[];
   private readonly platform: NodeJS.Platform;
   private readonly isFile: (file: string) => boolean;
+  private readonly inStep: Pico8ActionsOptions['inStep'];
 
   constructor(options: Pico8ActionsOptions = {}) {
     this.args = options.args ?? [];
     this.platform = options.platform ?? process.platform;
     this.isFile = options.isFile ?? isFileOnDisk;
+    this.inStep = options.inStep;
   }
 
   async run(cart: Pick<CartSource, 'uri' | 'format'>): Promise<void> {
@@ -121,6 +139,7 @@ export class Pico8Actions {
     if (cartPath === undefined) return;
     const pico8 = await this.locate();
     if (pico8 === undefined || !await this.saveChanges(cart, vscode.l10n.t('Save All and Run'))) return;
+    await this.bringInStep(cart);
     const error = await start(pico8, [...this.args, '-run', cartPath], path.dirname(cartPath));
     if (error !== undefined) void vscode.window.showErrorMessage(notStartedMessage(error));
   }
@@ -145,7 +164,8 @@ export class Pico8Actions {
     const asked = format === 'bin' ? undefined : destination;
     for (const target of targets) if (!await this.mayReplace(target, asked)) return;
     const name = path.basename(targets[0]);
-    const outcome = await this.withPico8(vscode.l10n.t('Exporting {0} with PICO-8…', name), pico8, cartPath, format, destination);
+    const outcome = await this.withPico8(vscode.l10n.t('Exporting {0} with PICO-8…', name),
+      () => this.exportCart(cart, this.request(pico8, cartPath, format, destination)));
     if (outcome.kind !== 'ok') {
       void vscode.window.showErrorMessage(problemMessage(outcome, name, 'export'));
       return;
@@ -167,7 +187,8 @@ export class Pico8Actions {
     const destination = await this.convertDestination(path.join(path.dirname(cartPath), cartBase(cartPath) + EXPORT_EXTENSIONS.p8));
     if (destination === undefined) return;
     const name = path.basename(destination);
-    const outcome = await this.withPico8(vscode.l10n.t('Converting {0} with PICO-8…', path.basename(cartPath)), pico8, cartPath, 'p8', destination);
+    const outcome = await this.withPico8(vscode.l10n.t('Converting {0} with PICO-8…', path.basename(cartPath)),
+      () => exportWithPico8(this.request(pico8, cartPath, 'p8', destination)));
     if (outcome.kind !== 'ok') {
       void vscode.window.showErrorMessage(problemMessage(outcome, name, 'convert'));
       return;
@@ -317,9 +338,38 @@ export class Pico8Actions {
     return chosen === undefined || this.refusesUnsaved(chosen) ? undefined : chosen;
   }
 
-  private withPico8(title: string, pico8: string, cartPath: string, format: ExportFormat, destination: string): Thenable<ExportOutcome> {
-    return vscode.window.withProgress(
-      { location: vscode.ProgressLocation.Notification, title },
-      () => exportWithPico8({ pico8: { file: pico8, args: this.args }, cartPath, format, destination, timeoutMs: EXPORT_TIMEOUT_MS }));
+  // PICO-8 runs and exports the text that was just saved, whose characters the generated file then has. Where that fails,
+  // the files on the disk are run or exported as they are.
+  private async bringInStep(cart: Pick<CartSource, 'uri' | 'format'>): Promise<void> {
+    if (cart.format !== 'p8') return;
+    try {
+      await this.inStep?.(cart.uri);
+    } catch {
+      // Whoever brings the file in step reports its failure.
+    }
+  }
+
+  private request(pico8: string, cartPath: string, format: ExportFormat, destination: string): ExportRequest {
+    return { pico8: { file: pico8, args: this.args }, cartPath, format, destination, timeoutMs: EXPORT_TIMEOUT_MS };
+  }
+
+  // PICO-8 exports the cart itself wherever it can, and else its packed copy (m7 flow Call 11): where the glyph data lies
+  // beside the cart, where the code is too long, or where PICO-8 finds it too large.
+  private async exportCart(cart: Pick<CartSource, 'uri' | 'format'>, request: ExportRequest): Promise<CartOutcome> {
+    const { cartPath, format } = request;
+    if (cart.format !== 'p8' || !holdsCode(format)) return exportWithPico8(request);
+    await this.bringInStep(cart);
+    const packing = await packCart(cartPath, readFile, this.platform);
+    if (packing.kind === 'unreadable') return packing;
+    // With its data beside it a cart has a copy, unless that is too long.
+    const outcome: CartOutcome = packing.isWhole ? await exportWithPico8(request) : { kind: 'tooLong' };
+    if (outcome.kind !== 'tooLarge' && outcome.kind !== 'tooLong') return outcome;
+    const copy = await packing.copy();
+    if (copy === undefined) return outcome;
+    return exportWithPico8({ ...request, cartPath: `${PACKED_FOLDER}/${copy.cart}`, files: copy.files, platform: this.platform });
+  }
+
+  private withPico8(title: string, work: () => Promise<CartOutcome>): Thenable<CartOutcome> {
+    return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title }, work);
   }
 }

@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
-import { restoreTokens } from '../src/text/byBytes';
+import { restoreTokens, stateOf } from '../src/text/byBytes';
 import { bytesOf, read, textOf } from '../src/text/p8scii';
 import { merge, wholeLines } from '../src/text/restore';
 import { asSaved, fixture, randomOf } from './helpers';
@@ -45,8 +45,8 @@ describe('the text after a save by PICO-8', () => {
   });
 
   it('brings binary data and kana back as written, where the bytes alone cannot tell them', () => {
-    const savedCart = asSaved(CART);
-    const byBytes = restoreTokens(savedCart, new Set(), () => false, true).split('\n'), written = CART.split('\n');
+    const savedCart = asSaved(CART), none = new Set<string>();
+    const byBytes = restoreTokens(savedCart, none, () => false, stateOf(savedCart, none)).split('\n'), written = CART.split('\n');
     assert.equal(merge(CART, savedCart), CART);
     assert.deepStrictEqual([byBytes[1] === written[1], byBytes[2] === written[2]], [false, false]);
   });
