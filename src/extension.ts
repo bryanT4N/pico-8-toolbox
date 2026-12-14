@@ -7,43 +7,56 @@ import { Pico8Actions } from './pico8/actions';
 import { Player } from './pico8/player';
 import { CartClipboard } from './view/cartClipboard';
 import { CartFiles } from './view/cartFiles';
+import { movedToGlobal } from './view/cartState';
 import { CartViewDeps, refreshOnSettings } from './view/cartView';
 import { CodePalettes } from './view/codePalettes';
 import { FontFiles } from './view/fontFiles';
 import { ImageFolderStore } from './view/imageFolder';
-import { MapFollowsStore } from './view/mapFollows';
+import { MAP_FOLLOWS_KEY, MapFollowsStore } from './view/mapFollows';
 import { MatchingStore } from './view/matching';
-import { PaletteStore } from './view/paletteStore';
+import { PALETTE_KEY, PaletteStore } from './view/paletteStore';
 import { CartPanels } from './view/panels';
-import { PartUsesStore } from './view/partUses';
-import { PicksStore } from './view/picksStore';
+import { PART_USES_KEY, PartUsesStore } from './view/partUses';
+import { PICKS_KEY, PicksStore } from './view/picksStore';
 import { PresetStore } from './view/presets';
 import { CART_IMAGE_VIEW, CART_VIEW, CartImageEditorProvider, CartTextEditorProvider } from './view/providers';
 import { RecentCarts } from './view/recent';
 import { ReloadNotice } from './view/reloadNotice';
-import { SheetPanelsStore } from './view/sheetPanels';
+import { SHEET_PANELS_KEY, SheetPanelsStore } from './view/sheetPanels';
 import { ShowTransparencyStore } from './view/showTransparency';
 import { TextRestore } from './view/textRestore';
 import { TextService } from './view/textService';
 import { FontFolderStore, TextSettingStore } from './view/textSettings';
-import { TransparencyStore } from './view/transparencyStore';
+import { TRANSPARENCY_KEY, TransparencyStore } from './view/transparencyStore';
 
 // The one player of the window (Call 15). It is not among the subscriptions: VS Code disposes those without waiting,
 // and PICO-8's folder can go only after PICO-8 has exited, so deactivate ends it (Call 16).
 let player: Player | undefined;
 
 export function activate(context: vscode.ExtensionContext): void {
-  const panels = new CartPanels();
-  const shared = new PartUsesStore(context.workspaceState);
-  const mapFollows = new MapFollowsStore(context.workspaceState);
-  const palette = new PaletteStore(context.workspaceState);
-  const transparency = new TransparencyStore(context.workspaceState);
-  const codePalettes = new CodePalettes();
-  const sheetPanels = new SheetPanelsStore(context.workspaceState);
-  const picks = new PicksStore(context.workspaceState);
   // The lines that a person may look for go to a channel of the Output panel, which the README names. The name is that
   // of the product and is not translated.
   const log = vscode.window.createOutputChannel('PICO-8 Toolbox', { log: true });
+  const panels = new CartPanels();
+  // The settings that each cart keeps lie in the global state, the same in every window, as the state of a workspace
+  // does not outlive a window without a folder. What earlier builds left in the workspace state is moved there before
+  // anything reads it, and activation does not wait until it is stored. A view that has shown its cart while the write
+  // of another window had taken the settings out shows it again at the end (m7 flow Call 12).
+  const cartSettings = [PART_USES_KEY, MAP_FOLLOWS_KEY, PALETTE_KEY, TRANSPARENCY_KEY, SHEET_PANELS_KEY, PICKS_KEY];
+  const notMoved = (error: unknown) => { log.error('The settings of the carts could not be moved out of the workspace state:', error); };
+  void movedToGlobal(context.workspaceState, context.globalState, cartSettings).then(undefined, notMoved).then(() => panels.refreshStale());
+  const shared = new PartUsesStore(context.globalState);
+  const mapFollows = new MapFollowsStore(context.globalState);
+  const palette = new PaletteStore(context.globalState);
+  const transparency = new TransparencyStore(context.globalState);
+  const codePalettes = new CodePalettes();
+  const sheetPanels = new SheetPanelsStore(context.globalState);
+  const picks = new PicksStore(context.globalState);
+  // A setting that a person changes is moved no further, now or at the next start; a try that is reverted would come
+  // back.
+  for (const store of [shared, mapFollows, palette, transparency, sheetPanels, picks]) {
+    store.onDidChange(uri => void context.workspaceState.update(store.keyOf(uri), undefined).then(undefined, notMoved));
+  }
   const cartFiles = new CartFiles();
   // The fonts of each cart are kept in the global state, the same in every window, as the state of a workspace does not
   // outlive a window without a folder, which would lose the path of every font outside the folder of a cart opened

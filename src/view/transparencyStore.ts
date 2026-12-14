@@ -1,6 +1,8 @@
 import type * as vscode from 'vscode';
 import { CartSetting } from './cartSetting';
 
+export const TRANSPARENCY_KEY = 'pico-8-toolbox.transparency:';
+
 // What is stored is read only as the 16 colours, each transparent or opaque.
 const transparencyFrom = (stored: unknown): boolean[] | undefined =>
   (Array.isArray(stored) && stored.length === 16 && stored.every(on => typeof on === 'boolean') ? [...stored] : undefined);
@@ -9,6 +11,6 @@ const transparencyFrom = (stored: unknown): boolean[] | undefined =>
 // 16 colours, is none (m6 design 2.2, m6 Call 4).
 export class TransparencyStore extends CartSetting<boolean[] | undefined> {
   constructor(state: vscode.Memento) {
-    super(state, 'pico-8-toolbox.transparency:', transparencyFrom);
+    super(state, TRANSPARENCY_KEY, transparencyFrom);
   }
 }

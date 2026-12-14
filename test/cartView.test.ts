@@ -15,8 +15,10 @@ import type { Call, CartCode, LsRange } from '../src/code/ls';
 import { exportCommand, showCodeCommand } from '../src/commands/cartCommands';
 import type { ExportFormat } from '../src/pico8/export';
 import { CartClipboard, clipMarker } from '../src/view/cartClipboard';
+import { CartSetting } from '../src/view/cartSetting';
 import { CartSource, CartViewDeps, LoadedCart, refreshOnSettings, showCartView } from '../src/view/cartView';
 import type { CodePalettes } from '../src/view/codePalettes';
+import { GlobalSetting } from '../src/view/globalSetting';
 import { ImageFolderStore } from '../src/view/imageFolder';
 import { MapFollowsStore } from '../src/view/mapFollows';
 import { MatchingStore } from '../src/view/matching';
@@ -25,7 +27,7 @@ import { CartPanels } from '../src/view/panels';
 import { PartUsesStore } from '../src/view/partUses';
 import { PicksStore } from '../src/view/picksStore';
 import { PresetStore } from '../src/view/presets';
-import { HostMessage, RevealTarget, ViewMessage } from '../src/view/protocol';
+import { HostMessage, RevealTarget, ViewData, ViewMessage } from '../src/view/protocol';
 import { loadCart, loadP8 } from '../src/view/providers';
 import { RecentCarts } from '../src/view/recent';
 import { ReloadNotice } from '../src/view/reloadNotice';
@@ -34,7 +36,7 @@ import { ShowTransparencyStore } from '../src/view/showTransparency';
 import { FontFolderStore } from '../src/view/textSettings';
 import { TransparencyStore } from '../src/view/transparencyStore';
 import { SPLIT } from './artHelpers';
-import { basicCart, cartText, codeOf, delay, FakePlayer, fixture, lsApi } from './helpers';
+import { basicCart, cartText, codeOf, delay, FakePlayer, fixture, lsApi, settle } from './helpers';
 import * as harness from './hostHarness';
 import { GARDEN, inFile, lit, pal, palt, tbl, unsure } from './paletteHelpers';
 
@@ -355,6 +357,82 @@ describe('cart view host', () => {
   });
 });
 
+describe('a cart view when its window gets the focus (m7 flow Ruling 8)', () => {
+  harness.hostHooks();
+  const shows = ({ posted }: harness.View) => posted.flatMap(m => (m.type === 'show' ? [m.data] : []));
+  // For each store of a setting that a view shows, by its name in the deps: what another window stores there, under the
+  // setting of cart A or of every cart, and where a show has it. VS Code puts it into the state of this window, whose
+  // stores tell nothing of it.
+  const ELSEWHERE: Record<string, { of: 'cart' | 'every cart'; key: string; value: unknown; shown: (data: ViewData) => unknown }> = {
+    shared: { of: 'cart', key: 'pico-8-toolbox.sharedRegion:file:///carts/a.p8', value: [...SPLIT], shown: data => data.uses },
+    mapFollows: { of: 'cart', key: 'pico-8-toolbox.mapFollows:file:///carts/a.p8', value: false, shown: data => data.mapFollows },
+    palette: { of: 'cart', key: 'pico-8-toolbox.palette:file:///carts/a.p8', value: [...GARDEN], shown: data => data.palette.current },
+    transparency: {
+      of: 'cart', key: 'pico-8-toolbox.transparency:file:///carts/a.p8', value: GARDEN.map((_, entry) => entry === 3), shown: data => data.palette.transparent,
+    },
+    sheetPanels: { of: 'cart', key: 'pico-8-toolbox.sheetPanels:file:///carts/a.p8', value: ['image'], shown: data => data.expanded },
+    picks: { of: 'cart', key: 'pico-8-toolbox.picks:file:///carts/a.p8', value: [[0xff004d, 9]], shown: data => data.picks },
+    matching: { of: 'every cart', key: 'pico-8-toolbox.colourMapping', value: 'pico8', shown: data => data.matching },
+    showTransparency: { of: 'every cart', key: 'pico-8-toolbox.showTransparency', value: true, shown: data => data.showTransparency },
+    presets: { of: 'every cart', key: 'pico-8-toolbox.palettePresets', value: [[...GARDEN], null, null, null], shown: data => data.presets },
+  };
+  // A world with a view of A and one of B, once each has shown its cart, and what the two show after a step.
+  async function twoCarts() {
+    const world = harness.world();
+    const views = [harness.A, harness.B].map(uri => harness.open(world.deps, uri, cartText([])));
+    await harness.waitFor(() => views.every(view => shows(view).length === 1) || undefined);
+    const after = async (step: () => void) => {
+      views.forEach(view => { view.posted.length = 0; });
+      step();
+      await settle();
+      return views.map(shows);
+    };
+    return { world, after };
+  }
+  const focus = (focused: boolean) => host.windowStateChanged.fire({ focused });
+
+  it('shows its cart again where another window has changed a setting that it shows, whichever it is, once and with what the stores give now', async () => {
+    const { world, after } = await twoCarts();
+    // A store that is new in the deps of a view fails here until it stands above. A view shows nothing of the folders
+    // in which the two dialogs open.
+    const stores = Object.entries(world.deps).filter(([, dep]) => dep instanceof CartSetting || dep instanceof GlobalSetting).map(([name]) => name);
+    assert.deepStrictEqual(stores.sort(), [...Object.keys(ELSEWHERE), 'imageFolder', 'fontFolder'].sort());
+    for (const [name, { of, key, value, shown }] of Object.entries(ELSEWHERE)) {
+      const told = await after(() => { (of === 'cart' ? world.settings : world.stored).set(key, value); });
+      const focused = await after(() => focus(true));
+      const again = await after(() => focus(true));
+      // What the views of A and of B show after each of the three steps.
+      const once = [value], none: unknown[] = [];
+      assert.deepStrictEqual([told, focused, again].map(views => views.map(data => data.map(shown))),
+        [[none, none], [once, of === 'cart' ? none : once], [none, none]], name);
+    }
+  });
+
+  // A show closes an open menu.
+  it('is left alone where its settings are those that it shows, and while the window loses the focus', async () => {
+    const { world, after } = await twoCarts();
+    const unchanged = await after(() => focus(true));
+    // What this window changes is shown at once, and a focus after it has nothing to show.
+    await after(() => { void world.deps.mapFollows.set(harness.A as unknown as vscode.Uri, false); });
+    const own = await after(() => focus(true));
+    const lost = await after(() => {
+      world.settings.set(ELSEWHERE.shared.key, ELSEWHERE.shared.value);
+      focus(false);
+    });
+    assert.deepStrictEqual([unchanged, own, lost], [[[], []], [[], []], [[], []]]);
+  });
+
+  it('is left alone while it shows a notice, which no setting changes, as that of a file that is not a cart', async () => {
+    const world = harness.world(), { posted } = harness.open(world.deps, harness.A, 'hello\n');
+    await harness.waitFor(() => posted.find(m => m.type === 'notCart'));
+    posted.length = 0;
+    world.settings.set(ELSEWHERE.shared.key, ELSEWHERE.shared.value);
+    focus(true);
+    await settle();
+    assert.deepStrictEqual(posted, []);
+  });
+});
+
 describe('the palette of a cart view', () => {
   harness.hostHooks();
   const cart = harness.A as unknown as vscode.Uri;
@@ -563,8 +641,8 @@ describe('the palette of a cart view', () => {
   it('stores which panels a view expands, for the cart, and shows it in every view of it', async () => {
     const { deps, settings } = harness.world();
     const views = await viewsOfA(deps, 2);
-    // What the workspace state holds under the key of the cart's panels after the message that the second view posts,
-    // and the panels that each view shows then (m5 palette Call 10).
+    // What is stored under the key of the cart's panels after the message that the second view posts, and the panels
+    // that each view shows then (m5 palette Call 10).
     const after = async (message: ViewMessage) => {
       views.forEach(view => { view.posted.length = 0; });
       views[1].receive.fire(message);
@@ -586,8 +664,7 @@ describe('the palette of a cart view', () => {
     const [view] = await viewsOfA(deps, 1);
     await deps.sheetPanels.set(cart, ['palette', 'image']);
     await flush();
-    // What the workspace state holds under the key of the cart's panels after the message, and the panels of the show
-    // that it brings.
+    // What is stored under the key of the cart's panels after the message, and the panels of the show that it brings.
     const after = async (message: ViewMessage) => {
       view.posted.length = 0;
       view.receive.fire(message);

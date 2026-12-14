@@ -200,7 +200,7 @@ export function reader(): CodePalettes {
   readers.push(made);
   return made;
 }
-// The service of the text of carts, whose fonts are kept by the store on state, the workspace state of a window, and
+// The service of the text of carts, whose fonts are kept by the store on state, the global state of a window, and
 // which disposeReaders disposes as it disposes the readers of the palette. It keeps in step the generated files of the
 // carts that cartFiles knows; the one made by default is never started, so it finds no cart and knows only those of the
 // workspace folders, which the tests of the views do not set. It writes to the log of the views unless it has its own,
@@ -225,30 +225,30 @@ export function hostHooks(): void {
 // The views of one window, which share the panels, the clipboard, the reload notice, the settings of the carts, among
 // them the palette tried, the panels expanded and the fonts, and the readings of their code. As in the extension, a
 // change of a cart's setting, of the reading of its code or of the state of its text shows every view of the cart again,
-// and a change of the mode of Colour Mapping, of Show Transparency and of the presets every view. stored is what the
-// global state holds, where the notice keeps its answer and the stores of the whole extension their values, and settings
-// what the workspace state holds, where the stores keep the settings of the carts under their keys. failGlobal makes
-// every store in the global state fail, and so does failing.failUpdate from when a test sets it.
+// and a change of the mode of Colour Mapping, of Show Transparency and of the presets every view. stored is what is
+// kept of the notice's answer and of the settings of the whole extension, and settings what is kept of the settings of
+// the carts, each under its key. The extension keeps both in the global state; here they lie apart, so that failGlobal,
+// and failing.failUpdate from when a test sets it, makes the stores of the whole extension fail alone.
 export function world(options: { failGlobal?: boolean } = {}) {
   const failing = { failUpdate: options.failGlobal };
   const { stored, state } = memento({}, failing);
-  const workspace = memento();
+  const carts = memento();
   const codePalettes = reader();
   const deps: CartViewDeps = {
     extensionUri: stubUri('/extension') as unknown as vscode.Uri,
     panels: new CartPanels(),
-    shared: new PartUsesStore(workspace.state),
-    mapFollows: new MapFollowsStore(workspace.state),
-    palette: new PaletteStore(workspace.state),
-    transparency: new TransparencyStore(workspace.state),
+    shared: new PartUsesStore(carts.state),
+    mapFollows: new MapFollowsStore(carts.state),
+    palette: new PaletteStore(carts.state),
+    transparency: new TransparencyStore(carts.state),
     codePalettes,
-    sheetPanels: new SheetPanelsStore(workspace.state),
+    sheetPanels: new SheetPanelsStore(carts.state),
     matching: new MatchingStore(state),
-    picks: new PicksStore(workspace.state),
+    picks: new PicksStore(carts.state),
     showTransparency: new ShowTransparencyStore(state),
     presets: new PresetStore(state),
     imageFolder: new ImageFolderStore(state),
-    text: texts(workspace.state),
+    text: texts(carts.state),
     fontFolder: new FontFolderStore(state),
     recent: new RecentCarts(),
     actions: { run: async () => undefined, locate: async () => undefined },
@@ -258,7 +258,7 @@ export function world(options: { failGlobal?: boolean } = {}) {
     log,
   };
   refreshOnSettings(deps);
-  return { deps, stored, state, settings: workspace.stored, failing };
+  return { deps, stored, state, settings: carts.stored, failing };
 }
 
 export type View = ReturnType<typeof open>;

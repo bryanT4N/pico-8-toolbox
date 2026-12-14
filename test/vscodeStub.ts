@@ -261,14 +261,17 @@ export function textDocument(uri: StubUri, initial: string) {
   return document;
 }
 
-// A Memento that keeps its values in stored, and whose update can fail.
+// A Memento that keeps its values in stored, and whose update can fail. As in VS Code, a value can be read as soon as
+// update was called with it, before its promise settles, and undefined takes the key away.
 export function memento(values: Record<string, unknown> = {}, options: { failUpdate?: boolean } = {}) {
   const stored = new Map(Object.entries(values));
   const state = {
+    keys: () => [...stored.keys()],
     get: (key: string) => stored.get(key),
     update: async (key: string, value: unknown) => {
       if (options.failUpdate) throw new Error('storage full');
-      stored.set(key, value);
+      if (value === undefined) stored.delete(key);
+      else stored.set(key, value);
     },
   };
   return { stored, state: state as unknown as Memento };
@@ -393,6 +396,8 @@ export const host = {
   foldersChanged: new EventEmitter<{ added: ReturnType<typeof workspaceFolder>[]; removed: ReturnType<typeof workspaceFolder>[] }>(),
   // extensions.onDidChange, which a test fires where VS Code's set of extensions would change.
   extensionsChanged: new EventEmitter<void>(),
+  // window.onDidChangeWindowState, which a test fires where the window would get or lose the focus.
+  windowStateChanged: new EventEmitter<{ focused: boolean }>(),
 };
 
 export function resetHost(): void {
@@ -447,6 +452,7 @@ export function resetHost(): void {
   host.closed.dispose();
   host.foldersChanged.dispose();
   host.extensionsChanged.dispose();
+  host.windowStateChanged.dispose();
 }
 
 // The bundle that vscode.l10n.t looks its messages up in while translated runs, as VS Code does in another language.
@@ -679,6 +685,7 @@ const vscode = {
       get all() { return host.tabGroups; },
       get activeTabGroup() { return { activeTab: host.activeTab === undefined ? undefined : { input: host.activeTab } }; },
     },
+    onDidChangeWindowState: host.windowStateChanged.event,
     showInformationMessage: notify('information'),
     showWarningMessage: notify('warning'),
     showErrorMessage: notify('error'),

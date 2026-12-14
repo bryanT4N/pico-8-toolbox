@@ -56,7 +56,8 @@ interface Ui {
 }
 
 // version is that of the cart's document that the data was read from, which every message that writes names but undo.
-// mapping is the method of Colour Mapping with the entries set by hand in the cart (m6 brief 9).
+// mapping is the method of Colour Mapping with the entries set by hand in the cart (m6 brief 9). memory and the analysis
+// of the sound stay from show to show while those of the cart are the same, so nothing in the view writes into them.
 interface Shown { data: ViewData; memory: Uint8Array; strings: WebviewStrings; counts: TabCounts; version: number; mapping: Mapping }
 
 const vscode = acquireVsCodeApi();
@@ -1191,7 +1192,14 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
     case 'show': {
       ui ??= buildUi(message.strings, message.data.text !== undefined);
       const { data, strings } = message;
-      const memory = fromBase64(data.memory);
+      // Where the cart's memory is that of the last show, as after a change of a setting or of the code, the array
+      // decoded for it stays, and so does the analysis of its sound where that is equal: for another of either, the SFX
+      // and the Music tab fill every tile and chip anew. The browser sends no click where what was pressed has left the
+      // page, and a show can come between the press and the release, as at the click that gives the window the focus
+      // (m7 flow Ruling 8).
+      const last = shown?.data.memory === data.memory ? shown : undefined, sound = last?.data.analysis.sound;
+      const memory = last?.memory ?? fromBase64(data.memory);
+      if (JSON.stringify(sound) === JSON.stringify(data.analysis.sound)) data.analysis.sound = sound;
       // A drop names the version of the show that its drag started on, which the host ignores once the cart has another,
       // so a show of another version ends a move of the sprites or of the tiles, and a drag of the image's selection onto
       // the sheet, as Escape does, and the sheet and the tiles show at once that it drops nothing. A drag that selects
