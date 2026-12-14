@@ -59,3 +59,18 @@ export function tokensOf(code: string): Token[] {
   for (let token = nextToken(code, 0, true); token !== undefined; token = nextToken(code, token.end, true)) tokens.push(token);
   return tokens;
 }
+
+// Whether the word stands in the code as a whole word, anywhere but in a comment; in a string too, by which code can reach a
+// function. The follow of a generated file and the export ask alike whether a cart names reload and cstore, so that a game
+// takes no more tokens in its export than under development, and both speak of the same blank parts (m7 flow Calls 7, 11).
+export function mentions(code: string, word: string): boolean {
+  const whole = new RegExp(`\\b${word}\\b`);
+  if (!whole.test(code)) return false;
+  let bare = '', at = 0;
+  for (const { kind, start, end } of tokensOf(code)) {
+    if (kind !== 'comment') continue;
+    bare += code.slice(at, start) + ' ';
+    at = end;
+  }
+  return whole.test(bare + code.slice(at));
+}
