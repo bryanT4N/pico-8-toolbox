@@ -957,8 +957,10 @@ describe('pixel fonts', () => {
         ['GB2312.1980-0', [[0x4463, '你'], [0x2121, '\u3000'], [65, 'A']]],
         ['gb2312.1980-1', [[0xc4e3, '你']]],
         ['GBK-0', [[0xc4e3, '你'], [0x8140, '丂'], [65, 'A']]],
+        ['GB18030.2000-0', [[0xc4e3, '你'], [0x8140, '丂']]],
         ['Big5.ETen-0', [[0xa741, '你'], [0xa440, '一']]],
         ['BIG5-0', [[0xa741, '你']]],
+        ['BIG5HKSCS-0', [[0xa741, '你']]],
         ['JISX0208.1983-0', [[0x2422, 'あ'], [0x3021, '亜']]],
         ['jisx0208.1990-0', [[0xa4a2, 'あ']]],
         ['JISX0201.1976-0', [[0xb1, '\uff71'], [65, 'A']]],
@@ -966,8 +968,18 @@ describe('pixel fonts', () => {
         ['ksc5601.1987-1', [[0xb0a1, '가']]],
         ['ISO8859-2', [[0xb1, 'ą'], [65, 'A']]],
         ['iso8859-5', [[0xd0, '\u0430']]],
-        ['KOI8-R', [[0xc1, '\u0430'], [65, 'A']]],
-        ['koi8-r', [[0xc1, '\u0430']]],
+        ['KOI8-R', [[0xc1, '\u0430'], [0xa4, '\u2553'], [65, 'A']]],
+        ['koi8-u', [[0xc1, '\u0430'], [0xa4, '\u0454']]],
+        ['TIS620.2533-0', [[0xa1, 'ก'], [65, 'A']]],
+        ['microsoft-cp1250', [[0xb9, 'ą']]],
+        ['Microsoft-CP1251', [[0xe0, '\u0430']]],
+        ['microsoft-cp1252', [[0x80, '€']]],
+        ['microsoft-cp1253', [[0xe1, 'α']]],
+        ['microsoft-cp1254', [[0xf0, 'ğ']]],
+        ['microsoft-cp1255', [[0xe0, 'א']]],
+        ['microsoft-cp1256', [[0xc7, 'ا']]],
+        ['microsoft-cp1257', [[0xe0, 'ą']]],
+        ['microsoft-cp1258', [[0xfd, 'ư']]],
       ];
       for (const [set, pairs] of sets) for (const properties of named(set)) gives(properties, pairs);
       // The properties go before the name.
@@ -995,9 +1007,11 @@ describe('pixel fonts', () => {
       assert.deepEqual([0x3041, 0x3042, 0x12422].map(code => font.glyph(code) !== undefined), [true, false, false]);
     });
 
-    it('refuses a font of a set that the runtime has no decoder for, as none has for Johab', () => {
-      for (const [form, make] of forms) {
-        for (const properties of named('KSC5601.1992-3')) assert.equal(refusalOf(make(properties, [0x8861])), 'format', form);
+    it('refuses a font of a set that the runtime has no decoder for, as none has for Johab, JIS X 0212, JIS X 0213 and CNS 11643', () => {
+      for (const set of ['KSC5601.1992-3', 'JISX0212.1990-0', 'JISX0213.2000-1', 'jisx0213.2004-1', 'CNS11643.1992-2']) {
+        for (const [form, make] of forms) {
+          for (const properties of named(set)) assert.equal(refusalOf(make(properties, [0x8861, 65])), 'format', `${form} ${set}`);
+        }
       }
     });
   });

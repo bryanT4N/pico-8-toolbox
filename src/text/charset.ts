@@ -5,12 +5,14 @@
 export type Charset = (code: number) => number | undefined;
 
 // The decoder of each set, by the set's registry without its year, or by registry and encoding where the parts of a
-// standard are sets of their own. ISO 8859-1 is missing, as its codes are Unicode's. The Johab of KS C 5601 has no decoder
-// in any runtime.
+// standard are sets of their own. ISO 8859-1 is missing, as its codes are Unicode's.
 const DECODERS: ReadonlyMap<string, string> = new Map([
-  ['gb2312', 'gbk'], ['gbk', 'gbk'], ['big5', 'big5'], ['jisx0208', 'euc-jp'], ['jisx0201', 'shift_jis'], ['ksc5601', 'euc-kr'],
-  ['ksc5601.1992-3', 'johab'], ['koi8-r', 'koi8-r'],
+  ['gb2312', 'gbk'], ['gbk', 'gbk'], ['gb18030', 'gb18030'], ['big5', 'big5'], ['big5hkscs', 'big5-hkscs'],
+  ['jisx0201', 'shift_jis'], ['jisx0208', 'euc-jp'], ['ksc5601', 'euc-kr'], ['tis620', 'windows-874'], ['koi8-r', 'koi8-r'], ['koi8-u', 'koi8-u'],
   ...[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16].map((n): [string, string] => [`iso8859-${n}`, `iso-8859-${n}`]),
+  ...[0, 1, 2, 3, 4, 5, 6, 7, 8].map((n): [string, string] => [`microsoft-cp125${n}`, `windows-125${n}`]),
+  // No runtime has a decoder for these, the first of which is the Johab of KS C 5601.
+  ['ksc5601.1992-3', 'johab'], ['jisx0212', 'jisx0212'], ['jisx0213', 'jisx0213'], ['cns11643', 'cns11643'],
 ]);
 
 // The set that the properties of a font name, or else the last two fields of its FONT name; the codes of a set that is not
