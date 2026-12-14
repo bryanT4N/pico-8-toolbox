@@ -7,7 +7,7 @@ import type { Tables } from './sfnt';
 import type { Cmap } from './truetype';
 
 // A point of a contour in font units, y up: on the curve, or a control point of it. Quadratic ones are TrueType's, where
-// a point on the curve that lies midway between two of them is left out; cubic ones are CFF's and come in pairs.
+// a point on the curve midway between two of them can be left out; cubic ones are CFF's and come in pairs.
 export interface Point { x: number; y: number; kind: 'on' | 'quadratic' | 'cubic' }
 type Polygon = [number, number][];
 

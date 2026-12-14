@@ -88,7 +88,7 @@ function readDict(cff: DataView, { start, end }: Span, held: Held): Dict {
       operands = [];
     } else if (b === 29) operands.push(from.int32());
     else if (b === 30) {
-      // A real number, of which none of the operators read here has one, ends with a half byte of f.
+      // A real number, which none of the operators read here takes; it ends with a half byte of f.
       for (let digits = 0; from.at < end && (digits & 15) !== 15;) digits = from.byte();
       operands.push(0);
     } else operands.push(from.whole(b));
@@ -207,8 +207,8 @@ function contours({ cff, charstrings, globals, locals, standardGlyph }: Font, gi
     y += dy;
     contour.push({ x, y, kind });
   };
-  // Some fonts write straight edges as curves, with control points anywhere on them. Such a curve is a line, or its
-  // control points would hide the pixel grid.
+  // A straight edge can be written as a curve, with control points anywhere on it. Such a curve is a line, or its control
+  // points would hide the pixel grid.
   const curve = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number) => {
     const dx = ax + bx + cx, dy = ay + by + cy;
     if ((dx !== 0 || dy !== 0) && ax * dy === ay * dx && cx * dy === cy * dx) {

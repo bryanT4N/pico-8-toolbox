@@ -1,10 +1,10 @@
 // The tables of a WOFF 2 file (m7 flow Call 14): one brotli stream holds them all, where glyf with loca, and hmtx, can have
-// a form of their own (W3C, WOFF File Format 2.0, 4 and 5). From that form they are built with what the readers here take
-// from them, which the boxes and the instructions of glyphs and the side bearings are not.
+// a form of their own (W3C, WOFF File Format 2.0, 4 and 5). They are built from that form without what no reader here
+// takes from them: the boxes and the instructions of glyphs, and the side bearings.
 import { part, tableOf, tagAt, viewOf } from './sfnt';
 import type { Tables } from './sfnt';
 
-// A collection is another format.
+// A collection is refused as a format.
 export function readWoff2(bytes: Uint8Array, brotli: (data: Uint8Array) => Uint8Array): Tables | 'format' | 'unreadable' {
   try {
     return tagAt(viewOf(bytes), 4) === 'ttcf' ? 'format' : tablesOf(bytes, brotli);
