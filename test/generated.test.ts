@@ -134,7 +134,7 @@ describe('the fonts of a record as a person changes them', () => {
 });
 
 describe('the data file of the generated file', () => {
-  // The code beside a cart of a case of golden/, whose stream has 1,118 bytes, and the memory of its file.
+  // The code beside a cart of a case of golden/, whose stream has 1,115 bytes, and the memory of its file.
   const text = readForm(fs.readFileSync(fixture('text/golden/one-plain.lua'), 'utf8'))!;
   const { code, memory: golden } = beside(text, 'a.text.p8', false);
   const changed = (change: (memory: Uint8Array) => void) => { const memory = blankMemory(); change(memory); return memory; };
@@ -170,7 +170,7 @@ describe('the data file of the generated file', () => {
     const rows = (text: string) => text.split('\n').slice(head.length, -1);
     assert.deepEqual(dataCart(blankMemory()).split('\n'), [...head, '']);
     const own = rows(dataCart(golden));
-    assert.deepEqual([own[0], own.length, own[18].slice(0, 60) !== '0'.repeat(60), own[18].slice(60)], ['__gfx__', 19, true, '0'.repeat(68)]);
+    assert.deepEqual([own[0], own.length, own[18].slice(0, 54) !== '0'.repeat(54), own[18].slice(54)], ['__gfx__', 19, true, '0'.repeat(74)]);
     const few = changed(memory => {
       memory[0x40] = 0x21;
       memory[0x2080] = 0xab;
