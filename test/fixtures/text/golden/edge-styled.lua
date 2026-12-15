@@ -8,7 +8,7 @@ local function bit(k)
  if c<q then r=q n[k]=a+1 return 0 end
  c-=q r-=q n[k+2048]=b+1 return 2048
 end
-local q=split"1,1,1,0x.0010,16,16,16,-8,1,9,8,46,\^-i\^-u\^-b\^x8 \^x4\^b\^-#\^d0\-8,,\-8\|o,\|8,0,0,8,16,94,0x.0800,16,16,16,-8,1,9,8,46,\^-i\^-u\^-b\^x8 \^x4\^b\^-#\^d0\-8,,\-8\|o,\|8,0,0,16,16,28,8,16,16,8,-8,1,9,8,46,\^-i\^-u\^-b\^xg \^x4\^b\^-#\^d0\-0,,\-0\|o,\|8,0,0,6,12,1,0x.0200,8,19,11,-8,-1,7,8,46,\^-i\^-u\^-b\^xg \^x4\^b\^-#\^d0\-0,,\-0\|o,\|8,0,0,1,1,1,0x.0010,0,16,8,-8,1,9,8,46,\^-i\^-u\^-b\^xg \^x4\^b\^-#\^d0\-0,,\-0\|o,\|8,0,0,16,16,93,8,0,16,8,-8,1,9,8,46,\^-i\^-u\^-b\^xg \^x4\^b\^-#\^d0\-0,,\-0\|o,\|8,0,0"
+local q=split"1,1,1,0x.0010,16,16,16,-8,1,9,8,46,\^-i\^-u\^-b\^x8 \^x4\^b\^-#\^d0\-8,,\+8o,\|8,0,0,8,16,94,0x.0800,16,16,16,-8,1,9,8,46,\^-i\^-u\^-b\^x8 \^x4\^b\^-#\^d0\-8,,\+8o,\|8,0,0,16,16,28,8,16,16,8,-8,1,9,8,46,\^-i\^-u\^-b\^xg \^x4\^b\^-#\^d0\-0,,\+0o,\|8,0,0,6,12,1,0x.0200,8,19,11,-8,-1,7,8,46,\^-i\^-u\^-b\^xg \^x4\^b\^-#\^d0\-0,,\+0o,\|8,0,0,1,1,1,0x.0010,0,16,8,-8,1,9,8,46,\^-i\^-u\^-b\^xg \^x4\^b\^-#\^d0\-0,,\+0o,\|8,0,0,16,16,93,8,0,16,8,-8,1,9,8,46,\^-i\^-u\^-b\^xg \^x4\^b\^-#\^d0\-0,,\+0o,\|8,0,0"
 for i=1,#q,18 do
  local w,h,cn,f,kt,t0,t1,tx,r0,r1,ry,oc,pre,gap,mid,post,tr,mk=unpack(q,i)
  local k=0
@@ -45,39 +45,23 @@ for i=1,#q,18 do
   if (j%64<1) for i,v in pairs(n) do n[i]=v\2+1 end
  end
 end
-local H,P,Q="\^yg",split("\|p|\|p|\^-b \^d0\-c\|p\^-#|\^-b\^x8 \^x4\^d0\-8\|p\^-#|\^-b\^-i \^d0\^i\^y8\-c \^y8\-c\|h \^y7\-c\|o|\^-b\^-i\^x8 \^x4\^d0\^i\^y8\-8\^x8 \^x4\^y8\-8\|h\^x8 \^x4\^y7\-8\|o|\^-u \^d0\-c\|p\^y7\^u|\^-u\^x8 \^x4\^d0\-8\|p\^y7\^u|\^-u\^-b \^d0\-c\|p\^-#\^y7\^u|\^-u\^-b\^x8 \^x4\^d0\-8\|p\^-#\^b\^y7\^u|\^-u\^-b\^-i \^d0\^i\^y8\-c \^y8\-c\|h \^y7\-c\|o\^u|\^-u\^-b\^-i\^x8 \^x4\^d0\^i\^y8\-8\^x8 \^x4\^y8\-8\|h\^x8 \^x4\^y7\-8\|o|\|p\^y7\^u","|",false),split("\|7|\|7|\^#\^b\|7|\^#\^b\|7|\^yg\^b\|7|\^yg\^b\|7|\^yg\|7|\^yg\|7|\^yg\^#\^b\|7|\^yg\^#\|7|\^yg\^b\|7|\^-i\^-#\^b\-8\^u\^x8 \^x4\^-u\^yg\|7|\^x4\^-u\^yg\|7","|",false)
-local function sc(k,m)
- if (m<1) return k
- local o,i,c="",1,ord(k)
- while c do
-  local v=c==6 and (ord(k,i+1)|2)==46 and 40 or ord("\4\4\9\10\14",c) or 4
-  local t=sub(k,i,i+v\4-1)
-  o..=t
-  if ((m&v)>0) o..=t
-  i+=v\4
-  c=ord(k,i)
- end
- return o
-end
+local H,P,Q="\^yg",split("\|p|\|p|\^-b \^d0\+cp\^-#|\^-b\^x8 \^x4\^d0\+8p\^-#|\^-b\^-i \^d0\^i\^y8\-c \^y8\+ch \^y7\+co|\^-b\^-i\^x8 \^x4\^d0\^i\^y8\-8\^x8 \^x4\^y8\+8h\^x8 \^x4\^y7\+8o|\^-u \^d0\+cp\^y7\^u|\^-u\^x8 \^x4\^d0\+8p\^y7\^u|\^-u\^-b \^d0\+cp\^-#\^y7\^u|\^-u\^-b\^x8 \^x4\^d0\+8p\^-#\^b\^y7\^u|\^-u\^-b\^-i \^d0\^i\^y8\-c \^y8\+ch \^y7\+co\^u|\^-u\^-b\^-i\^x8 \^x4\^d0\^i\^y8\-8\^x8 \^x4\^y8\+8h\^x8 \^x4\^y7\+8o|\|p\^y7\^u","|",false),split("\|7|\|7|\^#\^b\|7|\^#\^b\|7|\^yg\^b\|7|\^yg\^b\|7|\^yg\|7|\^yg\|7|\^yg\^#\^b\|7|\^yg\^#\|7|\^yg\^b\|7|\^-i\^-#\^b\-8\^u\^x8 \^x4\^-u\^yg\|7|\^x4\^-u\^yg\|7","|",false)
 rawset(_ENV,"print",function(...)
  local s=...
- local o,i,j,c,r,w,m,f,a="",1,1,ord(s),"",{},0
+ local o,i,j,c,r,w,f,a="",1,1,ord(s),"",{}
  while c do
   local n,k=u[c]
   if c<16 then
    local e,l=c==6 and ord(s,i+1),0
-   n=(ord("z2.112000002100000000000000000000z0/000000008.800000000000@@0000z000000000000000000000000000000000/1.0100/20000,/011//0/.10",(e or c)+1) or 48)-48
+   n=(ord("z2.112000002100000000000000000000z0/000000008.800000000000@@0000z000000000000000000000000000000000/1.0100/20000,00110/00.10",(e or c)+1) or 48)-48
    if (e) l=1
    if n<0 then
     n=-n-1
     if f then
      local t=sub(s,i,i+n+l)
-     local x=ord(t,#t)
-     local b=ord("\0\3\0\0\0\2\0\0\1",x-110) or 0
      r..=t
      w[e or 35]=t
-     if (e==45) w[x]=nil
-     m=m&~b|(e==45 and 0 or b)
+     if (e==45) w[ord(s,i+2)]=nil
     end
    end
    if (n>20) n=#s
@@ -91,7 +75,7 @@ rawset(_ENV,"print",function(...)
    local t,v=sub(s,i,i+n-1),f and w[105]
    k=v and g[v..t] or g[t]
    if k then
-    k=sc(sub(k,1,24)..(w[117] and "\b"..P[13]..sub(k,10,13)..Q[13] or "")..(v or "")..sub(k,25)..(w[111] and "\^-o"..sub(k,25) or "")..r,m)
+    k=sub(k,1,24)..(w[117] and "\b"..P[13]..sub(k,10,13)..Q[13] or "")..(v or "")..sub(k,25)..(w[111] and "\^-o"..sub(k,25) or "")..r
    elseif n>=2 then
     k=""
     n=1
@@ -106,7 +90,7 @@ rawset(_ENV,"print",function(...)
     j=i+n\1
    elseif f and c>15 then
     local t=(w[105] and 5 or w[35] and 3 or 1)+c\128+(w[117] and 6 or 0)
-    o..=sub(s,j,i-1)..sc(P[t]..chr(c)..Q[t]..r,m)
+    o..=sub(s,j,i-1)..P[t]..chr(c)..Q[t]..r
     j=i+1
    end
    i+=(n or 1)\1

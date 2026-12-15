@@ -625,6 +625,19 @@ describe('the generated files in step with the code', () => {
     assert.equal(textAt(OWN), fileText(recordLine(RECORD), inCode(text), '\n'));
   });
 
+  // Wide, tall and pinball print have code of their own beside the other styles (m7 review F7).
+  const holdingFor = (literal: string) => fileText(recordLine(RECORD), inCode(generatedFor(RECORD, [literal]).text), '\n');
+
+  it('are not left where they hold more and the styles but lack the code for wide print that the cart asks for', async () => {
+    await started({ 'lark.p8': lua('print("\\^w你好")'), 'lark.text.lua': holdingFor('"\\^i你好世界"') });
+    assert.equal(textAt(OWN), holdingFor('"\\^w你好"'));
+  });
+
+  it('are left where they hold more and the code for wide print, which no cart asks for', async () => {
+    await started({ 'lark.p8': lua('print("\\^i你好")'), 'lark.text.lua': holdingFor('"\\^w你好世界"') });
+    assert.deepStrictEqual([textAt(OWN), writes()], [holdingFor('"\\^w你好世界"'), []]);
+  });
+
   it('are written by the computer that has their font, and left by one that has another font of its file name', async () => {
     putFont(TEN, '/fonts2/sample-12.bdf');
     disk.set(A.toString(), encode(lua('print("你好")')));

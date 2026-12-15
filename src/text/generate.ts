@@ -15,7 +15,7 @@ export interface Generated { text: TextCode; fonts: { code: number; bytes: numbe
 // fonts: the default first, as a text starts in the first font, then the others by code. want: what the strings of the code
 // want of the codes of these fonts.
 export function generate(fonts: readonly FontInput[], want: Wanted): Generated {
-  const built = build(fonts.map(({ code, font, only }) => ({ font, code, chars: only ? want.after.get(code) ?? [] : want.all })), want.styled);
+  const built = build(fonts.map(({ code, font, only }) => ({ font, code, chars: only ? want.after.get(code) ?? [] : want.all })), want.styled, want.scaled);
   return {
     text: built.text,
     fonts: fonts.map(({ code }, k) => ({ code, bytes: built.shares[k], missing: built.missing[k].filter(char => want.outside.has(char)) })),

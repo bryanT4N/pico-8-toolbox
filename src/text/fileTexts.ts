@@ -38,7 +38,7 @@ export function contentOf(line: string, fonts: readonly FontInput[], want: Wante
 }
 
 const sameCharacters = (a: readonly string[] = [], b: readonly string[] = []) => a.length === b.length && a.every((char, k) => char === b[k]);
-const sameWants = (fonts: readonly FontInput[], a: Wanted, b: Wanted) => a.styled === b.styled && sameCharacters(a.all, b.all)
+const sameWants = (fonts: readonly FontInput[], a: Wanted, b: Wanted) => a.styled === b.styled && a.scaled === b.scaled && sameCharacters(a.all, b.all)
   && fonts.every(({ code, only }) => !only || sameCharacters(a.after.get(code), b.after.get(code)));
 
 // eol: the line break of the generated file. The data file has line feeds.
@@ -65,9 +65,13 @@ export const oneText = ({ lua = '', data = '' }: FileTexts): string => (formOf(l
 
 export const lineBreakOf = (text: string): string | undefined => /\r\n|\r|\n/.exec(text)?.[0];
 
+// The codes of styles that a file may hold: none, the styled, and the styled that also scales, each with all before it.
+const LEVELS = [{ styled: false, scaled: false }, { styled: true, scaled: false }, { styled: true, scaled: true }];
+
 // What the files hold, where nothing is wrong with them (m7 flow Call 6): they are what the tool writes for what is wanted,
-// exact, or where the characters that they draw are wanted besides. They may also have the code for styles or for reload
-// without a cart here that asks for it, and the data beside where it would fit the code. before: as for contentOf.
+// exact, or where the characters that they draw are wanted besides. They may also have the code for styles, for wide and
+// tall print or for reload without a cart here that asks for it, and the data beside where it would fit the code. before:
+// as for contentOf.
 export function heldIn(there: FileTexts, exact: Content, form: Form, before: Content | undefined): { content: Content; reloads: boolean } | undefined {
   const { lua = '', data } = there, { line, fonts, want } = exact, reads = formOf(lua) === 'beside', eol = lineBreakOf(lua), own = oneText(there);
   if (eol === undefined || (reads && form.beside === undefined)) return undefined;
@@ -79,8 +83,8 @@ export function heldIn(there: FileTexts, exact: Content, form: Form, before: Con
   const held = asHeld(exact);
   if (held !== undefined) return held;
   const text = readForm(lua, data === undefined ? undefined : dataMemory(data)), drawn = text && drawnFrom(text, fonts.map(({ font }) => font));
-  for (const styled of drawn === undefined ? [] : want.styled ? [true] : [false, true]) {
-    const more = asHeld(contentOf(line, fonts, withDrawn(fonts, want, drawn!, styled), before));
+  for (const level of drawn === undefined ? [] : LEVELS.filter(({ styled, scaled }) => (styled || !want.styled) && (scaled || !want.scaled))) {
+    const more = asHeld(contentOf(line, fonts, withDrawn(fonts, want, drawn!, level), before));
     if (more !== undefined) return more;
   }
   return undefined;
@@ -88,11 +92,11 @@ export function heldIn(there: FileTexts, exact: Content, form: Form, before: Con
 
 // The wants with the characters that a text draws from each font. One that a font draws of everything that is wanted is wanted
 // of every such font.
-function withDrawn(fonts: readonly FontInput[], want: Wanted, drawn: readonly string[][], styled: boolean): Wanted {
+function withDrawn(fonts: readonly FontInput[], want: Wanted, drawn: readonly string[][], level: Pick<Wanted, 'styled' | 'scaled'>): Wanted {
   const joined = (...lists: (readonly string[])[]) => [...new Set(lists.flat())].sort((a, b) => a.codePointAt(0)! - b.codePointAt(0)!);
   return {
     ...want,
-    styled,
+    ...level,
     all: joined(want.all, ...drawn.filter((_, k) => !fonts[k].only)),
     after: new Map(fonts.map(({ code }, k) => [code, joined(want.after.get(code) ?? [], drawn[k])])),
   };

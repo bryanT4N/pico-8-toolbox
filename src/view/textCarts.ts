@@ -53,8 +53,8 @@ const statesOf = ({ onDisk, edited }: Pick<TextCart, 'onDisk' | 'edited'>) => [o
 
 // What strings want of fonts, whichever these are, as a text.
 function wantOf(strings: readonly string[]): string {
-  const { styled, all, after } = wanted(strings, FONT_CODES);
-  return [styled, ...[all, ...after.values()].map(characters => characters.join(''))].join('\n');
+  const { styled, scaled, all, after } = wanted(strings, FONT_CODES);
+  return [styled, scaled, ...[all, ...after.values()].map(characters => characters.join(''))].join('\n');
 }
 
 // The code of a cart's text as a cart of its own, so that the sheets and the sounds of hundreds of backups are not kept, with

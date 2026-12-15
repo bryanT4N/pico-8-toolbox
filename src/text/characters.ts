@@ -9,16 +9,17 @@ import { bytesOf, Item, read, TEXT } from './p8scii';
 // code of a font, the wanted characters and those of ASCII written while that font was current, by code point. outside:
 // the wanted characters outside PICO-8's set. styled: the bytes of some literal set a background or ask for a delay, an
 // underline, invert, an outline, a width, or wide, tall or pinball print or its end, which the generated code then has to
-// draw.
-export interface Wanted { styled: boolean; all: string[]; outside: ReadonlySet<string>; after: ReadonlyMap<number, string[]> }
+// draw. scaled: they ask for wide, tall or pinball print or its end, for which the styled code also doubles its moves, so
+// that a cart without them does not pay for that (m7 review F7).
+export interface Wanted { styled: boolean; scaled: boolean; all: string[]; outside: ReadonlySet<string>; after: ReadonlyMap<number, string[]> }
 
 const ASCII = Array.from({ length: 95 }, (_, k) => String.fromCharCode(32 + k));
 // The six buttons stay PICO-8's (m7 design).
 const BUTTONS: ReadonlySet<number> = new Set([131, 139, 142, 145, 148, 151]);
 const codesOf = (letters: string): ReadonlySet<number> => new Set([...letters].map(c => c.charCodeAt(0)));
-// The commands of \^ that ask for the styled code, and those of them whose end, \^- and the letter, asks for it too: wide,
-// tall and pinball print (m7 review F7).
-const STYLES = codesOf('dui#oxwtp'), SCALES = codesOf('wtp');
+// The commands of \^ that ask for the styled code, and those that ask for the code that scales, as their end does, \^- and the
+// letter: wide, tall and pinball print (m7 review F7).
+const STYLES = codesOf('dui#ox'), SCALES = codesOf('wtp');
 
 // The zero-width space, joiners and direction marks, the word joiner, the variation selectors and the byte order mark.
 const shapeless = (code: number) => (code >= 0x200b && code <= 0x200f) || code === 0x2060 || (code >= 0xfe00 && code <= 0xfe0f)
@@ -110,8 +111,9 @@ function heldBytes(raw: string): number[] {
   return [...parts, bytesOf(body.slice(at))].flat();
 }
 
-const isStyled = (raw: string) => heldBytes(raw).some((byte, i, bytes) => byte === 2
-  || (byte === CONTROL && (STYLES.has(bytes[i + 1]) || (bytes[i + 1] === MINUS && SCALES.has(bytes[i + 2])))));
+const isScaled = (bytes: readonly number[]) => bytes.some((byte, i) => byte === CONTROL
+  && (SCALES.has(bytes[i + 1]) || (bytes[i + 1] === MINUS && SCALES.has(bytes[i + 2]))));
+const isStyled = (bytes: readonly number[]) => isScaled(bytes) || bytes.some((byte, i) => byte === 2 || (byte === CONTROL && STYLES.has(bytes[i + 1])));
 
 const byCodePoint = (chars: Iterable<string>) => [...chars].sort((a, b) => a.codePointAt(0)! - b.codePointAt(0)!);
 
@@ -130,8 +132,10 @@ export function wanted(strings: readonly string[], codes: readonly number[]): Wa
     if (c.kind === 'outside') outside.add(c.text);
     if (c.font !== undefined && (c.kind === 'ascii' || isWanted(c))) after.get(c.font)!.add(c.text);
   }
+  const held = literals.map(heldBytes);
   return {
-    styled: literals.some(isStyled),
+    styled: held.some(isStyled),
+    scaled: held.some(isScaled),
     all: byCodePoint(all),
     outside,
     after: new Map([...after].map(([code, chars]) => [code, byCodePoint(chars)])),
