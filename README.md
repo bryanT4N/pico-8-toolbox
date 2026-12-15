@@ -26,7 +26,8 @@ PICO-8 Toolbox is a Visual Studio Code extension for PICO-8 carts. It shows the 
 - Moves of sprites, sound effects and songs inside a `.p8`, with the map and the numbers in calls such as `spr(3, x, y)` updated to match.
 - Sprites and the map drawn in the palette that the code sets with `pal` and `palt`. Other colours can be tried in the view and written back to the code.
 - Sprites imported from PNG, GIF and BMP images, mapped to the cart's palette.
-- Chinese and other text that PICO-8's font lacks, printed by the cart in pixel fonts that you add.
+- Chinese and other text that PICO-8's font lacks, in pixel fonts of any size with a line up to 16 pixels high, such as 12-pixel Chinese fonts.
+- Such text is written in `print` calls as usual. A font is added once, and the code that draws the text is generated and kept up to date as the code changes.
 - Playing sound effects and songs, running, exporting and converting through PICO-8.
 
 ## Getting started

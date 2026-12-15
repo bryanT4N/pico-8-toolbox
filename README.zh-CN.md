@@ -26,10 +26,11 @@ PICO-8 Toolbox 是用于 PICO-8 卡带的 Visual Studio Code 扩展。它在代�
 - 在 `.p8` 中移动精灵、音效和歌曲，地图以及 `spr(3, x, y)` 这类调用中的数字随之更新。
 - 按代码用 `pal` 与 `palt` 设置的调色板绘制精灵和地图。可在视图中试看其他颜色，并写回代码。
 - 从 PNG、GIF、BMP 图片导入精灵，颜色映射到卡带的调色板。
-- 卡带用添加的像素字体显示中文等 PICO-8 字体所没有的文字。
+- 用像素字体显示中文等 PICO-8 字体所没有的文字，行高不超过 16 像素的字号都可以使用，例如 12 像素的中文字体。
+- 这些文字照常写在 `print` 调用中。字体只需添加一次，绘制文字的代码自动生成，并随代码自动更新。
 - 通过 PICO-8 播放音效和歌曲，以及运行、导出和转换卡带。
 
-## 上手
+## 快速开始
 
 1. 从 VS Code 的「扩展」视图或 Marketplace 安装 PICO-8 Toolbox。VS Code 同时安装 PICO-8 Lua 的语言服务器 [PICO-8-LS](https://marketplace.visualstudio.com/items?itemName=bryanT4N.pico-8-ls)，PICO-8 Toolbox 通过它获取代码中的调用。
 2. 打开 `.p8.png` 文件，它直接在卡带视图中打开。`.p8` 文件则在编辑器标题栏中选择「打开卡带视图」。
