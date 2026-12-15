@@ -1,5 +1,5 @@
 {
-  "description": "Cart view and code previews for PICO-8 carts, with copy and paste of songs and sound effects between carts, and playing sounds, running, exporting and converting through PICO-8.",
+  "description": "View and edit the sprites, map, sound effects and music of PICO-8 carts, copy them between carts, preview them in code, draw Chinese and other text with pixel fonts, and play, run and export through PICO-8.",
   "customEditor.cart": "PICO-8 Cart View",
   "command.openCartView": "Open Cart View",
   "command.showInCartView": "Show in Cart View",

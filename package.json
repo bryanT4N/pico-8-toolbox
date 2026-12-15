@@ -6,12 +6,23 @@
   "publisher": "bryanT4N",
   "author": "Bryan Tan",
   "license": "MIT",
-  "repository": "https://github.com/bryanT4N/pico-8-toolbox",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/bryanT4N/pico-8-toolbox.git"
+  },
+  "bugs": "https://github.com/bryanT4N/pico-8-toolbox/issues",
   "icon": "img/icon.png",
   "private": true,
   "engines": {
     "vscode": "^1.90.0"
   },
+  "keywords": [
+    "pico-8",
+    "pico8",
+    "p8",
+    "fantasy console",
+    "game development"
+  ],
   "categories": [
     "Visualization",
     "Other"
