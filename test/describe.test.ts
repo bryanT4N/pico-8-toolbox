@@ -15,7 +15,7 @@ import {
 } from '../src/view/describe';
 import type { Fitted } from '../src/art/fit';
 import type { ImageSelection } from '../src/view/imageSelect';
-import type { CodePaletteShown, PaletteData, TextFontShown, TextShown, WebviewStrings } from '../src/view/protocol';
+import type { CodePaletteShown, PaletteData, TextFontShown, TextOver, TextShown, WebviewStrings } from '../src/view/protocol';
 import { webviewStrings } from '../src/view/strings';
 import { SPLIT } from './artHelpers';
 import { designCart, memoryOf, musicRows, repoFile, sfxLine, sfxRows } from './helpers';
@@ -540,11 +540,24 @@ describe('the info of the Text page', () => {
 
   // The one number that matters then, which a line cut at its end would hide (m7 flow Ruling 60).
   it('gives only the bytes for which the export has no room, where the cart is over its capacity', () => {
-    const over: TextShown = { ...steady, bytes: 12345, over: 1234 };
+    const over: TextShown = { ...steady, bytes: 12345, over: { bytes: 1234 } };
     is(textInfo(over), {
       kind: 'item', title: 'lark.text.lua', properties: [text('1,234 bytes over the cart\'s capacity')],
       relations: [{ kind: 'include', text: 'included in lark.p8, line 6' }],
     });
+  });
+
+  // The limit that binds, as the bars show each (m7 review F4).
+  it('names each limit that the cart is over on the over line: the tokens, then the bytes, then the characters', () => {
+    is(textInfo({ ...steady, over: { tokens: 103, bytes: 1234 } }), {
+      kind: 'item', title: 'lark.text.lua', properties: [text('103 tokens over PICO-8\'s limit'), text('1,234 bytes over the cart\'s capacity')],
+      relations: [{ kind: 'include', text: 'included in lark.p8, line 6' }],
+    });
+    const lineOf = (over: TextOver, words = strings) => shown(textInfo({ ...steady, over }, undefined, words), words).lines[1];
+    assert.deepStrictEqual([lineOf({ characters: 65536, bytes: 1234, tokens: 103 }), lineOf({ characters: 2 }), lineOf({ tokens: 103 }, zhStrings)], [
+      '103 tokens over PICO-8\'s limit · 1,234 bytes over the cart\'s capacity · 65,536 characters over PICO-8\'s limit', '2 characters over PICO-8\'s limit',
+      '超出标记上限 103 个',
+    ]);
   });
 
   it('describes a selected font by its file, its share of the glyph data and whether it holds only the characters written after its code', () => {
@@ -577,7 +590,7 @@ describe('the info of the Text page', () => {
     assert.deepStrictEqual(shown(textInfo(big, 1)).lines.slice(1, 2), ['1,234,567 bytes']);
     assert.deepStrictEqual(shown(textInfo(steady, undefined, zhStrings), zhStrings),
       { none: false, lines: ['lark.text.lua', '字形数据 5,805 字节 · 692 个标记', '在 lark.p8 第 6 行包含'] });
-    assert.deepStrictEqual(shown(textInfo({ ...big, over: 4321 }, undefined, zhStrings), zhStrings).lines.slice(1, 2), ['超出卡带容量 4,321 字节']);
+    assert.deepStrictEqual(shown(textInfo({ ...big, over: { bytes: 4321 } }, undefined, zhStrings), zhStrings).lines.slice(1, 2), ['超出卡带容量 4,321 字节']);
     const two: TextShown = { ...steady, fonts: [font12, { ...font10, only: true }] };
     assert.deepStrictEqual(shown(textInfo(two, 2, zhStrings), zhStrings),
       { none: false, lines: [F10, '4,588 字节 · 仅包含写在 \\^f2 之后的字符', '字体中缺少：蛳、孬、鲅'] });

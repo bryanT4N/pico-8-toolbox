@@ -7,6 +7,7 @@ import { tellingStrings, wanted } from '../text/characters';
 import { sizeOf } from '../text/fileTexts';
 import type { CodeSize } from '../text/fileTexts';
 import { FONT_CODES, isCutShort, isGenerated } from '../text/generated';
+import { countTokens } from '../text/tokens';
 import { isTextFile, keyOf } from './cartFiles';
 import type { CartFiles } from './cartFiles';
 import type { CartTexts } from './textRestore';
@@ -15,11 +16,12 @@ import type { CartTexts } from './textRestore';
 const mayInclude = (cartText: string): boolean => /#include [^\r\n]*\.text\.lua/i.test(cartText);
 
 // The code of a cart as PICO-8 runs it, without its generated files, and what these take from it: the strings that want
-// something of a font, and whether it names reload and cstore. size: once it was asked for, since that of a large game takes
-// 20 ms to work out.
-export interface Code { text: string; strings: readonly string[]; reloads: boolean; stores: boolean; size?: CodeSize }
+// something of a font, and whether it names reload and cstore. size and tokens: once they were asked for, since the size of a
+// large game takes 20 ms to work out, and the room of each cart that a view shows has both (m7 room, m7 review F4).
+export interface Code { text: string; strings: readonly string[]; reloads: boolean; stores: boolean; size?: CodeSize; tokens?: number }
 
 export const sizeIn = (code: Code): CodeSize => code.size ??= sizeOf(code.text);
+export const tokensIn = (code: Code): number => code.tokens ??= countTokens(code.text);
 
 // A generated file that a cart includes, or a file of such a name that is not there. isBlank: there is no file, or one cut short.
 export interface UsedFile { key: string; path: string; isBlank: boolean }
@@ -36,8 +38,10 @@ export interface TextCart {
   uri: vscode.Uri; key: string; eol: string; alone?: string; onDisk?: CartState; edited?: CartState; edits?: string; isSaved?: boolean;
 }
 
-// A cart that uses a generated file, with those of its states that do.
-export interface CartUse { cart: Pick<TextCart, 'uri' | 'key' | 'eol'>; states: CartState[] }
+// A cart that uses a generated file, with those of its states that do. isHeld: it uses the file only as PICO-8 may still run it
+// with the line that named the file before the tool renamed it, with the strings of its code then and its code on the disk
+// otherwise (m7 review F2, Rulings 12 and 14).
+export interface CartUse { cart: Pick<TextCart, 'uri' | 'key' | 'eol'>; states: CartState[]; isHeld?: boolean }
 
 // What became of a cart that was read again. uses: the generated files that it includes, and those that it included before.
 // isNew: the cart was not known before. changed: the path keys of the files of which it wants something else since a person
@@ -53,8 +57,8 @@ const statesOf = ({ onDisk, edited }: Pick<TextCart, 'onDisk' | 'edited'>) => [o
 
 // What strings want of fonts, whichever these are, as a text.
 function wantOf(strings: readonly string[]): string {
-  const { styled, all, after } = wanted(strings, FONT_CODES);
-  return [styled, ...[all, ...after.values()].map(characters => characters.join(''))].join('\n');
+  const { styled, scaled, all, after } = wanted(strings, FONT_CODES);
+  return [styled, scaled, ...[all, ...after.values()].map(characters => characters.join(''))].join('\n');
 }
 
 // The code of a cart's text as a cart of its own, so that the sheets and the sounds of hundreds of backups are not kept, with
@@ -99,8 +103,10 @@ export class TextCarts {
   private codes = new Map<string, Code>();
   // What strings want, by these strings, while carts are read, since most backups of a game hold the same.
   private readonly wants = new Map<string, string>();
+  // The code of a cart that counts for a file by the strings of its code before the tool renamed its line, by its code (heldCode).
+  private readonly held = new WeakMap<Code, Code>();
 
-  constructor(private readonly atHand: Pick<CartFiles, 'knows'>, private readonly texts: Pick<CartTexts, 'read'>,
+  constructor(private readonly atHand: Pick<CartFiles, 'knows'>, private readonly texts: Pick<CartTexts, 'read' | 'renamedFrom'>,
     private readonly log: Pick<vscode.LogOutputChannel, 'error'>) {}
 
   // The text of a cart as CartTexts tells it, or as VS Code has just saved it; undefined once it is gone. isSaved: told after
@@ -221,12 +227,28 @@ export class TextCarts {
     return want;
   }
 
-  // The carts at hand that use the generated file of the path key.
+  // The carts at hand that use the generated file of the path key, also each cart whose line named it before the tool renamed it,
+  // while a PICO-8 that had the cart then may still run it so: the file keeps the characters of that cart's strings of then
+  // until then, and not of those that came since (m7 review F2, Rulings 12 and 14).
   usersOf(key: string): CartUse[] {
-    return [...this.carts.values()].flatMap(cart => {
+    return [...this.carts.values()].flatMap((cart): CartUse[] => {
+      if (!this.atHand.knows(cart.uri)) return [];
       const states = statesOf(cart).filter(({ uses }) => uses.some(file => file.key === key));
-      return states.length === 0 || !this.atHand.knows(cart.uri) ? [] : [{ cart, states }];
+      if (states.length > 0) return [{ cart, states }];
+      const renamed = this.texts.renamedFrom(cart.uri);
+      if (cart.onDisk === undefined || renamed?.file !== key) return [];
+      return [{ cart, states: [{ ...cart.onDisk, code: this.heldCode(cart.onDisk.code, renamed.strings) }], isHeld: true }];
     });
+  }
+
+  // The code with the strings of a cart whose line the tool renamed, one for each code and these strings, so that its size, which
+  // tells the form of the file, is worked out once.
+  private heldCode(code: Code, strings: readonly string[]): Code {
+    const known = this.held.get(code);
+    if (known?.strings === strings) return known;
+    const held = { ...code, strings };
+    this.held.set(code, held);
+    return held;
   }
 
   // The path keys of the carts at hand that include the file, on the disk and in an editor, by their texts alone, so that a

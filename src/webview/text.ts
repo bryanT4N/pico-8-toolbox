@@ -1,7 +1,7 @@
 import { FLAGS, MAP, SHARED, sfxBase } from '../cart/memory';
 import { blankRuns, NOTES } from '../cart/runs';
 import type { Run } from '../cart/runs';
-import { CODE_BYTES } from '../text/codeSize';
+import { CODE_BYTES, CODE_TOKENS } from '../text/codeSize';
 import type { TextFontShown, TextShown, WebviewStrings } from '../view/protocol';
 import { fontCode, format } from '../view/describe';
 import { element, icon, overflows, px } from './dom';
@@ -44,10 +44,11 @@ function gradient(pieces: readonly Piece[]): string {
   return `linear-gradient(to right, ${stops.join(', ')})`;
 }
 
-// The bars of the room (m7 room): the code, of the compressed bytes that PICO-8 exports, then the memory in its order, sprites
-// 0–127, the shared memory, map rows 0–31 and the notes of the 64 sfx, each of 4,096 bytes. A byte is blank where a blank run
-// holds it, the text's where the export puts glyph data there, and used otherwise; a cell shows what most of its bytes are,
-// the text where it ties.
+// The bars of the room (m7 room, m7 review F4): the tokens, of the 8,192 that PICO-8 runs, and the code, of the compressed
+// bytes that PICO-8 exports, each with the cart's own and then the text's, up to the limit; then the memory in its order,
+// sprites 0–127, the shared memory, map rows 0–31 and the notes of the 64 sfx, each of 4,096 bytes. A byte is blank where a
+// blank run holds it, the text's where the export puts glyph data there, and used otherwise; a cell shows what most of its
+// bytes are, the text where it ties.
 function roomBars(memory: Uint8Array, text: TextShown): Piece[][] {
   const kinds = new Uint8Array(memory.length), KIND: Kind[] = ['used', 'blank', 'text'];
   const mark = (runs: readonly Run[], kind: number) => runs.forEach(run => kinds.fill(kind, run.address, run.address + run.length));
@@ -60,9 +61,13 @@ function roomBars(memory: Uint8Array, text: TextShown): Piece[][] {
     return [KIND[most], share];
   };
   const part = (from: number, to: number) => Array.from({ length: (to - from) / CELL }, (_, k) => cell(from + k * CELL, from + (k + 1) * CELL, CELL / (to - from)));
-  const own = Math.min(1, (text.room?.own ?? 0) / CODE_BYTES), all = Math.min(1, ((text.room?.own ?? 0) + (text.room?.text ?? 0)) / CODE_BYTES);
+  const ofLimit = (own: number, added: number, limit: number): Piece[] => {
+    const used = Math.min(1, own / limit), all = Math.min(1, (own + added) / limit);
+    return [['used', used], ['text', all - used], ['blank', 1 - all]];
+  };
+  const { room } = text;
   return [
-    [['used', own], ['text', all - own], ['blank', 1 - all]],
+    ofLimit(room?.tokens.own ?? 0, room?.tokens.text ?? 0, CODE_TOKENS), ofLimit(room?.own ?? 0, room?.text ?? 0, CODE_BYTES),
     part(0, SHARED), part(SHARED, MAP), part(MAP, FLAGS),
     Array.from({ length: SFX_COUNT }, (_, sfx) => cell(sfxBase(sfx), sfxBase(sfx) + NOTES, 1 / SFX_COUNT)),
   ];
@@ -94,7 +99,8 @@ export class TextTab {
   private readonly addButton: HTMLButtonElement;
   private readonly page = element('div', 'tx');
   private readonly list = element('div', 'tx-fonts');
-  // The room, its names over its bars in a grid of five columns: the code, the sprites, the shared memory, the map, the sfx.
+  // The room, its names over its bars in a grid of six columns: the tokens, the code, the sprites, the shared memory, the map,
+  // the sfx.
   private readonly room = element('div', 'tx-room');
   private readonly bars: HTMLElement[];
   private readonly resize = new ResizeObserver(() => this.fit());
@@ -114,7 +120,7 @@ export class TextTab {
 
     this.list.setAttribute('role', 'listbox');
     this.list.setAttribute('aria-label', strings.tabText);
-    const names = [strings.roomCode, strings.tabSprites, strings.roomShared, strings.tabMap, strings.tabSfx];
+    const names = [strings.roomTokens, strings.roomCode, strings.tabSprites, strings.roomShared, strings.tabMap, strings.tabSfx];
     this.bars = names.map(() => element('div', 'rb'));
     this.room.append(...names.map(name => element('span', 'rl', name)), ...this.bars);
     this.page.append(this.list, this.room);
@@ -163,12 +169,19 @@ export class TextTab {
       this.list.replaceChildren(...this.tiles.flatMap(({ tile }, i) => (i === 0 ? [tile] : [element('div', 'tx-gap'), tile])));
     }
     for (const { code, tile } of this.tiles) if (code !== undefined) tile.setAttribute('aria-selected', String(code === font));
-    // Red where the cart is over its capacity, and dimmed where what a bar shows is not known: the code without the room, the
-    // memory of a section that cannot be read.
-    this.room.classList.toggle('over', text.over !== undefined);
-    roomBars(memory, text).forEach((pieces, k) => { this.bars[k].style.backgroundImage = gradient(pieces); });
-    const unknown = [text.room === undefined, unreadable.graphics, unreadable.graphics, unreadable.graphics, unreadable.sound];
-    this.bars.forEach((bar, k) => bar.classList.toggle('off', unknown[k]));
+    // Red where the cart is over a limit: the bar of the tokens over the tokens, the others over the compressed bytes or the
+    // characters of the code that PICO-8 exports (m7 review F4). Dimmed where what a bar shows is not known, the tokens and the
+    // code without the room and the memory of a section that cannot be read, and the memory of a cart whose code calls cstore,
+    // whose blank parts the export does not fill with glyph data (m7 review F3).
+    const { over, room } = text, isFull = over?.bytes !== undefined || over?.characters !== undefined;
+    const graphics = unreadable.graphics || room?.stores === true, sound = unreadable.sound || room?.stores === true;
+    const off = [room === undefined, room === undefined, graphics, graphics, graphics, sound];
+    roomBars(memory, text).forEach((pieces, k) => {
+      const bar = this.bars[k];
+      bar.style.backgroundImage = gradient(pieces);
+      bar.classList.toggle('over', k === 0 ? over?.tokens !== undefined : isFull);
+      bar.classList.toggle('off', off[k]);
+    });
     this.fit();
   }
 

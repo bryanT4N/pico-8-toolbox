@@ -1,9 +1,9 @@
 do
 local g,u,_p={},{},print
-if (reload(0,0,1118,"my \"game\".text.p8")<1118) cls() stop"my \"game\".text.p8 not found.\nto export, use the commands\nof pico-8 toolbox"
-local n,d,p,r,c,m={},"",1,1>>>16,0,split"0,1118"
+if (reload(0,0,1115,"my \"game\".text.p8")<1115) cls() stop"my \"game\".text.p8 not found.\nto export, use the commands\nof pico-8 toolbox"
+local n,d,p,r,c,m={},"",1,1>>>16,0,split"0,1115"
 for i=1,#m,2 do d..=chr(peek(m[i],m[i+1])) end
-reload(0,0,1118)
+reload(0,0,1115)
 local function bit(k)
  while r<128 do r<<=8 c=c<<8|ord(d,p)>>>16 p+=1 end
  local a,b=n[k] or 1,n[k+2048] or 1
@@ -11,7 +11,7 @@ local function bit(k)
  if c<q then r=q n[k]=a+1 return 0 end
  c-=q r-=q n[k+2048]=b+1 return 2048
 end
-local q=split"1,1,1,0x.0010,16,16,16,-8,1,0,8,46,\^x6 \^x4,,,,0,0,5,11,94,0x.0100,16,19,19,-8,-4,4,8,46,\^x6 \^x4\+7c,,\+8o,\+hc,0,0,11,11,21,0x.4000,16,21,13,-8,-4,4,8,46,\^xc \^x4\+0c\-f,,\+0o,\+hc,0,0,11,11,7,0x.4000,16,21,13,-8,-4,4,8,46,\^xc \^x4\+0c\-f,,\+0o,\+hc,.5,0,11,11,1,0x.4000,8,21,13,-8,-4,4,8,46,\^xc \^x4\+0c\-f,,\+0o,\+hc,0,0,1,1,1,0x.0010,0,16,16,-8,1,0,8,46,\^xc \^x4,,,,0,0,11,11,93,0x.4000,0,21,13,-8,-4,4,8,46,\^xc \^x4\+0c\-f,,\+0o,\+hc,0,0"
+local q=split"1,1,1,0x.0010,16,16,16,-8,1,0,8,46,\^x6 \^x4,,,,0,0,5,11,94,0x.0100,16,19,19,-8,-4,4,8,46,\^x6 \^x4\+7c,,\+8o,\+hc,0,0,11,11,28,0x.4000,16,21,13,-8,-4,4,8,46,\^xc \^x4\+0c\-f,,\+0o,\+hc,0,0,11,11,1,0x.4000,8,21,13,-8,-4,4,8,46,\^xc \^x4\+0c\-f,,\+0o,\+hc,0,0,1,1,1,0x.0010,0,16,16,-8,1,0,8,46,\^xc \^x4,,,,0,0,11,11,93,0x.4000,0,21,13,-8,-4,4,8,46,\^xc \^x4\+0c\-f,,\+0o,\+hc,0,0"
 for i=1,#q,18 do
  local w,h,cn,f,kt,t0,t1,tx,r0,r1,ry,oc,pre,gap,mid,post,tr,mk=unpack(q,i)
  local k=0

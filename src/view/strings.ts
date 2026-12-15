@@ -249,8 +249,9 @@ export function webviewStrings(): WebviewStrings {
     allTransparent: vscode.l10n.t('all pixels are transparent'),
     transparentTo: vscode.l10n.t('transparent pixels become colour {0}'),
     // The Text page (m7 Call 12, m7 flow Call 10): its tool; a font's tile, with its size and PICO-8's own font last; the
-    // info lines, without a font, with nothing selected and of a font, whose numbers {0} the page groups by thousands; the
-    // menu of a font; and the names of the bars of the room that are not those of tabs (m7 room).
+    // info lines, without a font, with nothing selected, with the limits that the cart is over (m7 review F4) and of a font,
+    // whose numbers {0} the page groups by thousands; the menu of a font; and the names of the bars of the room that are not
+    // those of tabs (m7 room).
     addFont: vscode.l10n.t('Add Font…'),
     noFont: vscode.l10n.t('No font'),
     fontDefault: vscode.l10n.t('Default'),
@@ -258,7 +259,9 @@ export function webviewStrings(): WebviewStrings {
     pico8Font: vscode.l10n.t('PICO-8\'s font'),
     glyphData: vscode.l10n.t('Glyph data {0} bytes'),
     tokenCount: vscode.l10n.t('{0} tokens'),
+    overTokens: vscode.l10n.t('{0} tokens over PICO-8\'s limit'),
     overCart: vscode.l10n.t('{0} bytes over the cart\'s capacity'),
+    overCharacters: vscode.l10n.t('{0} characters over PICO-8\'s limit'),
     includedIn: vscode.l10n.t('included in {0}, line {1}'),
     byteCount: vscode.l10n.t('{0} bytes'),
     onlyAfter: vscode.l10n.t('only the characters written after {0}'),
@@ -267,6 +270,7 @@ export function webviewStrings(): WebviewStrings {
     fontNotFound: vscode.l10n.t('The font file cannot be found'),
     setDefaultFont: vscode.l10n.t('Set as Default Font'),
     removeFont: vscode.l10n.t('Remove Font'),
+    roomTokens: vscode.l10n.t('Tokens'),
     roomCode: vscode.l10n.t('Code'),
     roomShared: vscode.l10n.t('Shared'),
   };

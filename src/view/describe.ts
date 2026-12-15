@@ -499,10 +499,11 @@ export const grouped = (value: number) => String(value).replace(/\B(?=(\d{3})+(?
 
 // The Text page (m7 flow Call 10). Without a font, No font as a none. With nothing selected: line 1 the generated file
 // that the cart includes; line 2 the bytes of the glyph data and the tokens of the generated code, each once it is worked
-// out, or only the bytes for which the cart has no room in its export, the one number that matters then (m7 flow Ruling
-// 60); line 3, as a link, the line of the cart that includes the file, with cart the cart's name. A font selected, by its code: its file; the bytes of its
-// share of the glyph data and whether it holds only the characters written after its code, or that its file is not found
-// alone; and the characters that the cart writes and it lacks.
+// out, or only how far the cart is over each limit that it is over, in tokens, in bytes and in characters, the numbers that
+// matter then (m7 flow Ruling 60, m7 review F4); line 3, as a link, the line of the cart that includes the file, with cart
+// the cart's name. A font selected, by its code: its file; the bytes of its share of the glyph data and whether it holds
+// only the characters written after its code, or that its file is not found alone; and the characters that the cart writes
+// and it lacks.
 export function describeText(shown: TextShown, font: number | undefined, cart: string, strings: WebviewStrings): Info {
   if (shown.fonts.length === 0 || shown.file === undefined) return { kind: 'none', text: strings.noFont };
   const selected = shown.fonts.find(each => each.code === font);
@@ -516,7 +517,12 @@ export function describeText(shown: TextShown, font: number | undefined, cart: s
     return { kind: 'item', title: name, properties, relations };
   }
   const { bytes, tokens, over } = shown;
-  const properties = over !== undefined ? [text(format(strings.overCart, grouped(over)))] : [
+  const overs = [
+    ...(over?.tokens === undefined ? [] : [text(format(strings.overTokens, grouped(over.tokens)))]),
+    ...(over?.bytes === undefined ? [] : [text(format(strings.overCart, grouped(over.bytes)))]),
+    ...(over?.characters === undefined ? [] : [text(format(strings.overCharacters, grouped(over.characters)))]),
+  ];
+  const properties = overs.length > 0 ? overs : [
     ...(bytes === undefined ? [] : [text(format(strings.glyphData, grouped(bytes)))]),
     ...(tokens === undefined ? [] : [text(format(strings.tokenCount, grouped(tokens)))]),
   ];

@@ -6,7 +6,7 @@ import type { TextRecord } from '../src/text/generated';
 import { GeneratedFiles, sweep, writeTexts } from '../src/view/generatedFiles';
 import type { KeptFile } from '../src/view/generatedFiles';
 import type { CartUse, Code } from '../src/view/textCarts';
-import { gameOf, holding, RECORD, textHooks, uriOf, windowOn } from './textHarness';
+import { gameOf, generatedFor, holding, RECORD, textHooks, uriOf, windowOn } from './textHarness';
 
 describe('the sizes that the form of a generated file waits for', () => {
   textHooks();
@@ -53,6 +53,28 @@ describe('the sizes that the form of a generated file waits for', () => {
     const given = [measured(files), sized(others), measured(files), sized(others), files.unsized()];
     // The largest code is the first one worked out.
     assert.deepStrictEqual(given, [first, 0, second, 1, undefined]);
+  });
+});
+
+// m7 review F2: the page and the export of a cart that shares its file count the cart's own characters alone.
+describe('the text of a cart\'s own strings', () => {
+  textHooks();
+  const codeOf = (strings: string[]): Code => ({ text: strings.map(text => `print(${text})`).join('\n'), strings, reloads: false, stores: false });
+  const used = (codes: readonly Code[]): CartUse[] => codes.map((code, k) => {
+    const uri = uriOf(`/ws/lark-${k}.p8`);
+    return { cart: { uri, key: uri.path, eol: '\n' }, states: [{ code, uses: [], files: new Set<string>() }] };
+  });
+
+  it('is worked out once while the cart\'s strings stay the same, and is the file\'s own where they want all of it', async () => {
+    const window = await windowOn(), files = new GeneratedFiles(window.fonts, uriOf('/storage'), { error: () => {} }), kept = files.at('/ws/lark.text.lua');
+    const work = await files.work(kept, RECORD, used([codeOf(['"你好"']), codeOf(['"世界"'])]), { lua: holding('你好世界') }, true);
+    assert.ok(!('missing' in work));
+    files.took(kept, work);
+    // A show and a step of the same cart give new codes of the same strings.
+    const [first, again, other] = [codeOf(['"你好"']), codeOf(['"你好"']), codeOf(['"世"'])].map(code => files.ownOf(kept, 'a', code));
+    const all = files.ownOf(kept, 'b', codeOf(['"你好世界"']));
+    assert.ok(first !== undefined && again === first && other !== first && all === kept.exact);
+    assert.deepStrictEqual([first.generated.text.stream, other!.generated.text.stream], ['"你好"', '"世"'].map(text => generatedFor(RECORD, [text]).text.stream));
   });
 });
 

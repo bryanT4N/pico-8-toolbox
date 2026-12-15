@@ -154,17 +154,23 @@ export interface TextFontShown { code: number; name: string; size?: number; only
 // The text of a cart as a view shows it (m7 flow Call 10): its fonts, by code, with the default; canAdd: it has fewer than
 // nine. file: its generated file, with the line of the cart that includes it, counted from 1. Once they are worked out, or
 // as the file stands where a font is not found (m7 flow Ruling 59), bytes: those of the glyph data; tokens: those of the
-// generated code; over: the bytes that the export of the cart lacks room for, where it does. room: what the text takes of
-// the room of the cart, which the page shows in bars under the fonts, also without a font (m7 room).
+// generated code; over: how far the cart with its text is over what PICO-8 runs and exports, where it is. room: what the
+// text takes of the room of the cart, which the page shows in bars under the fonts, also without a font (m7 room).
 export interface TextShown {
   fonts: TextFontShown[]; default?: number; canAdd: boolean;
-  file?: { name: string; line: number }; bytes?: number; tokens?: number; over?: number; room?: TextRoomShown;
+  file?: { name: string; line: number }; bytes?: number; tokens?: number; over?: TextOver; room?: TextRoomShown;
 }
+
+// How far a cart with its text is over each limit of PICO-8 that it is over (m7 review F4): the 8,192 tokens that PICO-8 runs,
+// and the compressed bytes and the characters of the code that it exports. A limit that the cart is not over is left out.
+export interface TextOver { tokens?: number; bytes?: number; characters?: number }
 
 // The room that the text of a cart takes in an export (m7 room): own, the compressed bytes of the cart's own code; text,
 // those that the generated code adds to them; runs, the blank parts of the memory that the export fills with the glyph
-// data, none where the code holds the data.
-export interface TextRoomShown { own: number; text: number; runs: Run[] }
+// data, none where the code holds the data. tokens: those of the cart's own code as PICO-8 runs it, its included files
+// with it but not its generated files, and those of the generated code as it stands, 0 without its numbers (m7 review F4).
+// stores: the cart's code calls cstore, so that the export puts nothing into the blank parts (m7 review F3).
+export interface TextRoomShown { own: number; text: number; runs: Run[]; tokens: { own: number; text: number }; stores: boolean }
 
 // A place where the code sets a colour, as a view shows it: the file's name, and the line counted from 1.
 export interface CodePlaceShown { file: string; line: number }
@@ -407,7 +413,9 @@ export type StringKey =
   | 'pico8Font'
   | 'glyphData'
   | 'tokenCount'
+  | 'overTokens'
   | 'overCart'
+  | 'overCharacters'
   | 'includedIn'
   | 'byteCount'
   | 'onlyAfter'
@@ -416,6 +424,7 @@ export type StringKey =
   | 'fontNotFound'
   | 'setDefaultFont'
   | 'removeFont'
+  | 'roomTokens'
   | 'roomCode'
   | 'roomShared';
 

@@ -12,12 +12,13 @@ import { Pico8Actions, Pico8ActionsOptions } from '../src/pico8/actions';
 import { ExportFormat } from '../src/pico8/export';
 import { defaultPico8Paths } from '../src/pico8/locate';
 import { packCart } from '../src/pico8/pack';
+import type { Placement } from '../src/pico8/pack';
 import { bytesOf } from '../src/text/p8scii';
 import { countTokens } from '../src/text/tokens';
 import { LoadedCart } from '../src/view/cartView';
 import { loadP8 } from '../src/view/providers';
 import { RecentCarts } from '../src/view/recent';
-import { cartText, codeOf, delay, fixture, generatedFiles, goldenText, lsApi, repoFile } from './helpers';
+import { cartText, codeOf, delay, fixture, fontOf, generatedFiles, generateFor, goldenText, lsApi, repoFile } from './helpers';
 import childProcess = require('child_process');
 
 const FAKE = repoFile('test', 'fake-pico8.js');
@@ -430,6 +431,8 @@ describe('PICO-8 actions', () => {
   describe('a cart that includes a generated file', () => {
     const TOO_LARGE = ['error', 'The cart\'s code is over PICO-8\'s limit of 15,616 compressed bytes, so it cannot be exported.'];
     const TOO_LONG = ['error', 'The cart\'s code is over PICO-8\'s limit of 65,535 characters, so it cannot be exported.'];
+    const NO_ROOM = ['error', 'The text does not fit in the cart, so the cart cannot be exported.'];
+    const NO_ROOM_STORES = ['error', 'The text does not fit in the cart, so the cart cannot be exported. The code calls cstore, so blank sprites, map and sound effects are not used for glyph data.'];
     const ONE = goldenText('one-plain');
     const OUTPUTS = { html: 'game.html', bin: 'game.bin', p8png: 'game.p8.png', sheet: 'game.png' };
     const WITH_CODE = ['html', 'bin', 'p8png'] as const;
@@ -469,9 +472,10 @@ describe('PICO-8 actions', () => {
       assert.deepEqual(spawned.map(({ options: { cwd } }) => fs.existsSync(String(cwd))), spawned.map(() => false));
       return spawned.map(({ args }, k) => [args[1], given[k]]);
     }
-    async function packedOf(cart: string) {
-      const packing = await packCart(cart, file => fs.promises.readFile(file).catch(() => undefined), process.platform);
-      const made = packing.kind === 'readable' ? await packing.copy() : undefined;
+    // The files of a copy of the cart, with the cart's own text of its generated files where own gives it.
+    async function packedOf(cart: string, own: ReadonlyMap<string, string> = new Map(), placement: Placement = 'packed') {
+      const packing = await packCart(cart, file => fs.promises.readFile(file).catch(() => undefined), process.platform, own);
+      const made = packing.kind === 'readable' ? await packing.copy(placement) : undefined;
       return Object.fromEntries([...made!.files].map(([name, bytes]) => [name, Buffer.from(bytes).toString('latin1')]));
     }
     // A file that brings this many characters into the code where it is included: PICO-8 puts two line feeds after it, and the
@@ -554,7 +558,8 @@ describe('PICO-8 actions', () => {
       assert.deepEqual(said(), [['error', 'PICO-8 did not create game.html. It printed: could not #include file:\ngone.lua\ngame.js\ngame.html']]);
     });
 
-    it('is exported as its packed copy at once where it has more than 65,535 characters with the data in its code, unless the copy has more too', async () => {
+    it('is exported as its packed copy at once where it has more than 65,535 characters with the data in its code, unless the copy has more too', async function () {
+      this.timeout(20000);
       const files = generatedFiles('game', ONE, 'code'), other = bytesOf(files['game.text.lua']).length + 3;
       const cartWith = (characters: number, more = files) => textCart({ ...more, ...notesOf(characters) }, '#include notes.lua');
       const whole = cartWith(65535 - other), long = cartWith(65536 - other);
@@ -562,11 +567,40 @@ describe('PICO-8 actions', () => {
         assert.deepEqual(await exported(p8Source(whole), format), [[whole, undefined]]);
         assert.deepEqual(await exported(p8Source(long), format), [['in/game.p8', await packedOf(long)]]);
         assert.deepEqual(said(), done(format));
+        // The message names the text where PICO-8 exports the cart without its generated file, and the code where that has more
+        // than 65,535 characters by itself, for which PICO-8 is not started.
         for (const form of ['code', 'beside'] as const) {
-          assert.deepEqual(await exported(p8Source(cartWith(65000, generatedFiles('game', ONE, form))), format), []);
-          assert.deepEqual([said(), fs.readdirSync(out)], [[TOO_LONG], []]);
+          for (const [notes, message, starts] of [[65000, NO_ROOM, 1], [65536, TOO_LONG, 0]] as const) {
+            assert.equal((await exported(p8Source(cartWith(notes, generatedFiles('game', ONE, form))), format)).length, starts);
+            assert.deepEqual([said(), fs.readdirSync(out)], [[message], []]);
+          }
         }
       }
+    });
+
+    // m7 review F2: its generated file holds the characters of another cart too, which the export leaves out.
+    it('is exported with its own characters, as a copy with them in its code and as its packed copy where PICO-8 finds that too large', async function () {
+      this.timeout(30000);
+      const font = fontOf('sample-12.bdf'), textOf = (characters: string) => generateFor([{ code: 1, font, only: false }], [`"${characters}"`]).text;
+      const ownLua = generatedFiles('game', textOf('你好'), 'code')['game.text.lua'];
+      const ownIn = (cart: string) => new Map([[path.join(path.dirname(cart), 'game.text.lua'), ownLua]]);
+      const shared = textCart(generatedFiles('game', textOf('你好世界'), 'code')), own = ownIn(shared), ownTexts = async () => own;
+      const [inCode, packed] = [await packedOf(shared, own, 'code'), await packedOf(shared, own)];
+      for (const format of WITH_CODE) {
+        assert.deepEqual(await exported(p8Source(shared), format, { ownTexts }), [['in/game.p8', inCode]]);
+        assert.deepEqual(said(), done(format));
+      }
+      // The fake PICO-8 counts the copy's generated code and the two line feeds around the line that includes it.
+      process.env.FAKE_LIMIT = String(packed['1-game.text.lua'].length + 2);
+      for (const format of WITH_CODE) {
+        assert.deepEqual(await exported(p8Source(shared), format, { ownTexts }), [['in/game.p8', inCode], ['in/game.p8', packed]]);
+        assert.deepEqual(said(), done(format));
+      }
+      // A file beside the cart goes into the blank parts at once, and a cart whose file holds its own text alone is exported as it is.
+      delete process.env.FAKE_LIMIT;
+      const beside = textCart(generatedFiles('game', textOf('你好世界'), 'beside')), alone = textCart(generatedFiles('game', textOf('你好'), 'code'));
+      assert.deepEqual(await exported(p8Source(beside), 'p8png', { ownTexts: async () => ownIn(beside) }), [['in/game.p8', await packedOf(beside, ownIn(beside))]]);
+      assert.deepEqual(await exported(p8Source(alone), 'p8png', { ownTexts: async () => ownIn(alone) }), [[alone, undefined]]);
     });
 
     it('is exported by the form that its file has once that is in step', async () => {
@@ -577,16 +611,67 @@ describe('PICO-8 actions', () => {
       assert.deepEqual([spawned.map(({ args }) => args[1]), given], [['in/game.p8'], [await packedOf(cart)]]);
     });
 
-    it('reports code that is too large in the packed copy too, or in a cart without glyphs to pack or whose copy would have more tokens than PICO-8 runs', async () => {
+    it('reports code that is too large in a cart without glyphs to pack, as PICO-8 says', async function () {
+      this.timeout(10000);
       process.env.FAKE_LIMIT = '100';
-      const own = { 'game.text.lua': `print("${'a'.repeat(100)}")\n` };
-      const files = generatedFiles('game', ONE, 'code'), lines = Math.floor((8192 - countTokens(files['game.text.lua'])) / 3);
-      const full = textCart(files, ...Array(lines).fill('x=1'));
-      assert.deepEqual(await exported(p8Source(full), 'html'), [[full, undefined]]);
-      assert.deepEqual([said(), fs.readdirSync(out)], [[TOO_LARGE], []]);
-      for (const [files, starts] of [[generatedFiles('game', ONE, 'code'), 2], [generatedFiles('game', ONE, 'beside'), 1], [own, 1]] as const) {
+      const own = textCart({ 'game.text.lua': `print("${'a'.repeat(100)}")\n` });
+      for (const format of WITH_CODE) {
+        assert.equal((await exported(p8Source(own), format)).length, 1);
+        assert.deepEqual([said(), fs.readdirSync(out)], [[TOO_LARGE], []]);
+      }
+    });
+
+    // Where PICO-8 finds the cart too large as it is, and its packed copy as well, or there is none, as one that would have more
+    // tokens than PICO-8 runs, it judges a copy of the cart without its generated file (m7 review F3, Ruling 7). The fake PICO-8
+    // counts the characters of the code with the included files in their places: of that copy, the notes and the breaks of the
+    // cart's three lines, or its x=1 lines and the breaks of all its lines. Its limit is that count here, which the copy fits and
+    // the cart with its text does not.
+    it('an export whose own code fits but whose text does not names the text', async function () {
+      this.timeout(30000);
+      const files = generatedFiles('game', ONE, 'code'), lines = Math.floor((8192 - countTokens(files['game.text.lua'])) / 3), notes = { 'notes.lua': '-'.repeat(2000) };
+      const carts: [string, number, number, string[]][] = [
+        [textCart({ ...files, ...notes }, '#include notes.lua'), 2003, 3, ['1-notes.lua', 'game.p8']],
+        [textCart({ ...generatedFiles('game', ONE, 'beside'), ...notes }, '#include notes.lua'), 2003, 2, ['1-notes.lua', 'game.p8']],
+        [textCart(files, ...Array<string>(lines).fill('x=1')), 2 + 4 * lines, 2, ['game.p8']],
+      ];
+      // The folders that the export makes, those of PICO-8's judgement among them, which are gone after it.
+      const made: string[] = [], mkdtemp = fs.promises.mkdtemp;
+      await patched(fs.promises, 'mkdtemp', (async (prefix: string) => {
+        const folder = await mkdtemp(prefix);
+        made.push(folder);
+        return folder;
+      }) as typeof fs.promises.mkdtemp, async () => {
+        for (const [cart, own, starts, names] of carts) {
+          process.env.FAKE_LIMIT = String(own);
+          for (const format of WITH_CODE) {
+            const given = await exported(p8Source(cart), format), judged = (given.at(-1)?.[1] ?? {}) as Record<string, string>;
+            assert.deepEqual([given.length, Object.keys(judged).sort(), judged['game.p8']?.includes('#include game.text.lua')], [starts, names, false]);
+            assert.deepEqual([said(), fs.readdirSync(out)], [[NO_ROOM], []]);
+          }
+        }
+      });
+      assert.deepEqual([made.length > 0, made.filter(folder => fs.existsSync(folder))], [true, []]);
+    });
+
+    it('an export whose own code fits but whose text does not names cstore where it keeps blank parts out', async function () {
+      this.timeout(10000);
+      process.env.FAKE_LIMIT = '100';
+      // A cart without sections has every part blank.
+      const cart = textCart(generatedFiles('game', ONE, 'beside'), 'cstore(0,0,64)');
+      for (const format of WITH_CODE) {
+        assert.equal((await exported(p8Source(cart), format)).length, 2);
+        assert.deepEqual([said(), fs.readdirSync(out)], [[NO_ROOM_STORES], []]);
+      }
+    });
+
+    it('an export whose own code is over the limit keeps the code\'s message', async function () {
+      this.timeout(20000);
+      // The fake PICO-8's limit one character under the cart's own code: the notes and the breaks of the cart's three lines.
+      process.env.FAKE_LIMIT = '2002';
+      for (const [form, starts] of [['code', 3], ['beside', 2]] as const) {
+        const cart = textCart({ ...generatedFiles('game', ONE, form), 'notes.lua': '-'.repeat(2000) }, '#include notes.lua');
         for (const format of WITH_CODE) {
-          assert.equal((await exported(p8Source(textCart(files)), format)).length, starts);
+          assert.equal((await exported(p8Source(cart), format)).length, starts);
           assert.deepEqual([said(), fs.readdirSync(out)], [[TOO_LARGE], []]);
         }
       }

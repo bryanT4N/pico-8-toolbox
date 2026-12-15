@@ -8,12 +8,14 @@ import { musicRow, sfxRow } from '../src/cart/write';
 import { includeLines } from '../src/code/includes';
 import { codeOf, pasted } from '../src/code/pasted';
 import { packCart } from '../src/pico8/pack';
-import type { PackedCart, Packing } from '../src/pico8/pack';
+import type { PackedCart, Packing, Placement } from '../src/pico8/pack';
+import { CODE_BYTES } from '../src/text/codeSize';
+import { sizeOf } from '../src/text/fileTexts';
 import { packed, readForm } from '../src/text/forms';
 import { dataMemory } from '../src/text/generated';
 import { bytesOf, literalBytes } from '../src/text/p8scii';
 import { countTokens } from '../src/text/tokens';
-import { firstDiff, fixture, generatedFiles, gffRows, gfxRows, goldenText, mapRows, sfxLine, span } from './helpers';
+import { firstDiff, fixture, fontOf, generatedFiles, generateFor, gffRows, gfxRows, goldenText, lettersOf, mapRows, sfxLine, span } from './helpers';
 
 // The files of the folder /g, by their paths from there.
 type Files = Record<string, string | Uint8Array>;
@@ -24,9 +26,9 @@ const readIn = (files: Files) => async (file: string) => {
   return contents === undefined ? undefined : bytesIn(contents);
 };
 const packing = (files: Files, cart = 'game.p8') => packCart(`/g/${cart}`, readIn(files), 'linux');
-async function copyOf(made: Packing): Promise<PackedCart | undefined> {
+async function copyOf(made: Packing, placement: Placement = 'packed'): Promise<PackedCart | undefined> {
   if (made.kind === 'unreadable') throw new Error(`${made.file} cannot be read`);
-  return made.copy();
+  return made.copy(placement);
 }
 const pack = async (files: Files, cart?: string) => copyOf(await packing(files, cart));
 // The code that PICO-8 runs of a cart.
@@ -393,7 +395,8 @@ describe('the packed copy of a cart', () => {
     for (const [name, files] of cases) {
       const made = await packing(files);
       assert.ok(made.kind === 'readable' && made.isWhole, name);
-      assert.equal(await made.copy(), undefined, name);
+      assert.deepEqual([await made.copy('packed'), await made.copy('code'), await made.cause(async () => assert.fail('PICO-8 was asked'))],
+        [undefined, undefined, undefined], name);
     }
   });
 
@@ -416,6 +419,121 @@ describe('the packed copy of a cart', () => {
     for (const lines of [['#include game.text.lua', '#include menu.text.lua'], ['#include menu.text.lua', '#include game.text.lua']]) {
       const files = { 'game.p8': cartOf(lines), ...beside, 'menu.text.lua': generatedFiles('menu', TWO, 'beside')['menu.text.lua'] };
       assert.deepEqual(await packing(files), { kind: 'unreadable', file: 'menu.text.p8' });
+    }
+  });
+});
+
+// m7 review F2: a generated file that several carts include holds the characters of all of them, and the export of each carries
+// its own, which the text tool gives in the form in the code.
+describe('the copy of a cart whose generated file holds more than its own characters', () => {
+  const font = fontOf('sample-12.bdf'), textOf = (characters: string) => generateFor([{ code: 1, font, only: false }], [`"${characters}"`]).text;
+  const SHARED = textOf('你好世界'), OWN_TEXT = textOf('你好'), ownLua = generatedFiles('game', OWN_TEXT, 'code')['game.text.lua'];
+  const withOwn = (files: Files) => packCart('/g/game.p8', readIn(files), 'linux', new Map([['/g/game.text.lua', ownLua]]));
+
+  it('holds the cart\'s own text in its code, or its glyph data in the blank parts, and the cart is not exported as it is', async () => {
+    const files = { 'game.p8': cartOf(CODE), ...generatedFiles('game', SHARED, 'code') }, made = await withOwn(files);
+    const [inCode, inParts] = [await copyOf(made, 'code'), await copyOf(made, 'packed')];
+    const [[ownCode], [packedData]] = [await packedIn(files, inCode), await packedIn(files, inParts)];
+    assert.deepEqual([made.kind === 'readable' && made.isWhole, bytesIn(inCode!.files.get('1-game.text.lua')!).toString(), ownCode.runs, ownCode.stream],
+      [false, ownLua, [], OWN_TEXT.stream]);
+    assert.deepEqual([packedData.runs, packedData.stream], [[{ address: 0x300, length: OWN_TEXT.stream.length }], OWN_TEXT.stream]);
+  });
+
+  it('is the cart itself where the file holds the cart\'s own text alone, and goes into the blank parts at once where the file lies beside the cart', async () => {
+    const same = await withOwn({ 'game.p8': cartOf(CODE), ...generatedFiles('game', OWN_TEXT, 'code') });
+    const besideFiles = { 'game.p8': cartOf(CODE), ...generatedFiles('game', SHARED, 'beside') }, beside = await withOwn(besideFiles);
+    const [packedData] = await packedIn(besideFiles, await copyOf(beside, 'packed'));
+    assert.deepEqual([same.kind === 'readable' && same.isWhole, await copyOf(same, 'code'), beside.kind === 'readable' && beside.isWhole, await copyOf(beside, 'code')],
+      [true, undefined, false, undefined]);
+    assert.deepEqual(packedData.stream, OWN_TEXT.stream);
+  });
+});
+
+// Why neither a cart that has glyph data nor its packed copy is exported, where PICO-8 finds both too large or there is no copy
+// (m7 review F3, Ruling 7): the characters of the cart's own code, as counted, else PICO-8's answer for a copy of the cart
+// without its generated code, which the export gives cause as fits.
+describe('the cause where a cart with glyph data is not exported', () => {
+  // The cause, with fits in the place of PICO-8, and the copies that it was given.
+  async function causeOf(files: Files, fits = async (_copy: PackedCart) => true) {
+    const made = await packing(files), judged: PackedCart[] = [];
+    if (made.kind === 'unreadable') throw new Error(`${made.file} cannot be read`);
+    const cause = await made.cause(async copy => {
+      judged.push(copy);
+      return fits(copy);
+    });
+    return { cause, judged };
+  }
+  // The code that PICO-8 runs of a copy in its folder; and that of the cart without its generated files, which pasted leaves out.
+  const codeOfCopy = async (made: PackedCart) => codeOf(await pasted(`/t/in/${made.cart}`, latin1(made.files.get(made.cart)!), async file => {
+    const bytes = made.files.get(path.posix.relative('/t/in', file));
+    return bytes && bytesIn(bytes).toString();
+  }, 'linux'));
+  const ownCodeIn = async (files: Files) => codeOf(await pasted('/g/game.p8', bytesIn(files['game.p8']).toString(),
+    async file => (/\.text\.lua$/.test(file) ? undefined : (await readIn(files)(file))?.toString()), 'linux'));
+  const withNotes = (notes: string): Files => ({ 'game.p8': cartOf(['#include game.text.lua', '#include notes.lua']), ...generatedFiles('game', ONE, 'code'), 'notes.lua': notes });
+
+  it('gives PICO-8 a copy of the cart without its generated files to judge: their lines left out, every other file copied as in the packed copy', async () => {
+    const level = cartOf(['a=1', '-->8', 'b=2']), lines = ['#include game.text.lua', '#include util.lua', '#include menu.text.lua', 'x=1', '#include ../lib/level.p8:1', '#include util.lua'];
+    const files: Files = { 'game.p8': cartOf(lines), ...generatedFiles('game', ONE, 'beside'), ...generatedFiles('menu', TWO, 'code'), 'util.lua': 'u=1\r\n', '../lib/level.p8': level };
+    const { cause, judged: [copy, ...more] } = await causeOf(files);
+    // The cart's text byte for byte, but for its #include lines.
+    const own = String(files['game.p8']).replace('#include game.text.lua\n', '\n').replace('#include menu.text.lua\n', '\n')
+      .replaceAll('#include util.lua', '#include 1-util.lua').replace('#include ../lib/level.p8:1', '#include 2-level.p8:1');
+    assert.deepEqual([cause, more.length, copy.cart, [...copy.files.keys()].sort()], [{ kind: 'noRoom', stores: false }, 0, 'game.p8', ['1-util.lua', '2-level.p8', 'game.p8']]);
+    assert.deepEqual(['game.p8', '1-util.lua', '2-level.p8'].map(name => latin1(copy.files.get(name)!)), [own, 'u=1\r\n', level]);
+    assert.equal(await codeOfCopy(copy), await ownCodeIn(files));
+  });
+
+  it('keeps in that copy the developer\'s code around the generated code in its file, of which only the generated code is left out', async () => {
+    const lua = generatedFiles('game', ONE, 'code')['game.text.lua'];
+    const included = (tabs: number) => cartOf(tabs === 0 ? ['#include own.lua'] : span(0, tabs - 1).map(tab => `#include own.lua:${tab}`));
+    // What PICO-8 runs of the copy: the developer's lines, each tab once, with the two line breaks that it puts after the last
+    // tab of a .lua and the break of each line of the cart; nothing of a tab that held the generated code alone.
+    const cases: [string, Files, string][] = [
+      ['after it', { 'game.p8': included(0), 'own.lua': `${lua}x=1\n` }, 'x=1\n\n\n\n'],
+      ['in a tab after it', { 'game.p8': included(2), 'own.lua': `${lua}-->8\nx=1\n` }, '\nx=1\n\n\n\n'],
+      ['before and after it', { 'game.p8': included(0), 'own.lua': `a=1\n${lua}y=2\n` }, 'a=1\ny=2\n\n\n\n'],
+      ['in a tab before it, which begins a tab', { 'game.p8': included(2), 'own.lua': `a=1\n-->8\n${lua}y=2\n` }, 'a=1\ny=2\n\n\n\n'],
+      ['in tabs before and after it, which is a tab of its own', { 'game.p8': included(3), 'own.lua': `a=1\n-->8\n${lua}-->8\nz=3\n` }, 'a=1\n\nz=3\n\n\n\n'],
+    ];
+    for (const [name, files, code] of cases) {
+      const { cause, judged: [copy, ...more] } = await causeOf(files);
+      assert.deepEqual([cause, more.length, await codeOfCopy(copy)], [{ kind: 'noRoom', stores: false }, 0, code], name);
+    }
+  });
+
+  // F3's own case, where the estimate of the size cannot tell the code from the text.
+  it('is the text where PICO-8 exports the cart\'s own code, also where that with the text in it would pass 15,616 bytes, and the code where it does not', async () => {
+    // Some 14,000 compressed bytes of the cart's own code, to which the text in the code adds some 2,500.
+    const files = withNotes(`--${lettersOf(15500)}`), own = sizeOf(await ownCodeIn(files)).bytes, whole = sizeOf(await codeIn(files)).bytes;
+    assert.ok(own < CODE_BYTES && whole > CODE_BYTES, `${own}, ${whole}`);
+    // In the place of PICO-8, a judge of the compressed bytes, which would not export the cart's code with the text in it.
+    const byBytes = async (copy: PackedCart) => sizeOf(await codeOfCopy(copy)).bytes <= CODE_BYTES;
+    const [fits, refused] = [await causeOf(files, byBytes), await causeOf(files, async () => false)];
+    assert.deepEqual([fits.cause, refused.cause, refused.judged.length], [{ kind: 'noRoom', stores: false }, { kind: 'tooLarge' }, 1]);
+  });
+
+  it('names cstore where the code calls it and the cart has blank parts, which it keeps out, and not where it has none or where a comment names it', async () => {
+    const cases: [string, string[], Uint8Array, Files, boolean][] = [
+      ['a call', ['cstore(0,0,64)'], OWN, {}, true], ['a call in an included file', ['#include a.lua'], OWN, { 'a.lua': 'function save() cstore() end' }, true],
+      ['a cart without a blank part', ['cstore(0,0,64)'], memoryWith(), {}, false], ['a comment', ['-- cstore(0,0,64)'], OWN, {}, false],
+    ];
+    for (const [name, code, memory, more, stores] of cases) {
+      const files = { 'game.p8': cartOf([...CODE, ...code], memory), ...generatedFiles('game', ONE, 'beside'), ...more };
+      assert.deepEqual((await causeOf(files)).cause, { kind: 'noRoom', stores }, name);
+    }
+  });
+
+  it('is the code where that alone has more than 65,535 characters, as counted, without asking PICO-8', async () => {
+    // The cart's own code of so many characters: a comment in notes.lua, the two line breaks that PICO-8 puts after a .lua, and
+    // those of the cart's two lines; or a comment after the generated code in its file, with the breaks after the .lua and that
+    // of the cart's one line.
+    const lua = generatedFiles('game', ONE, 'code')['game.text.lua'];
+    const inNotes = (characters: number) => withNotes(`--${'a'.repeat(characters - 6)}`);
+    const afterText = (characters: number) => ({ 'game.p8': cartOf(['#include own.lua']), 'own.lua': `${lua}--${'a'.repeat(characters - 5)}` });
+    for (const ownCode of [inNotes, afterText]) {
+      const [over, at] = await Promise.all([ownCode(65536), ownCode(65535)].map(files => causeOf(files)));
+      assert.deepEqual([over.cause, over.judged.length, at.cause, at.judged.length], [{ kind: 'tooLong' }, 0, { kind: 'noRoom', stores: false }, 1], ownCode.name);
     }
   });
 });

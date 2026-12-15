@@ -81,10 +81,17 @@ describe('the characters a cart wants', () => {
     check(['"', '[[', '', '"\\'], [2], { more: [], after: [[2, []]], outside: [] });
   });
 
-  it('is styled where the bytes of a literal, its escapes read, hold 2, or 6 and one of d u i # o x', () => {
-    const styled = ['"\\^d1"', '"\\^#"', '"\\#8"', '"\\^i"', '"\\^u"', '"\\^o8ff"', '"\\^x4"', '"\\6i"', '"\\006i"', '"\\x06i"', '"\\z \n \\^i"', '\'\\^\\x69\'', '"⁶i"', '[[⁶i]]', '[=[\n²7]=]', '"\\^i'];
-    const plain = ['"\\^f2"', '"\\^w"', '"\\a"', '"\\^-i"', '"\\^c7"', '"\\\\^i"', '"\\x6 i"', '"\\^\\"i"', '[[\\^i]]', '[[\\#8]]'];
+  it('is styled where the bytes of a literal, its escapes read, hold 2, or 6 and one of d u i # o x w t p, or 6, - and one of w t p', () => {
+    const styled = ['"\\^d1"', '"\\^#"', '"\\#8"', '"\\^i"', '"\\^u"', '"\\^o8ff"', '"\\^x4"', '"\\6i"', '"\\006i"', '"\\x06i"', '"\\z \n \\^i"', '\'\\^\\x69\'', '"⁶i"', '[[⁶i]]', '[=[\n²7]=]', '"\\^i',
+      '"\\^w"', '"\\^t"', '"\\^p"', '"\\^-w"', '"\\^-t"', '"\\^-p"', '[[⁶-p]]'];
+    const plain = ['"\\^f2"', '"\\a"', '"\\^-i"', '"\\^-u"', '"\\^c7"', '"\\\\^i"', '"\\x6 i"', '"\\^\\"i"', '[[\\^i]]', '[[\\#8]]', '"\\^-"', '"\\-w"'];
     assert.deepEqual([styled, plain].map(strings => strings.map(raw => wants(['"a"', raw], []).styled)), [styled.map(() => true), plain.map(() => false)]);
+  });
+
+  it('asks for the code that scales where a literal holds wide, tall or pinball print or its end, and for the styled code then too', () => {
+    const literals = ['"\\^w你"', '"\\^t你"', '"\\^p你"', '"你\\^-w"', '"你\\^-p"', '[[⁶t你]]', '"\\^i你"', '"\\^xt你"', '"\\^dp你"', '"\\^-i你"', '"你"'];
+    assert.deepEqual(literals.map(raw => [wanted([raw], [1]).styled, wanted([raw], [1]).scaled]),
+      [[true, true], [true, true], [true, true], [true, true], [true, true], [true, true], [true, false], [true, false], [true, false], [false, false], [false, false]]);
   });
 
   it('reads each literal as it stands, also where PICO-8\'s own characters have the bytes of another', () => {

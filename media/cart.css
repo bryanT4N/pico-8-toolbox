@@ -2383,24 +2383,22 @@ body[data-drag="no"], body[data-drag="no"] * {
   margin: 1px var(--inset) 1px 0;
 }
 
-/* The room of the cart at the foot of the page (m7 room): five names over five bars of one width, the code and then the
-   memory in its order, 30 px high with the gap over it, as tall as nine fonts and PICO-8's at 360 × 400 let it be. text.ts gives each bar its colours, which follow the theme: what is used, what the text takes,
-   red where the cart is over its capacity, and what is blank, which shows the bar's own ground. A bar whose part is not
-   known is dimmed. */
+/* The room of the cart at the foot of the page (m7 room, m7 review F4): six names over six bars of one width, the tokens,
+   the code and then the memory in its order, 30 px high with the gap over it, as tall as nine fonts and PICO-8's at 360 ×
+   400 let it be. text.ts gives each bar its colours, which follow the theme: what is used, what the text takes, red in a
+   bar of a limit that the cart is over, and what is blank, which shows the bar's own ground. A bar whose part is not known
+   is dimmed, and so is the memory of a cart whose code calls cstore, whose blank parts the export does not fill with glyph
+   data. */
 .tx-room {
   --room-used: color-mix(in srgb, var(--fg) 45%, transparent);
   --room-text: var(--button);
   display: grid;
   flex: none;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   grid-template-rows: 14px 8px;
   gap: 2px 8px;
   margin-top: auto;
   padding-top: 6px;
-}
-
-.tx-room.over {
-  --room-text: var(--error);
 }
 
 .tx-room .rl {
@@ -2415,6 +2413,10 @@ body[data-drag="no"], body[data-drag="no"] * {
 .tx-room .rb {
   border-radius: 2px;
   background-color: color-mix(in srgb, var(--fg) 12%, transparent);
+}
+
+.tx-room .rb.over {
+  --room-text: var(--error);
 }
 
 .tx-room .rb.off {

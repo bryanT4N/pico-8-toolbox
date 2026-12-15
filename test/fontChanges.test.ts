@@ -22,12 +22,13 @@ describe('the changes of a cart\'s fonts', () => {
   type Document = ReturnType<typeof textDocument>;
   const asDocument = (document: Document) => document as unknown as vscode.TextDocument;
 
-  // A window to which the carts of these files of /ws have been told, with lark.p8 open, once their first step has passed.
-  async function started(files: Record<string, string>, window?: Window): Promise<{ window: Window; document: Document }> {
+  // A window to which the carts of these files of /ws have been told, with lark.p8 open, or the cart named, once their first step
+  // has passed.
+  async function started(files: Record<string, string>, window?: Window, cart = A): Promise<{ window: Window; document: Document }> {
     for (const [file, text] of Object.entries(files)) disk.set(`file:///ws/${file}`, encode(text));
     const told = window ?? await windowOn();
     told.tell(...Object.keys(files).filter(file => /\.p8$/.test(file)).map(file => stubUri(`/ws/${file}`)));
-    const document = opened(A);
+    const document = opened(cart);
     await clock.tick(300);
     changesSince();
     return { window: told, document };
@@ -144,9 +145,23 @@ describe('the changes of a cart\'s fonts', () => {
       assert.deepStrictEqual([at('lark.text.lua'), at('lark-2.text.lua'), at('lark-3.text.lua'), document.getText()],
         [byHand, holding('世'), holding('你好'), lua(TEXT).replace('lark.text.lua', 'lark-3.text.lua')]);
       assert.deepStrictEqual(window.marks, [[A.path, 'lark-3.text.lua', true]]);
+      // The numbered file is the cart's own, as no cart lark-3.p8 is there: a change of the fonts and its Undo keep it, its line and
+      // its record (m7 review F2, Ruling 13).
+      const next = made(await add(window, document, '/fonts/sample-10.bdf', TEN)), line = lua(TEXT).replace('lark.text.lua', 'lark-3.text.lua');
+      const changed = [uriOf(next.file).path.replace(/\\/g, '/'), at('lark-3.text.lua'), document.getText(), window.marks.length];
+      assert.equal(await window.text.undo(asDocument(document), next), undefined);
+      assert.deepStrictEqual([changed, at('lark-3.text.lua'), document.getText(), window.marks.length],
+        [['/ws/lark-3.text.lua', holding('你好', two), line, 1], holding('你好'), line, 1]);
       // The Undo gives the unused file back what it held.
       assert.equal(await window.text.undo(asDocument(document), change), undefined);
       assert.deepStrictEqual([at('lark-3.text.lua'), textAt(A)], [holding('国'), bare(TEXT)]);
+    });
+
+    it('passes over a number that gives the name of another cart of the folder, whose own file that would be (m7 review F2, Ruling 13)', async () => {
+      const { window, document } = await started({ 'lark.p8': bare(TEXT), 'lark.text.lua': '-- by hand\n', 'lark-2.p8': bare('print("世界")') });
+      const change = made(await add(window, document, '/fonts/sample-12.bdf'));
+      assert.deepStrictEqual([uriOf(change.file).path.replace(/\\/g, '/'), textAt(stubUri('/ws/lark-2.text.lua')), document.getText()],
+        ['/ws/lark-3.text.lua', undefined, lua(TEXT).replace('lark.text.lua', 'lark-3.text.lua')]);
     });
 
     it('takes the line that the cart has already, where its file is not there and nothing is remembered of it, and its Undo takes the file away again', async () => {
@@ -370,8 +385,9 @@ describe('the changes of a cart\'s fonts', () => {
       const change = made(await window.text.change(asDocument(document), none));
       await clock.tick(1000);
       assert.deepStrictEqual([texts(), window.text.holds(change)], [[bare(TEXT), holding('世'), undefined], true]);
-      // Another font in the file that is still there is another record.
-      made(await add(window, opened(B), '/fonts/sample-10.bdf', TEN));
+      // Another record in the file that is still there, as git puts it there.
+      changeOnDisk(OWN, holding('世', two));
+      await clock.tick(300);
       assert.equal(window.text.holds(change), false);
     });
 
@@ -631,6 +647,115 @@ describe('the changes of a cart\'s fonts', () => {
         if (works) assert.deepStrictEqual(await undone(window, document, change), [tidy(spaced), marked(holding('你好')), undefined]);
         close(window);
       }
+    });
+  });
+
+  // m7 review F2: a cart's own file lies in its folder under the cart's name, with or without a number; any other that its line
+  // names is another cart's, also where no other cart includes it now.
+  describe('of a copy that includes the file of another cart', () => {
+    const COPY = stubUri('/ws/lark-2.text.lua'), copied = lua('print("世界")'), renamed = copied.replace('lark.text.lua', 'lark-2.text.lua');
+    const removedFrom = (text: string, record: TextRecord) => text.replace(recordLine(record), recordLine({ ...record, removed: true }));
+
+    it('give it a file of its own, which its line then names, and leave the file of the other cart as it was', async () => {
+      const others: Record<string, string>[] = [{ 'lark.p8': lua(TEXT), 'lark.text.lua': holding('你好世界') }, { 'lark.text.lua': holding('世界') }];
+      for (const [k, files] of others.entries()) {
+        const { window, document: copy } = await started({ ...files, 'lark-2.p8': copied }, undefined, B), old = textAt(OWN);
+        const change = made(await add(window, copy, '/fonts/sample-10.bdf', TEN));
+        assert.deepStrictEqual([copy.getText(), textAt(B), copy.isDirty, textAt(COPY), textAt(OWN)], [renamed, renamed, false, holding('世界', two), old], `${k}`);
+        assert.deepStrictEqual([uriOf(change.file).path.replace(/\\/g, '/'), change.before, change.after, change.include, window.marks],
+          [COPY.path, RECORD, two, undefined, [[B.path, 'lark-2.text.lua', true, 'lark.text.lua']]], `${k}`);
+        // A PICO-8 that had the copy runs it with the line before, so the file of the other cart keeps the copy's characters until
+        // the mark of the line goes, and then the follow takes them out, where that cart still uses the file (Ruling 12).
+        await clock.tick(1000);
+        const held = [textAt(OWN), textAt(COPY), window.text.holds(change)];
+        window.letGo(B);
+        await clock.tick(1000);
+        assert.deepStrictEqual([held, textAt(OWN), textAt(COPY)], [[old, holding('世界', two), true], k === 0 ? holding('你好') : old, holding('世界', two)], `${k}`);
+        close(window);
+        for (const file of [A, B, OWN, COPY]) disk.delete(file.toString());
+      }
+    });
+
+    it('count for the file of the other cart with its strings of the split while the mark holds, and take a later character into its own file alone', async () => {
+      const { window, document: copy } = await started({ 'lark.p8': lua(TEXT), 'lark-2.p8': copied, 'lark.text.lua': holding('你好世界') }, undefined, B);
+      made(await add(window, copy, '/fonts/sample-10.bdf', TEN));
+      await clock.tick(1000);
+      // The copy takes a character after the split, and then the file of the other cart takes a step (Ruling 14).
+      type(copy, renamed.replace('世界', '世界国'));
+      await saveDocument(copy);
+      await clock.tick(1000);
+      writeCart(window, A, lua(TEXT, 'x=1'));
+      await clock.tick(1000);
+      const held = [textAt(OWN), textAt(COPY)];
+      window.letGo(B);
+      await clock.tick(1000);
+      assert.deepStrictEqual([held, textAt(OWN)], [[holding('你好世界'), holding('世界国', two)], holding('你好')]);
+    });
+
+    it('give it back the name of the file of the other cart with the Undo, which leaves its own file as the Undo of a first font does', async () => {
+      const { window, document: copy } = await started({ 'lark.p8': lua(TEXT), 'lark-2.p8': copied, 'lark.text.lua': holding('你好世界') }, undefined, B);
+      const change = made(await add(window, copy, '/fonts/sample-10.bdf', TEN));
+      await clock.tick(1000);
+      assert.equal(await window.text.undo(asDocument(copy), change), undefined);
+      await clock.tick(1000);
+      assert.deepStrictEqual([copy.getText(), textAt(B), textAt(OWN), textAt(COPY), window.marks.at(-1), window.text.holds(change)],
+        [copied, copied, holding('你好世界'), removedFrom(holding('世界', two), two), [B.path, 'lark.text.lua', true, 'lark-2.text.lua'], false]);
+    });
+
+    it('name the fonts in its own file by their paths from its folder, where the file of the other cart lies in another', async () => {
+      putFont(TEN, '/ws/fonts/sample-10.bdf');
+      const record: TextRecord = { fonts: [{ code: 1, file: 'fonts/sample-10.bdf', id: TEN.id }], default: 1 };
+      const level = stubUri('/ws/levels/lark.p8'), own = stubUri('/ws/levels/lark.text.lua'), text = cartText([['__lua__', ['#include ../lark.text.lua', TEXT]]]);
+      const { window, document } = await started({ 'levels/lark.p8': text, 'lark.text.lua': holding(CHARACTERS, record) }, await windowOn(['/ws/fonts/sample-10.bdf']), level);
+      const change = made(await add(window, document, '/fonts/sample-12.bdf'));
+      const next: TextRecord = { fonts: [{ code: 1, file: '../fonts/sample-10.bdf', id: TEN.id }, { code: 2, file: 'sample-12.bdf', id: TWELVE.id }], default: 1 };
+      assert.deepStrictEqual([document.getText(), change.after, textAt(own), textAt(OWN)],
+        [text.replace('../lark.text.lua', 'lark.text.lua'), next, holding(CHARACTERS, next), holding(CHARACTERS, record)]);
+    });
+
+    it('give it the glyphs of the file of the other cart, in the form in the code, where its record alone changes as a font is not found', async () => {
+      // Neither sample-10 nor gone.bdf is found; the file was made where they were, its data beside it.
+      const entry = (code: number, name: string, id: string) => ({ code, file: `fonts/${name}`, id });
+      const both: TextRecord = { fonts: [RECORD.fonts[0], entry(2, 'sample-10.bdf', TEN.id), entry(3, 'gone.bdf', 'ffffffff')], default: 1 };
+      const drawn: TextRecord = { ...both, fonts: both.fonts.map(font => (font.code === 3 ? { ...font, id: EIGHT.id } : font)) };
+      const rest: TextRecord = { fonts: both.fonts.slice(0, 2), default: 1 }, { lua: code, data } = holdingBeside('世界', false, drawn);
+      const shared = code.replace(recordLine(drawn), recordLine(both));
+      const { window, document: copy } = await started({ 'lark-2.p8': copied, 'lark.text.lua': shared, 'lark.text.p8': data }, undefined, B);
+      made(await window.text.change(asDocument(copy), withoutCode(3)));
+      assert.deepStrictEqual([copy.getText(), textAt(COPY), textAt(stubUri('/ws/lark-2.text.p8')), textAt(OWN), textAt(DATA)],
+        [renamed, holding('世界', drawn).replace(recordLine(drawn), recordLine(rest)), undefined, shared, data]);
+    });
+
+    it('count a numbered file as the own file of the cart of its name without the number where that cart is there, and not of the other one', async () => {
+      // PICO-8 saved lark-2.p8, which has lark-2.text.lua as its own, under the name lark.p8 too (Ruling 13).
+      const named = (text: string) => text.replace('lark.text.lua', 'lark-2.text.lua'), second = named(copied);
+      const { window, document } = await started({ 'lark.p8': named(lua(TEXT)), 'lark-2.p8': second, 'lark-2.text.lua': holding('你好世界') });
+      // lark.p8 is the copy, which gets a file of its own.
+      const split = made(await add(window, document, '/fonts/sample-10.bdf', TEN));
+      const first = [uriOf(split.file).path.replace(/\\/g, '/'), document.getText(), textAt(OWN), textAt(COPY)];
+      // lark-2.p8 changes its own file.
+      const owner = made(await add(window, opened(B), '/fonts/sample-8.bdf', EIGHT));
+      assert.deepStrictEqual([first, uriOf(owner.file).path.replace(/\\/g, '/'), textAt(B), textAt(COPY), textAt(stubUri('/ws/lark-2-2.text.lua'))],
+        [[OWN.path, lua(TEXT), holding('你好', two), holding('你好世界')], COPY.path, second, holding('你好世界', recordOf(TWELVE, EIGHT)), undefined]);
+    });
+
+    it('take its last font out with its line alone, and leave the file of the other cart without a mark, also where no other cart includes it now', async () => {
+      const { window, document: copy } = await started({ 'lark-2.p8': copied, 'lark.text.lua': holding('世界') }, undefined, B);
+      const change = made(await window.text.change(asDocument(copy), none));
+      await clock.tick(1000);
+      assert.deepStrictEqual([copy.getText(), textAt(OWN), textAt(COPY), change.include, window.text.holds(change)],
+        [bare('print("世界")'), holding('世界'), undefined, { kind: 'removed' }, true]);
+    });
+
+    it('put its line back alone with the Undo of that, whatever the file of the other cart holds by then', async () => {
+      const { window, document: copy } = await started({ 'lark-2.p8': copied, 'lark.text.lua': holding('世界') }, undefined, B);
+      const change = made(await window.text.change(asDocument(copy), none));
+      // The other cart takes another font meanwhile.
+      changeOnDisk(OWN, holding('世界', two));
+      await clock.tick(1000);
+      const holds = window.text.holds(change);
+      assert.deepStrictEqual([holds, await window.text.undo(asDocument(copy), change), copy.getText(), textAt(OWN), window.marks.at(-1)],
+        [true, undefined, copied, holding('世界', two), [B.path, 'lark.text.lua', true]]);
     });
   });
 

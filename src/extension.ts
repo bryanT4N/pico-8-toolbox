@@ -103,8 +103,8 @@ export function activate(context: vscode.ExtensionContext): void {
   const fontFolder = new FontFolderStore(context.globalState);
   const recent = new RecentCarts();
   // Run and the exports bring the generated files of the cart in step first, which makes their records the ones used last
-  // (m7 flow Calls 5 and 11).
-  const actions = new Pico8Actions({ inStep: cart => text.inStep(cart, true) });
+  // (m7 flow Calls 5 and 11). An export carries the text of the cart's own strings of each of them (m7 review F2).
+  const actions = new Pico8Actions({ inStep: cart => text.inStep(cart, true), ownTexts: cart => text.ownTexts(cart) });
   const clipboard = new CartClipboard();
   // The notice's Don't Show Again holds for every workspace (design 6.2).
   const notice = new ReloadNotice(context.globalState);
