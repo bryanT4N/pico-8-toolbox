@@ -75,4 +75,18 @@ describe('the check of a write-back at the last moment (m7 flow Task 10)', () =>
     // Outside __lua__ a line of the same text is no line of the code.
     assert.equal(allows(cartText([['__lua__', GAME], ['__gfx__', [LINE]]]), cartText([['__lua__', GAME], ['__gfx__', []]]), include(false)), false);
   });
+
+  // m7 review F2: the tool renames the line of a copy whose fonts change, which then names a file of the copy's own.
+  it('allows the line of the mark in the place of each line of the name that the tool renamed, and no other line', () => {
+    const OTHER = '#include other.text.lua', renamed: IncludeChange = { on: true, isLine: line => line === OTHER, was: include(true).isLine };
+    const withLine = cart(['-- lark', LINE, ...GAME.slice(1)]), withOther = (...code: string[]) => cart(['-- lark', OTHER, ...code]);
+    assert.deepStrictEqual([
+      allows(asSaved(withLine), withOther(...GAME.slice(1)), renamed), allows(asSaved(cart([...GAME, LINE, LINE])), cart([...GAME, OTHER, OTHER]), renamed),
+      allows(SAVED, withOther(...GAME.slice(1)), renamed),
+    ], [true, true, true]);
+    assert.deepStrictEqual([
+      allows(asSaved(withLine), cart(['-- lark', '#include third.text.lua', ...GAME.slice(1)]), renamed), allows(asSaved(withLine), withOther(GAME[1], 'x=2', GAME[3]), renamed),
+      allows(asSaved(withLine), cart([OTHER, ...GAME.slice(1)]), renamed), allows(asSaved(withLine), withLine, renamed),
+    ], [false, false, false, false]);
+  });
 });

@@ -79,7 +79,7 @@ export const SAVED_MS = 20;
 // marking is called as that is. The carts of /ws are at hand but for those of unknown, and the changes on the disk of the
 // carts and Lua files there are reported.
 export async function windowOn(added: readonly string[] = ['/fonts/sample-12.bdf'], storage = '/storage') {
-  const read = new EventEmitter<Told>(), changed = new EventEmitter<StubUri>(), marks: [string, string, boolean][] = [];
+  const read = new EventEmitter<Told>(), changed = new EventEmitter<StubUri>(), marks: [string, string, boolean, string?][] = [];
   const last = new Map<string, string | undefined>(), restored = new Map<string, string>(), unknown = new Set<string>(), hooks = { marking: () => {} };
   const files = {
     knows: (file: vscode.Uri) => file.path.startsWith('/ws/') && file.path.endsWith('.p8') && !unknown.has(file.path),
@@ -100,8 +100,8 @@ export async function windowOn(added: readonly string[] = ['/fonts/sample-12.bdf
       const text = standing(path);
       return text === undefined ? undefined : encode(text);
     },
-    included: async (cart, name, on) => {
-      marks.push([cart.path, name, on]);
+    included: async (cart, name, on, was) => {
+      marks.push(was === undefined ? [cart.path, name, on] : [cart.path, name, on, was]);
       hooks.marking();
     },
   };

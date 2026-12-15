@@ -875,6 +875,30 @@ describe('the generated files in step with the code', () => {
         await after(() => changeOnDisk(OWN, undefined)),
       ], [[B.path, A.path], [], [B.path, A.path], []]);
     });
+
+    // m7 review F2: the page of a cart shows the glyph data of its own characters, not of those of the other carts of its file.
+    it('show the glyph data of a cart\'s own characters as they change, also where the file that it shares stays as it is', async () => {
+      const files = { 'lark.p8': lua('print("你好")'), 'lark-2.p8': lua('print("世界")'), 'lark.text.lua': holding('你好世界') };
+      for (const [file, text] of Object.entries(files)) disk.set(`file:///ws/${file}`, encode(text));
+      // Both carts are open from the start, as their views are.
+      const [document] = [opened(A), opened(B)], window = await started(files), told: string[] = [];
+      window.text.onDidChange((cart: vscode.Uri) => told.push(cart.path));
+      type(document, lua('print("你好世")'));
+      await clock.tick(1000);
+      const { bytes } = await window.text.shown(uriOf(A), document.getText());
+      assert.deepStrictEqual([writes(), told, bytes], [[], [A.path], generatedFor(RECORD, ['"你好世"']).text.stream.length]);
+    });
+  });
+
+  // m7 review F2: the export of a cart carries the glyphs of its own characters, in the form in the code.
+  it('give the export of a cart the text of its own characters for each file that it includes, and none where a font is not found', async () => {
+    const files = { 'lark.p8': lua('print("你好")'), 'lark-2.p8': lua('print("世界")') }, two = recordOf(TWELVE, TEN);
+    const ownTexts = async (window: Window, cart: typeof A) => [...await window.text.ownTexts(uriOf(cart))].map(([file, text]) => [file.replace(/\\/g, '/'), text]);
+    const window = await started({ ...files, 'lark.text.lua': holding('你好世界') });
+    assert.deepStrictEqual([await ownTexts(window, A), await ownTexts(window, B), textAt(OWN)], [[[OWN.path, holding('你好')]], [[OWN.path, holding('世界')]], holding('你好世界')]);
+    window.text.dispose();
+    const without = await started({ ...files, 'lark.text.lua': holding('你好世界', two) });
+    assert.deepStrictEqual(await ownTexts(without, A), []);
   });
 });
 
@@ -1045,6 +1069,19 @@ describe('the two forms of the generated files', () => {
     assert.deepStrictEqual(there(), inCodeForm);
   });
 
+  // m7 review F2: the file holds the characters of both carts, the page of each cart those of its own, and the tokens of the file.
+  it('give each of two carts that share a file the glyph data, the shares, the missing characters and the room of its own characters', async () => {
+    const window = await started(game(15500), besideForm('你好世界龘'), { 'lark-2.p8': lua('print("世界龘")') });
+    for (const cart of [A, B]) opened(cart);
+    const [a, b] = await Promise.all([A, B].map(cart => window.text.shown(uriOf(cart), textAt(cart)!)));
+    const numbers = ({ bytes, tokens, fonts, room }: TextShown) => [bytes, tokens, fonts.map(font => [font.bytes, font.missing]), room!.runs];
+    const own = (characters: string, missing: string[]) => {
+      const { text, fonts } = generatedFor(RECORD, [`"${characters}"`]);
+      return [text.stream.length, countTokens(textAt(OWN)!), [[fonts[0].bytes, missing]], [{ address: 0, length: text.stream.length }]];
+    };
+    assert.deepStrictEqual([there(), numbers(a), numbers(b)], [besideForm('你好世界龘'), own('你好', []), own('世界龘', ['龘'])]);
+  });
+
   describe('and the bytes that a cart lacks in its export', () => {
     const LINES = [`print("${CHARACTERS}")`], inside = bytesAdded(CHARACTERS), { text } = generatedFor(RECORD, [`"${CHARACTERS}"`]);
     // What the generated code adds to the cart's where the blank sheet of the cart takes its data.
@@ -1106,11 +1143,15 @@ describe('the two forms of the generated files', () => {
       ]);
     });
 
-    it('are counted with what the file holds, as its bytes and tokens are, where that is more than the cart wants', async () => {
-      const window = await started(large(CODE_BYTES - outside + 7, TEXT), besideForm(CHARACTERS));
+    // m7 review F2: the characters that the file holds and the cart does not want are no text of the cart, which its export leaves
+    // out; PICO-8 runs the file as it stands.
+    it('are counted with the cart\'s own characters where the file holds more, and its tokens with what the file holds', async () => {
+      // A byte more than a cart without a blank part takes with the data of its own characters in its code.
+      const window = await started(large(CODE_BYTES - added + 1, TEXT), besideForm(CHARACTERS)), [code] = besideForm(CHARACTERS);
       opened(A);
-      const { bytes: held, tokens, over } = await window.text.shown(uriOf(A), textAt(A)!), [code] = besideForm(CHARACTERS);
-      assert.deepStrictEqual([there(), held, tokens, over], [besideForm(CHARACTERS), text.stream.length, countTokens(code!), bytes(7)]);
+      const { bytes: held, tokens, room, over } = await window.text.shown(uriOf(A), withSections(textAt(A)!, FULL));
+      assert.deepStrictEqual([there(), held, tokens, room!.text, over],
+        [besideForm(CHARACTERS), generatedFor(RECORD, ['"你好"']).text.stream.length, countTokens(code!), added, bytes(1)]);
     });
 
     // The file is not worked out again on a computer without its font, and is counted as it stands there (m7 flow Ruling 59).

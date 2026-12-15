@@ -8,14 +8,14 @@ import { musicRow, sfxRow } from '../src/cart/write';
 import { includeLines } from '../src/code/includes';
 import { codeOf, pasted } from '../src/code/pasted';
 import { packCart } from '../src/pico8/pack';
-import type { PackedCart, Packing } from '../src/pico8/pack';
+import type { PackedCart, Packing, Placement } from '../src/pico8/pack';
 import { CODE_BYTES } from '../src/text/codeSize';
 import { sizeOf } from '../src/text/fileTexts';
 import { packed, readForm } from '../src/text/forms';
 import { dataMemory } from '../src/text/generated';
 import { bytesOf, literalBytes } from '../src/text/p8scii';
 import { countTokens } from '../src/text/tokens';
-import { firstDiff, fixture, generatedFiles, gffRows, gfxRows, goldenText, lettersOf, mapRows, sfxLine, span } from './helpers';
+import { firstDiff, fixture, fontOf, generatedFiles, generateFor, gffRows, gfxRows, goldenText, lettersOf, mapRows, sfxLine, span } from './helpers';
 
 // The files of the folder /g, by their paths from there.
 type Files = Record<string, string | Uint8Array>;
@@ -26,9 +26,9 @@ const readIn = (files: Files) => async (file: string) => {
   return contents === undefined ? undefined : bytesIn(contents);
 };
 const packing = (files: Files, cart = 'game.p8') => packCart(`/g/${cart}`, readIn(files), 'linux');
-async function copyOf(made: Packing): Promise<PackedCart | undefined> {
+async function copyOf(made: Packing, placement: Placement = 'packed'): Promise<PackedCart | undefined> {
   if (made.kind === 'unreadable') throw new Error(`${made.file} cannot be read`);
-  return made.copy();
+  return made.copy(placement);
 }
 const pack = async (files: Files, cart?: string) => copyOf(await packing(files, cart));
 // The code that PICO-8 runs of a cart.
@@ -395,7 +395,8 @@ describe('the packed copy of a cart', () => {
     for (const [name, files] of cases) {
       const made = await packing(files);
       assert.ok(made.kind === 'readable' && made.isWhole, name);
-      assert.deepEqual([await made.copy(), await made.cause(async () => assert.fail('PICO-8 was asked'))], [undefined, undefined], name);
+      assert.deepEqual([await made.copy('packed'), await made.copy('code'), await made.cause(async () => assert.fail('PICO-8 was asked'))],
+        [undefined, undefined, undefined], name);
     }
   });
 
@@ -419,6 +420,32 @@ describe('the packed copy of a cart', () => {
       const files = { 'game.p8': cartOf(lines), ...beside, 'menu.text.lua': generatedFiles('menu', TWO, 'beside')['menu.text.lua'] };
       assert.deepEqual(await packing(files), { kind: 'unreadable', file: 'menu.text.p8' });
     }
+  });
+});
+
+// m7 review F2: a generated file that several carts include holds the characters of all of them, and the export of each carries
+// its own, which the text tool gives in the form in the code.
+describe('the copy of a cart whose generated file holds more than its own characters', () => {
+  const font = fontOf('sample-12.bdf'), textOf = (characters: string) => generateFor([{ code: 1, font, only: false }], [`"${characters}"`]).text;
+  const SHARED = textOf('你好世界'), OWN_TEXT = textOf('你好'), ownLua = generatedFiles('game', OWN_TEXT, 'code')['game.text.lua'];
+  const withOwn = (files: Files) => packCart('/g/game.p8', readIn(files), 'linux', new Map([['/g/game.text.lua', ownLua]]));
+
+  it('holds the cart\'s own text in its code, or its glyph data in the blank parts, and the cart is not exported as it is', async () => {
+    const files = { 'game.p8': cartOf(CODE), ...generatedFiles('game', SHARED, 'code') }, made = await withOwn(files);
+    const [inCode, inParts] = [await copyOf(made, 'code'), await copyOf(made, 'packed')];
+    const [[ownCode], [packedData]] = [await packedIn(files, inCode), await packedIn(files, inParts)];
+    assert.deepEqual([made.kind === 'readable' && made.isWhole, bytesIn(inCode!.files.get('1-game.text.lua')!).toString(), ownCode.runs, ownCode.stream],
+      [false, ownLua, [], OWN_TEXT.stream]);
+    assert.deepEqual([packedData.runs, packedData.stream], [[{ address: 0x300, length: OWN_TEXT.stream.length }], OWN_TEXT.stream]);
+  });
+
+  it('is the cart itself where the file holds the cart\'s own text alone, and goes into the blank parts at once where the file lies beside the cart', async () => {
+    const same = await withOwn({ 'game.p8': cartOf(CODE), ...generatedFiles('game', OWN_TEXT, 'code') });
+    const besideFiles = { 'game.p8': cartOf(CODE), ...generatedFiles('game', SHARED, 'beside') }, beside = await withOwn(besideFiles);
+    const [packedData] = await packedIn(besideFiles, await copyOf(beside, 'packed'));
+    assert.deepEqual([same.kind === 'readable' && same.isWhole, await copyOf(same, 'code'), beside.kind === 'readable' && beside.isWhole, await copyOf(beside, 'code')],
+      [true, undefined, false, undefined]);
+    assert.deepEqual(packedData.stream, OWN_TEXT.stream);
   });
 });
 

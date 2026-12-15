@@ -4,7 +4,7 @@ import { roomIn } from '../cart/blank';
 import { place } from '../cart/runs';
 import type { EditRefusal } from '../cart/refusal';
 import { CODE_BYTES, CODE_CHARACTERS, CODE_TOKENS } from '../text/codeSize';
-import { isOver, oneText, sizePacked, sizeWithData } from '../text/fileTexts';
+import { isOver, oneText, sizePacked, sizeWithData, textsOf } from '../text/fileTexts';
 import type { CodeSize, FileTexts, Sized } from '../text/fileTexts';
 import { formOf } from '../text/forms';
 import { dataName, FONT_CODES, isDataCart, recordLine } from '../text/generated';
@@ -17,7 +17,7 @@ import type { FontStore, FoundFont } from './fontStore';
 import { asItStands, GeneratedFiles, isBlank, isByHand, isThere, sweep, textsAt } from './generatedFiles';
 import type { KeptFile, Work } from './generatedFiles';
 import type { TextFontShown, TextOver, TextRoomShown, TextShown } from './protocol';
-import { aloneIn, decoded, documentOf, sizeIn, TextCarts, tokensIn } from './textCarts';
+import { aloneIn, decoded, documentOf, sizeIn, textAt, TextCarts, tokensIn } from './textCarts';
 import type { CartUse, Code, TextCart } from './textCarts';
 import type { CartTexts } from './textRestore';
 
@@ -114,7 +114,10 @@ export class TextFiles implements vscode.Disposable {
       vscode.workspace.onDidChangeTextDocument(({ document }) => typed(document)),
       vscode.workspace.onDidOpenTextDocument(typed),
       vscode.workspace.onDidCloseTextDocument(document => {
-        this.shownCarts.delete(keyOf(document.uri.fsPath));
+        const key = keyOf(document.uri.fsPath);
+        this.shownCarts.delete(key);
+        // The text of the cart's own strings is worked out again once it is shown or exported.
+        this.files.all().forEach(kept => kept.owns.delete(key));
         typed(document);
       }),
       vscode.workspace.onDidSaveTextDocument(document => {
@@ -139,8 +142,9 @@ export class TextFiles implements vscode.Disposable {
     this.changed.dispose();
   }
 
-  // The text of the cart for its text as given, with the numbers of the last step of its generated file; where a font of its record
-  // is not found, the file takes no step, and the numbers are those of the file as it stands (m7 flow Ruling 59).
+  // The text of the cart for its text as given: the numbers of its own strings, in the fonts that the last step of its generated
+  // file worked out, and the tokens of that file as it stands, which PICO-8 runs (m7 review F2). Where a font of its record is
+  // not found, the file takes no step, and the numbers are those of the file as it stands (m7 flow Ruling 59).
   async shown(cart: vscode.Uri, cartText: string): Promise<TextShown> {
     const none: TextShown = { fonts: [], canAdd: true };
     try {
@@ -150,7 +154,7 @@ export class TextFiles implements vscode.Disposable {
       if (used === undefined || read === undefined) return { ...none, room: this.room(code, cartText).room };
       const { found, record } = await this.files.found(vscode.Uri.file(used.file), read, true), kept = this.files.find(keyOf(used.file));
       const isFound = !found.includes(undefined);
-      const content = isFound && kept?.content?.line === recordLine(record) ? kept.content : undefined;
+      const content = isFound && kept?.content?.line === recordLine(record) ? this.files.ownOf(kept, keyOf(cart.fsPath), code) : undefined;
       const numbers = content !== undefined ? { held: content, tokens: kept!.tokens }
         : isFound || used.lua === undefined ? undefined : await asItStands(vscode.Uri.file(used.file), used.lua);
       const fonts = record.fonts.map(({ code, file, only }, k): TextFontShown => {
@@ -198,6 +202,29 @@ export class TextFiles implements vscode.Disposable {
         await this.stepped(kept, true, isRun);
       }
     });
+  }
+
+  // The text of each generated file that the cart includes on the disk for the strings of its code there alone, in the form in
+  // the code, by the path of the file: what the export of the cart carries (m7 review F2). None for a file one of whose fonts is
+  // not found, or that was not worked out for its record, which is exported as it stands. Never rejects: what fails is in the
+  // log, and that file is exported as it stands.
+  async ownTexts(cart: vscode.Uri): Promise<Map<string, string>> {
+    const texts = new Map<string, string>(), own = this.carts.find(cart);
+    if (own?.onDisk === undefined) return texts;
+    const { code, uses } = own.onDisk;
+    for (const { path: file } of uses) {
+      try {
+        const uri = vscode.Uri.file(file), lua = await textAt(uri), kept = this.files.find(keyOf(file));
+        const read = kept === undefined || isBlank(lua) || isByHand(lua) ? undefined : await this.files.recordOf(file, lua);
+        if (kept === undefined || read === undefined) continue;
+        const { found, record } = await this.files.found(uri, read, true);
+        const content = !found.includes(undefined) && kept.content?.line === recordLine(record) ? this.files.ownOf(kept, own.key, code) : undefined;
+        if (content !== undefined) texts.set(file, textsOf(content, { beside: undefined, reloads: false }, '\n').lua!);
+      } catch (error) {
+        this.log.error(`The text of ${cart.fsPath} for its export could not be worked out from ${file}:`, error);
+      }
+    }
+    return texts;
   }
 
   // The font of the file added to the fonts of the document's cart. undefined: the cart has it already, or has nine.
@@ -449,14 +476,16 @@ export class TextFiles implements vscode.Disposable {
 
   // Tells the views of the carts that use the file where what they show of it is another. lacks: why there are no numbers.
   private tell(kept: KeptFile, users: readonly CartUse[], lacks: string | string[] | undefined): void {
-    const { content, tokens } = kept;
+    const { tokens } = kept;
     for (const { cart } of users) {
       // Only a cart that an editor holds is shown, and to work out the sizes of hundreds takes seconds.
       const code = documentOf(cart.key) && this.carts.codeOf(cart.uri);
+      // Its page shows the text of its own strings, which changes with them also where the file stays as it is (m7 review F2).
+      const text = (code && lacks === undefined ? this.files.ownOf(kept, cart.key, code) : undefined) ?? kept.content;
       // The bars of the room show the size and the tokens of the cart's own code, which a file that it includes changes as well,
       // and whether the code names cstore and reload, by which the export packs the data. The form of the file, which decides
       // whether it is packed, changes the tokens of its code.
-      const numbers = [tokens, content?.generated.text.stream.length, content?.generated.fonts, code && [sizeIn(code), tokensIn(code), code.stores, code.reloads]];
+      const numbers = [tokens, text?.generated.text.stream.length, text?.generated.fonts, code && [sizeIn(code), tokensIn(code), code.stores, code.reloads]];
       const shown = JSON.stringify([kept.line, lacks ?? numbers]);
       if (kept.shown.get(cart.key) === shown) continue;
       kept.shown.set(cart.key, shown);

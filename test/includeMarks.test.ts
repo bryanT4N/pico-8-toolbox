@@ -92,6 +92,21 @@ describe('the #include line of the generated file, held against a PICO-8 that ha
         assert.deepStrictEqual([loaded, await saves(withLine(code, 'x=4'))], [game(code, 'x=3'), withLine(code, 'x=4')]);
       });
 
+      // m7 review F2: a change of the fonts of a copy gives it its own file, whose name the tool writes on the line.
+      it('names the file again that the tool renamed the line to, in an older cart that PICO-8 saves, until PICO-8 saves the cart so', async () => {
+        const OTHER = 'b.text.lua', renamed = (...more: string[]) => cart('-- title', `#include ${OTHER}`, ...code, ...more);
+        onDisk(stubUri(`/ws/${OTHER}`), generated('你好').lua);
+        const { restore, document } = await opened(withLine(code));
+        edit(document, renamed());
+        await restore.included(uriOf(A), OTHER, true, NAME);
+        await saveDocument(document);
+        await clock.tick(1000);
+        const held = [await saves(withLine(code, 'x=1')), await saves(withLine(code, 'x=2'))];
+        const loaded = await saves(renamed('x=3'));
+        assert.deepStrictEqual(held, [1, 2].map(x => renamed(`x=${x}`)));
+        assert.deepStrictEqual([loaded, await saves(withLine(code, 'x=4'))], [renamed('x=3'), withLine(code, 'x=4')]);
+      });
+
       it('holds nothing any more once git has put another file there, whatever that holds', async () => {
         for (const text of [game(code, 'old=1'), withLine(code, 'old=1')]) {
           close();

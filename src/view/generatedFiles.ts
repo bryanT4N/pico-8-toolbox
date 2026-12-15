@@ -48,6 +48,8 @@ export interface KeptFile {
   tokens: number;
   // What the views of each cart were told last of the file, by the path key of the cart.
   readonly shown: Map<string, string>;
+  // The text of each cart's own strings as it was worked out last, with these strings, by the path key of the cart (ownOf).
+  readonly owns: Map<string, { strings: readonly string[]; content: Content }>;
 }
 
 // What a step makes of a record whose fonts are found. exact: what the carts want; content: what the files hold then, which is
@@ -174,7 +176,7 @@ export class GeneratedFiles {
     if (known !== undefined) return known;
     const kept: KeptFile = {
       key, uri: vscode.Uri.file(file), followed: undefined, isTouched: false, isHeld: false, isFailing: false, unsized: [], line: undefined,
-      exact: undefined, content: undefined, tokens: 0, shown: new Map(),
+      exact: undefined, content: undefined, tokens: 0, shown: new Map(), owns: new Map(),
     };
     this.kept.set(key, kept);
     return kept;
@@ -279,7 +281,22 @@ export class GeneratedFiles {
   took(kept: KeptFile, { exact, content, texts, unsized }: Work): void {
     Object.assign(kept, { exact, content, unsized, tokens: countTokens(texts.lua!) });
   }
+
+  // The text that the strings of the cart's code alone want of the fonts of the file, as the file was worked out last: what the
+  // export of the cart carries and its page shows, where the file holds the characters of other carts too (m7 review F2);
+  // undefined before the file was worked out. The last one of each cart is kept, so that a cart whose strings are as they were
+  // costs nothing, and one whose strings want what all the carts of the file want takes the file's.
+  ownOf(kept: KeptFile, cart: string, code: Code): Content | undefined {
+    const { content, exact } = kept, last = kept.owns.get(cart);
+    if (content === undefined) return undefined;
+    if (last !== undefined && last.content.line === content.line && isSameList(last.strings, code.strings)) return last.content;
+    const own = contentOf(content.line, content.fonts, wanted(code.strings, content.fonts.map(font => font.code)), exact);
+    kept.owns.set(cart, { strings: code.strings, content: own });
+    return own;
+  }
 }
+
+const isSameList = (a: readonly string[], b: readonly string[]) => a === b || (a.length === b.length && a.every((item, k) => item === b[k]));
 
 // The indexes of the lines of a cart's text that include the file.
 export function linesOf(cart: vscode.Uri, cartText: string, file: string): number[] {

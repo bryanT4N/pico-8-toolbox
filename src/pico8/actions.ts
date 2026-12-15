@@ -17,12 +17,14 @@ import type { PackedCart } from './pack';
 
 const EXPORT_TIMEOUT_MS = 2 * 60 * 1000;
 
-// inStep: brings the generated file of a cart in step with the cart's code on the disk (m7 flow Call 11).
+// inStep: brings the generated file of a cart in step with the cart's code on the disk (m7 flow Call 11). ownTexts: the text of
+// each generated file of a cart for the cart's code on the disk alone, by the file's path, as packCart takes it (m7 review F2).
 export interface Pico8ActionsOptions {
   args?: readonly string[];
   platform?: NodeJS.Platform;
   isFile?: (file: string) => boolean;
   inStep?: (cart: vscode.Uri) => Promise<void>;
+  ownTexts?: (cart: vscode.Uri) => Promise<ReadonlyMap<string, string>>;
 }
 
 type Job = 'export' | 'convert';
@@ -132,12 +134,14 @@ export class Pico8Actions {
   private readonly platform: NodeJS.Platform;
   private readonly isFile: (file: string) => boolean;
   private readonly inStep: Pico8ActionsOptions['inStep'];
+  private readonly ownTexts: Pico8ActionsOptions['ownTexts'];
 
   constructor(options: Pico8ActionsOptions = {}) {
     this.args = options.args ?? [];
     this.platform = options.platform ?? process.platform;
     this.isFile = options.isFile ?? isFileOnDisk;
     this.inStep = options.inStep;
+    this.ownTexts = options.ownTexts;
   }
 
   async run(cart: Pick<CartSource, 'uri' | 'format'>): Promise<void> {
@@ -359,23 +363,38 @@ export class Pico8Actions {
     return { pico8: { file: pico8, args: this.args }, cartPath, format, destination, timeoutMs: EXPORT_TIMEOUT_MS };
   }
 
-  // PICO-8 exports the cart itself wherever it can, and else its packed copy (m7 flow Call 11): where the glyph data lies
-  // beside the cart, where the code is too long, or where PICO-8 finds it too large. Where neither fits, the message of a
-  // cart with glyph data names what takes the room, its own code or its text (m7 review F3); that of a cart without them is
-  // what PICO-8 found.
+  // PICO-8 exports the cart itself wherever it can, and else its copies, which hold the cart's own text of each generated file
+  // (m7 flow Call 11, m7 review F2): a copy with that text in its code where the file holds more, and the packed copy where
+  // the glyph data lies beside the cart, where the code is too long, or where PICO-8 finds it too large. Where none fits, the
+  // message of a cart with glyph data names what takes the room, its own code or its text (m7 review F3); that of a cart
+  // without them is what PICO-8 found.
   private async exportCart(cart: Pick<CartSource, 'uri' | 'format'>, request: ExportRequest): Promise<CartOutcome> {
     const { cartPath, format } = request;
     if (cart.format !== 'p8' || !holdsCode(format)) return exportWithPico8(request);
     await this.bringInStep(cart);
-    const packing = await packCart(cartPath, readFile, this.platform);
+    const packing = await packCart(cartPath, readFile, this.platform, await this.ownTextsOf(cart));
     if (packing.kind === 'unreadable') return packing;
-    // With its data beside it a cart has a copy, unless that is too long.
+    // A cart that is not exported as it is has a copy, unless that is too long.
     const outcome: CartOutcome = packing.isWhole ? await exportWithPico8(request) : { kind: 'tooLong' };
     if (outcome.kind !== 'tooLarge' && outcome.kind !== 'tooLong') return outcome;
-    const copy = await packing.copy();
-    const copied = copy && await exportWithPico8(this.copyRequest(request, copy));
-    if (copied !== undefined && copied.kind !== 'tooLarge') return copied;
+    let copied: CartOutcome | undefined;
+    for (const placement of ['code', 'packed'] as const) {
+      const copy = await packing.copy(placement);
+      if (copy === undefined) continue;
+      copied = await exportWithPico8(this.copyRequest(request, copy));
+      if (copied.kind !== 'tooLarge') return copied;
+    }
     return await packing.cause(own => this.fits(request, own)) ?? copied ?? outcome;
+  }
+
+  // The cart's own text of its generated files; none where it cannot be told, so that they are exported as they stand.
+  private async ownTextsOf(cart: Pick<CartSource, 'uri'>): Promise<ReadonlyMap<string, string>> {
+    try {
+      return await this.ownTexts?.(cart.uri) ?? new Map();
+    } catch {
+      // Whoever tells the text reports its failure.
+      return new Map();
+    }
   }
 
   // The export of a copy of the cart, which PICO-8 reads from a folder of its own.

@@ -12,12 +12,13 @@ import { Pico8Actions, Pico8ActionsOptions } from '../src/pico8/actions';
 import { ExportFormat } from '../src/pico8/export';
 import { defaultPico8Paths } from '../src/pico8/locate';
 import { packCart } from '../src/pico8/pack';
+import type { Placement } from '../src/pico8/pack';
 import { bytesOf } from '../src/text/p8scii';
 import { countTokens } from '../src/text/tokens';
 import { LoadedCart } from '../src/view/cartView';
 import { loadP8 } from '../src/view/providers';
 import { RecentCarts } from '../src/view/recent';
-import { cartText, codeOf, delay, fixture, generatedFiles, goldenText, lsApi, repoFile } from './helpers';
+import { cartText, codeOf, delay, fixture, fontOf, generatedFiles, generateFor, goldenText, lsApi, repoFile } from './helpers';
 import childProcess = require('child_process');
 
 const FAKE = repoFile('test', 'fake-pico8.js');
@@ -471,9 +472,10 @@ describe('PICO-8 actions', () => {
       assert.deepEqual(spawned.map(({ options: { cwd } }) => fs.existsSync(String(cwd))), spawned.map(() => false));
       return spawned.map(({ args }, k) => [args[1], given[k]]);
     }
-    async function packedOf(cart: string) {
-      const packing = await packCart(cart, file => fs.promises.readFile(file).catch(() => undefined), process.platform);
-      const made = packing.kind === 'readable' ? await packing.copy() : undefined;
+    // The files of a copy of the cart, with the cart's own text of its generated files where own gives it.
+    async function packedOf(cart: string, own: ReadonlyMap<string, string> = new Map(), placement: Placement = 'packed') {
+      const packing = await packCart(cart, file => fs.promises.readFile(file).catch(() => undefined), process.platform, own);
+      const made = packing.kind === 'readable' ? await packing.copy(placement) : undefined;
       return Object.fromEntries([...made!.files].map(([name, bytes]) => [name, Buffer.from(bytes).toString('latin1')]));
     }
     // A file that brings this many characters into the code where it is included: PICO-8 puts two line feeds after it, and the
@@ -574,6 +576,31 @@ describe('PICO-8 actions', () => {
           }
         }
       }
+    });
+
+    // m7 review F2: its generated file holds the characters of another cart too, which the export leaves out.
+    it('is exported with its own characters, as a copy with them in its code and as its packed copy where PICO-8 finds that too large', async function () {
+      this.timeout(30000);
+      const font = fontOf('sample-12.bdf'), textOf = (characters: string) => generateFor([{ code: 1, font, only: false }], [`"${characters}"`]).text;
+      const ownLua = generatedFiles('game', textOf('你好'), 'code')['game.text.lua'];
+      const ownIn = (cart: string) => new Map([[path.join(path.dirname(cart), 'game.text.lua'), ownLua]]);
+      const shared = textCart(generatedFiles('game', textOf('你好世界'), 'code')), own = ownIn(shared), ownTexts = async () => own;
+      const [inCode, packed] = [await packedOf(shared, own, 'code'), await packedOf(shared, own)];
+      for (const format of WITH_CODE) {
+        assert.deepEqual(await exported(p8Source(shared), format, { ownTexts }), [['in/game.p8', inCode]]);
+        assert.deepEqual(said(), done(format));
+      }
+      // The fake PICO-8 counts the copy's generated code and the two line feeds around the line that includes it.
+      process.env.FAKE_LIMIT = String(packed['1-game.text.lua'].length + 2);
+      for (const format of WITH_CODE) {
+        assert.deepEqual(await exported(p8Source(shared), format, { ownTexts }), [['in/game.p8', inCode], ['in/game.p8', packed]]);
+        assert.deepEqual(said(), done(format));
+      }
+      // A file beside the cart goes into the blank parts at once, and a cart whose file holds its own text alone is exported as it is.
+      delete process.env.FAKE_LIMIT;
+      const beside = textCart(generatedFiles('game', textOf('你好世界'), 'beside')), alone = textCart(generatedFiles('game', textOf('你好'), 'code'));
+      assert.deepEqual(await exported(p8Source(beside), 'p8png', { ownTexts: async () => ownIn(beside) }), [['in/game.p8', await packedOf(beside, ownIn(beside))]]);
+      assert.deepEqual(await exported(p8Source(alone), 'p8png', { ownTexts: async () => ownIn(alone) }), [[alone, undefined]]);
     });
 
     it('is exported by the form that its file has once that is in step', async () => {

@@ -33,9 +33,10 @@ export interface CartTexts {
   readonly onDidRead: vscode.Event<{ cart: vscode.Uri; bytes: Uint8Array | undefined }>;
   // The cart as onDidRead tells it, read now; undefined where it is gone or not at hand. Rejects where it cannot be read.
   read(cart: vscode.Uri): Promise<Uint8Array | undefined>;
-  // The tool has put the line that includes the file into the document of the cart (on), or has taken it out (m7 flow Call 9).
-  // To be awaited before the document is saved.
-  included(cart: vscode.Uri, name: string, on: boolean): Promise<void>;
+  // The tool has put the line that includes the file into the document of the cart (on), or has taken it out (m7 flow Call 9);
+  // was: it put it in the place of the lines that included the file of this name (m7 review F2). To be awaited before the
+  // document is saved.
+  included(cart: vscode.Uri, name: string, on: boolean, was?: string): Promise<void>;
 }
 
 // A cart as it was read, or as it is to be.
@@ -201,8 +202,8 @@ export class TextRestore implements CartTexts, vscode.Disposable {
   }
 
   // Settles once the change is remembered, without waiting for the look at the cart, which tells it.
-  async included(cart: vscode.Uri, name: string, on: boolean): Promise<void> {
-    await this.marks.set(cart, name, on);
+  async included(cart: vscode.Uri, name: string, on: boolean, was?: string): Promise<void> {
+    await this.marks.set(cart, name, on, was);
     if (this.cartFiles.knows(cart)) this.ask(this.cartOf(cart), { anew: true });
   }
 

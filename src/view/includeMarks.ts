@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { layoutOf, sectionRows } from '../cart/p8';
 import { applyReplaces } from '../cart/write';
+import type { TextReplace } from '../cart/write';
 import type { IncludeChange } from '../cart/writeCheck';
 import { includedFile, includeEdit, includeRemoval } from '../code/includes';
 import { digestOf } from './cartDisk';
@@ -13,10 +14,11 @@ import { Shelf } from './shelf';
 const KEPT = 256;
 
 // The last change that the tool made of the line of a cart that includes its generated file. cart: the cart's path key;
-// name: the file as the line names it; on: the line was put in, else taken out. id: that of the cart's file, once the change
-// is on the disk. left: the digest of the cart as the tool or VS Code wrote it last, so that another window, which sees only
-// that the cart was written, does not take that for a save by PICO-8.
-interface Mark { cart: string; name: string; on: boolean; id?: string; left?: string }
+// name: the file as the line names it; on: the line was put in, else taken out; was: the line was put in in the place of the
+// lines that named this file, as the tool renames the line of a copy whose fonts change (m7 review F2). id: that of the cart's
+// file, once the change is on the disk. left: the digest of the cart as the tool or VS Code wrote it last, so that another
+// window, which sees only that the cart was written, does not take that for a save by PICO-8.
+interface Mark { cart: string; name: string; on: boolean; was?: string; id?: string; left?: string }
 
 // A cart as it was read. saved: PICO-8 can have written its code; byEditor: VS Code has just written it.
 export interface Look extends FileState { saved: boolean; byEditor: boolean }
@@ -24,10 +26,10 @@ export interface Look extends FileState { saved: boolean; byEditor: boolean }
 // undefined for a file that is not whole, as one that another window is writing.
 function markOf(bytes: Uint8Array): Mark | undefined {
   try {
-    const { cart, name, on, id, left } = JSON.parse(new TextDecoder().decode(bytes));
+    const { cart, name, on, was, id, left } = JSON.parse(new TextDecoder().decode(bytes));
     const isWhole = typeof cart === 'string' && typeof name === 'string' && typeof on === 'boolean'
-      && [id, left].every(value => value === undefined || typeof value === 'string');
-    return isWhole ? { cart, name, on, id, left } : undefined;
+      && [was, id, left].every(value => value === undefined || typeof value === 'string');
+    return isWhole ? { cart, name, on, was, id, left } : undefined;
   } catch {
     return undefined;
   }
@@ -48,10 +50,21 @@ function linesOf(cart: vscode.Uri, text: string, mark: Mark): number[] {
   return sectionRows(layout, 'lua').filter(row => isLineOf(cart, text.slice(layout.lines[row].start, layout.lines[row].end), mark));
 }
 
+// The lines that the line of a mark took the place of, as those of a mark of their name.
+const wasOf = (mark: Mark): Mark | undefined => (mark.was === undefined ? undefined : { ...mark, name: mark.was });
+
+// The line of the mark put back into the cart's text: in the place of each line that it took the place of, where the text has
+// one, else where the first font puts it.
+function putIn(cart: vscode.Uri, text: string, mark: Mark): TextReplace[] {
+  const was = wasOf(mark), lines = was === undefined ? [] : linesOf(cart, text, was);
+  return lines.length > 0 ? lines.map(line => includeEdit(text, mark.name, line)) : [includeEdit(text, mark.name)];
+}
+
 // The #include line held against a PICO-8 that had the cart open before the tool changed the line (m7 flow Call 9). PICO-8
-// keeps the cart that it loaded, and its next save writes that whole: the line of a first font would be gone, and that of a
-// last one back. So the last change is remembered for each cart, in the storage of the extension, until PICO-8 has written
-// the cart with the line as the tool left it. What tells its older cart from a change that the developer wants:
+// keeps the cart that it loaded, and its next save writes that whole: the line of a first font would be gone, that of a last
+// one back, and the line of a copy whose fonts changed would name the file of the other cart again (m7 review F2). So the
+// last change is remembered for each cart, in the storage of the extension, until PICO-8 has written the cart with the line
+// as the tool left it. What tells its older cart from a change that the developer wants:
 // - PICO-8 writes a cart in place, as VS Code does, where git puts another file there, with another id (findings 49).
 // - PICO-8 leaves no character outside its set in a code, so a code with one was written by an editor.
 // - What the developer takes out or puts in themselves in VS Code is seen as an edit of the document. Another window learns
@@ -89,8 +102,8 @@ export class IncludeMarks implements vscode.Disposable {
 
   // The tool has changed the line in a document of the cart. The change counts once it is on the disk. It is remembered before
   // that, so that another window that looks at the saved cart knows it already (m7 flow Ruling 45).
-  set(cart: vscode.Uri, name: string, on: boolean): Promise<void> {
-    return this.put({ cart: keyOf(cart.fsPath), name, on });
+  set(cart: vscode.Uri, name: string, on: boolean, was?: string): Promise<void> {
+    return this.put({ cart: keyOf(cart.fsPath), name, on, was });
   }
 
   // Whether the cart has a mark. asks: also one that another window may have set since this one began.
@@ -123,8 +136,8 @@ export class IncludeMarks implements vscode.Disposable {
 
   // The change of the line that held made of the cart's text, as the check of the write knows it (m7 flow Task 10).
   change(cart: vscode.Uri): IncludeChange | undefined {
-    const mark = this.marks.get(keyOf(cart.fsPath));
-    return mark && { on: mark.on, isLine: line => isLineOf(cart, line, mark) };
+    const mark = this.marks.get(keyOf(cart.fsPath)), was = mark && wasOf(mark);
+    return mark && { on: mark.on, isLine: line => isLineOf(cart, line, mark), ...(was && { was: (line: string) => isLineOf(cart, line, was) }) };
   }
 
   // The text of the cart as it is to stand on the disk: with the change where PICO-8 has written its older cart over it, else
@@ -153,7 +166,7 @@ export class IncludeMarks implements vscode.Disposable {
         continue;
       }
       if (!isThere && isSameFile && (look.saved || look.byEditor)) {
-        return applyReplaces(text, mark.on ? [includeEdit(text, mark.name)] : includeRemoval(text, lines));
+        return applyReplaces(text, mark.on ? putIn(cart, text, mark) : includeRemoval(text, lines));
       }
       await this.end(key);
       return text;
@@ -173,8 +186,8 @@ export class IncludeMarks implements vscode.Disposable {
     return this.steps.then(() => this.shelf.read(key));
   }
 
-  private put({ cart, name, on, id, left }: Mark): Promise<void> {
-    const mark: Mark = { cart, name, on, id, left };
+  private put({ cart, name, on, was, id, left }: Mark): Promise<void> {
+    const mark: Mark = { cart, name, on, was, id, left };
     this.marks.set(cart, mark);
     return this.ask(cart, () => this.shelf.write(cart, new TextEncoder().encode(JSON.stringify(mark))));
   }
