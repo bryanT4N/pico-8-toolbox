@@ -11,7 +11,7 @@ English ｜ [简体中文](README.zh-CN.md)
 
 </div>
 
-PICO-8 Toolbox is a Visual Studio Code extension for PICO-8 carts. It provides features that developers need but that are hard to achieve in the PICO-8 environment. With PICO-8 Toolbox, developers can bring external images and pixel fonts into a project, with Chinese and other UTF-8 characters supported, view and edit every kind of asset, and quickly copy and move assets between carts.
+PICO-8 Toolbox is a Visual Studio Code extension for PICO-8 carts. It provides features that developers need but that aren't handy to use or achieve in the PICO-8 environment. With PICO-8 Toolbox, developers can view and edit every kind of asset, quickly copy and move assets between carts, and bring custom pixel fonts into a project with Chinese and other UTF-8 characters supported.
 
 **[Install from the Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=bryanT4N.pico-8-toolbox)**
 
