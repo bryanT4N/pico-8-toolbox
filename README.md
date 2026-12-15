@@ -566,11 +566,11 @@ Under the fonts, six bars show the room of the cart while the game is being made
 
 ### In the code
 
-PICO-8 Toolbox has VS Code read and write `.p8` files, and the `.lua` files that PICO-8-LS takes for PICO-8 Lua, in UTF-8, as PICO-8 does, whatever encoding is set for other files. `print` and `?` are called as before. A text is drawn in the default font, with every character that the font has, where it holds a character outside PICO-8's set, kana of PICO-8's set for which a glyph was generated, or a font code. PICO-8's own `「」、。゛゜…` do not make a text the font's, so an English text with `…` keeps PICO-8's look; in a text that is the font's, the font draws them. `\^f2` in the text chooses the font of that code from there on, and `\^f0` PICO-8's own for letters, digits and symbols. Every other text is drawn by PICO-8 exactly as before. The six button characters are always PICO-8's. Colours, the cursor, `\n`, the wrap, the delay, invert, the background, the underline, the outline, and wide, tall, pinball and stripey print hold for font text.
+PICO-8 Toolbox has VS Code read and write `.p8` files, and the `.lua` files that PICO-8-LS takes for PICO-8 Lua, in UTF-8, as PICO-8 does, whatever encoding is set for other files. `print` and `?` are called as before. A text is drawn in the default font, with every character that the font has, where it holds a character outside PICO-8's set, kana of PICO-8's set for which a glyph was generated, or a font code. PICO-8's own `「」、。゛゜…` do not make a text the font's, so an English text with `…` keeps PICO-8's look; in a text that is the font's, the font draws them. `\^f2` in the text chooses the font of that code from there on, and `\^f0` PICO-8's own for letters, digits and symbols. Every other text is drawn by PICO-8 exactly as before. The six button characters are always PICO-8's. Colours, the cursor, `\n`, the wrap, the delay, invert, the background, the underline, the outline, and wide, tall, pinball and stripey print (`\^w`, `\^t`, `\^p`, `\^=`) hold for font text.
 
 - A character is drawn only if a string literal of the code holds it. One that is built at run time, as with `chr`, has to be written into some string.
 - A text of PICO-8's characters alone is drawn by PICO-8 at the top of its line, not on the font's baseline. Print a label and its number in one call, as in `print("金币:"..coins,2,2,7)`, and both stand on one baseline.
-- `#` and `sub` count bytes. A Chinese character takes three, the first of which is 0xe0 or more, so a typewriter steps over it whole:
+- `#` and `sub` count bytes. A Chinese character takes three, the first of which is 0xe0 or more, so in a text of Chinese characters and ASCII a typewriter steps over each Chinese character whole:
 
   ```lua
   -- the first n characters of s
@@ -585,6 +585,7 @@ PICO-8 Toolbox has VS Code read and write `.p8` files, and the `.lua` files that
   print(first("你好，世界",t\3),8,8,7)
   ```
 - `\*` does not repeat a font character.
+- Wide and tall print that `poke(0x5f58)` sets for all text do not apply to font characters; set them with `\^w` and `\^t` in the text.
 - `menuitem` labels, and whatever else PICO-8 draws itself, are in PICO-8's font.
 
 ### After a save by PICO-8
@@ -593,7 +594,7 @@ When PICO-8 saves a cart, it rewrites every character outside its set in the car
 
 ### Kept versions
 
-Before PICO-8 Toolbox writes the text of a cart back, or the glyphs into a `.p8.png`, it keeps the file as it was, in its own storage on the computer, for 30 days. Where the kept versions take more than 100 MB in all, the oldest go first, but the newest version of each file stays. Compare with a Version Before the Toolbox's Changes…, in the More Actions menu of the editor title bar, in the Command Palette and in the Explorer context menu of a `.p8` or `.p8.png` file, lists the versions of the file by time. A chosen one opens in a comparison with the file, a `.p8.png` by its code. Any part of a `.p8` can be taken back from it, and Restore This Version in its title bar puts the whole version back.
+Before PICO-8 Toolbox writes the text of a cart back, it keeps the cart as it was, in its own storage on the computer, for 30 days. Where the kept versions take more than 100 MB in all, the oldest go first, but the newest version of each cart stays. Compare with a Version Before the Toolbox's Changes…, in the More Actions menu of the editor title bar, in the Command Palette and in the Explorer context menu of a `.p8` file, lists the versions of the cart by time. A chosen one opens in a comparison with the cart, from which any part can be taken back, and Restore This Version in its title bar puts the whole version back.
 
 A write-back does not change what PICO-8 reads. It is checked at the last moment, and one that would change more than the characters that PICO-8 rewrote and the `#include` line is not made. On Windows the cart is locked for the moment of the write, under a millisecond; a save in PICO-8 that falls into that moment shows SAVE FAILED, and the next save succeeds. A write-back that a crash or a power loss cut short is completed when VS Code starts again. Where the cart has been changed since, it is not put back, and a message offers the comparison.
 
@@ -644,7 +645,7 @@ PICO-8 exports into a new temporary folder, and PICO-8 Toolbox copies the result
 
 PICO-8 exports no cart whose code takes more than 15,616 bytes compressed or is longer than 65,535 characters. An export holds the glyphs of the cart's own characters alone, also where its generated file serves other carts. Where the code has no room for them, PICO-8 Toolbox exports a copy of the cart that holds them in the blank sprites, map cells and sound effects. The game reads them at its start and blanks those parts again, so that its memory is that of the cart as made, and the cart itself stays as it is. A cart whose code names `cstore`, which can write there, keeps its data untouched, and the glyphs stay in its code. Where a cart cannot be exported, the message names what is over the limit: the cart's own code, or its text, and `cstore` where it keeps the blank parts out.
 
-A `.p8.png` that PICO-8 itself saves of a cart whose glyphs lie in `<cart>.text.p8` would run only beside that file. Once PICO-8 has saved it, or when VS Code starts after such a save, PICO-8 Toolbox writes the glyphs into the `.p8.png`, keeps the file as PICO-8 wrote it (see [Kept versions](#kept-versions)), and says so; where the glyphs do not fit, the message says that. A `.p8.png` that git put there gets them when it is opened. HTML and binary exports that PICO-8's own `EXPORT` makes of such a cart cannot take `<cart>.text.p8` along; the game stops at its start and says to export it with PICO-8 Toolbox.
+A `.p8.png` that PICO-8's own `SAVE` makes of a cart whose glyphs lie in `<cart>.text.p8`, and the HTML and binary exports that its own `EXPORT` makes of such a cart, cannot take that file along; the game stops at its start and says to export it with PICO-8 Toolbox.
 
 HTML and binary exports need the label of the cart. A `.p8` has one when its `__label__` section has at least one line, and a `.p8.png` always has one. To capture a label, run the cart in PICO-8, press CTRL-7, then save the cart. Without a label, PICO-8 Toolbox does not start the export and says how to capture one.
 
