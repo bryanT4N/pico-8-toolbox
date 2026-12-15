@@ -15,7 +15,7 @@ PICO-8 Toolbox is a Visual Studio Code extension for PICO-8 carts. It provides f
 
 **[Install from the Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=bryanT4N.pico-8-toolbox)**
 
-![The Map tab of the cart view: a level drawn from the cart's sprites, a minimap in the corner, and the selected cell with its mget call in the info bar](docs/images/map.png)
+![Two carts side by side. In garden.p8, sprites are selected in an image imported through Import from Image, its colours mapped to the cart's palette. In coin-cave.p8, the same sprites are pasted, with the Palette panel expanded and Undo in the info bar.](docs/images/two-carts.png)
 
 ## Features
 

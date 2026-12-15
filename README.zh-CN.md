@@ -15,7 +15,7 @@ PICO-8 Toolbox 是用于 PICO-8 卡带的 Visual Studio Code 扩展，它提供�
 
 **[从 Visual Studio Marketplace 安装](https://marketplace.visualstudio.com/items?itemName=bryanT4N.pico-8-toolbox)**
 
-![卡带视图的「地图」页：由卡带的精灵拼成的关卡，角落中的小地图，以及信息栏中选中的单元格及其 mget 调用](docs/images/map.zh-CN.png)
+![两个卡带并排。garden.p8 中，在「从图片导入」面板导入的图片上选中精灵，图片的颜色映射到卡带的调色板。coin-cave.p8 中，这些精灵已粘贴进来，「调色板」面板展开，信息栏可撤销。](docs/images/two-carts.zh-CN.png)
 
 ## 功能
 
