@@ -38,8 +38,9 @@ export interface TextCart {
   uri: vscode.Uri; key: string; eol: string; alone?: string; onDisk?: CartState; edited?: CartState; edits?: string; isSaved?: boolean;
 }
 
-// A cart that uses a generated file, with those of its states that do.
-export interface CartUse { cart: Pick<TextCart, 'uri' | 'key' | 'eol'>; states: CartState[] }
+// A cart that uses a generated file, with those of its states that do. isHeld: it uses the file only as PICO-8 may still run it
+// with the line that named the file before the tool renamed it, with its code on the disk (m7 review F2, Ruling 12).
+export interface CartUse { cart: Pick<TextCart, 'uri' | 'key' | 'eol'>; states: CartState[]; isHeld?: boolean }
 
 // What became of a cart that was read again. uses: the generated files that it includes, and those that it included before.
 // isNew: the cart was not known before. changed: the path keys of the files of which it wants something else since a person
@@ -102,7 +103,7 @@ export class TextCarts {
   // What strings want, by these strings, while carts are read, since most backups of a game hold the same.
   private readonly wants = new Map<string, string>();
 
-  constructor(private readonly atHand: Pick<CartFiles, 'knows'>, private readonly texts: Pick<CartTexts, 'read'>,
+  constructor(private readonly atHand: Pick<CartFiles, 'knows'>, private readonly texts: Pick<CartTexts, 'read' | 'renamedFrom'>,
     private readonly log: Pick<vscode.LogOutputChannel, 'error'>) {}
 
   // The text of a cart as CartTexts tells it, or as VS Code has just saved it; undefined once it is gone. isSaved: told after
@@ -223,11 +224,15 @@ export class TextCarts {
     return want;
   }
 
-  // The carts at hand that use the generated file of the path key.
+  // The carts at hand that use the generated file of the path key, also each cart whose line named it before the tool renamed it,
+  // while a PICO-8 that had the cart then may still run it so: the file keeps the characters of that cart's code on the disk
+  // until then (m7 review F2, Ruling 12).
   usersOf(key: string): CartUse[] {
-    return [...this.carts.values()].flatMap(cart => {
+    return [...this.carts.values()].flatMap((cart): CartUse[] => {
+      if (!this.atHand.knows(cart.uri)) return [];
       const states = statesOf(cart).filter(({ uses }) => uses.some(file => file.key === key));
-      return states.length === 0 || !this.atHand.knows(cart.uri) ? [] : [{ cart, states }];
+      if (states.length > 0) return [{ cart, states }];
+      return cart.onDisk !== undefined && this.texts.renamedFrom(cart.uri) === key ? [{ cart, states: [cart.onDisk], isHeld: true }] : [];
     });
   }
 

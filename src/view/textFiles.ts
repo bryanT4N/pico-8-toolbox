@@ -111,6 +111,15 @@ export class TextFiles implements vscode.Disposable {
         this.start();
       }),
       atHand.onDidChangeFile(file => this.wrote(file)),
+      // A cart counts for the file no longer, or now, as PICO-8 may run it with the line that named the file before the tool
+      // renamed it (m7 review F2, Ruling 12): the file takes a step as after a change of that cart's code, which takes out what
+      // that cart alone wanted.
+      texts.onDidChangeRenamed(key => {
+        const kept = this.files.find(key);
+        if (kept === undefined) return;
+        kept.isTouched = true;
+        this.queue([kept]);
+      }),
       vscode.workspace.onDidChangeTextDocument(({ document }) => typed(document)),
       vscode.workspace.onDidOpenTextDocument(typed),
       vscode.workspace.onDidCloseTextDocument(document => {
@@ -477,7 +486,9 @@ export class TextFiles implements vscode.Disposable {
   // Tells the views of the carts that use the file where what they show of it is another. lacks: why there are no numbers.
   private tell(kept: KeptFile, users: readonly CartUse[], lacks: string | string[] | undefined): void {
     const { tokens } = kept;
-    for (const { cart } of users) {
+    for (const { cart, isHeld } of users) {
+      // The page of a cart that uses the file only as PICO-8 may still run it so shows the file that its line names.
+      if (isHeld) continue;
       // Only a cart that an editor holds is shown, and to work out the sizes of hundreds takes seconds.
       const code = documentOf(cart.key) && this.carts.codeOf(cart.uri);
       // Its page shows the text of its own strings, which changes with them also where the file stays as it is (m7 review F2).

@@ -1,5 +1,6 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { cartFormat } from '../cart/cart';
 import type { EditRefusal } from '../cart/refusal';
 import type { TextReplace } from '../cart/write';
 import { includeEdit, includeRemoval, recordFile } from '../code/includes';
@@ -48,13 +49,23 @@ const heldBefore = (texts: FileTexts, now: FileTexts): FileTexts => ({ lua: text
 const refused = (refusal: EditRefusal) => ({ refusal });
 const changedMeanwhile = (file: string) => refused({ kind: 'changedMeanwhile', file });
 
-// Whether a generated file is the cart's own: it lies in the cart's folder, and its name is the cart's as newFile gives it, with
-// or without a number. Any other that the cart's line names is another cart's, also where no other cart includes it now
-// (m7 review F2).
-function isOwnFile(cart: string, file: string): boolean {
+// The keys of the names that the other carts of the cart's folder have as their own without a number. A numbered name among them
+// is that cart's own and not this one's, as game-2.text.lua is the own file of game-2.p8 where that cart is there, and only
+// then not of game.p8 (m7 review F2, Ruling 13). A folder that cannot be listed has none.
+async function othersNames(cart: string): Promise<Set<string>> {
+  const entries = await Promise.resolve(vscode.workspace.fs.readDirectory(vscode.Uri.file(path.dirname(cart)))).catch(() => []);
+  const others = entries.filter(([name, type]) => (type & vscode.FileType.File) !== 0 && cartFormat(name) === 'p8' && keyOf(name) !== baseKey(cart));
+  return new Set(others.map(([name]) => keyOf(generatedName(name))));
+}
+
+// Whether a generated file is the cart's own: it lies in the cart's folder, and its name is the cart's as newFile gives it, without
+// a number, or with one where no other cart of the folder has that name without it. Any other that the cart's line names is
+// another cart's, also where no other cart includes it now (m7 review F2, Ruling 13).
+async function isOwnFile(cart: string, file: string): Promise<boolean> {
   const name = path.basename(cart), number = /-(\d+)\.text\.lua$/i.exec(file)?.[1];
-  const names = [generatedName(name), ...(number === undefined ? [] : [generatedName(name, Number(number))])];
-  return keyOf(path.dirname(file)) === keyOf(path.dirname(cart)) && names.some(own => keyOf(own) === keyOf(path.basename(file)));
+  if (keyOf(path.dirname(file)) !== keyOf(path.dirname(cart))) return false;
+  if (keyOf(generatedName(name)) === baseKey(file)) return true;
+  return number !== undefined && keyOf(generatedName(name, Number(number))) === baseKey(file) && !(await othersNames(cart)).has(baseKey(file));
 }
 
 // The record of the file at from as the file at to names its fonts, where it lies in another folder: a font named by its path
@@ -140,7 +151,7 @@ export class FontChanges {
     Promise<FontChange | FontRefused | undefined> {
     return this.retried(async () => {
       const used = await this.files.usedBy(document.uri, document.getText());
-      if (used !== undefined && !isOwnFile(document.uri.fsPath, used.file)) return this.copied(document, used, next);
+      if (used !== undefined && !await isOwnFile(document.uri.fsPath, used.file)) return this.copied(document, used, next);
       const file = used?.file ?? await this.newFile(document.uri);
       const uri = vscode.Uri.file(file), texts = await textsAt(uri), name = used?.name ?? path.basename(file);
       const left = used === undefined ? await this.leftIn(file, texts.lua) : undefined;
@@ -207,14 +218,15 @@ export class FontChanges {
   }
 
   // The file of a cart's first font: beside the cart and of its name, with a number where the developer wrote the file of that
-  // name or another cart includes it (m7 flow Call 5).
+  // name or another cart includes it (m7 flow Call 5). A number that gives the name of another cart of the folder is passed
+  // over, as the file would be that cart's (m7 review F2, Ruling 13).
   private async newFile(cart: vscode.Uri): Promise<string> {
-    const own = keyOf(cart.fsPath);
+    const own = keyOf(cart.fsPath), others = await othersNames(cart.fsPath);
     for (let number = 1; ; number++) {
       const file = path.join(path.dirname(cart.fsPath), generatedName(path.basename(cart.fsPath), number === 1 ? undefined : number));
       // One that cannot be read may be the developer's.
       const isFree = await textAt(vscode.Uri.file(file)).then(lua => lua === undefined || (!isByHand(lua) && !this.isIncluded(file, own)), () => false);
-      if (isFree) return file;
+      if (isFree && (number === 1 || !others.has(baseKey(file)))) return file;
     }
   }
 

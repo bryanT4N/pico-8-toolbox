@@ -5,7 +5,7 @@ import {
 } from './vscodeStub';
 import * as assert from 'assert';
 import { CartDocuments } from '../src/view/cartDocuments';
-import { CartFiles } from '../src/view/cartFiles';
+import { CartFiles, keyOf } from '../src/view/cartFiles';
 import { IncludeMarks } from '../src/view/includeMarks';
 import { TextRestore } from '../src/view/textRestore';
 import { cart, cartHooks, encode, generated, onDisk, pico8Saves, textOn, uriOf, writes } from './cartHarness';
@@ -96,15 +96,34 @@ describe('the #include line of the generated file, held against a PICO-8 that ha
       it('names the file again that the tool renamed the line to, in an older cart that PICO-8 saves, until PICO-8 saves the cart so', async () => {
         const OTHER = 'b.text.lua', renamed = (...more: string[]) => cart('-- title', `#include ${OTHER}`, ...code, ...more);
         onDisk(stubUri(`/ws/${OTHER}`), generated('你好').lua);
-        const { restore, document } = await opened(withLine(code));
+        const { restore, document } = await opened(withLine(code)), told: string[] = [];
+        restore.onDidChangeRenamed(file => told.push(file));
         edit(document, renamed());
         await restore.included(uriOf(A), OTHER, true, NAME);
         await saveDocument(document);
         await clock.tick(1000);
         const held = [await saves(withLine(code, 'x=1')), await saves(withLine(code, 'x=2'))];
-        const loaded = await saves(renamed('x=3'));
+        // Until then PICO-8 runs its older cart with the file of the name before, which keeps the characters of the cart (Ruling 12).
+        const from = restore.renamedFrom(uriOf(A)), loaded = await saves(renamed('x=3')), file = keyOf(uriOf(FILE).fsPath);
         assert.deepStrictEqual(held, [1, 2].map(x => renamed(`x=${x}`)));
         assert.deepStrictEqual([loaded, await saves(withLine(code, 'x=4'))], [renamed('x=3'), withLine(code, 'x=4')]);
+        assert.deepStrictEqual([from, restore.renamedFrom(uriOf(A)), told], [file, undefined, [file, file]]);
+      });
+
+      it('takes the line of the name before a rename out of an older cart that PICO-8 saves, where the tool took out the renamed line', async () => {
+        const OTHER = 'b.text.lua', renamed = cart('-- title', `#include ${OTHER}`, ...code);
+        onDisk(stubUri(`/ws/${OTHER}`), generated('你好').lua);
+        const { restore, document } = await opened(withLine(code));
+        edit(document, renamed);
+        await restore.included(uriOf(A), OTHER, true, NAME);
+        await saveDocument(document);
+        await clock.tick(1000);
+        // The last font of the copy goes, while PICO-8 still has the cart with the line of the name before the rename.
+        edit(document, game(code));
+        await restore.included(uriOf(A), OTHER, false);
+        await saveDocument(document);
+        await clock.tick(1000);
+        assert.deepStrictEqual([await saves(withLine(code, 'x=1')), restore.renamedFrom(uriOf(A))], [game(code, 'x=1'), undefined]);
       });
 
       it('holds nothing any more once git has put another file there, whatever that holds', async () => {

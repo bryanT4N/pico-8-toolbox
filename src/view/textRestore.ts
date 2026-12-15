@@ -37,6 +37,11 @@ export interface CartTexts {
   // was: it put it in the place of the lines that included the file of this name (m7 review F2). To be awaited before the
   // document is saved.
   included(cart: vscode.Uri, name: string, on: boolean, was?: string): Promise<void>;
+  // The path key of the file that the cart's line named before the tool renamed it, while that change is held against a PICO-8
+  // that may still run the cart with that line (m7 review F2, Ruling 12); and the path key of each file that it gives so for a
+  // cart no longer, or now.
+  renamedFrom(cart: vscode.Uri): string | undefined;
+  readonly onDidChangeRenamed: vscode.Event<string>;
 }
 
 // A cart as it was read, or as it is to be.
@@ -142,11 +147,13 @@ export class TextRestore implements CartTexts, vscode.Disposable {
   private readonly cuts = new vscode.EventEmitter<CutWrite>();
   // Told once, in one window, for the person to compare the cart with the version.
   readonly onDidCut = this.cuts.event;
+  readonly onDidChangeRenamed: vscode.Event<string>;
 
   constructor(private readonly cartFiles: CartFiles, private readonly disk: CartDisk, storage: vscode.Uri,
     private readonly log: Pick<vscode.LogOutputChannel, 'error' | 'warn'>) {
     this.codes = new CartCodes(disk, storage, log);
     this.marks = new IncludeMarks(this.documents, storage, log);
+    this.onDidChangeRenamed = this.marks.onDidChangeRenamed;
     this.kept = new KeptVersions(disk, vscode.Uri.joinPath(storage, 'kept').fsPath, log, (cart, version) => {
       if (!this.disposed) this.cuts.fire({ cart: vscode.Uri.file(cart), version });
     });
@@ -205,6 +212,10 @@ export class TextRestore implements CartTexts, vscode.Disposable {
   async included(cart: vscode.Uri, name: string, on: boolean, was?: string): Promise<void> {
     await this.marks.set(cart, name, on, was);
     if (this.cartFiles.knows(cart)) this.ask(this.cartOf(cart), { anew: true });
+  }
+
+  renamedFrom(cart: vscode.Uri): string | undefined {
+    return this.marks.renamedFrom(cart);
   }
 
   // The versions that the tool's writes replaced of the cart, the one kept last first (m7 flow Task 10).

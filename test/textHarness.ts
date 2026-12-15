@@ -5,11 +5,13 @@ import * as assert from 'assert';
 import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as vscode from 'vscode';
+import { includedFile } from '../src/code/includes';
 import { sizeOf } from '../src/text/fileTexts';
 import { beside, inCode } from '../src/text/forms';
 import type { FontInput } from '../src/text/generate';
 import { dataCart, fileText, recordLine } from '../src/text/generated';
 import type { TextRecord } from '../src/text/generated';
+import { keyOf } from '../src/view/cartFiles';
 import { FontStore } from '../src/view/fontStore';
 import { TextFiles } from '../src/view/textFiles';
 import type { CartTexts } from '../src/view/textRestore';
@@ -76,11 +78,25 @@ export const SAVED_MS = 20;
 // CartTexts says (m7 flow Call 8): a cart is told as it stands on the disk once its text is restored; tell has it looked at,
 // which tells nothing of one that is as it was told last; after a save in VS Code it is told whatever it holds. restored has the
 // texts, by path, of the carts that PICO-8 has rewritten on the disk. marks keeps what was told of the #include line, and
-// marking is called as that is. The carts of /ws are at hand but for those of unknown, and the changes on the disk of the
-// carts and Lua files there are reported.
+// marking is called as that is. As IncludeMarks, it holds the name that the line of each cart had before the tool renamed it
+// until letGo, or a later change of that line. The carts of /ws are at hand but for those of unknown, and the changes on the
+// disk of the carts and Lua files there are reported.
 export async function windowOn(added: readonly string[] = ['/fonts/sample-12.bdf'], storage = '/storage') {
   const read = new EventEmitter<Told>(), changed = new EventEmitter<StubUri>(), marks: [string, string, boolean, string?][] = [];
   const last = new Map<string, string | undefined>(), restored = new Map<string, string>(), unknown = new Set<string>(), hooks = { marking: () => {} };
+  // The last change of the line of each cart, by the path of the cart, and the path key of the file that renamedFrom gives.
+  const renamed = new EventEmitter<string>(), held = new Map<string, { on: boolean; was?: string }>();
+  const renamedFrom = (cart: vscode.Uri) => {
+    const mark = held.get(cart.path), file = mark?.on === true && mark.was !== undefined ? includedFile(cart.fsPath, mark.was, process.platform) : undefined;
+    return file && keyOf(file);
+  };
+  const hold = (cart: vscode.Uri, mark: { on: boolean; was?: string } | undefined) => {
+    const was = renamedFrom(cart);
+    if (mark === undefined) held.delete(cart.path);
+    else held.set(cart.path, mark);
+    const now = renamedFrom(cart);
+    if (was !== now) for (const key of [was, now]) if (key !== undefined) renamed.fire(key);
+  };
   const files = {
     knows: (file: vscode.Uri) => file.path.startsWith('/ws/') && file.path.endsWith('.p8') && !unknown.has(file.path),
     onDidChangeFile: changed.event as unknown as vscode.Event<vscode.Uri>,
@@ -102,9 +118,14 @@ export async function windowOn(added: readonly string[] = ['/fonts/sample-12.bdf
     },
     included: async (cart, name, on, was) => {
       marks.push(was === undefined ? [cart.path, name, on] : [cart.path, name, on, was]);
+      hold(cart, { on, was: was ?? held.get(cart.path)?.was });
       hooks.marking();
     },
+    renamedFrom,
+    onDidChangeRenamed: renamed.event as unknown as vscode.Event<string>,
   };
+  // PICO-8 has saved the cart with the line as the tool left it, or the mark went otherwise.
+  const letGo = (cart: StubUri) => hold(uriOf(cart), undefined);
   made.push(vscode.workspace.onDidSaveTextDocument(({ uri }) => { if (files.knows(uri)) setTimeout(() => look(uri.path, true), SAVED_MS); }));
   const watcher = vscode.workspace.createFileSystemWatcher(new RelativePattern('/ws', '**/*.{p8,lua}') as unknown as vscode.GlobPattern);
   for (const event of [watcher.onDidChange, watcher.onDidCreate, watcher.onDidDelete]) event(file => changed.fire(file as unknown as StubUri));
@@ -113,7 +134,7 @@ export async function windowOn(added: readonly string[] = ['/fonts/sample-12.bdf
   made.push(text, fonts, watcher);
   const tell = (...told: StubUri[]) => told.forEach(cart => look(cart.path, false));
   for (const file of added) await fonts.add(uriOf(file));
-  return { text, fonts, marks, tell, unknown, restored, hooks };
+  return { text, fonts, marks, tell, unknown, restored, hooks, letGo };
 }
 export type Window = Awaited<ReturnType<typeof windowOn>>;
 
