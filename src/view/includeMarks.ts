@@ -16,20 +16,27 @@ const KEPT = 256;
 // The last change that the tool made of the line of a cart that includes its generated file. cart: the cart's path key;
 // name: the file as the line names it; on: the line was put in, else taken out; was: the name of the lines that the line was
 // put in in the place of, as the tool renames the line of a copy whose fonts change, or that are taken out with it (m7 review
-// F2). id: that of the cart's file, once the change is on the disk. left: the digest of the cart as the tool or VS Code wrote
-// it last, so that another window, which sees only that the cart was written, does not take that for a save by PICO-8.
-interface Mark { cart: string; name: string; on: boolean; was?: string; id?: string; left?: string }
+// F2); strings: those of the cart's code as it stood then, of which the file of that name keeps the characters while the mark
+// holds (Ruling 14). id: that of the cart's file, once the change is on the disk. left: the digest of the cart as the tool or
+// VS Code wrote it last, so that another window, which sees only that the cart was written, does not take that for a save by
+// PICO-8.
+interface Mark { cart: string; name: string; on: boolean; was?: string; strings?: readonly string[]; id?: string; left?: string }
 
 // A cart as it was read. saved: PICO-8 can have written its code; byEditor: VS Code has just written it.
 export interface Look extends FileState { saved: boolean; byEditor: boolean }
 
+// The file that the cart's line named before the tool renamed it, by its path key, and the strings of the cart's code as it
+// stood then.
+export interface Renamed { file: string; strings: readonly string[] }
+
 // undefined for a file that is not whole, as one that another window is writing.
 function markOf(bytes: Uint8Array): Mark | undefined {
   try {
-    const { cart, name, on, was, id, left } = JSON.parse(new TextDecoder().decode(bytes));
+    const { cart, name, on, was, strings, id, left } = JSON.parse(new TextDecoder().decode(bytes));
     const isWhole = typeof cart === 'string' && typeof name === 'string' && typeof on === 'boolean'
-      && [was, id, left].every(value => value === undefined || typeof value === 'string');
-    return isWhole ? { cart, name, on, was, id, left } : undefined;
+      && [was, id, left].every(value => value === undefined || typeof value === 'string')
+      && (strings === undefined || (Array.isArray(strings) && strings.every(text => typeof text === 'string')));
+    return isWhole ? { cart, name, on, was, strings, id, left } : undefined;
   } catch {
     return undefined;
   }
@@ -60,10 +67,10 @@ function heldLines(cart: vscode.Uri, text: string, mark: Mark): number[] {
   return [...linesOf(cart, text, mark), ...(was === undefined ? [] : linesOf(cart, text, was))];
 }
 
-// The path key of the file that the cart's line named before the tool renamed it, where the mark puts the renamed line in.
-function renamedKey(mark: Mark | undefined): string | undefined {
+// What the cart's line named before the tool renamed it, where the mark puts the renamed line in.
+function renamedOf(mark: Mark | undefined): Renamed | undefined {
   const file = mark?.on === true && mark.was !== undefined ? includedFile(mark.cart, mark.was, process.platform) : undefined;
-  return file && keyOf(file);
+  return file === undefined || mark?.strings === undefined ? undefined : { file: keyOf(file), strings: mark.strings };
 }
 
 // The line of the mark put back into the cart's text: in the place of each line that it took the place of, where the text has
@@ -119,16 +126,18 @@ export class IncludeMarks implements vscode.Disposable {
 
   // The tool has changed the line in a document of the cart. The change counts once it is on the disk. It is remembered before
   // that, so that another window that looks at the saved cart knows it already (m7 flow Ruling 45). A PICO-8 that had the cart
-  // before the tool renamed its line still has the line of the name before, which a later change renames or takes out as well.
-  set(cart: vscode.Uri, name: string, on: boolean, was?: string): Promise<void> {
-    const key = keyOf(cart.fsPath);
-    return this.put({ cart: key, name, on, was: was ?? this.marks.get(key)?.was });
+  // before the tool renamed its line still has the line of the name before, and the code of then, which a later change of the
+  // line keeps: it renames that line or takes it out as well.
+  set(cart: vscode.Uri, name: string, on: boolean, was?: string, strings?: readonly string[]): Promise<void> {
+    const key = keyOf(cart.fsPath), last = was === undefined ? this.marks.get(key) : undefined;
+    return this.put({ cart: key, name, on, was: was ?? last?.was, strings: was === undefined ? last?.strings : strings });
   }
 
-  // The path key of the file that the cart's line named before the tool renamed it, while the mark holds that change: PICO-8 may
-  // still run the cart with that line, so that the file keeps the characters of the cart until then (m7 review F2, Ruling 12).
-  renamedFrom(cart: vscode.Uri): string | undefined {
-    return renamedKey(this.marks.get(keyOf(cart.fsPath)));
+  // What the cart's line named before the tool renamed it, while the mark holds that change: PICO-8 may still run the cart with
+  // that line and the code of then, so that the file keeps the characters of those strings until then (m7 review F2, Rulings 12
+  // and 14).
+  renamedFrom(cart: vscode.Uri): Renamed | undefined {
+    return renamedOf(this.marks.get(keyOf(cart.fsPath)));
   }
 
   // Whether the cart has a mark. asks: also one that another window may have set since this one began.
@@ -213,8 +222,8 @@ export class IncludeMarks implements vscode.Disposable {
     return this.steps.then(() => this.shelf.read(key));
   }
 
-  private put({ cart, name, on, was, id, left }: Mark): Promise<void> {
-    const mark: Mark = { cart, name, on, was, id, left };
+  private put({ cart, name, on, was, strings, id, left }: Mark): Promise<void> {
+    const mark: Mark = { cart, name, on, was, strings, id, left };
     this.keep(cart, mark);
     return this.ask(cart, () => this.shelf.write(cart, new TextEncoder().encode(JSON.stringify(mark))));
   }
@@ -224,13 +233,14 @@ export class IncludeMarks implements vscode.Disposable {
     return this.ask(key, () => this.shelf.forget(key));
   }
 
-  // Keeps the mark of the cart, or none, and tells of the file that renamedFrom gives for the cart no longer or now.
+  // Keeps the mark of the cart, or none, and tells of each file that renamedFrom gives for the cart no longer, or now, or with
+  // other strings.
   private keep(key: string, mark: Mark | undefined): void {
-    const was = renamedKey(this.marks.get(key)), now = renamedKey(mark);
+    const was = renamedOf(this.marks.get(key)), now = renamedOf(mark);
     if (mark === undefined) this.marks.delete(key);
     else this.marks.set(key, mark);
-    if (was === now) return;
-    for (const file of [was, now]) if (file !== undefined) this.renames.fire(file);
+    if (was?.file === now?.file && was?.strings === now?.strings) return;
+    for (const file of new Set([was?.file, now?.file])) if (file !== undefined) this.renames.fire(file);
   }
 
   // The shelf never rejects.

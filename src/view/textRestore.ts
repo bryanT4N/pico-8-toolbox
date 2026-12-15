@@ -14,6 +14,7 @@ import { CartDocuments } from './cartDocuments';
 import { isTextFile, keyOf } from './cartFiles';
 import type { CartFiles } from './cartFiles';
 import { IncludeMarks } from './includeMarks';
+import type { Renamed } from './includeMarks';
 import { KeptVersions } from './keptVersions';
 import type { KeptVersion, WriteBack } from './keptVersions';
 import { delay } from './ownFiles';
@@ -34,13 +35,13 @@ export interface CartTexts {
   // The cart as onDidRead tells it, read now; undefined where it is gone or not at hand. Rejects where it cannot be read.
   read(cart: vscode.Uri): Promise<Uint8Array | undefined>;
   // The tool has put the line that includes the file into the document of the cart (on), or has taken it out (m7 flow Call 9);
-  // was: it put it in the place of the lines that included the file of this name (m7 review F2). To be awaited before the
-  // document is saved.
-  included(cart: vscode.Uri, name: string, on: boolean, was?: string): Promise<void>;
-  // The path key of the file that the cart's line named before the tool renamed it, while that change is held against a PICO-8
-  // that may still run the cart with that line (m7 review F2, Ruling 12); and the path key of each file that it gives so for a
-  // cart no longer, or now.
-  renamedFrom(cart: vscode.Uri): string | undefined;
+  // was: it put it in the place of the lines that included the file of this name (m7 review F2), and strings: those of the cart's
+  // code as it stood then (Ruling 14). To be awaited before the document is saved.
+  included(cart: vscode.Uri, name: string, on: boolean, was?: string, strings?: readonly string[]): Promise<void>;
+  // The file that the cart's line named before the tool renamed it, and the strings of the cart's code then, while that change
+  // is held against a PICO-8 that may still run the cart with that line (m7 review F2, Rulings 12 and 14); and the path key of
+  // each file that it gives so for a cart no longer, or now, or with other strings.
+  renamedFrom(cart: vscode.Uri): Renamed | undefined;
   readonly onDidChangeRenamed: vscode.Event<string>;
 }
 
@@ -209,12 +210,12 @@ export class TextRestore implements CartTexts, vscode.Disposable {
   }
 
   // Settles once the change is remembered, without waiting for the look at the cart, which tells it.
-  async included(cart: vscode.Uri, name: string, on: boolean, was?: string): Promise<void> {
-    await this.marks.set(cart, name, on, was);
+  async included(cart: vscode.Uri, name: string, on: boolean, was?: string, strings?: readonly string[]): Promise<void> {
+    await this.marks.set(cart, name, on, was, strings);
     if (this.cartFiles.knows(cart)) this.ask(this.cartOf(cart), { anew: true });
   }
 
-  renamedFrom(cart: vscode.Uri): string | undefined {
+  renamedFrom(cart: vscode.Uri): Renamed | undefined {
     return this.marks.renamedFrom(cart);
   }
 

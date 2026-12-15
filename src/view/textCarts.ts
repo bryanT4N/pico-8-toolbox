@@ -39,7 +39,8 @@ export interface TextCart {
 }
 
 // A cart that uses a generated file, with those of its states that do. isHeld: it uses the file only as PICO-8 may still run it
-// with the line that named the file before the tool renamed it, with its code on the disk (m7 review F2, Ruling 12).
+// with the line that named the file before the tool renamed it, with the strings of its code then and its code on the disk
+// otherwise (m7 review F2, Rulings 12 and 14).
 export interface CartUse { cart: Pick<TextCart, 'uri' | 'key' | 'eol'>; states: CartState[]; isHeld?: boolean }
 
 // What became of a cart that was read again. uses: the generated files that it includes, and those that it included before.
@@ -102,6 +103,8 @@ export class TextCarts {
   private codes = new Map<string, Code>();
   // What strings want, by these strings, while carts are read, since most backups of a game hold the same.
   private readonly wants = new Map<string, string>();
+  // The code of a cart that counts for a file by the strings of its code before the tool renamed its line, by its code (heldCode).
+  private readonly held = new WeakMap<Code, Code>();
 
   constructor(private readonly atHand: Pick<CartFiles, 'knows'>, private readonly texts: Pick<CartTexts, 'read' | 'renamedFrom'>,
     private readonly log: Pick<vscode.LogOutputChannel, 'error'>) {}
@@ -225,15 +228,27 @@ export class TextCarts {
   }
 
   // The carts at hand that use the generated file of the path key, also each cart whose line named it before the tool renamed it,
-  // while a PICO-8 that had the cart then may still run it so: the file keeps the characters of that cart's code on the disk
-  // until then (m7 review F2, Ruling 12).
+  // while a PICO-8 that had the cart then may still run it so: the file keeps the characters of that cart's strings of then
+  // until then, and not of those that came since (m7 review F2, Rulings 12 and 14).
   usersOf(key: string): CartUse[] {
     return [...this.carts.values()].flatMap((cart): CartUse[] => {
       if (!this.atHand.knows(cart.uri)) return [];
       const states = statesOf(cart).filter(({ uses }) => uses.some(file => file.key === key));
       if (states.length > 0) return [{ cart, states }];
-      return cart.onDisk !== undefined && this.texts.renamedFrom(cart.uri) === key ? [{ cart, states: [cart.onDisk], isHeld: true }] : [];
+      const renamed = this.texts.renamedFrom(cart.uri);
+      if (cart.onDisk === undefined || renamed?.file !== key) return [];
+      return [{ cart, states: [{ ...cart.onDisk, code: this.heldCode(cart.onDisk.code, renamed.strings) }], isHeld: true }];
     });
+  }
+
+  // The code with the strings of a cart whose line the tool renamed, one for each code and these strings, so that its size, which
+  // tells the form of the file, is worked out once.
+  private heldCode(code: Code, strings: readonly string[]): Code {
+    const known = this.held.get(code);
+    if (known?.strings === strings) return known;
+    const held = { ...code, strings };
+    this.held.set(code, held);
+    return held;
   }
 
   // The path keys of the carts at hand that include the file, on the disk and in an editor, by their texts alone, so that a

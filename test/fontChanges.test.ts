@@ -676,6 +676,22 @@ describe('the changes of a cart\'s fonts', () => {
       }
     });
 
+    it('count for the file of the other cart with its strings of the split while the mark holds, and take a later character into its own file alone', async () => {
+      const { window, document: copy } = await started({ 'lark.p8': lua(TEXT), 'lark-2.p8': copied, 'lark.text.lua': holding('你好世界') }, undefined, B);
+      made(await add(window, copy, '/fonts/sample-10.bdf', TEN));
+      await clock.tick(1000);
+      // The copy takes a character after the split, and then the file of the other cart takes a step (Ruling 14).
+      type(copy, renamed.replace('世界', '世界国'));
+      await saveDocument(copy);
+      await clock.tick(1000);
+      writeCart(window, A, lua(TEXT, 'x=1'));
+      await clock.tick(1000);
+      const held = [textAt(OWN), textAt(COPY)];
+      window.letGo(B);
+      await clock.tick(1000);
+      assert.deepStrictEqual([held, textAt(OWN)], [[holding('你好世界'), holding('世界国', two)], holding('你好')]);
+    });
+
     it('give it back the name of the file of the other cart with the Undo, which leaves its own file as the Undo of a first font does', async () => {
       const { window, document: copy } = await started({ 'lark.p8': lua(TEXT), 'lark-2.p8': copied, 'lark.text.lua': holding('你好世界') }, undefined, B);
       const change = made(await add(window, copy, '/fonts/sample-10.bdf', TEN));

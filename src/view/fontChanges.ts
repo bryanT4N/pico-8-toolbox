@@ -372,13 +372,16 @@ export class FontChanges {
 
   // Edits the document and saves it where it had no unsaved changes, so that PICO-8 sees the line (m7 flow Call 5). The line is
   // told before that, to be held against a PICO-8 that has the cart without the change (Call 9): another window looks at the
-  // saved cart at once. was: the name that the line had, where the edit renames it (m7 review F2).
+  // saved cart at once. was: the name that the line had, where the edit renames it (m7 review F2), told with the strings of the
+  // cart's code as a PICO-8 that has the cart runs it, as far as that is known: on the disk, else in the document (Ruling 14).
   private async edit(document: vscode.TextDocument, replacements: readonly Replacement[], versions: ReadonlyMap<string, number>, name: string, on: boolean,
     was?: string): Promise<AppliedEdit | { refusal: EditRefusal }> {
+    const strings = was === undefined ? undefined
+      : this.carts.find(document.uri)?.onDisk?.code.strings ?? (await this.carts.look(document)).states[0].code.strings;
     const isSaved = !document.isDirty, applied = await applyReplacements(replacements, versions);
     if (applied === undefined) return refused({ kind: 'notApplied' });
     if ('changed' in applied) return changedMeanwhile(applied.changed);
-    await this.texts.included(document.uri, name, on, was)
+    await this.texts.included(document.uri, name, on, was, strings)
       .then(undefined, error => this.log.error(`The line of ${name} in ${document.uri.fsPath} was not told:`, error));
     if (isSaved) await this.save(document, applied);
     return applied;

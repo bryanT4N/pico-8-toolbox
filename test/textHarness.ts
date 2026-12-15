@@ -84,18 +84,19 @@ export const SAVED_MS = 20;
 export async function windowOn(added: readonly string[] = ['/fonts/sample-12.bdf'], storage = '/storage') {
   const read = new EventEmitter<Told>(), changed = new EventEmitter<StubUri>(), marks: [string, string, boolean, string?][] = [];
   const last = new Map<string, string | undefined>(), restored = new Map<string, string>(), unknown = new Set<string>(), hooks = { marking: () => {} };
-  // The last change of the line of each cart, by the path of the cart, and the path key of the file that renamedFrom gives.
-  const renamed = new EventEmitter<string>(), held = new Map<string, { on: boolean; was?: string }>();
+  // The last change of the line of each cart, by the path of the cart, and what renamedFrom gives of it.
+  type Held = { on: boolean; was?: string; strings?: readonly string[] };
+  const renamed = new EventEmitter<string>(), held = new Map<string, Held>();
   const renamedFrom = (cart: vscode.Uri) => {
     const mark = held.get(cart.path), file = mark?.on === true && mark.was !== undefined ? includedFile(cart.fsPath, mark.was, process.platform) : undefined;
-    return file && keyOf(file);
+    return file === undefined || mark?.strings === undefined ? undefined : { file: keyOf(file), strings: mark.strings };
   };
-  const hold = (cart: vscode.Uri, mark: { on: boolean; was?: string } | undefined) => {
+  const hold = (cart: vscode.Uri, mark: Held | undefined) => {
     const was = renamedFrom(cart);
     if (mark === undefined) held.delete(cart.path);
     else held.set(cart.path, mark);
     const now = renamedFrom(cart);
-    if (was !== now) for (const key of [was, now]) if (key !== undefined) renamed.fire(key);
+    if (was?.file !== now?.file || was?.strings !== now?.strings) for (const key of new Set([was?.file, now?.file])) if (key !== undefined) renamed.fire(key);
   };
   const files = {
     knows: (file: vscode.Uri) => file.path.startsWith('/ws/') && file.path.endsWith('.p8') && !unknown.has(file.path),
@@ -116,9 +117,10 @@ export async function windowOn(added: readonly string[] = ['/fonts/sample-12.bdf
       const text = standing(path);
       return text === undefined ? undefined : encode(text);
     },
-    included: async (cart, name, on, was) => {
+    included: async (cart, name, on, was, strings) => {
       marks.push(was === undefined ? [cart.path, name, on] : [cart.path, name, on, was]);
-      hold(cart, { on, was: was ?? held.get(cart.path)?.was });
+      const last = was === undefined ? held.get(cart.path) : undefined;
+      hold(cart, { on, was: was ?? last?.was, strings: was === undefined ? last?.strings : strings });
       hooks.marking();
     },
     renamedFrom,
