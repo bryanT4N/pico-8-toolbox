@@ -2,6 +2,12 @@
 
 This file lists the main changes in each version of PICO-8 Toolbox, in the style of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.1.1
+
+### Changed
+
+- A shorter description of the extension.
+
 ## 0.1.0
 
 ### Added

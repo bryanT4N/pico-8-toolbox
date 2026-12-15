@@ -11,7 +11,7 @@
 
 </div>
 
-PICO-8 Toolbox 是用于 PICO-8 卡带的 Visual Studio Code 扩展，它提供一些开发者所需要但在 PICO-8 环境里不方便做到的功能。PICO-8 Toolbox 使开发者能够在项目中方便的查看和编辑各类资产，在多个卡带之间快速复制和移动素材，还可以轻松导入外部的图像素材或像素字体（支持中文等 UTF-8 字符）使用。
+PICO-8 Toolbox 是用于 PICO-8 卡带的 Visual Studio Code 扩展，它提供一些开发者所需要但在 PICO-8 环境里不方便做到的功能。PICO-8 Toolbox 使开发者能够在项目中方便地查看和编辑各类资产，在多个卡带之间快速复制和移动素材，还可以轻松导入外部的图像素材或像素字体（支持中文等 UTF-8 字符）使用。
 
 **[从 Visual Studio Marketplace 安装](https://marketplace.visualstudio.com/items?itemName=bryanT4N.pico-8-toolbox)**
 

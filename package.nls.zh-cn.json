@@ -1,5 +1,5 @@
 {
-  "description": "查看和编辑 PICO-8 卡带的精灵、地图、音效和音乐，在卡带之间复制这些内容，在代码中预览，用像素字体绘制中文等文字，并通过 PICO-8 播放、运行和导出。",
+  "description": "查看、编辑和复制 PICO-8 卡带的精灵、地图和声音，并支持用像素字体显示中文。",
   "customEditor.cart": "PICO-8 卡带视图",
   "command.openCartView": "打开卡带视图",
   "command.showInCartView": "在卡带视图中显示",
