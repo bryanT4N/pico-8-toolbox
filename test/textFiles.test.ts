@@ -638,6 +638,13 @@ describe('the generated files in step with the code', () => {
     assert.deepStrictEqual([textAt(OWN), writes()], [holdingFor('"\\^w你好世界"'), []]);
   });
 
+  it('are written again with the code for wide print where it is typed into a cart that has the other styles', async () => {
+    await started({ 'lark.p8': lua('print("\\^i你好")'), 'lark.text.lua': holdingFor('"\\^i你好"') });
+    type(opened(A), lua('print("\\^i\\^w你好")'));
+    await clock.tick(1000);
+    assert.equal(textAt(OWN), holdingFor('"\\^i\\^w你好"'));
+  });
+
   it('are written by the computer that has their font, and left by one that has another font of its file name', async () => {
     putFont(TEN, '/fonts2/sample-12.bdf');
     disk.set(A.toString(), encode(lua('print("你好")')));

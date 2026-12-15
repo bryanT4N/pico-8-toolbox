@@ -50,7 +50,7 @@ local function sc(k,m)
  if (m<1) return k
  local o,i,c="",1,ord(k)
  while c do
-  local v=c==6 and (ord(k,i+1)|2)==46 and 40 or ord("\4\4\9\10\14",c) or 4
+  local v=c==6 and (ord(k,i+1)|2)==46 and 40 or ord("\12\8\9\10\14",c) or 4
   local t=sub(k,i,i+v\4-1)
   o..=t
   if ((m&v)>0) o..=t
@@ -74,7 +74,7 @@ rawset(_ENV,"print",function(...)
      local t=sub(s,i,i+n+l)
      r..=t
      w[e or 35]=t
-     if (e==45) w[ord(s,i+2)]=nil
+     if (e==45) w[ord(t,#t)]=nil
      m=(w[119] or w[112]) and 1 or 0
      if (w[116] or w[112]) m+=2
     end

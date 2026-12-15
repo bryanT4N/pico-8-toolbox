@@ -367,8 +367,9 @@ export function drawnFrom(text: TextCode, fonts: readonly PixelFont[]): string[]
 // The parameters after each control code and each command of \^, as PICO-8 0.2.7 reads them, as one string: the
 // character at a code's number plus one, or at a command's character code plus one, is the count as a character
 // from '0' ('@' is 16, 'z' the rest of the text). A count under '0' marks a code that print repeats after each
-// glyph: '/' none, '.' one, ',' three parameters. The scaled code marks wide, tall and pinball print so too, and print
-// holds them in w as it holds the styles.
+// glyph: '/' none, '.' one, ',' three parameters. print holds such a code in w by its letter, and \^- and a letter clears
+// that letter, read as the code's last byte, which is the - itself where a text is cut right after \^-. The scaled code
+// marks wide, tall and pinball print so too, and print holds them in w as it holds the styles.
 const CODES: Record<string, string> = { 0: 'z', 1: '2', 2: '1', 3: '1', 4: '1', 5: '2', 11: '2', 12: '1' };
 const COMMANDS: Record<string, string> = { c: '1', d: '1', f: '1', j: '2', r: '1', s: '1', x: '1', y: '1', '-': '1', o: '3', '.': '8', ',': '8', ':': '@', ';': '@', '@': 'z', '!': 'z' };
 const REPEATED: Record<string, string> = { 2: '.', d: '.', x: '.', '-': '.', o: ',', u: '/', i: '/', '#': '/', b: '/' };
@@ -391,10 +392,11 @@ function params(styled: boolean, scaled: boolean): string {
 // line lies where it lies in the plain text, twice as far from the top while the text is doubled down. Where a code
 // doubles the text down or ends that, print goes from the font's line to that of the font Z at the height before, which is
 // the text's top where Z is the deepest font drawn, and back at the height after. Z is at first the font that a text starts
-// in; where a text that changes its height has another deepest font, print sets Z to that one and reads the text again.
+// in; where a text that changes its height has another deepest font, print sets Z to that one and goes back to read the
+// text again, and does not call print, which a cart may have made a function of its own around this one.
 // SPANS: for each control code from 1 to 5, 4 times the bytes it takes with its parameters plus the bit of m that doubles
 // it, the head's \+ going down alone; a one-off character is 40, its 10 bytes doubled by none.
-const SPANS = '"\\4\\4\\9\\10\\14"';
+const SPANS = '"\\12\\8\\9\\10\\14"';
 const SCALED = `local function sc(k,m)
  if (m<1) return k
  local o,i,c="",1,ord(k)
@@ -483,7 +485,7 @@ ${S ? `  if (mk>0) ${M ? 'G[z]' : 'g'}["\\^i"..ks]=pre..m..post\n` : ''}  u[ord(
 end
 local ${M ? 'g0,' : ''}H,P,Q${MD ? ',Z' : ''}=${M ? `G[${id0}],` : ''}${tab(m => `"\\^y${p(m.height)}"`)},${tab((_, a) => strings(a.before))},${tab((_, a) => strings(a.after))}${MD ? `,${id0}` : ''}
 ${D ? SCALED : ''}${MD ? LINES : ''}rawset(_ENV,"print",function(...)
- local s=...
+${MD ? ' ::a::\n' : ''} local s=...
  local o,i,j,c${M ? ',g,z,q' : ''}${S ? ',r,w' : ''}${D ? ',m' : ''},f,a${MD ? ',V' : ''}="",1,1,ord(s)${M ? `,g0,${id0},0` : ''}${S ? ',"",{}' : ''}${D ? ',0' : ''}
  while c do
   local n,k=u[c]
@@ -497,7 +499,7 @@ ${S ? `   if n<0 then
      local t${MD ? ',d' : ''}=sub(s,i,i+n+l)${MD ? ',m' : ''}
      r..=t
      w[e or 35]=t
-     if (e==45) w[ord(s,i+2)]=nil
+     if (e==45) w[ord(t,#t)]=nil
 ${D ? `     m=(w[119] or w[112]) and 1 or 0
      if (w[116] or w[112]) m+=2
 ` : ''}${MD ? `     if (d\\2~=m\\2) o..=sub(s,j,i-1)..L(Z,z,d)..L(z,Z,m) j,V=i,1
@@ -551,7 +553,7 @@ ${S ? `    local t=(w[105] and 5 or w[35] and 3 or 1)+c\\128+(w[117] and 6 or 0)
  end
  if f then
 ${M ? `  if (q<1) q=z
-${D ? '  if (V and Z~=q) Z=q return print(...)\n' : ''}  return _p(H[${id0}]..${way(id0, 'q', '0')}..o..sub(s,j)..${way('q', 'z', 'm')},select(2,...))
+${D ? '  if (V and Z~=q) Z=q goto a\n' : ''}  return _p(H[${id0}]..${way(id0, 'q', '0')}..o..sub(s,j)..${way('q', 'z', 'm')},select(2,...))
 ` : `  return _p(H..o..sub(s,j),select(2,...))
 `} end
  return _p(...)

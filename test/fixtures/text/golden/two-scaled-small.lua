@@ -50,7 +50,7 @@ local function sc(k,m)
  if (m<1) return k
  local o,i,c="",1,ord(k)
  while c do
-  local v=c==6 and (ord(k,i+1)|2)==46 and 40 or ord("\4\4\9\10\14",c) or 4
+  local v=c==6 and (ord(k,i+1)|2)==46 and 40 or ord("\12\8\9\10\14",c) or 4
   local t=sub(k,i,i+v\4-1)
   o..=t
   if ((m&v)>0) o..=t
@@ -61,6 +61,7 @@ local function sc(k,m)
 end
 local function L(a,b,m) return sc(Q[a][1]..P[b][1],m) end
 rawset(_ENV,"print",function(...)
+ ::a::
  local s=...
  local o,i,j,c,g,z,q,r,w,m,f,a,V="",1,1,ord(s),g0,2,0,"",{},0
  while c do
@@ -75,7 +76,7 @@ rawset(_ENV,"print",function(...)
      local t,d=sub(s,i,i+n+l),m
      r..=t
      w[e or 35]=t
-     if (e==45) w[ord(s,i+2)]=nil
+     if (e==45) w[ord(t,#t)]=nil
      m=(w[119] or w[112]) and 1 or 0
      if (w[116] or w[112]) m+=2
      if (d\2~=m\2) o..=sub(s,j,i-1)..L(Z,z,d)..L(z,Z,m) j,V=i,1
@@ -121,7 +122,7 @@ rawset(_ENV,"print",function(...)
  end
  if f then
   if (q<1) q=z
-  if (V and Z~=q) Z=q return print(...)
+  if (V and Z~=q) Z=q goto a
   return _p(H[2]..L(2,q,0)..o..sub(s,j)..L(q,z,m),select(2,...))
  end
  return _p(...)

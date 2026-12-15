@@ -74,7 +74,7 @@ rawset(_ENV,"print",function(...)
      local t=sub(s,i,i+n+l)
      r..=t
      w[e or 35]=t
-     if (e==45) w[ord(s,i+2)]=nil
+     if (e==45) w[ord(t,#t)]=nil
     end
    end
    if (n>20) n=#s

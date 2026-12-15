@@ -4,10 +4,9 @@ import { build, drawnFrom, heldBy } from '../src/text/build';
 import { PixelFont, readFont } from '../src/text/font';
 import { inCode, readForm } from '../src/text/forms';
 import type { TextCode } from '../src/text/forms';
-import { bytesOf as bytesOfText } from '../src/text/p8scii';
 import { countTokens } from '../src/text/tokens';
 import { fixture, fontOf, randomOf, unpack } from './helpers';
-import { printOf } from './printRun';
+import { bytesIn, printOf } from './printRun';
 
 // An expected output of the generated code, made by the prototype and made again by build where PICO-8's punctuation changed
 // the stream (m7 review F8), or made by build for the code that scales (m7 review F7): the fonts in the order build takes
@@ -19,23 +18,6 @@ const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const bytesOf = (name: string) => fs.readFileSync(fixture(`text/${name}`));
 const goldenOf = (name: string): Golden => JSON.parse(UTF8.decode(bytesOf(`golden/${name}.json`)));
 const CASES = fs.readdirSync(fixture('text/golden')).filter(file => file.endsWith('.json')).map(file => file.slice(0, -'.json'.length));
-
-// The values of the list of classes of a code, and how many each class has.
-function listOf(text: TextCode): { values: string[]; each: number } {
-  const [, list, each] = /^local q=split"([^"\n]*)"\nfor i=1,#q,(18|19) do\n/m.exec(text.after)!;
-  return { values: list.split(','), each: Number(each) };
-}
-
-// Whether the first scan of the print of a code of one font takes a text for the font's: at a byte that starts a key of
-// several bytes, or one of a class marked .5, whose glyph the font then has. The keys, their lengths and the marks are those of
-// the code, the characters of its stream read class by class. The texts given hold no control code.
-function takesForFont(text: TextCode, font: PixelFont, s: string): boolean {
-  const { values, each } = listOf(text), chars = drawnFrom(text, [font])![0], length = new Map<number, number>();
-  for (let i = 0, at = 0; i < values.length; at += Number(values[i + 2]), i += each) {
-    for (const ch of chars.slice(at, at + Number(values[i + 2]))) length.set(bytesOfText(ch)[0], bytesOfText(ch).length + Number(values[i + 16]));
-  }
-  return bytesOfText(s).some(byte => (length.get(byte) ?? 0) > 1);
-}
 
 // A font of 8 rows whose glyph for each code point given has that advance and a column of ink.
 function fontWith(advances: [string, number][]): PixelFont {
@@ -112,98 +94,23 @@ describe('the stream and the code of text', () => {
   });
 
   it('leaves a text to PICO-8 where PICO-8\'s own punctuation is all that a font has of it, and takes one with Chinese or kana', () => {
-    const font = fontOf('sample-12.bdf');
-    for (const styled of [false, true]) {
-      const { text } = build([{ font, chars: [...'「」、。゛゜…你好あab'], code: 1 }], styled);
-      assert.deepEqual(['loading…', '「ok」', 'a、b。c゛゜', '你好…', 'あ'].map(s => takesForFont(text, font, s)), [false, false, false, true, true], `styled ${styled}`);
+    const font = fontOf('sample-12.bdf'), texts = ['loading…', '「ok」', 'a、b。c゛゜', '你好…', 'あ'];
+    for (const [styled, scaled] of [[false, false], [true, false], [true, true]]) {
+      const print = printOf(build([{ font, chars: [...'「」、。゛゜…你好あab'], code: 1 }], styled, scaled).text);
+      const asItCame = texts.map(s => JSON.stringify(print(bytesIn(s))) === JSON.stringify([bytesIn(s)]));
+      assert.deepEqual(asItCame, [true, true, true, false, false], `styled ${styled}, scaled ${scaled}`);
     }
   });
 });
 
 describe('the scaled code under wide, tall and pinball print', () => {
-  const ESCAPES: Record<string, number> = { '^': 6, '#': 2, '-': 3, '|': 4, '+': 5, b: 8 };
-  // The bytes of a string as the code writes it, with P8SCII's escapes of one character.
-  const bytesIn = (written: string) => bytesOfText(written.replace(/\\([-^#|+b])/g, (_, c: string) => String.fromCharCode(ESCAPES[c])));
-  const from = (s: string) => [...s].map(c => c.charCodeAt(0));
-  const steps = (first: number, last: number, step: number) => {
-    const all: number[] = [];
-    for (let v = first; step > 0 ? v <= last : v >= last; v += step) all.push(v);
-    return all;
-  };
-  // sc of the code, with the table of spans that the code holds: each control code from 1 to 5 takes v\4 bytes and is made
-  // twice where m has a bit of v, across 1 and down 2; a one-off character takes 10 bytes and any other byte one.
-  function doubled(text: TextCode, k: number[], m: number): number[] {
-    if (m < 1) return k;
-    const [, spans] = /ord\("((?:\\\d+)+)",c\) or 4/.exec(text.after)!, table = [...spans.matchAll(/\\(\d+)/g)].map(([, v]) => Number(v));
-    const o: number[] = [];
-    for (let i = 0; i < k.length;) {
-      const v = k[i] === 6 && (k[i + 1] | 2) === 46 ? 40 : table[k[i] - 1] ?? 4, t = k.slice(i, i + (v >> 2));
-      o.push(...t, ...((m & v) > 0 ? t : []));
-      i += v >> 2;
-    }
-    return o;
-  }
-  // Where PICO-8 puts the blanks, one-off characters and characters of a text, and the cursor after it: a move goes as
-  // written, and everything drawn is sx times as wide and sy times as high and advances sx times as far (findings 62).
-  function layout(k: number[], sx: number, sy: number): string[] {
-    const put: string[] = [], param = (i: number) => k[i] - (k[i] >= 97 ? 87 : 48) - 16;
-    let x = 0, y = 0, width = 4, last = 4;
-    const draw = (what: string, advance: number) => {
-      put.push(`${what} at ${x},${y}`);
-      last = advance * sx;
-      x += last;
-    };
-    for (let i = 0; i < k.length;) {
-      const c = k[i], command = String.fromCharCode(k[i + 1]);
-      if (c === 3 || c === 5) x += param(i + 1);
-      if (c === 4 || c === 5) y += param(i + c - 3);
-      if (c === 6 && (command === '.' || command === ',')) draw('piece', 8);
-      else if (c === 6 && command === 'x') width = param(i + 2) + 16;
-      else if (c === 8) x -= last;
-      else if (c === 32) draw(`blank ${width}`, width);
-      else if (c > 32) draw(`character ${c}`, c >= 128 ? 8 : 4);
-      i += c === 3 || c === 4 ? 2 : c === 5 ? 3 : c === 6 ? ({ '.': 10, ',': 10, '-': 3, x: 3, y: 3, d: 3 }[command] ?? 2) : 1;
-    }
-    return [...put, `cursor at ${x},${y}`];
-  }
-  // The same layout drawn plain and then scaled.
-  const scaled = (plain: string[], sx: number, sy: number) => plain.map(line => line.replace(/at (-?\d+),(-?\d+)$/, (_, x, y) => `at ${x * sx},${y * sy}`));
-
-  for (const files of [['sample-12.bdf'], ['sample-16.bdf'], ['sample-8.bdf'], ['sample-6x8.bdf'], ['sample-7.bdf'], ['sample-12.bdf', 'sample-8.bdf']]) {
-    it(`draws each glyph and each of PICO-8's characters of ${files.join(' and ')} scaled, wide, tall and both, with every style`, () => {
-      const chars = [' ', 'a', 'W', '你', '好', '…', '　'];
-      const { text } = build(files.map((file, k) => ({ font: fontOf(file), chars, code: k + 1 })), true, true);
-      const { values, each } = listOf(text);
-      // A table as PICO-8 splits it, at the bytes | that remain once the escapes are read, \| being a move.
-      const tables = [...text.after.matchAll(/split\("([^"]*)","\|",false\)/g)].map(([, list]) => String.fromCharCode(...bytesIn(list)).split('|').map(from));
-      const [P, Q] = [tables.slice(0, files.length), tables.slice(files.length)];
-      const strings: number[][] = [];
-      for (let i = 0; i < values.length; i += each) {
-        const [t0, t1, tx, r0, r1, ry, oc] = values.slice(i + 5, i + 12).map(Number), [pre, gap, mid, post] = values.slice(i + 12, i + 16).map(bytesIn);
-        const font = each === 19 ? Number(values[i + 18]) - 1 : 0, pieces: number[] = [];
-        for (const row of steps(r0, r1, ry)) {
-          if (row > r0) pieces.push(...mid);
-          steps(t0, t1, tx).forEach(() => pieces.push(6, oc, 3, 4, 5, 6, 46, 44, 5, 3, ...gap));
-        }
-        const k = [...pre, ...pieces, ...post], head = k.slice(0, 24), rest = k.slice(24);
-        const underline = [8, ...P[font][12], ...k.slice(9, 13), ...Q[font][12]];
-        strings.push(k, [...head, ...underline, ...from('\x06i'), ...rest, ...from('\x06-o'), ...rest]);
-      }
-      P.forEach((before, font) => before.forEach((p, t) => strings.push([...p, t % 2 ? 135 : 97, ...Q[font][t]])));
-      for (const up of Q) for (const down of P) strings.push([...up[0], ...down[0]]);
-      for (const k of strings) {
-        const plain = layout(k, 1, 1);
-        for (const [m, sx, sy] of [[1, 2, 1], [2, 1, 2], [3, 2, 2]]) assert.deepEqual(layout(doubled(text, k, m), sx, sy), scaled(plain, sx, sy), `${String.fromCharCode(...k)} in mode ${m}`);
-      }
-    });
-  }
-
   interface Placed { what: string; x: number; y: number; sx: number; sy: number }
   interface Layout { put: Placed[]; x: number; y: number }
-  // Where PICO-8 puts what a whole text draws, as layout does, with wide, tall and pinball print as the text's codes switch
-  // them: a text is drawn across by 2 while wide or pinball is on and down by 2 while tall or pinball is on, and \^-w and
-  // \^-t leave pinball on (findings 62). Each thing comes with the scale it is drawn at; x and y are the cursor at the end.
-  function placed(k: number[]): Layout {
+  // Where PICO-8 puts the blanks, one-off characters and characters of a text: a move goes as written, and everything drawn
+  // is drawn across by 2 while wide or pinball print is on and down by 2 while tall or pinball print is on, and advances as
+  // far as it is wide; \^-w and \^-t leave pinball on (findings 62). Each thing comes with the scale it is drawn at; x and y
+  // are the cursor at the end.
+  function placed(k: readonly number[]): Layout {
     const put: Placed[] = [], on = new Set<string>(), param = (i: number) => k[i] - (k[i] >= 97 ? 87 : 48);
     let x = 0, y = 0, width = 4, last = 4;
     const sx = () => (on.has('w') || on.has('p') ? 2 : 1), sy = () => (on.has('t') || on.has('p') ? 2 : 1);
@@ -230,17 +137,40 @@ describe('the scaled code under wide, tall and pinball print', () => {
     }
     return { put, x, y };
   }
+  // The places of a layout as text, scaled.
+  const where = ({ put, x, y }: Layout, sx = 1, sy = 1) => [...put.map(p => `${p.what} at ${p.x * sx},${p.y * sy}`), `cursor at ${x * sx},${y * sy}`];
+  // The one text that a print hands on to PICO-8's.
+  const onlyOf = (handed: number[][]) => {
+    assert.equal(handed.length, 1);
+    return handed[0];
+  };
+  const SCALES = [['\\^w', 2, 1], ['\\^t', 1, 2], ['\\^w\\^t', 2, 2], ['\\^p', 2, 2]] as const;
+
+  for (const files of [['sample-12.bdf'], ['sample-16.bdf'], ['sample-8.bdf'], ['sample-6x8.bdf'], ['sample-7.bdf'], ['sample-12.bdf', 'sample-8.bdf']]) {
+    it(`draws the glyphs of ${files.join(' and ')} and PICO-8's characters beside them under every style as the plain text scaled`, () => {
+      const chars = [' ', 'a', 'W', '你', '好', '…', '　'];
+      const print = printOf(build(files.map((file, k) => ({ font: fontOf(file), chars, code: k + 1 })), true, true).text);
+      // Each font's glyphs, then PICO-8's characters 4 and 8 wide in its own font: under the styles below, every string of a
+      // class and every pair around PICO-8's characters.
+      const text = files.map((_, k) => `\\^f${k + 1} aW你好…　\\^f0a…`).join('');
+      for (const style of ['', '\\#2', '\\^i', '\\^u', '\\^u\\#2', '\\^u\\^i', '\\^o8ff']) {
+        const plain = placed(onlyOf(print(bytesIn(style + text))));
+        for (const [codes, sx, sy] of SCALES) assert.deepEqual(where(placed(onlyOf(print(bytesIn(codes + style + text))))), where(plain, sx, sy), `${codes}${style}`);
+      }
+    });
+  }
+
   const FONTS = [['sample-12.bdf', 'sample-8.bdf'], ['sample-12.bdf']];
-  const codeOf = (files: string[]) =>
-    build(files.map((file, k) => ({ font: fontOf(file), chars: [...'你好，世界大小字中ab cd'], code: k + 1 })), true, true).text;
+  const codeOf = (files: string[], scaled = true) =>
+    build(files.map((file, k) => ({ font: fontOf(file), chars: [...'你好，世界大小字中ab cd'], code: k + 1 })), true, scaled).text;
   // What PICO-8 places of each text without wide, tall and pinball print and with them, as the code of the fonts prints it.
   // Each text is printed by a run of the code of its own and by one run that printed the texts before it, which leave the
   // code with another deepest font at times; both must hand on the same.
   function bothOf(files: string[], cases: [string, string][]): Layout[][] {
     const text = codeOf(files), shared = printOf(text);
     return cases.map(pair => pair.map(s => {
-      const once = printOf(text)(bytesIn(s));
-      assert.deepEqual(shared(bytesIn(s)), once, `${s} after other texts`);
+      const once = onlyOf(printOf(text)(bytesIn(s)));
+      assert.deepEqual(onlyOf(shared(bytesIn(s))), once, `${s} after other texts`);
       return placed(once);
     }));
   }
@@ -248,14 +178,10 @@ describe('the scaled code under wide, tall and pinball print', () => {
   it('draws a text of one or two fonts under wide, tall, both and pinball as the plain text scaled from its top', () => {
     const texts = ['你好，世界', '\\^f2你好世界', 'ab你好cd', '大\\^f2小\\^f1大', '\\^f0ab\\^f1你', '\\^f2小字\\^f1大'];
     for (const files of FONTS) {
-      for (const [codes, sx, sy] of [['\\^w', 2, 1], ['\\^t', 1, 2], ['\\^w\\^t', 2, 2], ['\\^p', 2, 2]] as const) {
+      for (const [codes, sx, sy] of SCALES) {
         // The codes also stand after the font's code that starts the text.
         const cases = [...texts.map((s): [string, string] => [s, codes + s]), ['\\^f2你好世界', `\\^f2${codes}你好世界`] as [string, string]];
-        bothOf(files, cases).forEach(([plain, got], k) => {
-          const say = `${files.length} fonts: ${cases[k][1]}`;
-          assert.deepEqual(got.put.map(({ what, x, y }) => `${what} at ${x},${y}`), plain.put.map(({ what, x, y }) => `${what} at ${x * sx},${y * sy}`), say);
-          assert.deepEqual([got.x, got.y], [plain.x * sx, plain.y * sy], say);
-        });
+        bothOf(files, cases).forEach(([plain, got], k) => assert.deepEqual(where(got), where(plain, sx, sy), `${files.length} fonts: ${cases[k][1]}`));
       }
     }
   });
@@ -292,6 +218,25 @@ describe('the scaled code under wide, tall and pinball print', () => {
         if (cell > 0) got.put.slice(cell).forEach((p, i) => assert.equal(p.x - got.put[cell].x, (plain.put[cell + i].x - plain.put[cell].x) * p.sx, `${say}: ${cell + i} across`));
       });
     }
+  });
+
+  it('draws every cut of a text that ends a style, the cut right after \\^- among them, as a typewriter shows it', () => {
+    const texts = ['\\^w你好\\^-w世界', '\\^i你好\\^-i世界', '\\^t你\\^f2小\\^-t字\\^f1中'];
+    for (const files of FONTS) {
+      for (const scaled of [false, true]) {
+        const print = printOf(codeOf(files, scaled));
+        for (const s of texts) {
+          const bytes = bytesIn(s);
+          for (let n = 1; n <= bytes.length; n++) assert.equal(print(bytes.slice(0, n)).length, 1, `${files.length} fonts, scaled ${scaled}: ${n} bytes of ${s}`);
+        }
+      }
+    }
+  });
+
+  it('reads a text again within its own code, so that a cart that puts a function of its own around print draws it no more often', () => {
+    // A shadow under each text, as a HUD draws it every frame: the cart keeps the generated print and puts its own in its place.
+    const print = printOf(codeOf(FONTS[0]), 'local gp=print print=function(s,x,y,c) gp(s,x+1,y+1,0) return gp(s,x,y,c) end');
+    for (const s of ['\\^f2\\^t小字', '\\^t大字', '\\^f2\\^t小字', '\\^t大字']) assert.equal(print(bytesIn(s)).length, 2, s);
   });
 
   it('builds the code that scales only where it is asked for, and the styled code without it as before', () => {
