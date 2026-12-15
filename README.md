@@ -11,7 +11,7 @@ English ｜ [简体中文](README.zh-CN.md)
 
 </div>
 
-PICO-8 Toolbox is a Visual Studio Code extension for PICO-8 carts. It shows the sprites, map, sound effects and music of a cart beside its code, copies them between carts, and previews in the code the sprite or sound that a call such as `spr(3, x, y)` names.
+PICO-8 Toolbox is a Visual Studio Code extension for PICO-8 carts. It provides features that developers need but that the PICO-8 environment offers only in a limited form. With PICO-8 Toolbox, developers can bring external images and pixel fonts into a project, with Chinese and other UTF-8 characters supported, view and edit every kind of asset, and quickly copy and move assets between carts.
 
 **[Install from the Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=bryanT4N.pico-8-toolbox)**
 
@@ -19,16 +19,11 @@ PICO-8 Toolbox is a Visual Studio Code extension for PICO-8 carts. It shows the 
 
 ## Features
 
-- A cart view of `.p8` and `.p8.png` files, with tabs for the sprites, map, sound effects, music and label.
-- A call to copy for each selection, such as `spr(3, x, y)`, `sfx(9)` or `music(0)`.
-- Previews of the sprite, sound effect or song that the number in a `spr`, `sfx` or `music` call names.
-- Copy, paste and replace of sprites, map regions, sound effects and songs, within a cart and between carts.
-- Moves of sprites, sound effects and songs inside a `.p8`, with the map and the numbers in calls such as `spr(3, x, y)` updated to match.
-- Sprites and the map drawn in the palette that the code sets with `pal` and `palt`. Other colours can be tried in the view and written back to the code.
-- Sprites imported from PNG, GIF and BMP images, mapped to the cart's palette.
-- Chinese and other text that PICO-8's font lacks, in pixel fonts of any size with a line up to 16 pixels high, such as 12-pixel Chinese fonts.
-- Such text is written in `print` calls as usual. A font is added once, and the code that draws the text is generated and kept up to date as the code changes.
-- Playing sound effects and songs, running, exporting and converting through PICO-8.
+- Running, exporting and converting of `.p8` and `.p8.png` files, and a cart view of them.
+- The cart view shows the sprites, map, sound effects, music and label on separate tabs, and gives a call to copy for the selected part, such as `spr(3, x, y)`, `sfx(9)` or `music(0)`.
+- Sprites, map regions, sound effects and songs can be copied, pasted and replaced within a cart and between carts. When assets move inside a project, the map and the numbers in calls such as `spr(3, x, y)` are updated automatically.
+- Sprites can be selected and imported from PNG, GIF and BMP images, with palette tools to adjust the colour mapping by hand.
+- Custom fonts with a line up to 16 px high, such as 12 px Chinese fonts, can be imported from TTF and other font files for use in a project, with a complete solution that includes a `print` close to the native one.
 
 ## Getting started
 
@@ -41,8 +36,7 @@ The [manual](docs/manual.md) describes each part in full.
 ## Requirements
 
 - VS Code 1.90 or later.
-- PICO-8, sold by Lexaloffle Games, to play sounds, run, export and convert. Viewing and editing a cart do not need it.
-- The use of PICO-8 is tested on Windows. On macOS and Linux it is untested.
+- PICO-8, to play sounds, run, export and convert (untested on macOS and Linux). Viewing and editing a cart do not need it.
 
 ## Known issues
 
