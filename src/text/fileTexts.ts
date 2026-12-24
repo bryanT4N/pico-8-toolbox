@@ -38,8 +38,10 @@ export function contentOf(line: string, fonts: readonly FontInput[], want: Wante
 }
 
 const sameCharacters = (a: readonly string[] = [], b: readonly string[] = []) => a.length === b.length && a.every((char, k) => char === b[k]);
+// The characters that the default font, the first, is said to lack depend on where they are written.
 const sameWants = (fonts: readonly FontInput[], a: Wanted, b: Wanted) => a.styled === b.styled && a.scaled === b.scaled && sameCharacters(a.all, b.all)
-  && fonts.every(({ code, only }) => !only || sameCharacters(a.after.get(code), b.after.get(code)));
+  && a.uncoded.size === b.uncoded.size && [...a.uncoded].every(char => b.uncoded.has(char))
+  && fonts.every(({ code, only }, k) => (!only && k > 0) || sameCharacters(a.after.get(code), b.after.get(code)));
 
 // eol: the line break of the generated file. The data file has line feeds.
 export function textsOf({ line, generated: { text } }: Content, form: Form, eol: string): FileTexts {

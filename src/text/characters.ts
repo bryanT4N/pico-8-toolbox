@@ -7,11 +7,12 @@ import { bytesOf, Item, read, TEXT } from './p8scii';
 // all: the 95 characters of ASCII, which text joined at run time can hold, then the wanted characters by code point, so
 // that they depend on the characters that the code holds and not on where they stand (m7 flow Call 1). after: for each
 // code of a font, the wanted characters and those of ASCII written while that font was current, by code point. outside:
-// the wanted characters outside PICO-8's set. styled: the bytes of some literal set a background or ask for a delay, an
+// the wanted characters outside PICO-8's set. uncoded: those of them written somewhere before any code of a font, which the
+// default font draws. styled: the bytes of some literal set a background or ask for a delay, an
 // underline, invert, an outline, a width, or wide, tall or pinball print or its end, which the generated code then has to
 // draw. scaled: they ask for wide, tall or pinball print or its end, for which the styled code also doubles its moves, so
 // that a cart without them does not pay for that (m7 review F7).
-export interface Wanted { styled: boolean; scaled: boolean; all: string[]; outside: ReadonlySet<string>; after: ReadonlyMap<number, string[]> }
+export interface Wanted { styled: boolean; scaled: boolean; all: string[]; outside: ReadonlySet<string>; uncoded: ReadonlySet<string>; after: ReadonlyMap<number, string[]> }
 
 const ASCII = Array.from({ length: 95 }, (_, k) => String.fromCharCode(32 + k));
 // The six buttons stay PICO-8's (m7 design).
@@ -125,11 +126,12 @@ export function wanted(strings: readonly string[], codes: readonly number[]): Wa
   const kanaWanted = written.some(chars => chars.some(c => c.kind === 'kana')
     && chars.some(c => c.kind === 'outside' || c.kind === 'shapeless'));
   const isWanted = (c: Written) => c.kind === 'own' || c.kind === 'outside' || (c.kind === 'kana' && kanaWanted);
-  const all = new Set(ASCII), outside = new Set<string>();
+  const all = new Set(ASCII), outside = new Set<string>(), uncoded = new Set<string>();
   const after = new Map(codes.map(code => [code, new Set<string>()]));
   for (const c of written.flat()) {
     if (isWanted(c)) all.add(c.text);
     if (c.kind === 'outside') outside.add(c.text);
+    if (c.kind === 'outside' && c.font === undefined) uncoded.add(c.text);
     if (c.font !== undefined && (c.kind === 'ascii' || isWanted(c))) after.get(c.font)!.add(c.text);
   }
   const held = literals.map(heldBytes);
@@ -138,6 +140,7 @@ export function wanted(strings: readonly string[], codes: readonly number[]): Wa
     scaled: held.some(isScaled),
     all: byCodePoint(all),
     outside,
+    uncoded,
     after: new Map([...after].map(([code, chars]) => [code, byCodePoint(chars)])),
   };
 }
