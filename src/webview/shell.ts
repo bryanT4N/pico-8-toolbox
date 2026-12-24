@@ -18,9 +18,10 @@ export interface ShellEvents {
 }
 
 // places lists the places in code of a result's code part, undo undoes the operation of a result, fix answers the
-// refusal of a result with its button and does the operation it refused, install installs PICO-8-LS, place opens the
-// code where it sets a colour of the palette, or with palt where it makes it transparent or opaque (m5 palette Call 13,
-// m6 Call 7), and include opens the cart at the line that includes its generated file (m7 flow Call 10).
+// refusal of a result with its button and does the operation it refused, install installs PICO-8-LS, fontGuide opens the
+// documentation on pixel fonts, place opens the code where it sets a colour of the palette, or with palt where it makes it
+// transparent or opaque (m5 palette Call 13, m6 Call 7), and include opens the cart at the line that includes its generated
+// file (m7 flow Call 10).
 export interface InfoEvents {
   link(target: InfoTarget): void;
   highlight(): void;
@@ -29,6 +30,7 @@ export interface InfoEvents {
   undo(id: number): void;
   fix(id: number): void;
   install(): void;
+  fontGuide(): void;
   place(colour: number, palt: boolean): void;
   include(): void;
 }
@@ -305,6 +307,8 @@ export function createShell(strings: WebviewStrings, events: ShellEvents, text: 
         return element('span', 'part', fixButton(part.text, part.id));
       case 'install':
         return element('span', 'part', actionLink(part.text, () => infoEvents?.install()));
+      case 'fontGuide':
+        return element('span', 'part', actionLink(part.text, () => infoEvents?.fontGuide()));
       case 'place':
         return element('span', 'part', actionLink(part.text, () => infoEvents?.place(part.colour, part.palt === true)));
       case 'include':
@@ -423,8 +427,8 @@ export function createShell(strings: WebviewStrings, events: ShellEvents, text: 
       } else {
         if (value === undefined) fill(left, '');
         else fill(left, value.text, element('span', 'none', value.text));
-        fill(line2, '');
-        fill(line3, '');
+        fillParts(line2, value?.properties ?? []);
+        fillParts(line3, value?.relations ?? []);
       }
       fitInfo();
     },

@@ -153,12 +153,13 @@ export interface TextFontShown { code: number; name: string; size?: number; only
 
 // The text of a cart as a view shows it (m7 flow Call 10): its fonts, by code, with the default; canAdd: it has fewer than
 // nine. file: its generated file, with the line of the cart that includes it, counted from 1. Once they are worked out, or
-// as the file stands where a font is not found (m7 flow Ruling 59), bytes: those of the glyph data; tokens: those of the
-// generated code; over: how far the cart with its text is over what PICO-8 runs and exports, where it is. room: what the
-// text takes of the room of the cart, which the page shows in bars under the fonts, also without a font (m7 room).
+// as the file stands where a font is not found (m7 flow Ruling 59), tokens: those of the generated code; over: how far the
+// cart with its text is over what PICO-8 runs and exports, where it is; more: about how many more characters of text it
+// holds, where it is over nothing and its fonts are found. room: what the text takes of the room of the cart, which the page
+// shows in bars under the fonts, also without a font (m7 room).
 export interface TextShown {
   fonts: TextFontShown[]; default?: number; canAdd: boolean;
-  file?: { name: string; line: number }; bytes?: number; tokens?: number; over?: TextOver; room?: TextRoomShown;
+  file?: { name: string; line: number }; tokens?: number; over?: TextOver; more?: number; room?: TextRoomShown;
 }
 
 // How far a cart with its text is over each limit of PICO-8 that it is over (m7 review F4): the 8,192 tokens that PICO-8 runs,
@@ -408,10 +409,12 @@ export type StringKey =
   | 'transparentTo'
   | 'addFont'
   | 'noFont'
+  | 'fontUse'
+  | 'getFont'
   | 'fontDefault'
   | 'fontPixels'
   | 'pico8Font'
-  | 'glyphData'
+  | 'moreText'
   | 'tokenCount'
   | 'overTokens'
   | 'overCart'
@@ -571,8 +574,9 @@ export type ViewMessage =
   | { type: 'stop' }
   // The Text page (m7 flow Call 10): Add Font… opens the dialog of a font file; removeFont, setDefaultFont and setFontOnly
   // change the cart's fonts, each named by its code; showInclude opens the cart at the line that includes its generated
-  // file.
+  // file; showFontGuide opens the documentation on pixel fonts.
   | { type: 'addFont' }
   | { type: 'removeFont' | 'setDefaultFont'; code: number }
   | { type: 'setFontOnly'; code: number; only: boolean }
-  | { type: 'showInclude' };
+  | { type: 'showInclude' }
+  | { type: 'showFontGuide' };

@@ -507,7 +507,7 @@ describe('the info of the Text page', () => {
   const F12 = 'fusion-pixel-12px-proportional-zh_hans.bdf', F10 = 'fusion-pixel-10px-proportional-zh_hans.bdf';
   const font12: TextFontShown = { code: 1, name: F12, size: 12, only: false, bytes: 1381, missing: [] };
   const font10: TextFontShown = { code: 2, name: F10, size: 10, only: false, bytes: 4588, missing: ['蛳', '孬', '鲅'] };
-  const steady: TextShown = { fonts: [font12], default: 1, canAdd: true, file: { name: 'lark.text.lua', line: 6 }, bytes: 5805, tokens: 692 };
+  const steady: TextShown = { fonts: [font12], default: 1, canAdd: true, file: { name: 'lark.text.lua', line: 6 }, more: 2300, tokens: 692 };
   // The first show of a page may come before the numbers are worked out.
   const early: TextShown = { fonts: [{ ...font12, bytes: undefined }], default: 1, canAdd: true, file: { name: 'lark.text.lua', line: 6 } };
   const NONE: TextShown = { fonts: [], canAdd: true };
@@ -515,17 +515,20 @@ describe('the info of the Text page', () => {
   const shown = (info: Info, words: WebviewStrings = strings): { none: boolean; lines: string[] } => {
     const line = (parts: InfoPart[] = []) => parts.map(part => partText(part, words)).join(' · ');
     if (info.kind === 'result') throw new Error('the Text page describes no result');
-    return info.kind === 'item' ? { none: false, lines: [info.title, line(info.properties), line(info.relations)] } : { none: true, lines: [info.text, '', ''] };
+    return { none: info.kind === 'none', lines: [info.kind === 'item' ? info.title : info.text, line(info.properties), line(info.relations)] };
   };
   const textInfo = (text: TextShown, font?: number, words: WebviewStrings = strings) => describeText(text, font, 'lark.p8', words);
 
-  it('says No font as a none for a cart without a font', () => {
-    is(textInfo(NONE), { kind: 'none', text: 'No font' });
+  it('says No font as a none for a cart without a font, what a font is for, and where to get one', () => {
+    is(textInfo(NONE), {
+      kind: 'none', text: 'No font', properties: [text('Add a pixel font to print Chinese, Japanese and other text')],
+      relations: [{ kind: 'fontGuide', text: 'Get a Pixel Font' }],
+    });
   });
 
-  it('names the generated file with the glyph data and the tokens, and links the line of the cart that includes it', () => {
+  it('names the generated file with the text that the cart still holds and the tokens, and links the line of the cart that includes it', () => {
     is(textInfo(steady), {
-      kind: 'item', title: 'lark.text.lua', properties: [text('Glyph data 5,805 bytes'), text('692 tokens')],
+      kind: 'item', title: 'lark.text.lua', properties: [text('room for about 2,300 more characters of text'), text('692 tokens')],
       relations: [{ kind: 'include', text: 'included in lark.p8, line 6' }],
     });
   });
@@ -533,14 +536,14 @@ describe('the info of the Text page', () => {
   it('leaves line 2 empty on a first show that comes before the numbers, and nothing else of the bar moves when they come', () => {
     assert.deepStrictEqual([shown(textInfo(early)), shown(textInfo(steady))], [
       { none: false, lines: ['lark.text.lua', '', 'included in lark.p8, line 6'] },
-      { none: false, lines: ['lark.text.lua', 'Glyph data 5,805 bytes · 692 tokens', 'included in lark.p8, line 6'] },
+      { none: false, lines: ['lark.text.lua', 'room for about 2,300 more characters of text · 692 tokens', 'included in lark.p8, line 6'] },
     ]);
     assert.deepStrictEqual(shown(textInfo(early, 1)), { none: false, lines: [F12, '', ''] });
   });
 
   // The one number that matters then, which a line cut at its end would hide (m7 flow Ruling 60).
   it('gives only the bytes for which the export has no room, where the cart is over its capacity', () => {
-    const over: TextShown = { ...steady, bytes: 12345, over: { bytes: 1234 } };
+    const over: TextShown = { ...steady, over: { bytes: 1234 } };
     is(textInfo(over), {
       kind: 'item', title: 'lark.text.lua', properties: [text('1,234 bytes over the cart\'s capacity')],
       relations: [{ kind: 'include', text: 'included in lark.p8, line 6' }],
@@ -585,17 +588,18 @@ describe('the info of the Text page', () => {
   });
 
   it('groups the numbers by thousands with a comma, in Chinese as well', () => {
-    const big: TextShown = { ...steady, fonts: [{ ...font12, bytes: 1234567 }], bytes: 1234567, tokens: 999 };
-    assert.deepStrictEqual(shown(textInfo(big)).lines.slice(1, 2), ['Glyph data 1,234,567 bytes · 999 tokens']);
+    const big: TextShown = { ...steady, fonts: [{ ...font12, bytes: 1234567 }], more: 1234567, tokens: 999 };
+    assert.deepStrictEqual(shown(textInfo(big)).lines.slice(1, 2), ['room for about 1,234,567 more characters of text · 999 tokens']);
     assert.deepStrictEqual(shown(textInfo(big, 1)).lines.slice(1, 2), ['1,234,567 bytes']);
     assert.deepStrictEqual(shown(textInfo(steady, undefined, zhStrings), zhStrings),
-      { none: false, lines: ['lark.text.lua', '字形数据 5,805 字节 · 692 个标记', '在 lark.p8 第 6 行包含'] });
+      { none: false, lines: ['lark.text.lua', '还可写约 2,300 字 · 692 个标记', '在 lark.p8 第 6 行包含'] });
     assert.deepStrictEqual(shown(textInfo({ ...big, over: { bytes: 4321 } }, undefined, zhStrings), zhStrings).lines.slice(1, 2), ['超出卡带容量 4,321 字节']);
     const two: TextShown = { ...steady, fonts: [font12, { ...font10, only: true }] };
     assert.deepStrictEqual(shown(textInfo(two, 2, zhStrings), zhStrings),
       { none: false, lines: [F10, '4,588 字节 · 仅包含写在 \\^f2 之后的字符', '字体中缺少：蛳、孬、鲅'] });
     assert.deepStrictEqual(shown(textInfo({ ...two, fonts: [font12, { code: 2, name: F10, only: false, missing: [] }] }, 2, zhStrings), zhStrings),
       { none: false, lines: [F10, '找不到字体文件', ''] });
-    assert.deepStrictEqual(shown(textInfo(NONE, undefined, zhStrings), zhStrings), { none: true, lines: ['无字体', '', ''] });
+    assert.deepStrictEqual(shown(textInfo(NONE, undefined, zhStrings), zhStrings),
+      { none: true, lines: ['无字体', '添加像素字体后，print 可直接显示中文等文字', '获取像素字体'] });
   });
 });

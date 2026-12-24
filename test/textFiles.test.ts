@@ -87,7 +87,7 @@ describe('the generated files in step with the code', () => {
     return told;
   }
   // What a view shows of the text of a cart but for the room, which the tests of the room take.
-  const withoutRoom = ({ room, ...shown }: TextShown) => shown;
+  const withoutRoom = ({ room, more, ...shown }: TextShown) => shown;
   const shown = async (window: Window, cart = A) => withoutRoom(await window.text.shown(uriOf(cart), textAt(cart)!));
 
   it('hold a character 300 ms after it was typed, keep one that was taken out until the save, and let it go at once then', async () => {
@@ -493,7 +493,7 @@ describe('the generated files in step with the code', () => {
     assert.deepStrictEqual([left, textAt(OWN)], [before, holding('你好', record)]);
     assert.deepStrictEqual(missing, {
       fonts: [{ code: 1, name: 'sample-12.bdf', size: 12, only: false, missing: [] }, { code: 2, name: 'sample-10.bdf', only: false, missing: [] }],
-      default: 1, canAdd: true, file: { name: 'lark.text.lua', line: 5 }, bytes: generatedFor(record, ['"你"']).text.stream.length, tokens: countTokens(before),
+      default: 1, canAdd: true, file: { name: 'lark.text.lua', line: 5 }, tokens: countTokens(before),
     });
     assert.deepStrictEqual(found.fonts.map(({ size }) => size), [12, 10]);
   });
@@ -816,7 +816,7 @@ describe('the generated files in step with the code', () => {
   });
 
   describe('as a view shows them', () => {
-    it('give each font with its size, its bytes and what it lacks, the bytes and tokens of the code, and the line that includes the file', async () => {
+    it('give each font with its size, its bytes and what it lacks, the tokens of the code, and the line that includes the file', async () => {
       putFont(TEN, '/ws/sample-10.bdf');
       const record: TextRecord = { fonts: [{ code: 2, file: 'sample-12.bdf', id: TWELVE.id }, { code: 1, file: 'sample-10.bdf', id: TEN.id, only: true }], default: 2 };
       const window = await started({ 'lark.p8': lua('print("你好龘")', 'print("\\^f1蛳字")'), 'lark.text.lua': holding('你', record) });
@@ -826,7 +826,7 @@ describe('the generated files in step with the code', () => {
           { code: 1, name: 'sample-10.bdf', size: 10, only: true, bytes: made.fonts[1].bytes, missing: ['蛳'] },
           { code: 2, name: 'sample-12.bdf', size: 12, only: false, bytes: made.fonts[0].bytes, missing: ['龘'] },
         ],
-        default: 2, canAdd: true, file: { name: 'lark.text.lua', line: 5 }, bytes: made.text.stream.length, tokens: countTokens(inCode(made.text)),
+        default: 2, canAdd: true, file: { name: 'lark.text.lua', line: 5 }, tokens: countTokens(inCode(made.text)),
       });
     });
 
@@ -905,8 +905,8 @@ describe('the generated files in step with the code', () => {
       window.text.onDidChange((cart: vscode.Uri) => told.push(cart.path));
       type(document, lua('print("你好世")'));
       await clock.tick(1000);
-      const { bytes } = await window.text.shown(uriOf(A), document.getText());
-      assert.deepStrictEqual([writes(), told, bytes], [[], [A.path], generatedFor(RECORD, ['"你好世"']).text.stream.length]);
+      const { fonts: [{ bytes }] } = await window.text.shown(uriOf(A), document.getText());
+      assert.deepStrictEqual([writes(), told, bytes], [[], [A.path], generatedFor(RECORD, ['"你好世"']).fonts[0].bytes]);
     });
   });
 
@@ -1094,10 +1094,10 @@ describe('the two forms of the generated files', () => {
     const window = await started(game(15500), besideForm('你好世界龘'), { 'lark-2.p8': lua('print("世界龘")') });
     for (const cart of [A, B]) opened(cart);
     const [a, b] = await Promise.all([A, B].map(cart => window.text.shown(uriOf(cart), textAt(cart)!)));
-    const numbers = ({ bytes, tokens, fonts, room }: TextShown) => [bytes, tokens, fonts.map(font => [font.bytes, font.missing]), room!.runs];
+    const numbers = ({ tokens, fonts, room }: TextShown) => [tokens, fonts.map(font => [font.bytes, font.missing]), room!.runs];
     const own = (characters: string, missing: string[]) => {
       const { text, fonts } = generatedFor(RECORD, [`"${characters}"`]);
-      return [text.stream.length, countTokens(textAt(OWN)!), [[fonts[0].bytes, missing]], [{ address: 0, length: text.stream.length }]];
+      return [countTokens(textAt(OWN)!), [[fonts[0].bytes, missing]], [{ address: 0, length: text.stream.length }]];
     };
     assert.deepStrictEqual([there(), numbers(a), numbers(b)], [besideForm('你好世界龘'), own('你好', []), own('世界龘', ['龘'])]);
   });
@@ -1169,21 +1169,37 @@ describe('the two forms of the generated files', () => {
       // A byte more than a cart without a blank part takes with the data of its own characters in its code.
       const window = await started(large(CODE_BYTES - added + 1, TEXT), besideForm(CHARACTERS)), [code] = besideForm(CHARACTERS);
       opened(A);
-      const { bytes: held, tokens, room, over } = await window.text.shown(uriOf(A), withSections(textAt(A)!, FULL));
-      assert.deepStrictEqual([there(), held, tokens, room!.text, over],
-        [besideForm(CHARACTERS), generatedFor(RECORD, ['"你好"']).text.stream.length, countTokens(code!), added, bytes(1)]);
+      const { fonts, tokens, room, over } = await window.text.shown(uriOf(A), withSections(textAt(A)!, FULL));
+      assert.deepStrictEqual([there(), fonts[0].bytes, tokens, room!.text, over],
+        [besideForm(CHARACTERS), generatedFor(RECORD, ['"你好"']).fonts[0].bytes, countTokens(code!), added, bytes(1)]);
     });
 
     // The file is not worked out again on a computer without its font, and is counted as it stands there (m7 flow Ruling 59).
-    it('are counted with what the file holds as it stands where its font is not found, as its bytes and tokens are', async () => {
+    it('are counted with what the file holds as it stands where its font is not found, as its tokens are', async () => {
       const [code, data] = besideForm(CHARACTERS);
       for (const [file, text] of [['lark.p8', large(CODE_BYTES - outside + 7, TEXT)], ['lark.text.lua', code], ['lark.text.p8', data]]) disk.set(`file:///ws/${file}`, encode(text!));
       const window = await windowOn([]);
       window.tell(A, DATA);
       await clock.tick(1000);
       opened(A);
-      const { fonts, bytes: held, tokens, over } = await window.text.shown(uriOf(A), textAt(A)!);
-      assert.deepStrictEqual([there(), fonts.map(({ size }) => size), held, tokens, over], [[code, data], [undefined], text.stream.length, countTokens(code!), bytes(7)]);
+      const { fonts, tokens, over } = await window.text.shown(uriOf(A), textAt(A)!);
+      assert.deepStrictEqual([there(), fonts.map(({ size }) => size), tokens, over], [[code, data], [undefined], countTokens(code!), bytes(7)]);
+      const { more } = await window.text.shown(uriOf(A), large(1000));
+      assert.equal(more, undefined);
+    });
+
+    it('are none while the cart holds more text, of which the page says how much: less with a larger code, and without a blank part', async () => {
+      const window = await started(large(1000), besideForm(CHARACTERS)), document = opened(A), shown: (number | undefined)[] = [];
+      for (const cart of [large(1000), large(9000), withSections(large(9000), FULL), large(CODE_BYTES - outside), large(CODE_BYTES - outside + 7)]) {
+        type(document, cart);
+        await clock.tick(300);
+        const { more, over } = await window.text.shown(uriOf(A), cart);
+        assert.equal(more === undefined, over !== undefined);
+        shown.push(more);
+      }
+      const [small, large9, full, last, none] = shown;
+      assert.ok(small! > 5500 && small! < 7500 && large9! > 2000 && large9! < 3000 && full! < large9! && full! > 500, `${shown}`);
+      assert.deepStrictEqual([last, none], [0, undefined]);
     });
 
     it('give a cart whose code names cstore no blank part, and say so, as of a cart without a font', async () => {

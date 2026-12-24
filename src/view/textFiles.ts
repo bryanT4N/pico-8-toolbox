@@ -2,13 +2,15 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { roomIn } from '../cart/blank';
 import { place } from '../cart/runs';
+import type { Run } from '../cart/runs';
 import type { EditRefusal } from '../cart/refusal';
 import { CODE_BYTES, CODE_CHARACTERS, CODE_TOKENS } from '../text/codeSize';
 import { isOver, oneText, sizePacked, sizeWithData, textsOf } from '../text/fileTexts';
-import type { CodeSize, FileTexts, Sized } from '../text/fileTexts';
+import type { CodeSize, Content, FileTexts, Sized } from '../text/fileTexts';
 import { formOf } from '../text/forms';
 import { dataName, FONT_CODES, isDataCart, recordLine } from '../text/generated';
 import type { TextRecord } from '../text/generated';
+import { moreText } from '../text/moreText';
 import { keyOf } from './cartFiles';
 import type { CartFiles } from './cartFiles';
 import { FontChanges } from './fontChanges';
@@ -174,11 +176,11 @@ export class TextFiles implements vscode.Disposable {
         };
       });
       const isBeside = used.lua !== undefined && formOf(used.lua) === 'beside';
-      const { room, over } = this.room(code, cartText, numbers && { ...numbers, isBeside });
+      const { room, over, more } = this.room(code, cartText, numbers && { ...numbers, isBeside });
       return {
         fonts: fonts.sort((a, b) => a.code - b.code), default: record.default, canAdd: fonts.length < FONT_CODES.length,
         file: { name: path.basename(used.file), line: used.lines[0] + 1 },
-        ...(numbers && { bytes: numbers.held.generated.text.stream.length, tokens: numbers.tokens }), ...(over === undefined ? {} : { over }), room,
+        ...(numbers && { tokens: numbers.tokens }), ...(over && { over }), ...(more === undefined ? {} : { more }), room,
       };
     } catch (error) {
       this.log.error(`The generated file of ${cart.fsPath} could not be read:`, error);
@@ -518,24 +520,30 @@ export class TextFiles implements vscode.Disposable {
   }
 
   // What the text of the cart takes of the room of its code and memory in an export (m7 room), and how far the cart is then
-  // over what PICO-8 runs and exports, where it is (m7 flow Call 11, m7 review F4). The data stays in the code where the
-  // generated file holds it there and the code has room for it; otherwise it lies in the blank parts of the memory, the
-  // longest first, and the code holds what they do not take, as the export packs it, also a file beside the cart whose data
-  // would fit the code (m7 review F6). file: the numbers of the generated file as a view shows them, with whether it holds
-  // its data beside the cart; none without a font or before they are worked out.
-  private room(code: Code, cartText: string, file?: { held: Sized; tokens: number; isBeside: boolean }): { room: TextRoomShown; over?: TextOver } {
+  // over what PICO-8 runs and exports, where it is (m7 flow Call 11, m7 review F4), or else about how many more characters of
+  // text it holds, which needs the fonts of what the file holds. The data stays in the code where the generated file holds it
+  // there and the code has room for it; otherwise it lies in the blank parts of the memory, the longest first, and the code
+  // holds what they do not take, as the export packs it, also a file beside the cart whose data would fit the code (m7 review
+  // F6). file: the numbers of the generated file as a view shows them, with whether it holds its data beside the cart; none
+  // without a font or before they are worked out.
+  private room(code: Code, cartText: string, file?: { held: Sized | Content; tokens: number; isBeside: boolean }): { room: TextRoomShown; over?: TextOver; more?: number } {
     const size = sizeIn(code), tokens = { own: tokensIn(code), text: file?.tokens ?? 0 };
     const base = { own: size.bytes, text: 0, runs: [], tokens, stores: code.stores };
     if (file === undefined) return { room: base };
-    const inCode = sizeWithData(file.held), isInCode = !file.isBeside && !isOver(size, inCode, LARGEST);
-    const runs = isInCode ? [] : place(roomIn(cartText, code.stores)?.runs ?? [], file.held.generated.text.stream.length);
-    const added = isInCode ? inCode : sizePacked(file.held, runs, code.reloads);
+    const { held } = file, inCode = sizeWithData(held), isInCode = !file.isBeside && !isOver(size, inCode, LARGEST);
+    const blank = roomIn(cartText, code.stores)?.runs ?? [], data = held.generated.text.stream.length, runs = isInCode ? [] : place(blank, data);
+    const added = isInCode ? inCode : sizePacked(held, runs, code.reloads);
     const over = overOf({
       tokens: tokens.own + tokens.text - CODE_TOKENS, bytes: size.bytes + added.bytes - CODE_BYTES, characters: size.characters + added.characters - CODE_CHARACTERS,
     });
-    return { room: { ...base, text: added.bytes, runs }, ...(over && { over }) };
+    const room = { ...base, text: added.bytes, runs };
+    if (over !== undefined || !('want' in held)) return { room, ...(over && { over }) };
+    const free = { bytes: CODE_BYTES - size.bytes - added.bytes + data - lengthOf(runs), characters: CODE_CHARACTERS - size.characters - added.characters };
+    return { room, more: moreText(held, free, lengthOf(blank)) };
   }
 }
+
+const lengthOf = (runs: readonly Run[]) => runs.reduce((sum, { length }) => sum + length, 0);
 
 // The limits that a cart is over, each by as much as it is; undefined where it is over none.
 function overOf(by: Required<TextOver>): TextOver | undefined {

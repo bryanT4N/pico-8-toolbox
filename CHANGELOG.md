@@ -6,6 +6,8 @@ This file lists the main changes in each version of PICO-8 Toolbox, in the style
 
 ### Changed
 
+- The Text tab says about how many more characters of text the cart holds, in place of the bytes of the glyph data.
+- The Text tab of a cart without a font, and the refusal of a font file, link to where to get a pixel font.
 - The message that an export needs the cart's label has a button that runs the cart in PICO-8.
 
 ### Fixed

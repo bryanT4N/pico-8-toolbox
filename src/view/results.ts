@@ -458,13 +458,13 @@ export function wordPresetResult(id: number, outcome: PresetOutcome, strings: Re
 // Why Add Font refuses a file: a refusal of the font's reader, or a file over the size that is read (m7 Call 8).
 export type FontFileRefusal = FontRefusal | 'tooLarge';
 
-// A refused font is a result of the Text tab with its sentence as line 1 and nothing else (m7 Call 8).
+// A refused font is a result of the Text tab with its sentence as line 1 (m7 Call 8) and the link to where a font is to be had.
 export function wordFontRefusal(id: number, why: FontFileRefusal, strings: ResultStrings): OperationResult {
   const summary = {
     format: strings.fontFormat, notPixel: strings.fontNotPixel, tooTall: strings.fontTooTall, unreadable: strings.fontUnreadable,
     tooLarge: strings.fontTooLarge,
   }[why];
-  return { id, tab: 'text', outcome: 'refused', summary, changed: [], notes: [], undo: false };
+  return { id, tab: 'text', outcome: 'refused', summary, changed: [], notes: [{ kind: 'fontGuide', text: strings.getFont }], undo: false };
 }
 
 // The result of Add Font… or Remove Font, on the Text tab (m7 flow Call 10): line 1 says that the font was added, or

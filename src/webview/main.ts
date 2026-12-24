@@ -1014,6 +1014,7 @@ const infoEvents: InfoEvents = {
   undo: id => operate({ type: 'undo', id }),
   fix: id => operate({ type: 'fix', id, version: shown?.version ?? 0 }),
   install: () => vscode.postMessage({ type: 'installLs' }),
+  fontGuide: () => vscode.postMessage({ type: 'showFontGuide' }),
   include: () => vscode.postMessage({ type: 'showInclude' }),
   // The host finds the place, and the cell stays selected (m5 palette Call 13, m6 Call 7).
   place: (colour, palt) => vscode.postMessage(palt ? { type: 'showPaletteCode', colour, palt } : { type: 'showPaletteCode', colour }),

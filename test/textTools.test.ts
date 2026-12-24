@@ -68,7 +68,7 @@ describe('the text tools in the host', () => {
     const shown = await shownLast(view.posted);
     assert.deepStrictEqual([undoables(view.posted).at(-1), host.messages.includes(NOTICE)], [result.id, false]);
     assert.deepStrictEqual([shown?.fonts.map(({ code, name, size }) => [code, name, size]), shown?.file, shown?.canAdd], [[[1, 'sample-12.bdf', 12]], { name: 'a.text.lua', line: 5 }, true]);
-    assert.ok(shown?.bytes !== undefined && shown.tokens !== undefined);
+    assert.ok(shown?.more !== undefined && shown.tokens !== undefined);
     await view.act({ type: 'undo', id: result.id });
     const undone = lastResult(view.posted)!;
     // The file stays for a PICO-8 that holds the cart with its line (m7 flow Call 5), its record marked as taken away (Ruling 82).
@@ -162,16 +162,22 @@ describe('the text tools in the host', () => {
     assert.deepStrictEqual(dialogs[0], {
       canSelectMany: false, defaultUri: dialogs[0].defaultUri, openLabel: 'Add Font', filters: { Fonts: ['bdf', 'ttf', 'otf', 'otb', 'woff', 'woff2', 'pcf', 'gz', 'ttc'] },
     });
-    assert.deepStrictEqual(results(view.posted).map(result => [lines(result)[0], result.tab, result.outcome, result.undo]), [
-      ['This font format cannot be read', 'text', 'refused', false],
-      ['The font is not a pixel font', 'text', 'refused', false],
-      ['The font\'s line is higher than 16 pixels', 'text', 'refused', false],
-      ['The font file cannot be read', 'text', 'refused', false],
-      ['The font file cannot be read', 'text', 'refused', false],
-      ['The font file is larger than 64 MB', 'text', 'refused', false],
-    ]);
+    const refused = ['This font format cannot be read', 'The font is not a pixel font', 'The font\'s line is higher than 16 pixels', 'The font file cannot be read',
+      'The font file cannot be read', 'The font file is larger than 64 MB'];
+    assert.deepStrictEqual(results(view.posted).map(result => [lines(result), result.tab, result.outcome, result.undo]),
+      refused.map(sentence => [[sentence, '', 'Get a Pixel Font'], 'text', 'refused', false]));
     assert.deepStrictEqual([stored.get('pico-8-toolbox.fontFolder'), view.document.getText(), textAt(OWN), host.fileReads.map(String).includes('file:///fonts/huge.bdf')],
       ['file:///fonts', bare(TEXT), undefined, false]);
+  });
+
+  it('opens the guide to pixel fonts in the language of VS Code, or in English', async () => {
+    const { view } = await viewOf(bare(TEXT));
+    for (const language of ['zh-cn', 'zh-tw', 'en', 'de']) {
+      host.language = language;
+      await view.act({ type: 'showFontGuide' });
+    }
+    const guide = 'https://github.com/bryanT4N/pico-8-toolbox/blob/main/docs/text';
+    assert.deepStrictEqual(host.external, [`${guide}.zh-CN.md#fonts`, `${guide}.zh-CN.md#fonts`, `${guide}.md#fonts`, `${guide}.md#fonts`]);
   });
 
   it('adds nothing for a font that the cart has, a dialog that is cancelled, or a cart of nine fonts, for which no dialog opens', async () => {

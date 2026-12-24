@@ -67,7 +67,7 @@ Facts on one line are separated by middle dots. No line wraps: a line too long f
 | A pattern | Pattern n, `music(n)` | Its song and its flags | Its sound effects, and the sound effects that its channels that are off hold muted, with those channels |
 | The Label tab | Label 128 × 128, or Cart image 160 × 205 for a `.p8.png` | Nothing | Nothing |
 | A font | The name of its file | Its bytes of the glyph data, and only the characters written after its code where it is set so; or that its file cannot be found | The characters of the code that it lacks, as in not in the font: 鲸, 鱼 |
-| The Text tab with no font selected | The generated file | The bytes of the glyph data and the tokens of the code, as in Glyph data 1,092 bytes · 695 tokens, or how far the cart is over each of its limits, as in 103 tokens over PICO-8's limit | The line of the cart that includes the file, as a link |
+| The Text tab with no font selected | The generated file | About how much more text the cart holds and the tokens of the code, as in room for about 4,800 more characters of text · 695 tokens, or how far the cart is over each of its limits, as in 103 tokens over PICO-8's limit | The line of the cart that includes the file, as a link |
 
 Some items differ from the table:
 
@@ -77,7 +77,7 @@ Some items differ from the table:
 - A cell of sprite 0: line 2 says sprite 0, drawn as empty, and line 3 is empty.
 - An empty pattern: it has no call, and its line 2 says empty.
 - The Label tab of a `.p8` without a label: line 1 says No label in a muted colour.
-- The Text tab of a cart without a font: line 1 says No font in a muted colour.
+- The Text tab of a cart without a font: line 1 says No font in a muted colour, and line 3 links to the documentation on pixel fonts.
 
 On the Sprites tab the info bar describes the selection made last: the selected sprites, the selected colour of the current palette (see [Palette](#palette)), or the image (see [Import from an image](#import-from-an-image)). Each selection keeps its ring. Where the bar shows the selected sprites or colour, Escape clears that selection, and the bar then shows another. Where it shows the image, Escape clears the image's selection, if there is one, and the bar goes back to the selected sprites, else the colour. For a colour:
 
