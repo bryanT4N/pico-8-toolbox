@@ -31,18 +31,21 @@ PICO-8 Toolbox 是用于 PICO-8 卡带的 Visual Studio Code 扩展，它提供�
 2. 打开 `.p8.png` 文件，它直接在卡带视图中打开。`.p8` 文件则在编辑器标题栏中选择「打开卡带视图」。
 3. 播放声音以及运行、导出和转换需要 PICO-8。PICO-8 Toolbox 在常见的安装位置查找 PICO-8。PICO-8 在其他位置时，在 PICO-8 Toolbox 显示的消息中选择「选择 PICO-8…」。
 
-[使用手册](docs/manual.zh-CN.md)逐项说明各部分。
+## 文档
+
+- [第一行中文](docs/getting-started.zh-CN.md)：从空白卡带开始，在 PICO-8 中显示中文，再导出为网页。
+- [中文文字指南](docs/text.zh-CN.md)：选择字体与字号，排版，逐字显示对话，估算一个卡带能写多少字。
+- [素材指南](docs/assets.zh-CN.md)：查找素材的编号，在卡带之间复制素材，移动素材，从图片导入精灵，更改调色板。
+- [参考手册](docs/manual.zh-CN.md)：命令、界面、快捷键、规则与限额。
 
 ## 环境要求
 
 - VS Code 1.90 或更高版本。
 - PICO-8 程序，用于播放声音以及运行、导出和转换（在 macOS 和 Linux 上未经测试）。查看和编辑卡带不需要 PICO-8。
 
-## 已知问题
+## 问题反馈
 
-- 在 Windows 上，PICO-8 无法打开路径中含有非 ASCII 字符（例如汉字）的卡带。要运行、导出或转换这样的卡带，先将其重命名或移动。
-
-其他问题请在 [GitHub Issues](https://github.com/bryanT4N/pico-8-toolbox/issues) 中报告。
+请在 [GitHub Issues](https://github.com/bryanT4N/pico-8-toolbox/issues) 中报告问题。
 
 ## 许可证
 
