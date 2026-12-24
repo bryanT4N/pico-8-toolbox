@@ -2,7 +2,7 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { errorText, HiddenLaunch, hiddenLauncher } from '../src/pico8/hiddenDesktop';
+import { HiddenLaunch, hiddenLauncher } from '../src/pico8/hiddenDesktop';
 import type { LaunchSpec } from '../src/pico8/player';
 import { alive, delay, repoFile, until } from './helpers';
 
@@ -151,7 +151,7 @@ describe('the hidden desktop', function () {
     assert.deepEqual(heard, { lines: [], exits: 0, windows: 0, failed: [], unavailable: ['CreateProcess error 2'] });
   });
 
-  // The launch of a helper that ends without a PLAYER line, and the one reason it gives.
+  // The launch of a helper that does not run or fails, and the one reason it gives.
   async function reasonOf(helper: string): Promise<string> {
     const folder = newFolder();
     const { launch, heard } = start({ program: process.execPath, args: [FAKE_PLAYER], cwd: folder }, hiddenLauncher(helper));
@@ -161,22 +161,23 @@ describe('the hidden desktop', function () {
     return heard.unavailable[0];
   }
 
-  windows('gives PowerShell\'s refusal of a helper that does not exist as the reason', async () => {
-    // PowerShell refuses a -File that does not exist in one line of its error output, before it runs anything.
-    const missing = path.join(newFolder(), 'no-such-helper.ps1');
+  windows('gives PowerShell\'s refusal of a helper that does not exist as the reason, with every character of its path', async () => {
+    const missing = path.join(newFolder(), '玩家’s [1]', 'no-such-helper.ps1');
     const reason = await reasonOf(missing);
-    assert.ok(reason.includes(path.basename(missing)), reason);
-    assert.ok(!/[\r\n]/.test(reason), JSON.stringify(reason));
+    assert.ok(reason.includes(missing), reason);
   });
 
-  windows('gives the whole error record of a helper that fails before it prints a PLAYER line as the reason, on one line', async () => {
-    // PowerShell writes the error record of a script that throws over several lines, its message first.
-    const helper = path.join(newFolder(), 'failing-helper.ps1');
-    fs.writeFileSync(helper, '# A helper that fails before it prints a PLAYER line.\r\n$ErrorActionPreference = \'Stop\'\r\nthrow "boom"\r\n');
-    const reason = await reasonOf(helper);
-    assert.ok(reason.startsWith('boom '), reason);
-    assert.ok(reason.includes('FullyQualifiedErrorId : boom'), reason);
-    assert.ok(!/[\r\n]/.test(reason), JSON.stringify(reason));
+  windows('gives the message of a helper that fails before it prints a PLAYER line as the reason, on one line', async () => {
+    const folder = path.join(newFolder(), '玩家’s [1]'), helper = path.join(folder, 'failing-helper.ps1');
+    fs.mkdirSync(folder);
+    fs.writeFileSync(helper, '# A helper that fails before it prints a PLAYER line.\r\n$ErrorActionPreference = \'Stop\'\r\nthrow "boom`r`n  bang"\r\n');
+    assert.equal(await reasonOf(helper), 'boom bang');
+  });
+
+  windows('gives the exit code of a helper that ends without a PLAYER line as the reason', async () => {
+    const helper = path.join(newFolder(), 'silent-helper.ps1');
+    fs.writeFileSync(helper, 'exit 7\r\n');
+    assert.equal(await reasonOf(helper), 'the helper exited with code 7');
   });
 
   windows('ends a program that has a window on the user\'s desktop, and tells that in place of its exit', async () => {
@@ -204,38 +205,5 @@ describe('the hidden desktop', function () {
     await delay(100);
     assert.deepEqual({ exits: heard.exits, windows: heard.windows, failed: heard.failed, unavailable: heard.unavailable }, { exits: 0, windows: 1, failed: [], unavailable: [] });
     assert.deepEqual(heard.lines.filter(line => line.startsWith('PLAYER')), []);
-  });
-});
-
-describe('the reason in the helper\'s error output', () => {
-  const bytes = (...parts: (string | number[])[]) =>
-    Buffer.concat(parts.map(part => typeof part === 'string' ? Buffer.from(part, 'utf8') : Buffer.from(part)));
-
-  it('reads UTF-8 whole, without its byte order mark, on one line', () => {
-    assert.equal(errorText(bytes([0xef, 0xbb, 0xbf], '试听\r\nok\r\n')), '试听 ok');
-  });
-
-  it('reads bytes that are not UTF-8 as ASCII, with ? for each byte above 0x7F', () => {
-    assert.equal(errorText(bytes([0xce, 0xde, 0x20, 0x6f, 0x6b, 0x0d, 0x0a])), '?? ok');
-  });
-
-  it('makes an error record of several lines one line with single spaces, its message first', () => {
-    const record = [
-      'boom',
-      'At C:\\helpers\\failing-helper.ps1:3 char:1',
-      '+ throw "boom"',
-      '+ ~~~~~~~~~~~~',
-      '    + CategoryInfo          : OperationStopped: (boom:String) [], RuntimeException',
-      '    + FullyQualifiedErrorId : boom',
-      ' ',
-      '',
-    ].join('\r\n');
-    assert.equal(errorText(bytes(record)),
-      'boom At C:\\helpers\\failing-helper.ps1:3 char:1 + throw "boom" + ~~~~~~~~~~~~ + CategoryInfo : OperationStopped: (boom:String) [], RuntimeException + FullyQualifiedErrorId : boom');
-  });
-
-  it('gives the empty string for only whitespace, or nothing', () => {
-    assert.equal(errorText(bytes(' \r\n\t \r\n')), '');
-    assert.equal(errorText(bytes()), '');
   });
 });

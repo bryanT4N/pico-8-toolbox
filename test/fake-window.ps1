@@ -44,7 +44,7 @@ public static class FakeWindow {
   static volatile uint windowThread;
 
   static void Say(string line) {
-    byte[] bytes = Encoding.ASCII.GetBytes(line + "\n");
+    byte[] bytes = Encoding.UTF8.GetBytes(line + "\n");
     output.Write(bytes, 0, bytes.Length);
     output.Flush();
   }

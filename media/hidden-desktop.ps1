@@ -1,7 +1,6 @@
 # Starts a program on a desktop of its own, which Windows never shows, for the player of PICO-8 Toolbox (Call 7).
-# Node starts it as
-#   powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File hidden-desktop.ps1
-# and writes one line of JSON in UTF-8 to its input: {"program":...,"args":[...],"cwd":...}. It prints, in UTF-8:
+# Node starts it in Windows PowerShell (RUN_HELPER in src/pico8/hiddenDesktop.ts) and writes one line of JSON in UTF-8
+# to its input: {"program":...,"args":[...],"cwd":...}. It prints, in UTF-8:
 #   PLAYER started <pid> <desktop>, then every line of the program, then PLAYER exited <code>;
 #   PLAYER failed <reason>, and exits 2, where it cannot start the program on the desktop;
 #   PLAYER window, and exits 4, where the program has a top-level window on the helper's own desktop, the user's,
