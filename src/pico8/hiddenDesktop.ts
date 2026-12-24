@@ -1,7 +1,7 @@
 import { ChildProcessWithoutNullStreams, spawn } from 'child_process';
-import * as path from 'path';
 import type { LaunchEvents, LaunchSpec } from './player';
 import { LineSplitter } from './playerProtocol';
+import { POWERSHELL } from './powershell';
 
 // A launch on the hidden desktop, with what the helper has told of it: the program's pid and the desktop's name come
 // with PLAYER started.
@@ -12,9 +12,6 @@ export interface HiddenLaunch {
   readonly desktop: string | undefined;
 }
 
-// libuv looks for a program named without a folder in the working folder before PATH (search_path in its
-// process.c), so PowerShell is named by its own path.
-const POWERSHELL = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 const KILL_AFTER_MS = 2000;
 
 // What the launch knows of the helper. Before PLAYER started the helper has started nothing, so its end then means

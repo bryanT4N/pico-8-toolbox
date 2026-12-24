@@ -4,8 +4,13 @@ This file lists the main changes in each version of PICO-8 Toolbox, in the style
 
 ## Unreleased
 
+### Changed
+
+- The message that an export needs the cart's label has a button that runs the cart in PICO-8.
+
 ### Fixed
 
+- On Windows, a cart in a folder or under a name with characters outside ASCII, such as Chinese ones, is no longer refused when it is run, exported or converted.
 - The Text tab no longer says that the default font lacks a character that is written only after the code of another font.
 
 ## 0.1.1
