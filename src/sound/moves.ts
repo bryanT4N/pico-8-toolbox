@@ -26,6 +26,9 @@ export function instrumentLeaving(sound: SoundAnalysis, selected: readonly numbe
   return undefined;
 }
 
+// Whether some of the sfx is not empty, so that a move of them moves something.
+export const holdsSfx = (sound: SoundAnalysis, sfx: readonly number[]) => sfx.some(n => sound.sfx[n].state !== 'empty');
+
 // What a drag checks on the cart alone; the host checks the code too once the sfx are dropped. No sfx that plays as an
 // instrument may leave 0–7, and the sfx must stay inside 0–63. The waveform flag does not limit a move (design 3.3).
 export function sfxMoveAllowed(sound: SoundAnalysis, selected: readonly number[], to: number): boolean {

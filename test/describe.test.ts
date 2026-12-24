@@ -85,7 +85,7 @@ const lines23 = (info: Info, words: WebviewStrings = strings) => (info.kind === 
 // selection in it with a fit with opaque pixels or none and transparent pixels or none (m5 image Call 11), which take the
 // colour given, 0 unless named (m6 Call 10): the last pixel where it has opaque ones, else every pixel. describeImage
 // reads only whether the fit has each and the colour of its transparent pixels.
-const TILES = { name: 'tiles-x4.png', file: { width: 256, height: 192 }, scale: 4, source: { width: 64, height: 48 } };
+const TILES = { name: 'tiles-x4.png', file: { width: 256, height: 192 }, scale: 4, source: { width: 64, height: 48 }, sheet: true };
 const fitOf = (opaque: boolean, transparent: boolean, value = 0): Fitted => {
   const values = new Uint8Array(64), clear = new Uint8Array(64);
   if (transparent) for (let at = opaque ? 63 : 0; at < 64; at++) [values[at], clear[at]] = [value, 1];
@@ -411,9 +411,13 @@ describe('the info bar', () => {
     }
   });
 
+  // Line 3 says how a part of the image gets into the cart, where the sheet is there to take one.
   it('describes the image and its selection', () => {
-    is(describeImage(TILES, strings), { kind: 'item', title: 'tiles-x4.png: 256 × 192 pixels', properties: [text('resampled 1/4: 64 × 48 pixels')], relations: [] });
-    assert.deepStrictEqual(linesOf(describeImage({ ...TILES, scale: 1, source: { width: 256, height: 192 } }, strings)), ['tiles-x4.png: 256 × 192 pixels', '', '']);
+    const importing = 'Select an area and drag it to the sprite sheet to import it';
+    is(describeImage(TILES, strings),
+      { kind: 'item', title: 'tiles-x4.png: 256 × 192 pixels', properties: [text('resampled 1/4: 64 × 48 pixels')], relations: [text(importing)] });
+    assert.deepStrictEqual(linesOf(describeImage({ ...TILES, scale: 1, source: { width: 256, height: 192 } }, strings)), ['tiles-x4.png: 256 × 192 pixels', '', importing]);
+    assert.deepStrictEqual(linesOf(describeImage({ ...TILES, sheet: false }, strings)), ['tiles-x4.png: 256 × 192 pixels', 'resampled 1/4: 64 × 48 pixels', '']);
     assert.deepStrictEqual(linesOf(describeImage(selected({ x: 16, y: 0, w: 2, h: 2 }, fitOf(true, false)), strings)),
       ['tiles-x4.png: 2 × 2 sprites from pixel 16, 0', '', '']);
     assert.deepStrictEqual(linesOf(describeImage(selected({ x: 19, y: 34, w: 1, h: 1 }, fitOf(true, true)), strings)),
@@ -491,7 +495,7 @@ describe('the Chinese of the info bar', () => {
   it('describes the image and its selection', () => {
     const zh = (info: Info) => linesOf(info, zhStrings);
     assert.deepStrictEqual(zh(describeImage(TILES, zhStrings)),
-      [format('{0}：{1} × {2} 像素', 'tiles-x4.png', 256, 192), format('按 1/{0} 重新采样后为 {1} × {2} 像素', 4, 64, 48), '']);
+      [format('{0}：{1} × {2} 像素', 'tiles-x4.png', 256, 192), format('按 1/{0} 重新采样后为 {1} × {2} 像素', 4, 64, 48), '选择区域并拖到精灵表即可导入']);
     assert.deepStrictEqual(zh(describeImage(selected({ x: 16, y: 0, w: 2, h: 2 }, fitOf(true, false)), zhStrings)),
       [format('{0}：自像素 {3}，{4} 起的 {1} × {2} 个精灵', 'tiles-x4.png', 2, 2, 16, 0), '', '']);
     assert.deepStrictEqual(zh(describeImage(selected({ x: 19, y: 34, w: 1, h: 1 }, fitOf(true, true, 14)), zhStrings)),

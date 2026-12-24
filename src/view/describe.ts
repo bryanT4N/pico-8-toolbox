@@ -29,12 +29,13 @@ export interface ListItem { text: string; target?: InfoTarget; template?: string
 // A list holds its items, joined by listSeparator, at {0} of its template. A highlight part is the map's toggle for the
 // cells that use the same sprite. A code part of a result is a link that lists the places in code that operation id
 // changed or that play what it replaced, with the words of its template, if any, around it at {0}, as a move puts it
-// inside a sentence (m5 Call 17); a fix part of a refused result the one button that answers the refusal and then does
-// operation id (design 2.7), and an install part the link that installs PICO-8-LS (design 5). A place part is a link to
-// where the code sets colour, an entry of the palette, which the host finds, as the view names no file (m5 palette
-// Call 13), and with palt to where it makes the entry transparent or opaque (m6 Call 7). An include part is a link to
-// the line of the cart that includes its generated file, which the host finds, with the words of its template around
-// it at {0} (m7 flow Call 10), and a fontGuide part one to the documentation on pixel fonts.
+// inside a sentence (m5 Call 17), and with unchecked those of the calls that the operation did not check; a fix part of
+// a refused result the one button that answers the refusal and then does operation id (design 2.7), and an install part
+// the link that installs PICO-8-LS (design 5). A place part is a link to where the code sets colour, an entry of the
+// palette, which the host finds, as the view names no file (m5 palette Call 13), and with palt to where it makes the
+// entry transparent or opaque (m6 Call 7). An include part is a link to the line of the cart that includes its generated
+// file, which the host finds, with the words of its template around it at {0} (m7 flow Call 10), and a fontGuide part
+// one to the documentation on pixel fonts.
 export type InfoPart =
   | { kind: 'text'; text: string }
   | { kind: 'flags'; text: string; flags: number[] }
@@ -42,7 +43,7 @@ export type InfoPart =
   | { kind: 'link'; text: string; target: InfoTarget }
   | { kind: 'list'; template: string; items: ListItem[] }
   | { kind: 'highlight'; text: string; on: boolean }
-  | { kind: 'code'; text: string; id: number; template?: string }
+  | { kind: 'code'; text: string; id: number; template?: string; unchecked?: true }
   | { kind: 'fix'; text: string; id: number }
   | { kind: 'install'; text: string }
   | { kind: 'place'; text: string; colour: number; palt?: true }
@@ -311,16 +312,17 @@ function transparencyOf(fitted: Fitted, strings: WebviewStrings): string[] {
 }
 
 // The image, an item with no call (m5 image Call 11). With nothing selected, line 1 names the file and its size in
-// pixels, and line 2 the size of the source picture where the scale is not 1. With a selection, line 1 says where it
+// pixels, line 2 the size of the source picture where the scale is not 1, and line 3 says how a part of the image gets
+// into the cart, where sheet says that the sheet is there to take one. With a selection, line 1 says where it
 // starts and how many sprites it has; line 2 whether its pixels are all transparent, or the colour that its transparent
 // pixels take, by fitted, the selection under the current transparent colours; and line 3 is empty (m6 Call 14).
 export function describeImage(
-  image: { name: string; file: Size; scale: number; source: Size; selection?: ImageSelection; fitted?: Fitted }, strings: WebviewStrings,
+  image: { name: string; file: Size; scale: number; source: Size; selection?: ImageSelection; fitted?: Fitted; sheet: boolean }, strings: WebviewStrings,
 ): Info {
-  const { name, file, scale, source, selection, fitted } = image;
+  const { name, file, scale, source, selection, fitted, sheet } = image;
   if (!selection) {
     const properties = scale === 1 ? [] : [text(format(strings.imageScaled, scale, source.width, source.height))];
-    return { kind: 'item', title: format(strings.imageSize, name, file.width, file.height), properties, relations: [] };
+    return { kind: 'item', title: format(strings.imageSize, name, file.width, file.height), properties, relations: sheet ? [text(strings.imageImport)] : [] };
   }
   return {
     kind: 'item',

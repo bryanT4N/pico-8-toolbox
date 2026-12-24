@@ -403,6 +403,7 @@ export type StringKey =
   | 'resetToAutomatic'
   | 'imageSize'
   | 'imageScaled'
+  | 'imageImport'
   | 'imageSprite'
   | 'imageSprites'
   | 'allTransparent'
@@ -568,7 +569,7 @@ export type ViewMessage =
   | { type: 'deleteSong'; song: number; version: number }
   | { type: 'undo'; id: number }
   | { type: 'fix'; id: number; version: number }
-  | { type: 'showPlaces'; id: number }
+  | { type: 'showPlaces'; id: number; unchecked?: true }
   | { type: 'installLs' }
   | { type: 'play'; target: SoundTarget; version: number }
   | { type: 'stop' }

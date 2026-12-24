@@ -9,11 +9,16 @@ This file lists the main changes in each version of PICO-8 Toolbox, in the style
 - The Text tab says about how many more characters of text the cart holds, in place of the bytes of the glyph data.
 - The Text tab of a cart without a font, and the refusal of a font file, link to where to get a pixel font.
 - The message that an export needs the cart's label has a button that runs the cart in PICO-8.
+- The highlight of a sprite's cells on the map ends with Escape and with a selection of other cells.
+- A drag no longer moves empty sprites or empty sound effects.
+- The calls that a move, clear or paste did not check are a link in its result, which lists them.
+- The info bar of an open image says how to import from it.
 
 ### Fixed
 
 - On Windows, a cart in a folder or under a name with characters outside ASCII, such as Chinese ones, is no longer refused when it is run, exported or converted.
 - The Text tab no longer says that the default font lacks a character that is written only after the code of another font.
+- The label of the flag filter stays on one line in a narrow view.
 
 ## 0.1.1
 

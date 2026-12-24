@@ -240,7 +240,13 @@ describe('the art tools in the host', () => {
     const d = open(deps, D, target(blankMemory(), ['spr(n, x, y)']));
     await flush();
     await d.act({ type: 'paste', tab: 'sprites', replace: false });
-    assert.equal(lines(lastResult(d.posted)!)[2], 'same numbers as in the source cart · Not checked: 1 call with an argument that is not a number');
+    const checked = lastResult(d.posted)!;
+    assert.equal(lines(checked)[2], 'same numbers as in the source cart · Not checked: 1 call with an argument that is not a number');
+    // Its link lists the call, and nothing else has a list here.
+    await d.act({ type: 'showPlaces', id: checked.id });
+    await d.act({ type: 'showPlaces', id: checked.id, unchecked: true });
+    assert.deepStrictEqual(host.quickPicks.map(({ items, options }) => [(items as { label: string }[]).map(item => item.label), options]),
+      [[['d.p8, line 4'], { title: 'Calls that were not checked' }]]);
   });
 
   it('copies to another cart through the pick', async () => {
@@ -648,6 +654,9 @@ describe('the move of sprites in the host', () => {
     for (const view of views) await view.act(moveTree(36));
     const notChecked = 'Not checked: 1 call with an argument that is not a number';
     assert.deepStrictEqual(views.map(view => lines(lastResult(view.posted)!)[2]), [notChecked, notChecked, '']);
+    host.pick = items => items[0];
+    for (const view of views) await view.act({ type: 'showPlaces', id: lastResult(view.posted)!.id, unchecked: true });
+    assert.deepStrictEqual(host.shownDocuments.map(({ target }) => (target as vscode.TextDocument).uri.toString()), [A.toString(), B.toString()]);
   });
 
   it('says that a move failed unexpectedly, on the Sprites tab', async () => {

@@ -25,7 +25,7 @@ export type ResultStrings = ReturnType<typeof resultStrings>;
 export type CodeNote =
   | { kind: 'none' }
   | { kind: 'absent' } | { kind: 'unread' }
-  | { kind: 'checked'; edits: CodeEdit[]; unnumbered: number; partial: boolean };
+  | { kind: 'checked'; edits: CodeEdit[]; unnumbered: Call[]; partial: boolean };
 
 // What an operation did or why it was not done, for wordResult. songs of a move or a swap are the first patterns of the
 // songs before it, the selected song first; what a replace of sfx affects: the songs, as indexes into the analysis,
@@ -104,16 +104,19 @@ export const editCount = (code: CodeNote) => (code.kind === 'checked' ? code.edi
 // The words for count patterns, with their numbers at {0}, as any list of patterns in a result or in a dialog names them.
 export const patternsTemplate = (count: number, strings: ResultStrings) => (count === 1 ? strings.pattern : strings.patterns);
 
-// Line 3 says what was not checked in code, with the link that installs PICO-8-LS where it is missing (design 5).
-export function codeNotes(code: CodeNote, strings: ResultStrings): InfoPart[] {
+// Line 3 says what was not checked in code: the calls, as a link that lists them, and the code that PICO-8-LS could not
+// read, or all of it, with the link that installs PICO-8-LS where it is missing (design 5).
+export function codeNotes(id: number, code: CodeNote, strings: ResultStrings): InfoPart[] {
   switch (code.kind) {
     case 'none': return [];
     case 'absent': return [text(strings.codeNotChecked), { kind: 'install', text: strings.installLs }];
     case 'unread': return [text(strings.codeNotChecked)];
-    case 'checked': return [
-      ...(code.unnumbered > 0 ? [text(format(code.unnumbered === 1 ? strings.notCheckedOne : strings.notCheckedMany, code.unnumbered))] : []),
-      ...(code.partial ? [text(strings.codePartlyRead)] : []),
-    ];
+    case 'checked': {
+      const count = code.unnumbered.length;
+      const calls: InfoPart[] = count === 0 ? []
+        : [{ kind: 'code', text: format(count === 1 ? strings.notCheckedOne : strings.notCheckedMany, count), id, unchecked: true }];
+      return [...calls, ...(code.partial ? [text(strings.codePartlyRead)] : [])];
+    }
   }
 }
 
@@ -209,7 +212,7 @@ function pastedResult(id: number, clip: SoundClip, pasted: Pasted, code: CodeNot
       ...addedPart(pasted, strings),
       ...reusedParts(pasted.reused, strings),
     ],
-    notes: [...renumbering(pasted.patterns, pasted.sfx, strings, true), ...codeNotes(code, strings)],
+    notes: [...renumbering(pasted.patterns, pasted.sfx, strings, true), ...codeNotes(id, code, strings)],
   };
 }
 
@@ -235,7 +238,7 @@ function replacedResult(id: number, clip: SoundClip, pasted: Pasted, affected: A
         ...patternList(template, span(replaced.song, replaced.song + length - 1), pasted.memory, strings),
         ...adds,
       ],
-      notes: [...renumbering([], pasted.sfx, strings, false), ...sfxList(strings.keptSfx, pasted.kept), ...codeNotes(code, strings)],
+      notes: [...renumbering([], pasted.sfx, strings, false), ...sfxList(strings.keptSfx, pasted.kept), ...codeNotes(id, code, strings)],
     };
   }
   // A replace changes no code, so the places in code that play the new sfx stay under affected, which the songs and then
@@ -251,7 +254,7 @@ function replacedResult(id: number, clip: SoundClip, pasted: Pasted, affected: A
     summary: format(strings.replacedSfx, ranges(replaced.sfx, strings.listSeparator)),
     ...(replaced.sfx.length === 1 ? { call: `sfx(${replaced.sfx[0]})` } : {}),
     changed: [...affects, ...adds],
-    notes: [...renumbering([], [...pasted.sfx].filter(([source]) => !clip.sfx.includes(source)), strings, false), ...codeNotes(code, strings)],
+    notes: [...renumbering([], [...pasted.sfx].filter(([source]) => !clip.sfx.includes(source)), strings, false), ...codeNotes(id, code, strings)],
   };
 }
 
@@ -293,7 +296,7 @@ function movedSfxResult(id: number, selected: number[], arranged: Arranged, code
     summary,
     ...(run && !swap && selected.length === 1 ? { call: `sfx(${to})` } : {}),
     changed: sfxAlsoUpdated(id, rewritten(arranged, strings), editCount(code), strings),
-    notes: codeNotes(code, strings),
+    notes: codeNotes(id, code, strings),
   };
 }
 
@@ -308,7 +311,7 @@ function movedSongsResult(id: number, kind: 'movedSong' | 'swappedSongs', songs:
       ? { summary: format(strings.movedSong, first), call: `music(${first})` }
       : { summary: format(strings.swappedSongs, ...ascending(songs)) }),
     changed: edits === 0 ? [] : [{ kind: 'code', text: placesCount(edits, strings), id, template: strings.alsoUpdatedMusicCode }],
-    notes: codeNotes(code, strings),
+    notes: codeNotes(id, code, strings),
   };
 }
 
@@ -516,11 +519,11 @@ export function wordResult(id: number, outcome: Outcome, strings: ResultStrings)
       const { sfx, selected, code } = outcome;
       const sorted = ascending(sfx);
       const summary = isRun(sorted) ? format(strings.clearedSfx, ranges(sorted, strings.listSeparator)) : format(strings.clearedSfxMany, sorted.length);
-      return done('sfx', { summary, changed: [], notes: codeNotes(code, strings) }, { tab: 'sfx', sfx: selected });
+      return done('sfx', { summary, changed: [], notes: codeNotes(id, code, strings) }, { tab: 'sfx', sfx: selected });
     }
     case 'deletedSong': {
       const { song, cleared, silenced, code } = outcome;
-      const notes = [...silenced.map(call => text(format(strings.noLongerPlays, ...callPlace(call, song)))), ...codeNotes(code, strings)];
+      const notes = [...silenced.map(call => text(format(strings.noLongerPlays, ...callPlace(call, song)))), ...codeNotes(id, code, strings)];
       return done('music', { summary: format(strings.deletedSong, song), changed: sfxList(strings.clearedUnused, cleared), notes }, null);
     }
     // The cart is as it was before the operation, which nothing undoes again, and the selection stays.

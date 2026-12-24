@@ -239,11 +239,12 @@ export function webviewStrings(): WebviewStrings {
     // button under the 16 colours of the popup that takes the entry set by hand away (m6 brief 9).
     setByHand: vscode.l10n.t('{0}, set by hand'),
     resetToAutomatic: vscode.l10n.t('Reset to Automatic'),
-    // The info lines of the image: with nothing selected the file's name and size and the size after scaling; with a
-    // selection where it starts and its size in sprites, and that all its pixels are transparent, or the colour that its
-    // transparent pixels become (m5 image Call 11, m6 Call 14).
+    // The info lines of the image: with nothing selected the file's name and size, the size after scaling and how a part
+    // of it gets into the cart; with a selection where it starts and its size in sprites, and that all its pixels are
+    // transparent, or the colour that its transparent pixels become (m5 image Call 11, m6 Call 14).
     imageSize: vscode.l10n.t('{0}: {1} × {2} pixels'),
     imageScaled: vscode.l10n.t('resampled 1/{0}: {1} × {2} pixels'),
+    imageImport: vscode.l10n.t('Select an area and drag it to the sprite sheet to import it'),
     imageSprite: vscode.l10n.t('{0}: 1 sprite from pixel {1}, {2}'),
     imageSprites: vscode.l10n.t('{0}: {1} × {2} sprites from pixel {3}, {4}'),
     allTransparent: vscode.l10n.t('all pixels are transparent'),

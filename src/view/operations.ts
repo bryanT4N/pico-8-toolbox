@@ -9,7 +9,7 @@ import type { TextReplace } from '../cart/write';
 import type { CodeEdit } from '../code/codeEdit';
 import { pathKey } from '../code/includes';
 import { lsCartCode, lsPresent, PICO8_LS, showingWait } from '../code/ls';
-import type { CartCode, Incomplete, LsRange } from '../code/ls';
+import type { Call, CartCode, Incomplete, LsRange } from '../code/ls';
 import { currentPalette } from '../code/palette';
 import type { CodePalette } from '../code/palette';
 import { currentTransparency } from '../code/transparency';
@@ -73,9 +73,9 @@ export type FreshAnswer = Exclude<CodeAnswer, { kind: 'stale' }>;
 export const codeOf = (answer: FreshAnswer) => (answer.kind === 'read' ? answer.code : undefined);
 
 // What the result of an operation that read the code says about it (design 5, m4 Call 19): the literals rewritten, the
-// count of calls that unnumbered finds, whose arguments have no value and so may reach what the operation changed, and
-// whether PICO-8-LS read the code in part.
-export function codeNote(answer: FreshAnswer, edits: CodeEdit[], unnumbered: (code: CartCode) => number): CodeNote {
+// calls that unnumbered finds, whose arguments have no value and so may reach what the operation changed, and whether
+// PICO-8-LS read the code in part.
+export function codeNote(answer: FreshAnswer, edits: CodeEdit[], unnumbered: (code: CartCode) => Call[]): CodeNote {
   if (answer.kind === 'none') return { kind: answer.note };
   return { kind: 'checked', edits, unnumbered: unnumbered(answer.code), partial: !answer.code.complete };
 }
@@ -127,11 +127,13 @@ async function askCode(cart: vscode.Uri): Promise<CodeAnswer> {
 // by what PICO-8-LS read of the code, as a move's literals and a write of the palette are, so that the questions about
 // code come before it. result: its words, under the id of its result. uses: the plan's own list of places in code, with
 // its title, as the calls that play what a replace of sfx overwrote or those whose rectangle a move of sprites did not
-// move as a whole, which Show Places lists before the places that changed (m4 move Call 8).
+// move as a whole, which Show Places lists before the places that changed (m4 move Call 8). note: what the words say
+// about the code, whose calls that were not checked Show Places lists by themselves.
 export interface Plan {
   next: Uint8Array; edits: CodeEdit[]; renumbers: boolean;
   result(id: number): OperationResult;
   uses?: { title: string; places: { file: string; range: LsRange }[] };
+  note?: CodeNote;
 }
 
 // One edit of a family of tools: the tab where its refusals show and what was asked, the sections that it reads and
@@ -143,8 +145,9 @@ export interface EditSpec<R> {
   refused(id: number, refusal: R): OperationResult;
 }
 
-// A list of places in code of a result, for Show Places, in the text after the operation, with its title.
-interface PlaceList { title: string; places: { uri: vscode.Uri; range: vscode.Range }[] }
+// A list of places in code of a result, for Show Places, in the text after the operation, with its title. unchecked: the
+// calls that the operation did not check, which have a link of their own.
+interface PlaceList { title: string; places: { uri: vscode.Uri; range: vscode.Range }[]; unchecked?: true }
 
 // An item of Show Places: a place, or the separator that titles a list.
 interface PlaceItem extends vscode.QuickPickItem { place?: PlaceList['places'][number] }
@@ -392,13 +395,18 @@ export class Operations implements vscode.Disposable {
         this.deps.notice.afterWrite();
       }
       // Show Places lists the places in code that the plan names, each where it stands after the edit, then the places
-      // that the edit changed (m4 move Call 8).
-      const { uses } = planned;
-      const own = uses === undefined ? []
-        : [{ title: uses.title, places: uses.places.map(({ file, range }) => ({ uri: vscode.Uri.parse(file), range: afterEdits(file, range, planned.edits) })) }];
+      // that the edit changed (m4 move Call 8), and by their own link the calls that were not checked.
+      const { uses, note } = planned;
+      const standing = (places: readonly { file: string; range: LsRange }[]) =>
+        places.map(({ file, range }) => ({ uri: vscode.Uri.parse(file), range: afterEdits(file, range, planned.edits) }));
+      const lists: PlaceList[] = [
+        ...(uses === undefined ? [] : [{ title: uses.title, places: standing(uses.places) }]),
+        { title: vscode.l10n.t('Places in code that changed'), places: changed },
+        ...(note?.kind === 'checked' ? [{ title: vscode.l10n.t('Calls that were not checked'), places: standing(note.unnumbered), unchecked: true as const }] : []),
+      ];
       this.post({ type: 'undoable', id: this.undoable() });
       // The selection names what the cart holds at the version the edit gave it, or kept where it changed no row.
-      this.show({ ...result, version: document.version }, [...own, { title: vscode.l10n.t('Places in code that changed'), places: changed }]);
+      this.show({ ...result, version: document.version }, lists);
       return undefined;
     }
   }
@@ -521,10 +529,11 @@ export class Operations implements vscode.Disposable {
     this.post({ type: 'undoable', id: this.undoable() });
   }
 
-  // One list shows as it is; two show in one quick pick, each under a separator with its title (m4 move Call 8).
-  async showPlaces(id: number): Promise<void> {
-    const lists = this.places.get(id);
-    if (lists === undefined) return;
+  // The list of the calls that were not checked, or the others: one shows as it is, and two show in one quick pick, each
+  // under a separator with its title (m4 move Call 8).
+  async showPlaces(id: number, unchecked: boolean): Promise<void> {
+    const lists = (this.places.get(id) ?? []).filter(list => (list.unchecked ?? false) === unchecked);
+    if (lists.length === 0) return;
     const item = (place: PlaceList['places'][number]): PlaceItem =>
       ({ label: vscode.l10n.t('{0}, line {1}', fileName(place.uri.toString()), place.range.start.line + 1), place });
     const [only] = lists;

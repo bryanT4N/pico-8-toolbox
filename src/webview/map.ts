@@ -6,7 +6,7 @@ import { isMapRow, MAP_ROWS, mapRowRuns, mapRowRunsOf, PART_COUNT, partOfMapRow 
 import { format } from '../view/describe';
 import { ringBands, ringMargin } from '../view/ring';
 import {
-  ARROW_STEPS, clampCell, cornersRect, growSelection, mapRun, moveSelection, rectCorners, rectHolds, selectionCorners, spriteCell,
+  ARROW_STEPS, clampCell, cornersRect, growSelection, highlights, mapRun, moveSelection, rectCorners, rectHolds, selectionCorners,
 } from '../view/viewState';
 import { MAP_LEVELS, mapFitLevel, nearestLevel, zoomPercent } from '../view/zoom';
 import { clamp, element, MAC, px } from './dom';
@@ -32,20 +32,17 @@ export interface MapTabInput {
   dpr: number;
 }
 
-// scroll is in cells. menu opens the menu of the tab at a point of the window, after a right-click has selected the cell
-// under it where the selection did not hold it; part is the part of the shared memory under a right-click on a dimmed
-// row.
+// select comes at every step of a drag that selects, with dragging, and once more without it at its end. scroll is in
+// cells. menu opens the menu of the tab at a point of the window, after a right-click has selected the cell under it
+// where the selection did not hold it; part is the part of the shared memory under a right-click on a dimmed row.
 export interface MapTabEvents {
   zoom(zoom: number): void;
   grid(grid: boolean): void;
   flag(flag: number | null): void;
-  select(selection: Rect): void;
+  select(selection: Rect, dragging: boolean): void;
   scroll(scroll: { x: number; y: number }): void;
   menu(at: { x: number; y: number }, part?: number): void;
 }
-
-// The sprites whose cells the highlight marks: those of its block but sprite 0, whose cells map() leaves empty.
-const highlighted = (block: Rect) => (sprite: number) => sprite !== 0 && rectHolds(block, spriteCell(sprite));
 
 // The rows that are not map, as runs of their first and last row.
 const dimmedRuns = (uses: PartUses) => mapRowRunsOf(Array.from({ length: PART_COUNT }, (_, part) => part).filter(part => uses[part] !== 'map'));
@@ -164,12 +161,12 @@ export class MapTab {
   scrollToHighlight(): void {
     const input = this.input;
     if (!input || input.state.highlight === null || this.scale === undefined) return;
-    const { memory, uses, state: { highlight } } = input, shows = this.cellShows(), marks = highlighted(highlight);
+    const { memory, uses, state: { highlight } } = input, shows = this.cellShows();
     let first: Cell | undefined;
     for (const [top, bottom] of mapRowRuns(uses)) {
       for (let row = top; row <= bottom; row++) {
         for (let column = 0; column < 128; column++) {
-          if (!marks(mapTile(memory, column, row))) continue;
+          if (!highlights(highlight, mapTile(memory, column, row))) continue;
           if (shows(column, row)) return;
           first ??= { x: column, y: row };
         }
@@ -319,7 +316,8 @@ export class MapTab {
     this.hatch ??= hatchTile();
     dimRows(context, uses, span, cell, this.hatch);
     if (state.grid) drawGrid(context, span, cell);
-    if (state.highlight !== null) highlightCells(context, memory, uses, span, cell, highlighted(state.highlight), this.theme.sameSprite, this.theme.sameSpriteLine);
+    const highlight = state.highlight;
+    if (highlight !== null) highlightCells(context, memory, uses, span, cell, sprite => highlights(highlight, sprite), this.theme.sameSprite, this.theme.sameSpriteLine);
     if (hovered) drawHover(context, hovered, cell, dpr);
   }
 
@@ -448,6 +446,8 @@ export class MapTab {
   private release(): void {
     if (this.pan.release() || !this.drag) return;
     this.drag = undefined;
+    const selection = this.input?.state.selection;
+    if (selection) this.events.select(selection, false);
     this.schedule();
   }
 
@@ -548,7 +548,7 @@ export class MapTab {
 
   private select(corners: Corners): void {
     this.corners = corners;
-    this.events.select(cornersRect(corners));
+    this.events.select(cornersRect(corners), this.drag === 'select');
   }
 
   // Scrolls the least that brings cells into view with the ring around them, then on until they are clear of the minimap.

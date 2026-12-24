@@ -86,7 +86,7 @@ export class CartTools implements vscode.Disposable {
         }
         return true;
       case 'showPlaces':
-        if (id !== undefined) await this.operations.showPlaces(id).then(undefined, error => this.operations.report(error));
+        if (id !== undefined) await this.operations.showPlaces(id, message.unchecked === true).then(undefined, error => this.operations.report(error));
         return true;
       case 'installLs':
         await this.operations.installLs().then(undefined, error => this.operations.report(error));
