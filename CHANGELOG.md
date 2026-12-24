@@ -2,6 +2,12 @@
 
 This file lists the main changes in each version of PICO-8 Toolbox, in the style of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Fixed
+
+- The Text tab no longer says that the default font lacks a character that is written only after the code of another font.
+
 ## 0.1.1
 
 ### Changed

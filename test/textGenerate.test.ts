@@ -1,6 +1,8 @@
 import * as assert from 'assert';
 import { build } from '../src/text/build';
 import { wanted } from '../src/text/characters';
+import { contentOf } from '../src/text/fileTexts';
+import type { Content } from '../src/text/fileTexts';
 import type { PixelFont } from '../src/text/font';
 import { generate } from '../src/text/generate';
 import { fontOf } from './helpers';
@@ -30,6 +32,23 @@ describe('the generated code of fonts and of what the strings want of them', () 
     assert.deepEqual(generated, {
       text: built.text, fonts: [{ code: 2, bytes: built.shares[0], missing: ['蛳', '龘'] }, { code: 1, bytes: built.shares[1], missing: ['龘'] }],
     });
+  });
+
+  it('does not say that the default font lacks a character that is written only after the code of another font', () => {
+    const missing = (...literals: string[]) => generate([{ code: 1, font: F10, only: false }, { code: 2, font: F12, only: true }], wanted(literals, [1, 2]))
+      .fonts.map(font => font.missing);
+    assert.deepEqual(missing('"你好"', '"\\^f2蛳"'), [[], []]);
+    assert.deepEqual(missing('"蛳"', '"\\^f2蛳"'), [['蛳'], []]);
+    assert.deepEqual(missing('"\\^f2蛳\\^f1蛳"'), [['蛳'], []]);
+    assert.deepEqual(missing('"\\^f2龘"'), [[], ['龘']]);
+  });
+
+  it('works the missing characters out again where only the place of a character changes', () => {
+    const fonts = [{ code: 1, font: F10, only: false }, { code: 2, font: F12, only: true }];
+    const of = (literals: string[], before?: Content) => contentOf('line', fonts, wanted(literals, [1, 2]), before);
+    const coded = of(['"\\^f2蛳"']), both = of(['"\\^f2蛳"', '"蛳"'], coded);
+    assert.deepEqual([coded, both].map(({ generated }) => generated.fonts[0].missing), [[], ['蛳']]);
+    assert.equal(of(['"蛳"', '"\\^f2蛳"'], both), both);
   });
 
   it('gives a font with only nothing where no literal writes its code', () => {
