@@ -94,6 +94,18 @@ This wrap can put a punctuation mark at the start of a line. For dialogue and de
 print("获得 \f9金币\f7 十枚",4,4,7)
 ```
 
+### Enlarge and outline text
+
+`\^w\^t` at the start of the text makes it twice as wide and twice as high. `\^w` alone makes it wider, and `\^t` alone makes it higher.
+
+To give the text an outline of one pixel, write `\^o`, a colour and `ff` at its start. The colour is one hexadecimal digit. For example, `\^o8ff` draws a red outline:
+
+```lua
+print("\^w\^t藏书阁",28,12,10)
+print("\^o0ff外面的雪下了",22,52,7)
+print("\^w\^t\^o8ff藏书阁",28,80,7)
+```
+
 ### Combine text and numbers
 
 Write the text and the number in the same `print` call. Both then have the same font and the same baseline:
