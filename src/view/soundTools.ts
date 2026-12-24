@@ -47,7 +47,7 @@ function affectedBy(memory: Uint8Array, overwritten: ReadonlySet<number>, code: 
 // What the result says about the code: the literals rewritten, and the calls of the kinds whose slots the operation
 // changed that have no number and so may reach one of them (design 5).
 const noteOf = (answer: FreshAnswer, edits: CodeEdit[], kinds: readonly SlotCall[]): CodeNote =>
-  codeNote(answer, edits, code => unnumberedCalls(code).filter(call => kinds.includes(call.name as SlotCall)).length);
+  codeNote(answer, edits, code => unnumberedCalls(code).filter(call => kinds.includes(call.name as SlotCall)));
 
 type Planned = Plan | { refusal: Refusal } | undefined;
 
@@ -62,7 +62,8 @@ function arrangedPlan(result: ArrangeResult, answer: FreshAnswer, kinds: readonl
   if (arranged.sfx.size === 0 && arranged.patterns.size === 0) return undefined;
   const code = codeOf(answer);
   const edits = code === undefined ? [] : renumberCalls(code, arranged.sfx, arranged.patterns);
-  return { next: arranged.memory, edits, renumbers: true, result: worded(outcome(arranged, noteOf(answer, edits, kinds))) };
+  const note = noteOf(answer, edits, kinds);
+  return { next: arranged.memory, edits, renumbers: true, result: worded(outcome(arranged, note)), note };
 }
 
 // The sound operations of one cart view: each one that writes plans its edit of __sfx__ and __music__, and the operations
@@ -168,11 +169,11 @@ export class SoundTools {
       const moved = pasted.moved;
       const edits = moved !== undefined && code !== undefined ? renumberCalls(code, moved.sfx, moved.patterns) : [];
       const note = noteOf(answer, edits, kinds);
-      if (!replacing) return { next: pasted.memory, edits, renumbers: moved !== undefined, result: worded({ kind: 'pasted', clip, pasted, code: note }) };
+      if (!replacing) return { next: pasted.memory, edits, renumbers: moved !== undefined, result: worded({ kind: 'pasted', clip, pasted, code: note }), note };
       const overwritten = pasted.replaced !== undefined && 'sfx' in pasted.replaced ? new Set(pasted.replaced.sfx) : new Set<number>();
       const { uses, ...affected } = affectedBy(memory, overwritten, code);
       return {
-        next: pasted.memory, edits, renumbers: false, result: worded({ kind: 'replaced', clip, pasted, affected, code: note }),
+        next: pasted.memory, edits, renumbers: false, result: worded({ kind: 'replaced', clip, pasted, affected, code: note }), note,
         uses: { title: vscode.l10n.t('Places in code that use these SFX'), places: uses.map(call => ({ file: call.file, range: call.args[0].range })) },
       };
     });
@@ -219,7 +220,8 @@ export class SoundTools {
     await this.edit('sfx', 'change', async ({ memory }, answer) => {
       const clearing = sfx.filter(s => !isEmptySfx(memory, s));
       if (clearing.length === 0 || !await this.confirmClear(memory, clearing, codeOf(answer))) return undefined;
-      return { next: clearSfx(memory, clearing), edits: [], renumbers: false, result: worded({ kind: 'cleared', sfx: clearing, selected: sfx, code: noteOf(answer, [], ['sfx']) }) };
+      const note = noteOf(answer, [], ['sfx']);
+      return { next: clearSfx(memory, clearing), edits: [], renumbers: false, result: worded({ kind: 'cleared', sfx: clearing, selected: sfx, code: note }), note };
     });
   }
 
@@ -271,8 +273,8 @@ export class SoundTools {
       // has lost nothing.
       const silenced = code === undefined ? []
         : callsTo(code, 'music', new Set(span(first, last))).filter(call => playFrom(memory, slotOfCall(call)!).steps.length > 0);
-      const kinds: SlotCall[] = cleared.length > 0 ? ['music', 'sfx'] : ['music'];
-      return { next, edits: [], renumbers: false, result: worded({ kind: 'deletedSong', song: first, cleared, silenced, code: noteOf(answer, [], kinds) }) };
+      const note = noteOf(answer, [], cleared.length > 0 ? ['music', 'sfx'] : ['music']);
+      return { next, edits: [], renumbers: false, result: worded({ kind: 'deletedSong', song: first, cleared, silenced, code: note }), note };
     });
   }
 }

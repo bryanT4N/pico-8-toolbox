@@ -268,6 +268,13 @@ describe('the packed copy of a cart', () => {
     assert.deepEqual([made!.cart, [...made!.files.keys()].sort()], ['My Game.P8', ['1-a b.lua', '2-x.text.lua', 'My Game.P8']]);
   });
 
+  it('has a name of ASCII on Windows where the cart has another, which PICO-8 may not open, and the cart\'s own elsewhere', async () => {
+    const text = generatedFiles('game', ONE, 'code'), cart = cartOf(['#include game.text.lua', '#include cart.p8:0']);
+    const files: Files = { 'C:\\游戏\\金币.p8': cart, 'C:\\游戏\\game.text.lua': text['game.text.lua'], 'C:\\游戏\\cart.p8': cartOf(['y=2']) };
+    const made = await copyOf(await packCart('C:\\游戏\\金币.p8', async file => (files[file] === undefined ? undefined : bytesIn(files[file])), 'win32'));
+    assert.deepEqual([made!.cart, [...made!.files.keys()].sort()], ['cart.p8', ['1-game.text.lua', '2-cart.p8', 'cart.p8']]);
+    assert.equal((await pack({ '金币.p8': cart, ...text, 'cart.p8': cartOf(['y=2']) }, '金币.p8'))!.cart, '金币.p8');
+  });
   it('has the function for reload where the code names that, in the cart, in an included file or in a string, and not where a comment does alone', async () => {
     const reloads = async (code: readonly string[], more: Files = {}, form: 'code' | 'beside' = 'beside') => {
       const files = { 'game.p8': cartOf(['#include game.text.lua', ...code]), ...generatedFiles('game', ONE, form, true), ...more };

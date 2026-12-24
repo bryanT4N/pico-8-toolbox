@@ -580,6 +580,9 @@ export const host = {
   // The texts written to the system clipboard, and the text it holds, which a test can set as another program would.
   clipboard: [] as string[],
   clipboardText: '',
+  // The language of VS Code, and the addresses that were opened outside it.
+  language: 'en',
+  external: [] as string[],
   // The files of which workspace.findFiles gives those that its pattern takes, and what it waits for before it gives them.
   files: [] as StubUri[],
   searching: (): unknown => undefined,
@@ -670,6 +673,8 @@ export function resetHost(): void {
   host.outputChannels = [];
   host.clipboard = [];
   host.clipboardText = '';
+  host.language = 'en';
+  host.external = [];
   host.files = [];
   host.searching = () => undefined;
   host.watchers = [];
@@ -853,6 +858,8 @@ const vscode = {
       },
       readText: async () => host.clipboardText,
     },
+    get language() { return host.language; },
+    openExternal: async (uri: StubUri) => host.external.push(String(uri)) > 0,
   },
   extensions: {
     // VS Code matches an extension id in any case.

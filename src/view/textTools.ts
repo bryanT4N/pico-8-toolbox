@@ -16,7 +16,11 @@ import type { FontChange, FontRefused } from './textFiles';
 // (m7 flow Call 14), and ttc, which is refused with a sentence that says why (m7 Call 8).
 const FONT_EXTENSIONS = ['bdf', 'ttf', 'otf', 'otb', 'woff', 'woff2', 'pcf', 'gz', 'ttc'];
 
-const TEXT_MESSAGES: ReadonlySet<ViewMessage['type']> = new Set<ViewMessage['type']>(['addFont', 'removeFont', 'setDefaultFont', 'setFontOnly', 'showInclude']);
+const TEXT_MESSAGES: ReadonlySet<ViewMessage['type']> =
+  new Set<ViewMessage['type']>(['addFont', 'removeFont', 'setDefaultFont', 'setFontOnly', 'showInclude', 'showFontGuide']);
+
+// The section of the documentation on pixel fonts, in the language of VS Code where it is written in that.
+const fontGuide = () => vscode.Uri.parse(`https://github.com/bryanT4N/pico-8-toolbox/blob/main/docs/text${/^zh/i.test(vscode.env.language) ? '.zh-CN' : ''}.md#fonts`);
 
 // The tools of the Text page of one cart view (m7 flow Call 10): the fonts of the cart, which the record of its generated
 // file holds, and the link to the line that includes that file. Each change takes effect at once. Add Font… and Remove Font
@@ -49,6 +53,9 @@ export class TextTools {
         break;
       case 'showInclude':
         await this.showInclude().then(undefined, error => this.operations.report(error));
+        break;
+      case 'showFontGuide':
+        await vscode.env.openExternal(fontGuide());
         break;
     }
     return true;

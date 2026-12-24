@@ -116,7 +116,7 @@ function notUpdated(rows: string | undefined, msetLeft: number, strings: ResultS
 // and neither a paste nor a replace from one says how its colours were mapped (m6 Call 14).
 function doneWords(id: number, { action, done, calls, msetLeft = 0, code, fromImage = false }: Done, uses: PartUses, strings: ResultStrings): Shown {
   const verb = action === 'replace' ? strings.replaced : strings.pasted;
-  const notChecked = codeNotes(code, strings);
+  const notChecked = codeNotes(id, code, strings);
   switch (done.kind) {
     case 'sprites': {
       const { at, w, h, mapping } = done;

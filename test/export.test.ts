@@ -94,9 +94,9 @@ describe('export', () => {
     assert.deepEqual(exportTargets('p8png', 'cart', d('my cart.p8.png')), [d('my cart.p8.png')]);
   });
   it('offers a name for HTML and a binary that PICO-8 accepts, and the name of the cart for the other formats', () => {
-    const carts = ['basic', 'my game', 'a,b', '-g', '游戏', 'my.game', 'x-1', ''];
+    const carts = ['basic', 'my game', 'a,b', '-g', '游戏', 'my.game', 'x-1', '', 'cave 洞穴 2', '_x_'];
     assert.deepEqual(carts.map(cart => defaultExportName('html', cart)),
-      ['basic.html', 'my_game.html', 'a_b.html', '_g.html', '__.html', 'my.game.html', 'x-1.html', 'cart.html']);
+      ['basic.html', 'my_game.html', 'a_b.html', 'g.html', 'cart.html', 'my.game.html', 'x-1.html', 'cart.html', 'cave_2.html', '_x_.html']);
     for (const format of ['html', 'bin'] as const) {
       for (const cart of carts) assert.notEqual(exportBaseName(format, defaultExportName(format, cart)), undefined, `${format} ${cart}`);
     }
@@ -125,6 +125,17 @@ describe('export', () => {
       assert.deepEqual(await run('nolabel'), { kind: 'noLabel' });
       assert.deepEqual(await run('silent'), { kind: 'failed', output: '' });
       assert.deepEqual(await run('hang', 500), { kind: 'timedOut' });
+    } finally { delete process.env.FAKE_PICO8; }
+    assert.deepEqual(fs.readdirSync(tempRoot), []);
+  });
+  it('tells a cart that PICO-8 did not open for the characters in its path, which it prints as ? on Windows', async () => {
+    const opening = (cartPath: string, platform: NodeJS.Platform) =>
+      exportWithPico8({ pico8, cartPath, format: 'sheet', destination: path.join(destRoot, 'g.png'), timeoutMs: 10000, tempRoot, platform });
+    process.env.FAKE_PICO8 = 'cannotload';
+    try {
+      assert.deepEqual(await opening('D:\\??\\game.p8', 'win32'), { kind: 'notOpened' });
+      assert.deepEqual(await opening('D:\\games\\game.p8', 'win32'), { kind: 'failed', output: 'could not load D:\\games\\game.p8' });
+      assert.deepEqual(await opening('/games/what?/game.p8', 'linux'), { kind: 'failed', output: 'could not load /games/what?/game.p8' });
     } finally { delete process.env.FAKE_PICO8; }
     assert.deepEqual(fs.readdirSync(tempRoot), []);
   });

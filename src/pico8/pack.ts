@@ -22,9 +22,10 @@ import type { TextCode } from '../text/forms';
 import { dataMemory, dataName, isGenerated, readRecord } from '../text/generated';
 import { bytesOf, sameBytes } from '../text/p8scii';
 import { countTokens } from '../text/tokens';
+import { opensAnywhere } from './locate';
 
 // The files of the copy by their names, all in one folder. cart: the name of the cart among them, its own, since PICO-8
-// writes it into an HTML export, where a game can load itself by it.
+// writes it into an HTML export, where a game can load itself by it; cart.p8 where PICO-8 may not open that (cartPath.ts).
 export interface PackedCart { files: Map<string, Uint8Array>; cart: string }
 
 // Where a copy has the data of its glyphs: in its code, or in the blank parts of the cart, the longest first, with what they do
@@ -94,7 +95,8 @@ export async function packCart(cartPath: string, read: Read, platform: NodeJS.Pl
   // left out of its file, whose copy keeps the developer's code on both sides of it; where nothing else is left, the file has
   // no copy and its line is left out, as an empty line.
   const linked = async (bare: boolean) => {
-    const cart = (platform === 'win32' ? path.win32 : path.posix).basename(cartPath), lines = includeLines(cartText), layout = layoutOf(cartText)!;
+    const cartName = (platform === 'win32' ? path.win32 : path.posix).basename(cartPath), cart = opensAnywhere(cartName, platform) ? cartName : 'cart.p8';
+    const lines = includeLines(cartText), layout = layoutOf(cartText)!;
     const nameOf = copyNames([cart, ...lines.map(({ name }) => name)]), others = new Map<string, Uint8Array>(), copies = new Map<string, string>();
     // One for each #include line, in their order.
     const included = parts.filter(part => part.file !== undefined);

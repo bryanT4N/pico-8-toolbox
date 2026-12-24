@@ -17,18 +17,20 @@ export interface ShellEvents {
   more(button: HTMLButtonElement, back: HTMLElement): void;
 }
 
-// places lists the places in code of a result's code part, undo undoes the operation of a result, fix answers the
-// refusal of a result with its button and does the operation it refused, install installs PICO-8-LS, place opens the
-// code where it sets a colour of the palette, or with palt where it makes it transparent or opaque (m5 palette Call 13,
-// m6 Call 7), and include opens the cart at the line that includes its generated file (m7 flow Call 10).
+// places lists the places in code of a result's code part, or the calls that were not checked, undo undoes the operation
+// of a result, fix answers the refusal of a result with its button and does the operation it refused, install installs
+// PICO-8-LS, fontGuide opens the documentation on pixel fonts, place opens the code where it sets a colour of the
+// palette, or with palt where it makes it transparent or opaque (m5 palette Call 13, m6 Call 7), and include opens the
+// cart at the line that includes its generated file (m7 flow Call 10).
 export interface InfoEvents {
   link(target: InfoTarget): void;
   highlight(): void;
   copy(text: string): void;
-  places(id: number): void;
+  places(id: number, unchecked: boolean): void;
   undo(id: number): void;
   fix(id: number): void;
   install(): void;
+  fontGuide(): void;
   place(colour: number, palt: boolean): void;
   include(): void;
 }
@@ -300,11 +302,13 @@ export function createShell(strings: WebviewStrings, events: ShellEvents, text: 
       }
       // The link alone is a button, with its template's words around it (m5 Call 17).
       case 'code':
-        return element('span', 'part', ...around(part.template ?? '{0}', actionLink(part.text, () => infoEvents?.places(part.id))));
+        return element('span', 'part', ...around(part.template ?? '{0}', actionLink(part.text, () => infoEvents?.places(part.id, part.unchecked === true))));
       case 'fix':
         return element('span', 'part', fixButton(part.text, part.id));
       case 'install':
         return element('span', 'part', actionLink(part.text, () => infoEvents?.install()));
+      case 'fontGuide':
+        return element('span', 'part', actionLink(part.text, () => infoEvents?.fontGuide()));
       case 'place':
         return element('span', 'part', actionLink(part.text, () => infoEvents?.place(part.colour, part.palt === true)));
       case 'include':
@@ -423,8 +427,8 @@ export function createShell(strings: WebviewStrings, events: ShellEvents, text: 
       } else {
         if (value === undefined) fill(left, '');
         else fill(left, value.text, element('span', 'none', value.text));
-        fill(line2, '');
-        fill(line3, '');
+        fillParts(line2, value?.properties ?? []);
+        fillParts(line3, value?.relations ?? []);
       }
       fitInfo();
     },

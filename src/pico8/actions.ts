@@ -7,11 +7,12 @@ import { includedFiles, pathKey } from '../code/includes';
 import { lsCartCode, showingWait } from '../code/ls';
 import { readText } from '../commands/openCartView';
 import type { CartSource } from '../view/cartView';
+import { pathForPico8 } from './cartPath';
 import {
   defaultExportName, EXPORT_EXTENSIONS, ExportFormat, ExportOutcome, ExportRequest, exportBaseName, exportTargets, exportWithPico8, holdsCode,
   needsLabel, PACKED_FOLDER,
 } from './export';
-import { locatePico8, pico8CanOpen, pico8Program } from './locate';
+import { locatePico8, pico8Program } from './locate';
 import { packCart } from './pack';
 import type { PackedCart } from './pack';
 
@@ -19,12 +20,14 @@ const EXPORT_TIMEOUT_MS = 2 * 60 * 1000;
 
 // inStep: brings the generated file of a cart in step with the cart's code on the disk (m7 flow Call 11). ownTexts: the text of
 // each generated file of a cart for the cart's code on the disk alone, by the file's path, as packCart takes it (m7 review F2).
+// openedAs: the path by which PICO-8 is given a file.
 export interface Pico8ActionsOptions {
   args?: readonly string[];
   platform?: NodeJS.Platform;
   isFile?: (file: string) => boolean;
   inStep?: (cart: vscode.Uri) => Promise<void>;
   ownTexts?: (cart: vscode.Uri) => Promise<ReadonlyMap<string, string>>;
+  openedAs?: typeof pathForPico8;
 }
 
 type Job = 'export' | 'convert';
@@ -54,8 +57,8 @@ const cartBase = (cartPath: string) => path.basename(cartPath).replace(/\.p8(\.p
 
 const notStartedMessage = (error: string) => vscode.l10n.t('PICO-8 could not be started: {0}', error);
 
-const labelMessage = () =>
-  vscode.l10n.t('Exporting HTML or a binary needs the cart\'s label. Run the cart in PICO-8, press CTRL-7 to capture the label, and save the cart.');
+const labelMessage = () => vscode.l10n.t(
+  'Exporting HTML or a binary needs the cart\'s label. Run the cart in PICO-8, press CTRL-7 to capture the label, then CTRL-S to save the cart.');
 
 const unsafeNameMessage = () => vscode.l10n.t(
   'PICO-8 Toolbox does not export HTML or a binary under a name that has spaces, commas or characters outside ASCII, or that starts with a hyphen. Choose another name.');
@@ -72,6 +75,8 @@ function problemMessage(outcome: Exclude<CartOutcome, { kind: 'ok' }>, name: str
       return job === 'convert'
         ? vscode.l10n.t('PICO-8 did not finish the conversion within 2 minutes.')
         : vscode.l10n.t('PICO-8 did not finish the export within 2 minutes.');
+    case 'notOpened':
+      return vscode.l10n.t('PICO-8 cannot open the cart on this computer because of characters in its path. Rename or move the cart so that the path has only ASCII characters.');
     case 'tooLarge':
       return vscode.l10n.t('The cart\'s code is over PICO-8\'s limit of 15,616 compressed bytes, so it cannot be exported.');
     case 'tooLong':
@@ -135,6 +140,7 @@ export class Pico8Actions {
   private readonly isFile: (file: string) => boolean;
   private readonly inStep: Pico8ActionsOptions['inStep'];
   private readonly ownTexts: Pico8ActionsOptions['ownTexts'];
+  private readonly openedAs: typeof pathForPico8;
 
   constructor(options: Pico8ActionsOptions = {}) {
     this.args = options.args ?? [];
@@ -142,25 +148,23 @@ export class Pico8Actions {
     this.isFile = options.isFile ?? isFileOnDisk;
     this.inStep = options.inStep;
     this.ownTexts = options.ownTexts;
+    this.openedAs = options.openedAs ?? pathForPico8;
   }
 
   async run(cart: Pick<CartSource, 'uri' | 'format'>): Promise<void> {
-    const cartPath = this.openablePath(cart.uri);
-    if (cartPath === undefined) return;
+    const opened = await this.openable(cart.uri);
+    if (opened === undefined) return;
     const pico8 = await this.locate();
     if (pico8 === undefined || !await this.saveChanges(cart, vscode.l10n.t('Save All and Run'))) return;
     await this.bringInStep(cart);
-    const error = await start(pico8, [...this.args, '-run', cartPath], path.dirname(cartPath));
+    const error = await start(pico8, [...this.args, '-run', opened], path.dirname(cart.uri.fsPath));
     if (error !== undefined) void vscode.window.showErrorMessage(notStartedMessage(error));
   }
 
   async export(cart: Pick<CartSource, 'uri' | 'format' | 'load'>, format: ExportFormat): Promise<void> {
-    const cartPath = this.openablePath(cart.uri);
-    if (cartPath === undefined) return;
-    if (needsLabel(format) && !await hasLabel(cart)) {
-      void vscode.window.showErrorMessage(labelMessage());
-      return;
-    }
+    const opened = await this.openable(cart.uri), cartPath = cart.uri.fsPath;
+    if (opened === undefined) return;
+    if (needsLabel(format) && !await hasLabel(cart)) return this.askForLabel(cart);
     const pico8 = await this.locate();
     if (pico8 === undefined || !await this.saveChanges(cart, vscode.l10n.t('Save All and Export'))) return;
     const destination = format === 'bin' ? await this.binaryDestination(cartPath) : await this.fileDestination(cartPath, format);
@@ -175,7 +179,8 @@ export class Pico8Actions {
     for (const target of targets) if (!await this.mayReplace(target, asked)) return;
     const name = path.basename(targets[0]);
     const outcome = await this.withPico8(vscode.l10n.t('Exporting {0} with PICO-8…', name),
-      () => this.exportCart(cart, this.request(pico8, cartPath, format, destination)));
+      () => this.exportCart(cart, this.request(pico8, opened, format, destination)));
+    if (outcome.kind === 'noLabel') return this.askForLabel(cart);
     if (outcome.kind !== 'ok') {
       void vscode.window.showErrorMessage(problemMessage(outcome, name, 'export'));
       return;
@@ -190,15 +195,15 @@ export class Pico8Actions {
   }
 
   async convert(image: Pick<CartSource, 'uri'>): Promise<void> {
-    const cartPath = this.openablePath(image.uri);
-    if (cartPath === undefined) return;
+    const opened = await this.openable(image.uri), cartPath = image.uri.fsPath;
+    if (opened === undefined) return;
     const pico8 = await this.locate();
     if (pico8 === undefined) return;
     const destination = await this.convertDestination(path.join(path.dirname(cartPath), cartBase(cartPath) + EXPORT_EXTENSIONS.p8));
     if (destination === undefined) return;
     const name = path.basename(destination);
     const outcome = await this.withPico8(vscode.l10n.t('Converting {0} with PICO-8…', path.basename(cartPath)),
-      () => exportWithPico8(this.request(pico8, cartPath, 'p8', destination)));
+      () => exportWithPico8(this.request(pico8, opened, 'p8', destination)));
     if (outcome.kind !== 'ok') {
       void vscode.window.showErrorMessage(problemMessage(outcome, name, 'convert'));
       return;
@@ -253,17 +258,19 @@ export class Pico8Actions {
     return await vscode.window.showErrorMessage(message, select) === select ? this.selectPico8() : undefined;
   }
 
-  private openablePath(uri: vscode.Uri): string | undefined {
+  // The path by which PICO-8 is given the cart; undefined, once a message has said so, where the cart is not on this computer.
+  private async openable(uri: vscode.Uri): Promise<string | undefined> {
     if (uri.scheme !== 'file') {
       void vscode.window.showErrorMessage(vscode.l10n.t('PICO-8 can only open carts saved on this computer.'));
       return undefined;
     }
-    if (!pico8CanOpen(uri.fsPath, this.platform)) {
-      void vscode.window.showErrorMessage(vscode.l10n.t(
-        'PICO-8 cannot open a cart whose path has characters outside ASCII: {0}. Rename or move the cart so that its path has only ASCII characters.', uri.fsPath));
-      return undefined;
-    }
-    return uri.fsPath;
+    return this.openedAs(uri.fsPath, this.platform);
+  }
+
+  // PICO-8 captures the label, so the message runs the cart in it.
+  private async askForLabel(cart: Pick<CartSource, 'uri' | 'format'>): Promise<void> {
+    const run = vscode.l10n.t('Run in PICO-8');
+    if (await vscode.window.showErrorMessage(labelMessage(), run) === run) await this.run(cart);
   }
 
   // The files of the cart's code: those PICO-8-LS gives, or, when it gives no answer or cannot read the cart, those that
@@ -360,7 +367,7 @@ export class Pico8Actions {
   }
 
   private request(pico8: string, cartPath: string, format: ExportFormat, destination: string): ExportRequest {
-    return { pico8: { file: pico8, args: this.args }, cartPath, format, destination, timeoutMs: EXPORT_TIMEOUT_MS };
+    return { pico8: { file: pico8, args: this.args }, cartPath, format, destination, timeoutMs: EXPORT_TIMEOUT_MS, platform: this.platform };
   }
 
   // PICO-8 exports the cart itself wherever it can, and else its copies, which hold the cart's own text of each generated file
@@ -369,10 +376,9 @@ export class Pico8Actions {
   // message of a cart with glyph data names what takes the room, its own code or its text (m7 review F3); that of a cart
   // without them is what PICO-8 found.
   private async exportCart(cart: Pick<CartSource, 'uri' | 'format'>, request: ExportRequest): Promise<CartOutcome> {
-    const { cartPath, format } = request;
-    if (cart.format !== 'p8' || !holdsCode(format)) return exportWithPico8(request);
+    if (cart.format !== 'p8' || !holdsCode(request.format)) return exportWithPico8(request);
     await this.bringInStep(cart);
-    const packing = await packCart(cartPath, readFile, this.platform, await this.ownTextsOf(cart));
+    const packing = await packCart(cart.uri.fsPath, readFile, this.platform, await this.ownTextsOf(cart));
     if (packing.kind === 'unreadable') return packing;
     // A cart that is not exported as it is has a copy, unless that is too long.
     const outcome: CartOutcome = packing.isWhole ? await exportWithPico8(request) : { kind: 'tooLong' };
@@ -399,7 +405,7 @@ export class Pico8Actions {
 
   // The export of a copy of the cart, which PICO-8 reads from a folder of its own.
   private copyRequest(request: ExportRequest, copy: PackedCart): ExportRequest {
-    return { ...request, cartPath: `${PACKED_FOLDER}/${copy.cart}`, files: copy.files, platform: this.platform };
+    return { ...request, cartPath: `${PACKED_FOLDER}/${copy.cart}`, files: copy.files };
   }
 
   // Whether PICO-8 exports a copy of the cart as the request asks: the judge of what takes the room of a cart that it does not

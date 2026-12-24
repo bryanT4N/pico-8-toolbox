@@ -10,7 +10,8 @@ import { isSpritePlace, isSpriteRow, partOfSprite } from '../cart/parts';
 import { sameSelection } from '../view/imageSelect';
 import { ringBands, ringMargin } from '../view/ring';
 import {
-  ARROW_STEPS, clampCell, cornersRect, growSelection, imageLanding, moveSelection, rectCorners, rectHolds, selectionCorners, spriteRun,
+  ARROW_STEPS, clampCell, cornersRect, growSelection, holdsSprites, imageLanding, moveSelection, rectCorners, rectHolds, selectionCorners, spriteCell,
+  spriteRun,
 } from '../view/viewState';
 import { imageBody, SHEET, sheetLayout, stackLayout, zoomPercent } from '../view/zoom';
 import { clamp, element, MAC, px } from './dom';
@@ -498,17 +499,22 @@ export class SpriteTab {
     return { sprite: cell.y * 16 + cell.x, left, top, size, area };
   }
 
+  // Whether a press on the sprite, without Shift, takes hold of the selection to move it: in a cart that can be written,
+  // inside a selection that holds something.
+  private grabs(cell: Cell): boolean {
+    const input = this.input, selection = input?.state.selection;
+    return !!input && !!selection && input.writable && rectHolds(selection, cell) && holdsSprites(selection, input.memory, input.mapCells);
+  }
+
   // A dimmed sprite under the pointer shows no outline and no tag; the cursor alone marks it (m5 Call 13). The canvas is
-  // locked over a dimmed sprite, and grab over the selection of a cart that can be written, without Shift, where a press
-  // moves the block. The marks follow the pointer and Shift while nothing is held, and stay as they were at the press
-  // through a drag or a move (m5 Call 20).
+  // locked over a dimmed sprite, and grab where a press moves the selection. The marks follow the pointer and Shift while
+  // nothing is held, and stay as they were at the press through a drag or a move (m5 Call 20).
   private showHover(): void {
     const hovered = this.hovered(), input = this.input;
     const shown = hovered && input && isSpritePlace(input.uses, hovered.sprite) ? hovered : undefined;
     if (hovered && input && !this.move) {
-      const selection = input.state.selection, cell = { x: hovered.sprite & 15, y: hovered.sprite >> 4 };
       this.canvas.classList.toggle('locked', !shown);
-      this.canvas.classList.toggle('grab', !!shown && input.writable && !this.shiftHeld && !!selection && rectHolds(selection, cell));
+      this.canvas.classList.toggle('grab', !!shown && !this.shiftHeld && this.grabs(spriteCell(hovered.sprite)));
     }
     this.hoverCell.hidden = !shown;
     this.tag.hidden = !shown;
@@ -538,10 +544,10 @@ export class SpriteTab {
 
   // A press selects the sprite under it, and a drag from there selects a block. Shift+click selects the block from where
   // the selection started, inside the run of rows there (m5 Call 12). A press on a dimmed sprite does nothing (m5 Call
-  // 13). A press inside the selection of a cart that can be written selects nothing yet: once the pointer has gone
-  // MOVE_START px it moves the block, and a release before that selects the sprite pressed (m4 design 4.2). On macOS a
-  // press of the main button with Ctrl held is the secondary click, which starts nothing here: the menu event that
-  // follows it opens the menu, as a right-click does.
+  // 13). A press that takes hold of the selection (grabs) selects nothing yet: once the pointer has gone MOVE_START px it
+  // moves the block, and a release before that selects the sprite pressed (m4 design 4.2). On macOS a press of the main
+  // button with Ctrl held is the secondary click, which starts nothing here: the menu event that follows it opens the
+  // menu, as a right-click does.
   private press(event: PointerEvent): void {
     if (MAC && event.ctrlKey && event.button === 0) return;
     const cell = this.cellAt(event.clientX, event.clientY);
@@ -549,7 +555,7 @@ export class SpriteTab {
     if (event.button !== 0 || !this.input || !inside || !isSpritePlace(this.input.uses, cell.y * 16 + cell.x)) return;
     this.canvas.setPointerCapture(event.pointerId);
     const selection = this.input.state.selection;
-    if (!event.shiftKey && selection && this.input.writable && rectHolds(selection, cell)) {
+    if (!event.shiftKey && selection && this.grabs(cell)) {
       this.move = { from: selection, pressed: cell, start: { x: event.clientX, y: event.clientY }, version: this.input.version };
       return;
     }

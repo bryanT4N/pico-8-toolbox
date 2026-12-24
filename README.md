@@ -31,18 +31,21 @@ PICO-8 Toolbox is a Visual Studio Code extension for PICO-8 carts. It provides f
 2. Open a `.p8.png` file, which opens in the cart view directly. For a `.p8` file, choose **Open Cart View** in the editor title bar.
 3. To play sounds, run, export or convert, PICO-8 Toolbox needs PICO-8. It looks in the usual install locations. Where PICO-8 is elsewhere, choose **Select PICO-8…** in the message that it shows.
 
-The [manual](docs/manual.md) describes each part in full.
+## Documentation
+
+- [Your first line of Chinese text](docs/getting-started.md): start with an empty cart, show Chinese text in PICO-8, and export a web page.
+- [Text guide](docs/text.md): choose a font and a size, lay out text, show dialogue one character at a time, and estimate how much text a cart can hold.
+- [Asset guide](docs/assets.md): find the number of an asset, copy assets between carts, move them, import sprites from an image, and change the palette.
+- [Reference](docs/manual.md): the commands, the interface, the shortcuts, the rules and the limits.
 
 ## Requirements
 
 - VS Code 1.90 or later.
 - PICO-8, to play sounds, run, export and convert (untested on macOS and Linux). Viewing and editing a cart do not need it.
 
-## Known issues
+## Feedback
 
-- On Windows, PICO-8 cannot open a cart whose path has characters outside ASCII, such as Chinese characters. Rename or move the cart to run, export or convert it.
-
-Report other problems on [GitHub Issues](https://github.com/bryanT4N/pico-8-toolbox/issues).
+Report problems on [GitHub Issues](https://github.com/bryanT4N/pico-8-toolbox/issues).
 
 ## License
 

@@ -24,7 +24,8 @@ import childProcess = require('child_process');
 const FAKE = repoFile('test', 'fake-pico8.js');
 const SETTING = 'pico-8-toolbox.pico8Path';
 const WAITING = 'Waiting for PICO-8-LS to read the workspace…';
-const LABEL = 'Exporting HTML or a binary needs the cart\'s label. Run the cart in PICO-8, press CTRL-7 to capture the label, and save the cart.';
+const LABEL = 'Exporting HTML or a binary needs the cart\'s label. Run the cart in PICO-8, press CTRL-7 to capture the label, then CTRL-S to save the cart.';
+const NO_LABEL = ['error', LABEL, 'Run in PICO-8'];
 const UNSAFE = 'PICO-8 Toolbox does not export HTML or a binary under a name that has spaces, commas or characters outside ASCII, or that starts with a hyphen. Choose another name.';
 
 const fileUri = (file: string) => stubUri(file.replace(/\\/g, '/'), file) as unknown as vscode.Uri;
@@ -202,19 +203,35 @@ describe('PICO-8 actions', () => {
       assert.deepEqual(host.notifications.map(n => n.kind), ['error']);
       assert.match(host.notifications[0].message, /^PICO-8 could not be started: \S/);
     });
-    it('does not start PICO-8 on a cart that is not saved on this computer or whose path PICO-8 cannot read', async () => {
+    it('does not start PICO-8 on a cart that is not saved on this computer', async () => {
       const remote = Object.assign(stubUri('/carts/basic.p8'), { scheme: 'vscode-vfs' }) as unknown as vscode.Uri;
-      const folder = path.join(dir, '游戏', 'basic.p8');
-      const name = path.join(dir, '贪吃蛇.p8');
-      await actionsWith({ platform: 'win32' }).run({ uri: remote, format: 'p8' });
-      for (const outside of [folder, name]) await actionsWith({ platform: 'win32' }).run({ uri: fileUri(outside), format: 'p8' });
-      const refused = (outside: string) =>
-        `PICO-8 cannot open a cart whose path has characters outside ASCII: ${outside}. Rename or move the cart so that its path has only ASCII characters.`;
-      assert.deepEqual(said(), [
-        ['error', 'PICO-8 can only open carts saved on this computer.'],
-        ['error', refused(folder)],
-        ['error', refused(name)]]);
-      assert.deepEqual(spawned, []);
+      await actionsWith().run({ uri: remote, format: 'p8' });
+      assert.deepEqual([said(), spawned], [[['error', 'PICO-8 can only open carts saved on this computer.']], []]);
+    });
+    it('names the characters in the path as the cause where PICO-8 cannot open a cart for them', async () => {
+      const cart = copy('basic.p8'), actions = actionsWith({ platform: 'win32', openedAs: async () => 'D:\\??\\???.p8' });
+      host.saveDialog = () => fileUri(path.join(dir, 'out.p8.png'));
+      process.env.FAKE_PICO8 = 'cannotload';
+      await actions.export(p8Source(cart), 'p8png');
+      await actions.convert({ uri: fileUri(path.join(dir, 'cover.p8.png')) });
+      const cause = 'PICO-8 cannot open the cart on this computer because of characters in its path. Rename or move the cart so that the path has only ASCII characters.';
+      assert.deepEqual(said(), [['error', cause], ['error', cause]]);
+    });
+    it('gives PICO-8 the path by which it opens the cart, for a run, an export and a conversion, and uses the cart\'s own for all else', async () => {
+      const folder = path.join(dir, '游戏'), opened = (name: string) => path.join(dir, 'B104~1', name);
+      fs.mkdirSync(folder);
+      const cart = path.join(folder, '贪吃蛇.p8'), image = path.join(folder, '封面.p8.png');
+      fs.copyFileSync(fixture('basic.p8'), cart);
+      const actions = actionsWith({ openedAs: async file => opened(file === cart ? 'E480~1.P8' : 'P8CE32~1.PNG') });
+      await actions.run({ uri: fileUri(cart), format: 'p8' });
+      assert.deepEqual(await ranWith(folder), ['-run', opened('E480~1.P8')]);
+      host.saveDialog = () => fileUri(path.join(dir, '导出.png'));
+      await actions.export(p8Source(cart), 'sheet');
+      await actions.convert({ uri: fileUri(image) });
+      assert.deepEqual(spawned.map(({ args }) => args), [
+        [FAKE, '-run', opened('E480~1.P8')], [FAKE, opened('E480~1.P8'), '-export', 'cart.png'], [FAKE, opened('P8CE32~1.PNG'), '-export', 'cart.p8']]);
+      assert.deepEqual(host.dialogs.map(({ options }) => (options as vscode.SaveDialogOptions).defaultUri?.fsPath), [path.join(folder, '贪吃蛇.png')]);
+      assert.equal(fs.readFileSync(path.join(folder, '封面.p8'), 'utf8'), opened('P8CE32~1.PNG'));
     });
   });
 
@@ -334,10 +351,18 @@ describe('PICO-8 actions', () => {
       fs.writeFileSync(cart, cartText([['__lua__', ['print(1)']]]));
       await actionsWith().export(p8Source(cart), 'html');
       await actionsWith().export(p8Source(cart), 'bin');
-      assert.deepEqual(said(), [['error', LABEL], ['error', LABEL]]);
+      assert.deepEqual(said(), [NO_LABEL, NO_LABEL]);
       assert.deepEqual([host.dialogs, spawned], [[], []]);
       await actionsWith().export(p8Source(cart), 'sheet');
       assert.equal(host.dialogs.length, 1);
+    });
+    it('runs the cart from the message that it needs a label', async () => {
+      const cart = path.join(dir, 'nolabel.p8');
+      fs.writeFileSync(cart, cartText([['__lua__', ['print(1)']]]));
+      host.answer = answerFirst;
+      await actionsWith().export(p8Source(cart), 'html');
+      assert.deepEqual([said(), spawned.map(({ args }) => args)], [[NO_LABEL], [[FAKE, '-run', cart]]]);
+      await ranWith(dir);
     });
     it('saves the cart once the user agrees, before it asks where to export', async () => {
       const cart = copy('basic.p8');
@@ -361,7 +386,7 @@ describe('PICO-8 actions', () => {
       await noPico8.export(p8Source(cart), 'html');
       await noPico8.export(p8Source(cart), 'bin');
       const notFound = ['error', 'PICO-8 was not found in its usual locations. Select the PICO-8 executable.', 'Select PICO-8…'];
-      assert.deepEqual(said(), [['error', LABEL], notFound, notFound]);
+      assert.deepEqual(said(), [NO_LABEL, notFound, notFound]);
       assert.deepEqual([host.dialogs, saved, spawned], [[], [], []]);
     });
     it('asks before PICO-8 replaces a file other than the one chosen in the save dialog, and starts PICO-8 only when told to', async () => {
@@ -405,7 +430,7 @@ describe('PICO-8 actions', () => {
       const image = path.join(dir, 'basic.p8.png');
       assert.deepEqual(await exportAs('silent', image), [['error', 'PICO-8 did not create basic.p8.png and printed nothing.']]);
       assert.deepEqual(await exportAs('cannotload', image), [['error', `PICO-8 did not create basic.p8.png. It printed: could not load ${cart}`]]);
-      assert.deepEqual(await exportAs('nolabel', path.join(dir, 'game.html'), 'html'), [['error', LABEL]]);
+      assert.deepEqual(await exportAs('nolabel', path.join(dir, 'game.html'), 'html'), [NO_LABEL]);
       await patched(global, 'setTimeout', shortenedTimer(), async () =>
         assert.deepEqual(await exportAs('hang', image), [['error', 'PICO-8 did not finish the export within 2 minutes.']]));
       const file = path.join(dir, 'file');

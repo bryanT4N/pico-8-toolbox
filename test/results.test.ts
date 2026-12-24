@@ -54,7 +54,7 @@ const OTHER = sfxLine('00070000', ['30050']);
 const TAKEN = '08 41424344';
 
 // The code was read in full and has nothing that the operation changes.
-const CHECKED: CodeNote = { kind: 'checked', edits: [], unnumbered: 0, partial: false };
+const CHECKED: CodeNote = { kind: 'checked', edits: [], unnumbered: [], partial: false };
 
 // The cart of design 2.3–2.5. Its song at 0–3 plays sfx 8–11 and loops back to pattern 0, and sfx 9 plays sfx 6 as an
 // instrument (digit e). Nothing plays sfx 12, and the song at 8–9 plays sfx 13 and 14 and stops.
@@ -119,7 +119,7 @@ function call(name: 'sfx' | 'music', value: number | undefined, line: number, fi
 
 // What a move found in the code: the literals it rewrote, the calls without a number and whether the answer was whole.
 function checked(code: CartCode, done: Arranged): CodeNote {
-  return { kind: 'checked', edits: renumberCalls(code, done.sfx, done.patterns), unnumbered: unnumberedCalls(code).length, partial: !code.complete };
+  return { kind: 'checked', edits: renumberCalls(code, done.sfx, done.patterns), unnumbered: unnumberedCalls(code), partial: !code.complete };
 }
 
 // The song at 0–3 plays sfx 9, and sfx 4 holds notes that nothing plays.
@@ -339,7 +339,7 @@ describe('the words of results', () => {
     const done = arranged(moveSfx(swapCart(), [9], 4, code));
     const r = says({ kind: 'movedSfx', selected: [9], arranged: done, code: checked(code, done) },
       ['Swapped SFX 9 and 4', 'also updated: patterns 0–3 and 2 places in code', 'Not checked: 1 call with an argument that is not a number'],
-      ['已交换音效 9 与 4', '已同时更新模式 0–3 和代码中 2 处的音效编号', '未检查：1 处调用的参数不是字面量']);
+      ['已交换音效 9 与 4', '已同时更新模式 0–3 和代码中 2 处的音效编号', '未检查：1 处调用的参数不是数字']);
     assert.deepStrictEqual([r.tab, r.undo, r.select], ['sfx', true, { tab: 'sfx', sfx: [4] }]);
     assert.deepStrictEqual(r.changed, [{ kind: 'code', text: '2 places in code', id: 7, template: 'also updated: patterns 0–3 and {0}' }]);
   });

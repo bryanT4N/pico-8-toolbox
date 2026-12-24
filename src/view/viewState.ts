@@ -4,7 +4,7 @@ import type { CartAnalysis, SfxState } from '../analysis/usage';
 import type { InfoTarget } from './describe';
 import type { ImageSelection } from './imageSelect';
 import type { MusicSelection, Rect, RevealTarget, SheetPanel, TabId, TextShown } from './protocol';
-import { blankSprite, spriteFlags } from '../cart/memory';
+import { blankSprite, mapTile, spriteFlags } from '../cart/memory';
 import { isMapRow, isSpritePlace, isSpriteRow, MAP_ROWS, PART_COUNT, partRun, partsOfMapRows, partsOfSheetRows } from '../cart/parts';
 import { songIndexOf } from '../analysis/music';
 import { isFontCode } from '../text/generated';
@@ -298,6 +298,30 @@ export function highlightsOnly(highlight: Rect | null, sprite: number): boolean 
   return highlight !== null && highlight.w === 1 && highlight.h === 1 && rectHolds(highlight, spriteCell(sprite));
 }
 
+// Whether the highlight marks the cells of a sprite: one of its block but sprite 0, whose cells map() leaves empty.
+export const highlights = (highlight: Rect, sprite: number) => sprite !== 0 && rectHolds(highlight, spriteCell(sprite));
+
+// The highlight lasts while the cells selected hold one that it marks, and ends with a selection of others, as the person
+// has then gone on to something else.
+export function dropPassedHighlight(map: ViewState['map'], memory: Uint8Array): void {
+  const { highlight, selection } = map;
+  if (highlight === null || selection === undefined) return;
+  const { x, y, w, h } = selection;
+  for (let row = y; row < y + h; row++) {
+    for (let column = x; column < x + w; column++) if (highlights(highlight, mapTile(memory, column, row))) return;
+  }
+  map.highlight = null;
+}
+
+// A sprite that holds nothing has no pixel and no flag, and no cell of the map names it; a cell of 0 names none.
+const holdsNothing = (sprite: number, memory: Uint8Array, mapCells: readonly number[]) =>
+  blankSprite(memory, sprite) && spriteFlags(memory, sprite) === 0 && (sprite === 0 || mapCells[sprite] === 0);
+
+// Whether a block of sprites holds something that a move would take along.
+export function holdsSprites({ x, y, w, h }: Rect, memory: Uint8Array, mapCells: readonly number[]): boolean {
+  return Array.from({ length: w * h }, (_, i) => (y + Math.floor(i / w)) * 16 + x + i % w).some(sprite => !holdsNothing(sprite, memory, mapCells));
+}
+
 // A column and a row: of sprites on the sheet, or of cells on the map.
 export type Cell = { x: number; y: number };
 
@@ -350,7 +374,7 @@ export function imageLanding(cell: Cell, pressed: Cell, block: { w: number; h: n
   mapCells: readonly number[]): { at: Cell; allowed: boolean } | undefined {
   if (cell.x < 0 || cell.x > 15 || cell.y < 0 || cell.y > 15) return undefined;
   const { w, h } = block, at = { x: Math.max(0, Math.min(16 - w, cell.x - pressed.x)), y: Math.max(0, Math.min(16 - h, cell.y - pressed.y)) };
-  const free = (sprite: number) => sprite !== 0 && isSpritePlace(uses, sprite) && blankSprite(memory, sprite) && spriteFlags(memory, sprite) === 0 && mapCells[sprite] === 0;
+  const free = (sprite: number) => sprite !== 0 && isSpritePlace(uses, sprite) && holdsNothing(sprite, memory, mapCells);
   return { at, allowed: Array.from({ length: w * h }, (_, i) => (at.y + Math.floor(i / w)) * 16 + at.x + i % w).every(free) };
 }
 
@@ -398,8 +422,8 @@ export function growSelection({ anchor, end }: Corners, step: Cell, bound: Bound
 
 // A link in the info bar or a hover in code opens the tab it names and selects its sprite or block, sfx, song or pattern
 // there, or the group of sfx that a link to one of them names; a link to the map highlights every cell of a sprite or of
-// a block of sprites, or selects a region. Sprites that it selects are the latest selection of their tab (m5 palette
-// Call 12).
+// a block of sprites, or selects a region, and the map then shows the one without the other. Sprites that it selects are
+// the latest selection of their tab (m5 palette Call 12).
 export function openTarget(state: ViewState, target: InfoTarget | RevealTarget): void {
   state.tab = target.tab;
   switch (target.tab) {
@@ -410,8 +434,8 @@ export function openTarget(state: ViewState, target: InfoTarget | RevealTarget):
       break;
     }
     case 'map':
-      if ('region' in target) state.map.selection = target.region;
-      else state.map.highlight = target.highlight;
+      state.map.selection = 'region' in target ? target.region : undefined;
+      state.map.highlight = 'region' in target ? null : target.highlight;
       break;
     case 'sfx':
       selectSfx(state.sfx, 'all' in target && target.all ? target.all : [target.sfx]);

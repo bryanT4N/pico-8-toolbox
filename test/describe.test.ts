@@ -85,7 +85,7 @@ const lines23 = (info: Info, words: WebviewStrings = strings) => (info.kind === 
 // selection in it with a fit with opaque pixels or none and transparent pixels or none (m5 image Call 11), which take the
 // colour given, 0 unless named (m6 Call 10): the last pixel where it has opaque ones, else every pixel. describeImage
 // reads only whether the fit has each and the colour of its transparent pixels.
-const TILES = { name: 'tiles-x4.png', file: { width: 256, height: 192 }, scale: 4, source: { width: 64, height: 48 } };
+const TILES = { name: 'tiles-x4.png', file: { width: 256, height: 192 }, scale: 4, source: { width: 64, height: 48 }, sheet: true };
 const fitOf = (opaque: boolean, transparent: boolean, value = 0): Fitted => {
   const values = new Uint8Array(64), clear = new Uint8Array(64);
   if (transparent) for (let at = opaque ? 63 : 0; at < 64; at++) [values[at], clear[at]] = [value, 1];
@@ -411,9 +411,13 @@ describe('the info bar', () => {
     }
   });
 
+  // Line 3 says how a part of the image gets into the cart, where the sheet is there to take one.
   it('describes the image and its selection', () => {
-    is(describeImage(TILES, strings), { kind: 'item', title: 'tiles-x4.png: 256 × 192 pixels', properties: [text('resampled 1/4: 64 × 48 pixels')], relations: [] });
-    assert.deepStrictEqual(linesOf(describeImage({ ...TILES, scale: 1, source: { width: 256, height: 192 } }, strings)), ['tiles-x4.png: 256 × 192 pixels', '', '']);
+    const importing = 'Select an area and drag it to the sprite sheet to import it';
+    is(describeImage(TILES, strings),
+      { kind: 'item', title: 'tiles-x4.png: 256 × 192 pixels', properties: [text('resampled 1/4: 64 × 48 pixels')], relations: [text(importing)] });
+    assert.deepStrictEqual(linesOf(describeImage({ ...TILES, scale: 1, source: { width: 256, height: 192 } }, strings)), ['tiles-x4.png: 256 × 192 pixels', '', importing]);
+    assert.deepStrictEqual(linesOf(describeImage({ ...TILES, sheet: false }, strings)), ['tiles-x4.png: 256 × 192 pixels', 'resampled 1/4: 64 × 48 pixels', '']);
     assert.deepStrictEqual(linesOf(describeImage(selected({ x: 16, y: 0, w: 2, h: 2 }, fitOf(true, false)), strings)),
       ['tiles-x4.png: 2 × 2 sprites from pixel 16, 0', '', '']);
     assert.deepStrictEqual(linesOf(describeImage(selected({ x: 19, y: 34, w: 1, h: 1 }, fitOf(true, true)), strings)),
@@ -491,7 +495,7 @@ describe('the Chinese of the info bar', () => {
   it('describes the image and its selection', () => {
     const zh = (info: Info) => linesOf(info, zhStrings);
     assert.deepStrictEqual(zh(describeImage(TILES, zhStrings)),
-      [format('{0}：{1} × {2} 像素', 'tiles-x4.png', 256, 192), format('按 1/{0} 重新采样后为 {1} × {2} 像素', 4, 64, 48), '']);
+      [format('{0}：{1} × {2} 像素', 'tiles-x4.png', 256, 192), format('按 1/{0} 重新采样后为 {1} × {2} 像素', 4, 64, 48), '选择区域并拖到精灵表即可导入']);
     assert.deepStrictEqual(zh(describeImage(selected({ x: 16, y: 0, w: 2, h: 2 }, fitOf(true, false)), zhStrings)),
       [format('{0}：自像素 {3}，{4} 起的 {1} × {2} 个精灵', 'tiles-x4.png', 2, 2, 16, 0), '', '']);
     assert.deepStrictEqual(zh(describeImage(selected({ x: 19, y: 34, w: 1, h: 1 }, fitOf(true, true, 14)), zhStrings)),
@@ -507,7 +511,7 @@ describe('the info of the Text page', () => {
   const F12 = 'fusion-pixel-12px-proportional-zh_hans.bdf', F10 = 'fusion-pixel-10px-proportional-zh_hans.bdf';
   const font12: TextFontShown = { code: 1, name: F12, size: 12, only: false, bytes: 1381, missing: [] };
   const font10: TextFontShown = { code: 2, name: F10, size: 10, only: false, bytes: 4588, missing: ['蛳', '孬', '鲅'] };
-  const steady: TextShown = { fonts: [font12], default: 1, canAdd: true, file: { name: 'lark.text.lua', line: 6 }, bytes: 5805, tokens: 692 };
+  const steady: TextShown = { fonts: [font12], default: 1, canAdd: true, file: { name: 'lark.text.lua', line: 6 }, more: 2300, tokens: 692 };
   // The first show of a page may come before the numbers are worked out.
   const early: TextShown = { fonts: [{ ...font12, bytes: undefined }], default: 1, canAdd: true, file: { name: 'lark.text.lua', line: 6 } };
   const NONE: TextShown = { fonts: [], canAdd: true };
@@ -515,17 +519,20 @@ describe('the info of the Text page', () => {
   const shown = (info: Info, words: WebviewStrings = strings): { none: boolean; lines: string[] } => {
     const line = (parts: InfoPart[] = []) => parts.map(part => partText(part, words)).join(' · ');
     if (info.kind === 'result') throw new Error('the Text page describes no result');
-    return info.kind === 'item' ? { none: false, lines: [info.title, line(info.properties), line(info.relations)] } : { none: true, lines: [info.text, '', ''] };
+    return { none: info.kind === 'none', lines: [info.kind === 'item' ? info.title : info.text, line(info.properties), line(info.relations)] };
   };
   const textInfo = (text: TextShown, font?: number, words: WebviewStrings = strings) => describeText(text, font, 'lark.p8', words);
 
-  it('says No font as a none for a cart without a font', () => {
-    is(textInfo(NONE), { kind: 'none', text: 'No font' });
+  it('says No font as a none for a cart without a font, what a font is for, and where to get one', () => {
+    is(textInfo(NONE), {
+      kind: 'none', text: 'No font', properties: [text('Add a pixel font to print Chinese, Japanese and other text')],
+      relations: [{ kind: 'fontGuide', text: 'Get a Pixel Font' }],
+    });
   });
 
-  it('names the generated file with the glyph data and the tokens, and links the line of the cart that includes it', () => {
+  it('names the generated file with the text that the cart still holds and the tokens, and links the line of the cart that includes it', () => {
     is(textInfo(steady), {
-      kind: 'item', title: 'lark.text.lua', properties: [text('Glyph data 5,805 bytes'), text('692 tokens')],
+      kind: 'item', title: 'lark.text.lua', properties: [text('room for about 2,300 more characters of text'), text('692 tokens')],
       relations: [{ kind: 'include', text: 'included in lark.p8, line 6' }],
     });
   });
@@ -533,14 +540,14 @@ describe('the info of the Text page', () => {
   it('leaves line 2 empty on a first show that comes before the numbers, and nothing else of the bar moves when they come', () => {
     assert.deepStrictEqual([shown(textInfo(early)), shown(textInfo(steady))], [
       { none: false, lines: ['lark.text.lua', '', 'included in lark.p8, line 6'] },
-      { none: false, lines: ['lark.text.lua', 'Glyph data 5,805 bytes · 692 tokens', 'included in lark.p8, line 6'] },
+      { none: false, lines: ['lark.text.lua', 'room for about 2,300 more characters of text · 692 tokens', 'included in lark.p8, line 6'] },
     ]);
     assert.deepStrictEqual(shown(textInfo(early, 1)), { none: false, lines: [F12, '', ''] });
   });
 
   // The one number that matters then, which a line cut at its end would hide (m7 flow Ruling 60).
   it('gives only the bytes for which the export has no room, where the cart is over its capacity', () => {
-    const over: TextShown = { ...steady, bytes: 12345, over: { bytes: 1234 } };
+    const over: TextShown = { ...steady, over: { bytes: 1234 } };
     is(textInfo(over), {
       kind: 'item', title: 'lark.text.lua', properties: [text('1,234 bytes over the cart\'s capacity')],
       relations: [{ kind: 'include', text: 'included in lark.p8, line 6' }],
@@ -585,17 +592,18 @@ describe('the info of the Text page', () => {
   });
 
   it('groups the numbers by thousands with a comma, in Chinese as well', () => {
-    const big: TextShown = { ...steady, fonts: [{ ...font12, bytes: 1234567 }], bytes: 1234567, tokens: 999 };
-    assert.deepStrictEqual(shown(textInfo(big)).lines.slice(1, 2), ['Glyph data 1,234,567 bytes · 999 tokens']);
+    const big: TextShown = { ...steady, fonts: [{ ...font12, bytes: 1234567 }], more: 1234567, tokens: 999 };
+    assert.deepStrictEqual(shown(textInfo(big)).lines.slice(1, 2), ['room for about 1,234,567 more characters of text · 999 tokens']);
     assert.deepStrictEqual(shown(textInfo(big, 1)).lines.slice(1, 2), ['1,234,567 bytes']);
     assert.deepStrictEqual(shown(textInfo(steady, undefined, zhStrings), zhStrings),
-      { none: false, lines: ['lark.text.lua', '字形数据 5,805 字节 · 692 个标记', '在 lark.p8 第 6 行包含'] });
+      { none: false, lines: ['lark.text.lua', '还可写约 2,300 字 · 692 个标记', '在 lark.p8 第 6 行包含'] });
     assert.deepStrictEqual(shown(textInfo({ ...big, over: { bytes: 4321 } }, undefined, zhStrings), zhStrings).lines.slice(1, 2), ['超出卡带容量 4,321 字节']);
     const two: TextShown = { ...steady, fonts: [font12, { ...font10, only: true }] };
     assert.deepStrictEqual(shown(textInfo(two, 2, zhStrings), zhStrings),
       { none: false, lines: [F10, '4,588 字节 · 仅包含写在 \\^f2 之后的字符', '字体中缺少：蛳、孬、鲅'] });
     assert.deepStrictEqual(shown(textInfo({ ...two, fonts: [font12, { code: 2, name: F10, only: false, missing: [] }] }, 2, zhStrings), zhStrings),
       { none: false, lines: [F10, '找不到字体文件', ''] });
-    assert.deepStrictEqual(shown(textInfo(NONE, undefined, zhStrings), zhStrings), { none: true, lines: ['无字体', '', ''] });
+    assert.deepStrictEqual(shown(textInfo(NONE, undefined, zhStrings), zhStrings),
+      { none: true, lines: ['无字体', '添加像素字体后，print 可直接显示中文等文字', '获取像素字体'] });
   });
 });

@@ -235,10 +235,12 @@ svg {
   gap: 2px;
 }
 
+/* A label stays on one line, so that tools without room for it overflow and take their next step. */
 .glabel {
   margin-right: 4px;
   color: var(--fg2);
   font-size: 12px;
+  white-space: nowrap;
 }
 
 .vsep {

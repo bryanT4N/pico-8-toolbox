@@ -213,7 +213,7 @@ export class ArtTools {
   // The operation under the uses of the cart's parts, which its words name sprites under; a target of either tab that the
   // view cannot select does nothing (m5 Call 8). A move names no target, and stops where it would cross into a part of
   // another use (m5 Call 4). A clear of sprites in use asks first. The result names the calls that use a sprite the
-  // operation changed, and counts the sprite calls whose needed arguments have no value as not checked (Calls 19, 20);
+  // operation changed, and the sprite calls whose needed arguments have no value as not checked (Calls 19, 20);
   // that of a clear of a region says nothing about code. A move rewrites its literals in code (planMove). fromImage: a
   // paste from an image, whose result names no sprite numbers (m5 image Call 13).
   private async plan(op: ArtOp, answers: Answers, memory: Uint8Array, answer: FreshAnswer, fromImage: boolean): Promise<Plan | { refusal: Stopped } | undefined> {
@@ -229,7 +229,7 @@ export class ArtTools {
     if (done.kind === 'spritesMoved') return this.planMove(done, uses, answer);
     const calls = callsUsing(code, new Set(changedSprites(done)));
     if (done.kind === 'spritesCleared' && !await this.confirmClear(done, memory, uses, sprites, code, calls.length)) return undefined;
-    const note = done.kind === 'regionCleared' ? { kind: 'none' as const } : codeNote(answer, [], read => unreadSpriteCalls(read).length);
+    const note = done.kind === 'regionCleared' ? { kind: 'none' as const } : codeNote(answer, [], unreadSpriteCalls);
     const words: ArtWords = { kind: 'done', action, done, calls: calls.length, code: note, fromImage };
     return {
       next: done.memory,
@@ -237,13 +237,14 @@ export class ArtTools {
       renumbers: false,
       result: id => wordArtResult(id, words, uses, resultStrings()),
       uses: { title: vscode.l10n.t('Places in code that use these sprites'), places: calls.map(call => ({ file: call.file, range: call.range })) },
+      note,
     };
   }
 
   // A move rewrites the literals of the calls that follow it, the mset calls only while the map follows (move Calls 6,
   // 7). The calls whose rectangle does not move as a whole are asked about first, and a cancel ends the move with no
   // result; the questions about code come after (move Calls 8, 9). The result counts the mset calls left, lists the
-  // calls asked about, and counts the sprite calls whose needed arguments have no value as not checked, but an mset
+  // calls asked about, and those of the sprite calls whose needed arguments have no value as not checked, but an mset
   // only while the map follows, since no mset is read for the move while it does not.
   private async planMove(done: Moved, uses: PartUses, answer: FreshAnswer): Promise<Plan | undefined> {
     const code = codeOf(answer);
@@ -251,7 +252,7 @@ export class ArtTools {
     const pieces = movedPieces(done.rect, done.to)!;
     const { edits, partial, left } = code === undefined ? { edits: [], partial: [], left: [] } : renumberSpriteCalls(code, pieces, done.followed);
     if (partial.length > 0 && !await confirmPartial(partial)) return undefined;
-    const note = codeNote(answer, edits, read => unreadSpriteCalls(read).filter(call => done.followed || call.name !== 'mset').length);
+    const note = codeNote(answer, edits, read => unreadSpriteCalls(read).filter(call => done.followed || call.name !== 'mset'));
     const words: ArtWords = { kind: 'done', action: 'move', done, calls: partial.length, msetLeft: left.length, code: note };
     return {
       next: done.memory,
@@ -259,6 +260,7 @@ export class ArtTools {
       renumbers: true,
       result: id => wordArtResult(id, words, uses, resultStrings()),
       uses: { title: vscode.l10n.t('Calls whose rectangle did not move as a whole'), places: partial.map(call => ({ file: call.file, range: call.range })) },
+      note,
     };
   }
 

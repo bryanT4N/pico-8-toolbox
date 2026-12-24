@@ -1,14 +1,14 @@
 import * as assert from 'assert';
 import { Cart, DataSection, Unreadable } from '../src/cart/cart';
-import { FLAGS, SHARED } from '../src/cart/memory';
+import { blankMemory, FLAGS, MAP, SHARED } from '../src/cart/memory';
 import { analyzeCart } from '../src/analysis/usage';
 import { ALL_MAP, ALL_SPRITES, withUse } from '../src/cart/parts';
 import type { PartUses } from '../src/cart/parts';
 import type { InfoTarget } from '../src/view/describe';
 import type { Rect, RevealTarget, SheetPanel, TextShown } from '../src/view/protocol';
 import {
-  blockInRun, Cell, clampCell, clearShown, clickSfx, cornersRect, defaultViewState, dropStaleSelections, growSelection, imageLanding, mapRun, moveSelection,
-  openTarget, operand, parseViewState, rectCorners, rectHolds, selectedSfx, selectedSongs, selectionCorners, selectSfx, settingScope, shownSelection,
+  blockInRun, Cell, clampCell, clearShown, clickSfx, cornersRect, defaultViewState, dropPassedHighlight, dropStaleSelections, growSelection, holdsSprites,
+  imageLanding, mapRun, moveSelection, openTarget, operand, parseViewState, rectCorners, rectHolds, selectedSfx, selectedSongs, selectionCorners, selectSfx, settingScope, shownSelection,
   spriteRun, tabCounts, toggleSong, ViewState,
 } from '../src/view/viewState';
 import { others, SPLIT } from './artHelpers';
@@ -242,6 +242,18 @@ describe('the three selections of the Sprites tab', () => {
   });
 });
 
+describe('what a block of sprites holds', () => {
+  // Sprite 3 is painted, sprite 20 has a flag, and cells of the map name sprite 40; the cells of 0 name no sprite.
+  it('is a pixel, a flag or a cell of the map that names a sprite', () => {
+    const memory = others(3);
+    memory[FLAGS + 20] = 1;
+    const mapCells = Array.from({ length: 256 }, (_, sprite) => (sprite === 0 ? 8000 : sprite === 40 ? 2 : 0));
+    const holds = (x: number, y: number, w = 1, h = 1) => holdsSprites({ x, y, w, h }, memory, mapCells);
+    assert.deepStrictEqual([holds(3, 0), holds(4, 1), holds(8, 2), holds(2, 0, 2, 2), holds(7, 1, 2, 2)], [true, true, true, true, true]);
+    assert.deepStrictEqual([holds(0, 0), holds(0, 0, 3, 4), holds(5, 0, 11, 2)], [false, false, false]);
+  });
+});
+
 describe('a block from the image dropped on the sheet', () => {
   // Sprites 3 and 65 are painted and sprite 70 has a flag; no cell of the map names a sprite, unless the counts given do.
   const memory = others(3, 65);
@@ -372,8 +384,9 @@ describe('a target of a link or of a hover in code', () => {
   it('opens the tab of the target and selects what it names, and leaves the other selections', () => {
     assert.deepStrictEqual(opened({ tab: 'sprites', sprite: 37 }), after(s => { s.tab = 'sprites'; s.sprites.selection = one(5, 2); }));
     assert.deepStrictEqual(opened({ tab: 'sprites', sprite: 255 }), after(s => { s.tab = 'sprites'; s.sprites.selection = one(15, 15); }));
-    assert.deepStrictEqual(opened({ tab: 'map', highlight: one(2, 1) }), after(s => { s.tab = 'map'; s.map.highlight = one(2, 1); }));
-    assert.deepStrictEqual(opened({ tab: 'map', highlight: { x: 0, y: 2, w: 2, h: 2 } }), after(s => { s.tab = 'map'; s.map.highlight = { x: 0, y: 2, w: 2, h: 2 }; }));
+    for (const highlight of [one(2, 1), { x: 0, y: 2, w: 2, h: 2 }]) {
+      assert.deepStrictEqual(opened({ tab: 'map', highlight }), after(s => { s.tab = 'map'; s.map.highlight = highlight; s.map.selection = undefined; }));
+    }
     assert.deepStrictEqual(opened({ tab: 'sfx', sfx: 6 }), after(s => { s.tab = 'sfx'; s.sfx.selection = 6; }));
     assert.deepStrictEqual(opened({ tab: 'music', selection: { kind: 'song', song: 1 } }), after(s => { s.tab = 'music'; s.music.selection = { kind: 'song', song: 1 }; }));
     assert.deepStrictEqual(opened({ tab: 'music', selection: { kind: 'pattern', pattern: 4 } }),
@@ -385,12 +398,31 @@ describe('a target of a link or of a hover in code', () => {
     assert.deepStrictEqual(opened({ tab: 'sprites', sprite: 126, w: 2 }), after(s => { s.tab = 'sprites'; s.sprites.selection = { x: 14, y: 7, w: 2, h: 1 }; }));
   });
 
-  it('selects a region of the map and leaves its highlight', () => {
+  // The map shows the one link that was followed last.
+  it('selects a region of the map and ends its highlight', () => {
     const region = { x: 100, y: 20, w: 28, h: 12 };
-    const highlighted = (state: ViewState) => { state.map.highlight = one(3, 0); };
-    const state = after(highlighted);
+    const state = after(s => { s.map.highlight = one(3, 0); });
     openTarget(state, { tab: 'map', region });
-    assert.deepStrictEqual(state, after(s => { highlighted(s); s.tab = 'map'; s.map.selection = { x: 100, y: 20, w: 28, h: 12 }; }));
+    assert.deepStrictEqual(state, after(s => { s.tab = 'map'; s.map.selection = { x: 100, y: 20, w: 28, h: 12 }; }));
+  });
+
+  // Cell 3, 5 holds sprite 20 and cell 4, 5 sprite 21; the others hold 0. The highlight marks sprites 0, 1, 16 and 17, or
+  // 20 alone.
+  it('keeps the highlight of the map while the selection holds a cell that it marks', () => {
+    const memory = blankMemory();
+    memory[MAP + 5 * 128 + 3] = 20;
+    memory[MAP + 5 * 128 + 4] = 21;
+    const kept = (highlight: Rect | null, selection: Rect | undefined) => {
+      const map = { ...defaultViewState().map, highlight, selection };
+      dropPassedHighlight(map, memory);
+      assert.deepStrictEqual(map.selection, selection);
+      return map.highlight;
+    };
+    const twenty = one(4, 1), corner = { x: 0, y: 0, w: 2, h: 2 };
+    assert.deepStrictEqual([one(3, 5), { x: 0, y: 0, w: 128, h: 32 }, undefined].map(selection => kept(twenty, selection)), [twenty, twenty, twenty]);
+    assert.deepStrictEqual([kept(twenty, one(4, 5)), kept(twenty, one(3, 6)), kept(null, one(3, 5))], [null, null, null]);
+    // A cell of 0 holds nothing and is not marked, also where the block has sprite 0.
+    assert.equal(kept(corner, one(0, 0)), null);
   });
 });
 

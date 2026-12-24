@@ -111,7 +111,7 @@ describe('the operations of a cart view', () => {
     // Each of the five places in turn, after the separator that titles their list.
     for (let item = 1; item <= uses.length; item++) {
       host.pick = items => items[item];
-      await operations.showPlaces(lastResult(posted)!.id);
+      await operations.showPlaces(lastResult(posted)!.id, false);
     }
     operations.dispose();
     const selections = host.shownDocuments.map(({ options }) => (options as vscode.TextDocumentShowOptions).selection!);
@@ -127,18 +127,25 @@ describe('the operations of a cart view', () => {
     const partly = { title: 'Calls whose rectangle did not move as a whole', places: [at(3)] };
     const changed = { title: 'Places in code that changed', places: [at(3), at(4)] };
     const result = (tab: EditTab): OperationResult => ({ id: nextId(), tab, outcome: 'done', summary: 'Done', changed: [], notes: [], undo: true });
-    const one = result('sprites'), two = result('map');
+    const unchecked = { title: 'Calls that were not checked', places: [at(4)], unchecked: true as const };
+    const one = result('sprites'), two = result('map'), three = result('sfx');
     // A list without places is left out.
     operations.show(one, [{ title: 'Calls whose rectangle did not move as a whole', places: [] }, changed]);
-    operations.show(two, [partly, changed]);
-    await operations.showPlaces(one.id);
-    await operations.showPlaces(two.id);
+    operations.show(two, [partly, changed, unchecked]);
+    operations.show(three, [unchecked]);
+    await operations.showPlaces(one.id, false);
+    await operations.showPlaces(two.id, false);
+    // The calls that were not checked have a link of their own, which lists them alone.
+    await operations.showPlaces(two.id, true);
+    await operations.showPlaces(one.id, true);
+    await operations.showPlaces(three.id, false);
     operations.dispose();
     const separator = vscode.QuickPickItemKind.Separator;
     assert.deepStrictEqual(host.quickPicks.map(({ items, options }) => [(items as vscode.QuickPickItem[]).map(item => [item.label, item.kind]), options]), [
       [[['b.p8, line 4', undefined], ['b.p8, line 5', undefined]], { title: 'Places in code that changed' }],
       [[['Calls whose rectangle did not move as a whole', separator], ['b.p8, line 4', undefined],
         ['Places in code that changed', separator], ['b.p8, line 4', undefined], ['b.p8, line 5', undefined]], { title: 'Places in code' }],
+      [[['b.p8, line 5', undefined]], { title: 'Calls that were not checked' }],
     ]);
   });
 });

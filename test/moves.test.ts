@@ -1,7 +1,7 @@
 import * as assert from 'assert';
 import { memoryOf, musicRows, sfxLine, sfxRows } from './helpers';
 import { analyzeSound } from '../src/analysis/usage';
-import { mappingRuns, sfxMoveAllowed, sfxMoves, songColours, songMoveAllowed } from '../src/sound/moves';
+import { holdsSfx, mappingRuns, sfxMoveAllowed, sfxMoves, songColours, songMoveAllowed } from '../src/sound/moves';
 
 const pairs = (moves: Map<number, number>) => [...moves].sort((a, b) => a[0] - b[0]);
 
@@ -22,6 +22,11 @@ describe('sfx moves', () => {
     assert.equal(sfxMoveAllowed(sound, [4], 20), true, 'not an instrument');
     assert.equal(sfxMoveAllowed(sound, [10], 63), true, 'onto 63');
     assert.equal(sfxMoveAllowed(sound, [10, 11], 63), false, 'past 63');
+  });
+
+  it('moves something where one of the sfx is not empty', () => {
+    const sound = analyzeSound(memoryOf([['__sfx__', sfxRows({ 3: sfxLine('00100000', ['18350']) })]]));
+    assert.deepEqual([[3], [2, 3, 4], [2], [4, 5], []].map(sfx => holdsSfx(sound, sfx)), [true, true, false, false, false]);
   });
 
   it('names a mapping as runs of sources and targets in a row', () => {

@@ -3,7 +3,7 @@ import type { Playback, WebviewStrings } from '../view/protocol';
 import type { SfxClick, SfxFilter, ViewState } from '../view/viewState';
 import { SFX_GRAPH_COLOURS, sfxGraphMarks, sfxHeader } from '../analysis/sfx';
 import { colourHex } from '../cart/palette';
-import { sfxMoveAllowed } from '../sound/moves';
+import { holdsSfx, sfxMoveAllowed } from '../sound/moves';
 import { format, waveformName } from '../view/describe';
 import { SLOT_COUNT } from '../view/slotLayout';
 import { ARROW_STEPS, selectedSfx, SFX_FILTERS } from '../view/viewState';
@@ -96,8 +96,9 @@ export class SfxTab {
     });
 
     // A right-click on a selected tile keeps the selection, and elsewhere selects its tile first (design 7.3). A press on
-    // a selected tile drags the selection, and elsewhere drags its tile, which it selects (design 7.5). What the drag
-    // checks and drops is what it started on, so that a show that comes during the drag changes neither.
+    // a selected tile drags the selection, and elsewhere drags its tile, which it selects (design 7.5); empty sfx alone are
+    // not dragged. What the drag checks and drops is what it started on, so that a show that comes during the drag changes
+    // neither.
     this.slots = new SlotGrid(strings.tabSfx, this.element, content, {
       select: (sfx, event) => events.select(sfx, primaryKey(event) ? 'toggle' : event.shiftKey ? 'extend' : 'one'),
       context: (sfx, at) => {
@@ -107,9 +108,9 @@ export class SfxTab {
       drag: sfx => {
         const input = this.input;
         if (!input?.writable) return undefined;
-        const selected = selectedSfx(input.state), held = selected.includes(sfx);
+        const selected = selectedSfx(input.state), held = selected.includes(sfx), dragged = held ? selected : [sfx];
+        if (!holdsSfx(input.sound, dragged)) return undefined;
         if (!held) events.select(sfx, 'one');
-        const dragged = held ? selected : [sfx];
         return {
           slots: dragged,
           allowed: to => sfxMoveAllowed(input.sound, dragged, to),
@@ -152,11 +153,11 @@ export class SfxTab {
       button.setAttribute('aria-label', format(this.strings.pair, this.names[filter], counts[filter]));
       count.textContent = String(counts[filter]);
     }
-    const selected = new Set(selectedSfx(state));
+    const selected = new Set(selectedSfx(state)), movable = input.writable && holdsSfx(sound, [...selected]);
     this.slots.tiles.forEach((tile, n) => {
       tile.setAttribute('aria-selected', String(selected.has(n)));
-      // A selected tile of a cart that can be written is one that a drag would move (m5 Call 20).
-      tile.toggleAttribute('data-grab', input.writable && selected.has(n));
+      // A selected tile that a drag would move (m5 Call 20).
+      tile.toggleAttribute('data-grab', movable && selected.has(n));
       tile.classList.toggle('dim', state.filter !== 'all' && state.filter !== sound.sfx[n].state);
     });
     this.showPlaying(input.playback);

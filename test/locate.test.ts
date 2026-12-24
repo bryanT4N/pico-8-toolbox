@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { defaultPico8Paths, locatePico8, pico8CanOpen, pico8Program, readableTempRoot } from '../src/pico8/locate';
+import { defaultPico8Paths, locatePico8, opensAnywhere, pico8Program, readableTempRoot } from '../src/pico8/locate';
 
 describe('finding PICO-8', () => {
   it('lists the usual places of PICO-8', () => {
@@ -35,10 +35,10 @@ describe('finding PICO-8', () => {
     assert.deepEqual(locatePico8('/Applications/PICO-8.app', 'darwin', '/Users/u', file => file === program), { kind: 'found', path: program });
     assert.deepEqual(locatePico8('/Applications/PICO-8.app', 'darwin', '/Users/u', () => false), { kind: 'settingNotFile', path: '/Applications/PICO-8.app' });
   });
-  it('knows that PICO-8 on Windows cannot open a path outside ASCII', () => {
-    assert.equal(pico8CanOpen('C:/Users/Some One/game.p8', 'win32'), true);
-    assert.equal(pico8CanOpen('C:/游戏/game.p8', 'win32'), false);
-    assert.equal(pico8CanOpen('/home/u/游戏/game.p8', 'linux'), true);
+  it('knows that PICO-8 on Windows opens only a path of ASCII on every computer', () => {
+    assert.equal(opensAnywhere('C:/Users/Some One/game.p8', 'win32'), true);
+    assert.equal(opensAnywhere('C:/游戏/game.p8', 'win32'), false);
+    assert.equal(opensAnywhere('/home/u/游戏/game.p8', 'linux'), true);
   });
   it('gives the temporary folder in which PICO-8 reads files: the own one, or that of Windows where it opens nothing there', () => {
     const own = 'C:\\Users\\张三\\Temp', windows = 'C:\\Windows\\Temp';

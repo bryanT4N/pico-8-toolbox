@@ -11,6 +11,7 @@ import { blockOf, detectScale, mostScale, sourcePicture } from '../art/picture';
 import { mapTile } from '../cart/memory';
 import { commonUse, mapRowRunsOf, PART_COUNT, spriteRunsOf } from '../cart/parts';
 import { songIndexOf } from '../analysis/music';
+import { holdsSfx } from '../sound/moves';
 import { playable, sameTarget } from '../sound/playable';
 import {
   describeCells, describeColour, describeImage, describeLabel, describeMusic, describeSfxSet, describeSprites, describeText, fontCode, format, runText,
@@ -18,9 +19,9 @@ import {
 } from '../view/describe';
 import { holdsSelection } from '../view/imageSelect';
 import {
-  ARROW_STEPS, blockInRun, clearShown, clickSfx, cornersRect, defaultViewState, dropStaleSelections, highlightsOnly, mapRun, moveSelection, openTarget,
-  operand, parseViewState, rectCorners, selectedSfx, selectSfx, settingScope, ShownOperation, shownSelection, ShownThere, spriteRect, spriteRun, TabCounts,
-  tabCounts, toggleSong,
+  ARROW_STEPS, blockInRun, clearShown, clickSfx, cornersRect, defaultViewState, dropPassedHighlight, dropStaleSelections, highlightsOnly, holdsSprites,
+  mapRun, moveSelection, openTarget, operand, parseViewState, rectCorners, selectedSfx, selectSfx, settingScope, ShownOperation, shownSelection, ShownThere,
+  spriteRect, spriteRun, TabCounts, tabCounts, toggleSong,
 } from '../view/viewState';
 import { decodeImage } from './decode';
 import { MAC, primaryKey, px } from './dom';
@@ -160,6 +161,7 @@ function applySelect(tab: ResultTab, target: SoundTarget | ArtTarget | null): vo
     scrollToSelection = true;
   } else {
     state.map.selection = target.rect;
+    if (shown) dropPassedHighlight(state.map, shown.memory);
     regionToShow = target.rect;
   }
 }
@@ -426,7 +428,11 @@ function selectAll(): void {
     });
   } else if (state.tab === 'map') {
     const { top, bottom } = mapRun(shown.data.uses, state.map.selection?.y);
-    select(() => { state.map.selection = { x: 0, y: top, w: 128, h: bottom - top }; });
+    const memory = shown.memory;
+    select(() => {
+      state.map.selection = { x: 0, y: top, w: 128, h: bottom - top };
+      dropPassedHighlight(state.map, memory);
+    });
   }
 }
 
@@ -506,22 +512,23 @@ function takesAltArrow(event: KeyboardEvent): boolean {
 
 // Alt with an arrow moves the selected sprites by a column or a row, as one block whose top left goes to to, where the
 // info bar shows them (m5 palette Call 12). A step that the selection could not take, past the sheet or out of its run
-// of rows, does nothing (m4 move Call 3, m5 Call 12); the host says what else keeps the block from moving, such as
-// sprite 0 (m4 move Call 4).
+// of rows, does nothing (m4 move Call 3, m5 Call 12), and neither does one of a block that holds nothing; the host says
+// what else keeps the block from moving, such as sprite 0 (m4 move Call 4).
 function spriteMove(event: KeyboardEvent, version: number): ViewMessage | undefined {
-  const step = ARROW_STEPS[event.key], rect = state.sprites.selection;
-  if (!step || !altArrow(event, 'sprites') || !rect || !shown || operand(state, there(), 'move') !== 'sprites') return undefined;
+  const step = ARROW_STEPS[event.key], rect = state.sprites.selection, graphics = shown?.data.analysis.graphics;
+  if (!step || !altArrow(event, 'sprites') || !rect || !shown || !graphics || operand(state, there(), 'move') !== 'sprites') return undefined;
+  if (!holdsSprites(rect, shown.memory, graphics.mapCells)) return undefined;
   const { x, y } = cornersRect(moveSelection(rectCorners(rect), step, spriteRun(shown.data.uses, rect.y)));
   return x === rect.x && y === rect.y ? undefined : { type: 'moveSprites', rect, to: y * 16 + x, version };
 }
 
 // Alt with an arrow moves one sfx or a run by a place, or by a row of the grid, as one run starting at to. Scattered sfx
-// have no step, and a step that would leave 0–63 does nothing (design 4.1, Call 16).
+// have no step, and a step that would leave 0–63 does nothing (design 4.1, Call 16), as does one of empty sfx alone.
 function sfxMove(event: KeyboardEvent, columns: number, version: number): ViewMessage | undefined {
   const step = ARROW_STEPS[event.key];
   if (!step || !altArrow(event, 'sfx') || state.sfx.picked) return undefined;
-  const sfx = selectedSfx(state.sfx);
-  if (sfx.length === 0) return undefined;
+  const sfx = selectedSfx(state.sfx), sound = shown?.data.analysis.sound;
+  if (!sound || !holdsSfx(sound, sfx)) return undefined;
   const to = sfx[0] + step.x + step.y * columns;
   return to >= 0 && to + sfx.length <= 64 ? { type: 'moveSfx', sfx, to, version } : undefined;
 }
@@ -767,7 +774,10 @@ function buildUi(strings: WebviewStrings, text: boolean): Ui {
     zoom: zoom => change(() => { state.map.zoom = zoom; }),
     grid: grid => change(() => { state.map.grid = grid; }),
     flag: flag => change(() => { state.flag = flag; }),
-    select: selection => select(() => { state.map.selection = selection; }),
+    select: (selection, dragging) => select(() => {
+      state.map.selection = selection;
+      if (!dragging && shown) dropPassedHighlight(state.map, shown.memory);
+    }),
     scroll: scroll => {
       state.map.scroll = scroll;
       save();
@@ -910,7 +920,7 @@ function infoOf({ data, memory, strings, mapping }: Shown): Info | undefined {
         const fitted = selection && fittedSelection(source, selection, data.palette.current, {
           mapping, strip: pictureStrip(source), transparent: data.palette.transparent,
         });
-        return describeImage({ name, file, scale, source, selection, fitted }, strings);
+        return describeImage({ name, file, scale, source, selection, fitted, sheet: data.format === 'p8' && sheetShows }, strings);
       }
       return describeSprites(state.sprites.selection, input);
     }
@@ -1010,19 +1020,20 @@ const infoEvents: InfoEvents = {
     state.map.highlight = highlightsOnly(state.map.highlight, sprite) ? null : spriteRect(sprite);
   }),
   copy: text => vscode.postMessage({ type: 'copy', text }),
-  places: id => vscode.postMessage({ type: 'showPlaces', id }),
+  places: (id, unchecked) => vscode.postMessage(unchecked ? { type: 'showPlaces', id, unchecked } : { type: 'showPlaces', id }),
   undo: id => operate({ type: 'undo', id }),
   fix: id => operate({ type: 'fix', id, version: shown?.version ?? 0 }),
   install: () => vscode.postMessage({ type: 'installLs' }),
+  fontGuide: () => vscode.postMessage({ type: 'showFontGuide' }),
   include: () => vscode.postMessage({ type: 'showInclude' }),
   // The host finds the place, and the cell stays selected (m5 palette Call 13, m6 Call 7).
   place: (colour, palt) => vscode.postMessage(palt ? { type: 'showPaletteCode', colour, palt } : { type: 'showPaletteCode', colour }),
 };
 
-// Whether a tab other than Sprites has a selection, which Escape would clear.
+// Whether a tab other than Sprites has a selection, or the map a highlight, which Escape would clear.
 function hasSelection(tab: Exclude<TabId, 'sprites'>): boolean {
   switch (tab) {
-    case 'map': return state.map.selection !== undefined;
+    case 'map': return state.map.selection !== undefined || state.map.highlight !== null;
     case 'sfx': return state.sfx.selection !== undefined;
     case 'music': return state.music.selection !== undefined;
     case 'label': return false;
@@ -1031,8 +1042,8 @@ function hasSelection(tab: Exclude<TabId, 'sprites'>): boolean {
 }
 
 // A result that selects nothing and a right-click on a dimmed row clear the selection of the tab: on Sprites the
-// sprites, which leaves the cell of the palette and the image's selection (m5 Call 13, m5 palette Call 12, m5 image Call
-// 10).
+// sprites, which leaves the cell of the palette and the image's selection, and on Map the highlight as well (m5 Call 13,
+// m5 palette Call 12, m5 image Call 10).
 function clearSelection(tab: TabId): void {
   switch (tab) {
     case 'sprites':
@@ -1040,6 +1051,7 @@ function clearSelection(tab: TabId): void {
       break;
     case 'map':
       state.map.selection = undefined;
+      state.map.highlight = null;
       break;
     case 'sfx':
       selectSfx(state.sfx, []);

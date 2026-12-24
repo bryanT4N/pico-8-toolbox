@@ -1,7 +1,7 @@
 import { ChildProcessWithoutNullStreams, spawn } from 'child_process';
-import * as path from 'path';
 import type { LaunchEvents, LaunchSpec } from './player';
 import { LineSplitter } from './playerProtocol';
+import { POWERSHELL } from './powershell';
 
 // A launch on the hidden desktop, with what the helper has told of it: the program's pid and the desktop's name come
 // with PLAYER started.
@@ -12,43 +12,34 @@ export interface HiddenLaunch {
   readonly desktop: string | undefined;
 }
 
-// libuv looks for a program named without a folder in the working folder before PATH (search_path in its
-// process.c), so PowerShell is named by its own path.
-const POWERSHELL = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 const KILL_AFTER_MS = 2000;
 
 // What the launch knows of the helper. Before PLAYER started the helper has started nothing, so its end then means
-// the program could not be started on a desktop of its own, and what the helper wrote to its error output until then
-// is kept for the reason; after it, the end of the helper means the end of the program, which the helper ended itself
-// where it printed PLAYER window. Once over, the launch tells nothing more.
+// the program could not be started on a desktop of its own; after it, the end of the helper means the end of the
+// program, which the helper ended itself where it printed PLAYER window. Once over, the launch tells nothing more.
 type Phase =
-  | { kind: 'opening'; failure: string | undefined; errors: Buffer[] }
+  | { kind: 'opening'; failure: string | undefined }
   | { kind: 'started'; window: boolean }
   | { kind: 'over' };
 
-// The reason in what the helper wrote to its error output. PowerShell writes there why it did not run the helper, or
-// why the helper failed before it printed a PLAYER line: the message first and, in an error record, the identifiers of
-// the error on the lines after it. So the whole output is the reason, each run of whitespace, line breaks included,
-// made one space. The bytes are read as UTF-8 where they are valid UTF-8, without a byte order mark, and otherwise as
-// ASCII with ? for each byte above 0x7F: PowerShell writes in the code page of its console, which Node cannot learn
-// without running another program, and the identifiers of an error record are ASCII in every language, so they stay
-// readable.
-export function errorText(bytes: Uint8Array): string {
-  let text: string;
-  try {
-    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  } catch {
-    text = Array.from(bytes, byte => (byte > 0x7f ? '?' : String.fromCharCode(byte))).join('');
-  }
-  return text.replace(/\s+/g, ' ').trim();
+// Runs the helper, and tells why PowerShell did not run it, such as a policy against scripts, or why it failed, as the
+// helper tells its own failures. The bytes go out as UTF-8 by themselves, since PowerShell writes a text in the encoding
+// of its console.
+const RUN_HELPER = `
+try { & $env:PICO8_TOOLBOX_HELPER } catch {
+  $line = 'PLAYER failed ' + ($_.Exception.Message -replace '\\s+', ' ') + [char]10
+  $bytes = [Text.Encoding]::UTF8.GetBytes($line)
+  [Console]::OpenStandardOutput().Write($bytes, 0, $bytes.Length)
+  exit 2
 }
+exit $LASTEXITCODE`;
 
 // Runs the program through media/hidden-desktop.ps1 (Call 7) and turns what the helper prints into the events of a
 // launch: the program's lines, its exit, windowShown in place of the exit where the helper ended it for a window on the
 // user's desktop, or unavailable where the helper could not start it.
 export function hiddenLauncher(helper: string): (spec: LaunchSpec, events: LaunchEvents) => HiddenLaunch {
   return (spec, events) => {
-    let phase: Phase = { kind: 'opening', failure: undefined, errors: [] };
+    let phase: Phase = { kind: 'opening', failure: undefined };
     const launch: { -readonly [K in keyof HiddenLaunch]: HiddenLaunch[K] } =
       { kill: () => {}, helperPid: undefined, programPid: undefined, desktop: undefined };
     const unavailable = (reason: string) => {
@@ -59,7 +50,9 @@ export function hiddenLauncher(helper: string): (spec: LaunchSpec, events: Launc
 
     let child: ChildProcessWithoutNullStreams;
     try {
-      child = spawn(POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', helper], { windowsHide: true });
+      // -InputFormat None leaves the input to the helper: PowerShell itself would read it for a command.
+      const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-InputFormat', 'None', '-Command', RUN_HELPER];
+      child = spawn(POWERSHELL, args, { env: { ...process.env, PICO8_TOOLBOX_HELPER: helper }, windowsHide: true });
     } catch (error) {
       // The event comes after the launch is returned, as directLauncher's does.
       process.nextTick(() => unavailable(error instanceof Error ? error.message : String(error)));
@@ -86,16 +79,15 @@ export function hiddenLauncher(helper: string): (spec: LaunchSpec, events: Launc
     const splitter = new LineSplitter();
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => { for (const line of splitter.push(chunk)) heard(line); });
-    // The error output is read to its end in every phase, so that a helper that writes there is never held up by a
-    // full pipe, and kept only while the launch is opening, the one phase whose end uses it.
-    child.stderr.on('data', (chunk: Buffer) => { if (phase.kind === 'opening') phase.errors.push(chunk); });
+    // Nothing of the error output is used. It is read so that its pipe never fills.
+    child.stderr.resume();
     // A helper that could not be started has no pid; one that started emits error only when a kill fails.
     child.on('error', error => { if (child.pid === undefined) unavailable(error.message); });
     // close comes after the output has ended, so every line is passed on before exit. The helper prints PLAYER failed
     // just before it exits, and is waited for so that nothing of it is left when the player starts PICO-8 otherwise.
     child.on('close', code => {
       if (phase.kind === 'opening') {
-        unavailable(phase.failure ?? (errorText(Buffer.concat(phase.errors)) || `the helper exited with code ${code}`));
+        unavailable(phase.failure ?? `the helper exited with code ${code}`);
       } else if (phase.kind === 'started') {
         const shown = phase.window;
         phase = { kind: 'over' };

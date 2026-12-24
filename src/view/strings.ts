@@ -239,11 +239,12 @@ export function webviewStrings(): WebviewStrings {
     // button under the 16 colours of the popup that takes the entry set by hand away (m6 brief 9).
     setByHand: vscode.l10n.t('{0}, set by hand'),
     resetToAutomatic: vscode.l10n.t('Reset to Automatic'),
-    // The info lines of the image: with nothing selected the file's name and size and the size after scaling; with a
-    // selection where it starts and its size in sprites, and that all its pixels are transparent, or the colour that its
-    // transparent pixels become (m5 image Call 11, m6 Call 14).
+    // The info lines of the image: with nothing selected the file's name and size, the size after scaling and how a part
+    // of it gets into the cart; with a selection where it starts and its size in sprites, and that all its pixels are
+    // transparent, or the colour that its transparent pixels become (m5 image Call 11, m6 Call 14).
     imageSize: vscode.l10n.t('{0}: {1} × {2} pixels'),
     imageScaled: vscode.l10n.t('resampled 1/{0}: {1} × {2} pixels'),
+    imageImport: vscode.l10n.t('Select an area and drag it to the sprite sheet to import it'),
     imageSprite: vscode.l10n.t('{0}: 1 sprite from pixel {1}, {2}'),
     imageSprites: vscode.l10n.t('{0}: {1} × {2} sprites from pixel {3}, {4}'),
     allTransparent: vscode.l10n.t('all pixels are transparent'),
@@ -254,10 +255,12 @@ export function webviewStrings(): WebviewStrings {
     // those of tabs (m7 room).
     addFont: vscode.l10n.t('Add Font…'),
     noFont: vscode.l10n.t('No font'),
+    fontUse: vscode.l10n.t('Add a pixel font to print Chinese, Japanese and other text'),
+    getFont: vscode.l10n.t('Get a Pixel Font'),
     fontDefault: vscode.l10n.t('Default'),
     fontPixels: vscode.l10n.t('{0} px'),
     pico8Font: vscode.l10n.t('PICO-8\'s font'),
-    glyphData: vscode.l10n.t('Glyph data {0} bytes'),
+    moreText: vscode.l10n.t('room for about {0} more characters of text'),
     tokenCount: vscode.l10n.t('{0} tokens'),
     overTokens: vscode.l10n.t('{0} tokens over PICO-8\'s limit'),
     overCart: vscode.l10n.t('{0} bytes over the cart\'s capacity'),
@@ -526,12 +529,13 @@ export function resultStrings() {
     // A change of the fonts that would leave the cart a font that is not found, with the name of its file (m7 flow Call
     // 10).
     fontMissing: vscode.l10n.t('The font file {0} cannot be found'),
-    // Why Add Font refuses a file (m7 Call 8, m7 flow Call 14).
+    // Why Add Font refuses a file (m7 Call 8, m7 flow Call 14), with the link to where a font is to be had.
     fontFormat: vscode.l10n.t('This font format cannot be read'),
     fontNotPixel: vscode.l10n.t('The font is not a pixel font'),
     fontTooTall: vscode.l10n.t('The font\'s line is higher than 16 pixels'),
     fontTooLarge: vscode.l10n.t('The font file is larger than 64 MB'),
     fontUnreadable: vscode.l10n.t('The font file cannot be read'),
+    getFont: vscode.l10n.t('Get a Pixel Font'),
   };
 }
 
