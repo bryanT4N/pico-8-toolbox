@@ -178,7 +178,7 @@ describe('the words of the results of sprites and map', () => {
     };
     saysImage(done(at64, image), [...placed, ''], [...zhPlaced, '']);
     saysImage(done(at64, { ...image, code: { ...CHECKED, unnumbered: notNumbers(1) } }),
-      [...placed, 'Not checked: 1 call with an argument that is not a number'], [...zhPlaced, '未检查：1 处调用的参数不是字面量']);
+      [...placed, 'Not checked: 1 call with an argument that is not a number'], [...zhPlaced, '未检查：1 处调用的参数不是数字']);
     saysImage(done(replacedSprites(64, 2, 2, { cleared: [], changed: [64, 65, 80, 81], flags: 0, cells: 8 }), { action: 'replace', calls: 2, ...image }),
       ['Replaced spr(64, x, y, 2, 2)', 'changed sprites 64–65, 80–81', 'affected: the map · 2 places in code'],
       ['已替换 spr(64, x, y, 2, 2)', '更改精灵 64–65、80–81', '受影响：地图 · 代码中 2 处']);
@@ -303,7 +303,7 @@ describe('the words of the results of sprites and map', () => {
     // The two places are apart and the new one held sprites that are not empty (move Call 2).
     saysMove(move(moved(BLOCK_32, 40, { swapped: true, cells: 24 }), { code: { ...TWO_EDITS, unnumbered: notNumbers(1) } }),
       ['Swapped the 4 sprites at 32 and at 40', 'also updated: map rows 0–31 and 2 places in code', 'Not checked: 1 call with an argument that is not a number'],
-      ['已交换精灵 32 与 40 起的各 4 个精灵', '已同时更新地图第 0–31 行和代码中 2 处的精灵编号', '未检查：1 处调用的参数不是字面量']);
+      ['已交换精灵 32 与 40 起的各 4 个精灵', '已同时更新地图第 0–31 行和代码中 2 处的精灵编号', '未检查：1 处调用的参数不是数字']);
     saysMove(move(moved(SPRITE_5, 9, { swapped: true })), ['Swapped sprites 5 and 9', '', ''], ['已交换精灵 5 与 9', '', '']);
 
     // The rows are those that are map, adjacent ones as one range.
@@ -317,7 +317,7 @@ describe('the words of the results of sprites and map', () => {
     // While the map does not follow (move Call 6).
     saysMove(move(moved(BLOCK_32, 36, { cells: 3, followed: false }), { msetLeft: 2, code: { ...ONE_EDIT, unnumbered: notNumbers(1) } }),
       ['Moved 4 sprites to sprite 36', 'also updated: 1 place in code', 'not updated: map rows 0–31 and 2 mset calls · Not checked: 1 call with an argument that is not a number'],
-      ['已将 4 个精灵移至精灵 36', '已同时更新代码中 1 处的精灵编号', '未同时更新地图第 0–31 行和 2 处 mset 调用中的精灵编号 · 未检查：1 处调用的参数不是字面量']);
+      ['已将 4 个精灵移至精灵 36', '已同时更新代码中 1 处的精灵编号', '未同时更新地图第 0–31 行和 2 处 mset 调用中的精灵编号 · 未检查：1 处调用的参数不是数字']);
     saysMove(move(moved(BLOCK_32, 36, { cells: 3, followed: false }), { msetLeft: 1 }),
       ['Moved 4 sprites to sprite 36', 'not updated: map rows 0–31 and 1 mset call', ''],
       ['已将 4 个精灵移至精灵 36', '未同时更新地图第 0–31 行和 1 处 mset 调用中的精灵编号', '']);
@@ -350,7 +350,7 @@ describe('the words of the results of sprites and map', () => {
   it('links the calls whose rectangle did not move as a whole', () => {
     const r = says(move(moved(BLOCK_32, 36, { cells: 8 }), { calls: 2, code: { ...TWO_EDITS, unnumbered: notNumbers(1) } }),
       ['Moved 4 sprites to sprite 36', 'also updated: map rows 0–31 and 2 places in code', '2 calls draw rectangles that did not move as a whole · Not checked: 1 call with an argument that is not a number'],
-      ['已将 4 个精灵移至精灵 36', '已同时更新地图第 0–31 行和代码中 2 处的精灵编号', '2 处调用绘制的矩形未作为整体移动 · 未检查：1 处调用的参数不是字面量']);
+      ['已将 4 个精灵移至精灵 36', '已同时更新地图第 0–31 行和代码中 2 处的精灵编号', '2 处调用绘制的矩形未作为整体移动 · 未检查：1 处调用的参数不是数字']);
     assert.deepStrictEqual([r.changed[0], r.notes[0]], [
       { kind: 'code', text: '2 places in code', id: 7, template: 'also updated: map rows 0–31 and {0}' },
       { kind: 'code', text: '2 calls draw rectangles that did not move as a whole', id: 7 },
@@ -548,7 +548,7 @@ describe('the words of the results of sprites and map', () => {
     assert.deepStrictEqual(absent.notes[2], { kind: 'install', text: 'Install PICO-8-LS' });
     const two = says(done(block4, { code: { ...CHECKED, unnumbered: notNumbers(2) } }),
       ['Pasted spr(32, x, y, 2, 2)', 'added sprites 32–33, 48–49', 'same numbers as in the source cart · Not checked: 2 calls with an argument that is not a number'],
-      ['已粘贴 spr(32, x, y, 2, 2)', '新增精灵 32–33、48–49', '编号与来源卡带一致 · 未检查：2 处调用的参数不是字面量']);
+      ['已粘贴 spr(32, x, y, 2, 2)', '新增精灵 32–33、48–49', '编号与来源卡带一致 · 未检查：2 处调用的参数不是数字']);
     assert.deepStrictEqual(two.notes[1], { kind: 'code', text: 'Not checked: 2 calls with an argument that is not a number', id: 7, unchecked: true });
     says(done(region(AT_4_6, same(VALUES), ADDED, REUSED, 66), { action: 'replace', code: { ...CHECKED, partial: true } }),
       ['Replaced map(4, 6, x, y, 16, 16)', 'added sprites 3, 25, 32–35, 48–49 · reused sprites 1, 16–18, 26',

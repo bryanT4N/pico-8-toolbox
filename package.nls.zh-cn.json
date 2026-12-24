@@ -13,6 +13,6 @@
   "command.selectPico8": "选择 PICO-8…",
   "submenu.export": "导出",
   "config.pico8Path": "PICO-8 可执行文件的绝对路径，例如 `C:/Program Files/pico-8/pico8.exe`。留空时，PICO-8 Toolbox 在 PICO-8 的常见安装位置中查找。",
-  "command.compareKept": "与工具改写前的版本比较…",
+  "command.compareKept": "与 Toolbox 改写前的版本比较…",
   "command.restoreKept": "还原此版本"
 }

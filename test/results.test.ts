@@ -339,7 +339,7 @@ describe('the words of results', () => {
     const done = arranged(moveSfx(swapCart(), [9], 4, code));
     const r = says({ kind: 'movedSfx', selected: [9], arranged: done, code: checked(code, done) },
       ['Swapped SFX 9 and 4', 'also updated: patterns 0–3 and 2 places in code', 'Not checked: 1 call with an argument that is not a number'],
-      ['已交换音效 9 与 4', '已同时更新模式 0–3 和代码中 2 处的音效编号', '未检查：1 处调用的参数不是字面量']);
+      ['已交换音效 9 与 4', '已同时更新模式 0–3 和代码中 2 处的音效编号', '未检查：1 处调用的参数不是数字']);
     assert.deepStrictEqual([r.tab, r.undo, r.select], ['sfx', true, { tab: 'sfx', sfx: [4] }]);
     assert.deepStrictEqual(r.changed, [{ kind: 'code', text: '2 places in code', id: 7, template: 'also updated: patterns 0–3 and {0}' }]);
   });
