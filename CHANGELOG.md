@@ -13,6 +13,7 @@ This file lists the main changes in each version of PICO-8 Toolbox, in the style
 ### Changed
 
 - Glyphs that do not fit in the code are kept in as many separate carts as they need, and exports to HTML and binaries take these carts along. An export to `.p8.png` still packs the glyphs into the blank data of the cart.
+- The Text tab shows a cart as over its capacity only if no export can hold it. If only HTML and binary exports can, the info bar says by how much the text is too large for `.p8.png`.
 
 ## 0.2.0
 

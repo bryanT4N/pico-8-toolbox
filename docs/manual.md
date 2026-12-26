@@ -365,9 +365,9 @@ After you add a text file on the **Text** tab, the characters in the file have g
 | --- | --- |
 | Format | Any text file in UTF-8, such as `.txt`, `.json`, `.csv` or `.lua` |
 | Updates | The glyphs are updated with the content of the file, which includes unsaved changes. If another program changes the file, they are updated within a few seconds |
-| Characters | All the characters in the file, which include field names and comments. `\uXXXX` counts as the character that it stands for |
+| Characters | All the characters in the file, which include field names and comments. `\uXXXX` counts as the character that it stands for. In a `.lua` file, only the characters in the strings count |
 | Codes of fonts | The second font holds the characters that follow `\^f2` on the same line |
-| Warning mark | The file cannot be found, or it is not in UTF-8. The glyphs that the cart has already stay unchanged |
+| Warning mark | The file cannot be found or read, or it is not in UTF-8. The glyphs that the cart has already stay unchanged |
 
 ### Rules of `print`
 
@@ -417,7 +417,15 @@ The six bars on the **Text** tab show the room in the cart. Grey is what the cod
 | **Code** | 15,616 bytes after compression. Before compression, there is another limit of 65,535 characters |
 | Sprites 0–127, shared memory, map rows 0–31, notes of the sound effects | 4,096 bytes each |
 
-If the code has enough capacity, the glyphs are stored in the code. If it does not, they are stored in glyph carts, and the exported web page and binaries contain these carts. A `.p8.png` can contain only one cart, so its export stores the glyphs in blank sprites, map and sound effects. When the game starts, it reads the glyphs and makes these parts blank again. A cart that has `cstore` in its code does not use blank assets.
+The capacity of the cart decides where the glyphs are stored:
+
+| Case | Place of the glyphs | Export formats |
+| --- | --- | --- |
+| The code has enough capacity | The code | All |
+| The code does not have enough capacity, but one cart can hold the text | Glyph carts. In a `.p8.png`, blank sprites, map and sound effects, as the six bars show | All |
+| One cart cannot hold the text | Glyph carts | HTML and binary. The info bar says by how much the text is too large |
+
+The exported web page and binaries contain the glyph carts. When a game starts from a `.p8.png`, it reads the glyphs from the blank assets and makes these parts blank again. A cart that has `cstore` in its code does not use blank assets.
 
 The number of characters that the cart can still hold is an estimate. It is based on how many different characters ordinary text has.
 

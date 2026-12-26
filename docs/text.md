@@ -248,7 +248,7 @@ A data cart holds about 5,700 Chinese characters.
    先喝一碗吧。]]
    ```
 
-2. Open the cart view of the game's cart. On the **Text** tab, click **Add Text File…** and choose `story.lua`. All the characters in this file then have glyphs, and the glyphs are updated with the file.
+2. Open the cart view of the game's cart. On the **Text** tab, click **Add Text File…** and choose `story.lua`. All the characters in `story` then have glyphs, and the glyphs are updated with the file.
 3. In the same folder, make a cart `pack.p8` with the following code. Then click **Run in PICO-8** in the editor title bar. PICO-8 stores the text in `story.p8` in the same folder, and makes this cart if it does not exist. Run `pack.p8` again each time you change `story.lua`:
 
    ```lua
