@@ -55,7 +55,7 @@ The font appears on the **Text** tab, and the code has a new line, `#include hel
 
 PICO-8 starts and shows 你好，世界 in white in the middle of a dark blue screen. Each character is 12 pixels wide, so the five characters are 60 pixels wide. On the screen of 128 pixels, text of that width is centred when it starts at x = 34.
 
-From now on, PICO-8 Toolbox adds every character that you write in the code to the cart by itself.
+From now on, when you write a new character in the code, PICO-8 Toolbox automatically adds the picture of the character to the cart.
 
 ## 5. Export a web page
 
@@ -65,10 +65,10 @@ A cart needs a label, which is its cover picture, before you can export it as a 
 2. In VS Code, go back to the cart view, click the **Export** icon in its title bar, and choose **Export HTML…**. Save the page under the suggested name.
 3. In the message that follows, click **Show in Folder**. Open `hello.html` in a browser, and click the play button on the page.
 
-The page shows the same picture as PICO-8. The two files `hello.html` and `hello.js` are the complete work. Players do not install the font, PICO-8 or PICO-8 Toolbox.
+The page shows the same picture as PICO-8. The two files `hello.html` and `hello.js` are the complete work. Players do not install the font, PICO-8, or PICO-8 Toolbox.
 
 ## Next steps
 
-- [Text guide](text.md): choose a font and a size, lay out text, show dialogue one character at a time, estimate how much text a cart can hold, and use several carts.
+- [Text guide](text.md): choose a font and a size, lay out text, show dialogue one character at a time, and store text in one or more carts.
 - [Asset guide](assets.md): find the number of an asset, copy assets between carts, move them, and import sprites from an image.
-- [Reference](manual.md): the interface, the shortcuts, the rules and the limits.
+- [Reference](manual.md): the interface, the shortcuts, the rules, and the limits.

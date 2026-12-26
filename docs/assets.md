@@ -2,9 +2,9 @@
 
 English ｜ [简体中文](assets.zh-CN.md)
 
-This guide shows how to find, copy, move and import assets in the cart view. You still draw sprites, edit the map and write sounds in PICO-8.
+This guide shows how to find, copy, move, and import assets in the cart view. You still draw sprites, edit the map, and write sounds in PICO-8.
 
-A `.p8.png` file opens directly in the cart view. A `.p8` file opens in the text editor. Click the **Open Cart View** icon in its title bar, and the cart view opens beside the code. You can view, play and copy the assets of a `.p8.png` file. To change them, first choose **Convert to .p8** in the **…** menu of the editor title bar.
+A `.p8.png` file opens directly in the cart view. A `.p8` file opens in the text editor. Click the **Open Cart View** icon in its title bar, and the cart view opens beside the code. You can view, play, and copy the assets of a `.p8.png` file. To change them, first choose **Convert to .p8** in the **…** menu in the title bar of the cart view.
 
 - [Find a number](#find-a-number)
 - [Copy from another cart](#copy-from-another-cart)
@@ -16,14 +16,14 @@ A `.p8.png` file opens directly in the cart view. A `.p8` file opens in the text
 
 ## Find a number
 
-1. On the **Sprites**, **Map**, **SFX** or **Music** tab, click an asset. On the **Sprites** and **Map** tabs, you can also drag to select a block.
+1. On the **Sprites**, **Map**, **SFX**, or **Music** tab, click an asset. On the **Sprites** and **Map** tabs, you can also drag to select a block.
 2. The first line of the info bar gives the call that uses it, such as `spr(3, x, y)`. Click the call to copy it, and paste it into the code.
 
 <p><img src="images/find-number.png" alt="The Sprites tab. Sprite 3 is selected, and the info bar shows spr(3, x, y), its position and flag, and the link on the map" width="480"></p>
 
 On the **SFX** and **Music** tabs, press Space to play the selection. PICO-8 plays the sound, so the first time takes a few seconds.
 
-- **Find an asset from its number.** Point at the number in `spr(3)`, `sfx(9)` or `music(0)` in the code to see the asset and a **Show in Cart View** link.
+- **Find an asset from its number.** Point at the number in `spr(3)`, `sfx(9)`, or `music(0)` in the code to see the asset and a **Show in Cart View** link.
 - **Find a sprite on the map.** Select the sprite, and click **on the map** in the info bar. The **Map** tab marks every cell that uses the sprite. Press Esc to remove the marks.
 
 ## Copy from another cart
@@ -43,7 +43,7 @@ An asset is copied together with what it uses:
 | Sprites | Their flags |
 | Map region | The sprites that it uses |
 | Sound effects | The sound effects that they use as instruments |
-| Song | All its patterns, sound effects and instruments |
+| Song | All its patterns, sound effects, and instruments |
 
 - **The place of the copy.** A paste does not overwrite an asset. If you select a free place first, the asset goes there. Otherwise PICO-8 Toolbox chooses a free place. A map region goes to the top left corner of the selection. If nothing is selected, it goes to the same position as in the source cart.
 - **Assets that the target has already.** The paste uses an identical asset of the target cart instead of adding a second one.
@@ -62,7 +62,7 @@ The numbers in the cart follow the move:
 
 | Moved asset | Numbers that are updated |
 | --- | --- |
-| Sprites | The map, and calls of `spr`, `sspr`, `fget`, `fset` and `mset` |
+| Sprites | The map, and calls of `spr`, `sspr`, `fget`, `fset`, and `mset` |
 | Sound effects | Patterns, the instruments of notes, and calls of `sfx` |
 | Songs | Calls of `music` |
 
@@ -76,7 +76,7 @@ If the map holds data other than sprite numbers, first turn off **Update the Map
 
 ## Import sprites from an image
 
-1. On the **Sprites** tab, expand **Import from Image**, click **Choose Image…**, and choose a PNG, GIF or BMP image.
+1. On the **Sprites** tab, expand **Import from Image**, click **Choose Image…**, and choose a PNG, GIF, or BMP image.
 2. Drag on the image to select the part to import.
 3. Drag the selection to a free place in the sprite sheet above, or press Ctrl+C and paste it into any cart.
 
@@ -110,7 +110,7 @@ If only a part of it is map, select that part on the **Sprites** tab before thes
 
 ## Use PICO-8 at the same time
 
-A change in the cart view is the same as a change in the editor. It is written to the file when you save. PICO-8 does not load a changed file by itself. When you use the same cart on both sides:
+A change in the cart view is the same as a change in the editor. It is written to the file when you save. PICO-8 does not load a changed file automatically. When you use the same cart on both sides:
 
 - After you save in VS Code, load the cart again in PICO-8 before you go on editing there.
-- After you save in PICO-8, VS Code shows the new content by itself.
+- After you save in PICO-8, VS Code shows the new content automatically.

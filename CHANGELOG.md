@@ -7,8 +7,8 @@ This file lists the main changes in each version of PICO-8 Toolbox, in the style
 ### Added
 
 - The Text tab takes text files, such as the story of a game in `.txt`, `.json` or `.lua`. The fonts of the cart then hold the characters in these files, and follow their changes.
-- Exports to HTML and binaries take along the other carts that the game reads with `load` and `reload`, and the result names them. The result of an export to `.p8.png` names the carts that it cannot take along.
-- The guide to text shows how to use several carts for long text, and the reference describes the memory of PICO-8 at run time.
+- Exports to HTML and binaries take along the other carts that the game reads with `load` and `reload`, and the message after the export names them. The message after an export to `.p8.png` names the carts that it cannot take along.
+- The guide to text explains the capacity of a cart and the memory of PICO-8, and shows how to store text in one cart, in one cart for each chapter, or in data carts.
 
 ### Changed
 
