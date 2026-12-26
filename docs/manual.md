@@ -439,7 +439,7 @@ PICO-8 has three kinds of memory at run time:
 | Base memory | 65,536 bytes | The assets of the current cart, the draw state and the screen. The game can use 0x4300–0x5dff and 0x8000–0xffff for its own data |
 | Lua memory | 2 MB | The compiled code and all variables, which include strings and glyphs |
 
-- When the game starts, it reads the glyphs into Lua memory. 1,000 characters at 12 pixels take about 150 KB.
+- When the game starts, it reads the glyphs into Lua memory. 1,000 characters at 12 pixels take about 150 KB and about 1 second.
 - When `load` goes to another cart, 0x4300–0x5dff and 0x8000–0xffff stay unchanged, and all variables are cleared.
 
 ### Generated files
