@@ -2277,8 +2277,9 @@ body[data-drag="no"], body[data-drag="no"] * {
   visibility: hidden;
 }
 
-/* The Text page (m7 Call 12, m7 flow Call 10, m7 room): its one tool, Add Font…, a tile for each font and the bars of the
-   room at its foot, which span the content from 10 px at its left to 10 px at its right, as the tabs above them do. */
+/* The Text page (m7 Call 12, m7 flow Call 10, m7 room): its tools, Add Font… and Add Text File…, a tile for each font, a
+   cell for each text file and the bars of the room at its foot, which span the content from 10 px at its left to 10 px at its
+   right, as the tabs above them do. */
 .tx-tools {
   display: flex;
   gap: 8px;
@@ -2383,6 +2384,51 @@ body[data-drag="no"], body[data-drag="no"] * {
   --inset: max(1px, calc(1px + (100cqh - 18px) * 0.3));
   height: calc(100cqh - 2 * var(--inset));
   margin: 1px var(--inset) 1px 0;
+}
+
+/* The text files under the fonts: a caption over cells of one width, of which text.ts shows as many whole rows as fit. */
+.tx-files {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.tx-caption {
+  grid-column: 1 / -1;
+  color: var(--fg2);
+  font-size: 12px;
+  line-height: 14px;
+}
+
+.tx-file {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 26px;
+  padding: 0 2px 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--panel);
+}
+
+.tx-file .ibtn {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+/* The words of the cell of the files that are not shown stand where the names of the others do. */
+.tx-more {
+  overflow: hidden;
+  padding-left: 11px;
+  color: var(--fg2);
+  font-size: 12px;
+  line-height: 26px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 /* The room of the cart at the foot of the page (m7 room, m7 review F4): six names over six bars of one width, the tokens,

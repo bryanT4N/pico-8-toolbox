@@ -496,7 +496,7 @@ describe('the copy of a game for a format that holds several carts', () => {
       'level.p8': cartOf(['#include level.text.lua']), ...generatedFiles('level', TWO, 'beside'),
       '2-glyphs.p8': cartOf(['x=1']),
     };
-    const made = await gameOf(files, ['level.p8', '2-glyphs.p8']), [asItLies, beside, ...others] = await copiesOf(made);
+    const made = await gameOf(files, ['level.p8', '2-glyphs.p8']), [asItLies, beside, inBlank, ...others] = await copiesOf(made);
     assert.deepEqual([others, asItLies!.further, beside!.further], [[], ['level.p8', '2-glyphs.p8', '3-glyphs.p8'], ['level.p8', '2-glyphs.p8', '3-glyphs.p8', '5-glyphs.p8']]);
     assert.deepEqual([glyphsOf(asItLies!, 'game.p8'), glyphsOf(asItLies!, 'level.p8')],
       [{ stream: ONE.stream, carts: [], reloads: false }, { stream: TWO.stream, carts: ['3-glyphs.p8'], reloads: false }]);
@@ -505,18 +505,23 @@ describe('the copy of a game for a format that holds several carts', () => {
     for (const copy of [asItLies!, beside!]) {
       for (const name of ['game.p8', 'level.p8']) assert.deepEqual(cartIn(textOf(copy, name)).memory, OWN, 'glyph data in the blank parts of a cart');
     }
+    // Last, where neither fits, the data goes into the blank parts, whose code is the smallest.
+    assert.deepEqual(inBlank!.further, ['level.p8', '2-glyphs.p8']);
+    for (const [cart, { stream }] of [['game.p8', ONE], ['level.p8', TWO]] as const) {
+      assert.deepEqual((await packedIn(files, { ...inBlank!, cart }, cart)).map(found => found.stream), [stream]);
+    }
   });
 
   it('is the cart itself first where it reads no other and has its glyphs in its code, and next has their data in as many carts as that takes', async () => {
     const large = { ...TWO, stream: Uint8Array.from({ length: SMALL_LARGE_SMALL + 1 }, (_, k) => k % 251) };
     for (const [text, carts] of [[ONE, ['2-glyphs.p8']], [large, ['2-glyphs.p8', '3-glyphs.p8']]] as const) {
-      const files = { 'game.p8': cartOf(CODE), ...generatedFiles('game', text, 'code') }, made = await gameOf(files, []), [copy, ...others] = await copiesOf(made);
+      const files = { 'game.p8': cartOf(CODE), ...generatedFiles('game', text, 'code') }, made = await gameOf(files, []), [copy, inBlank, ...others] = await copiesOf(made);
       assert.ok(made.kind === 'readable' && made.isWhole);
-      assert.deepEqual([others, copy!.further, glyphsOf(copy!, 'game.p8')], [[], carts, { stream: text.stream, carts, reloads: false }]);
+      assert.deepEqual([others, copy!.further, glyphsOf(copy!, 'game.p8'), inBlank!.further], [[], carts, { stream: text.stream, carts, reloads: false }, []]);
       // Those that lie beside it go into carts at once.
       const lying = await gameOf({ 'game.p8': cartOf(CODE), ...generatedFiles('game', text, 'beside') }, []);
       assert.ok(lying.kind === 'readable' && !lying.isWhole);
-      assert.deepEqual(await copiesOf(lying), [copy]);
+      assert.deepEqual(await copiesOf(lying), [copy, inBlank]);
     }
     const plain = await gameOf({ 'game.p8': cartOf(['x=1']) }, []);
     assert.ok(plain.kind === 'readable' && plain.isWhole);
@@ -529,8 +534,9 @@ describe('the copy of a game for a format that holds several carts', () => {
     const own = (text: typeof all): OwnTexts => new Map([['/g/all.text.lua', generatedFiles('all', text, 'code')['all.text.lua']]]);
     for (const form of FORMS) {
       const made = await gameOf({ 'game.p8': include, 'level.p8': include, ...generatedFiles('all', all, form) }, ['level.p8'], { 'game.p8': own(game), 'level.p8': own(level) });
-      const copies = await copiesOf(made);
+      const copies = await copiesOf(made), inBlank = copies.pop();
       assert.equal(copies.length, form === 'code' ? 2 : 1);
+      assert.deepEqual((await packedIn({ 'game.p8': include, ...generatedFiles('all', all, form) }, inBlank)).map(({ stream }) => stream), [game.stream]);
       for (const copy of copies) assert.deepEqual(['game.p8', 'level.p8'].map(name => glyphsOf(copy!, name).stream), [game.stream, level.stream]);
     }
   });
@@ -550,8 +556,8 @@ describe('the copy of a game for a format that holds several carts', () => {
       'game.p8': cartOf(CODE), ...generatedFiles('game', TWO, 'code'), 'level.p8': cartOf(['#include notes.lua']), ...notes(characters),
     });
     const [whole, long] = [await gameOf(files(65532), ['level.p8']), await gameOf(files(65533), ['level.p8'])];
-    assert.deepEqual((await copiesOf(whole)).map(copy => copy?.cart), ['game.p8', 'game.p8']);
-    assert.deepEqual([await copiesOf(long), long.kind === 'readable' && long.longest], [[undefined, undefined], 'level.p8']);
+    assert.deepEqual((await copiesOf(whole)).map(copy => copy?.cart), ['game.p8', 'game.p8', 'game.p8']);
+    assert.deepEqual([await copiesOf(long), long.kind === 'readable' && long.longest], [[undefined, undefined, undefined], 'level.p8']);
   });
 
   it('is none where the glyphs of a further cart cannot be read, whose file is named', async () => {

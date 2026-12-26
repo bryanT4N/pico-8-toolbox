@@ -196,6 +196,80 @@ describe('the text tools in the host', () => {
     assert.deepStrictEqual([shown?.canAdd, host.dialogs, results(view.posted).length], [false, [], count]);
   });
 
+  // What the dialog of Add Text File… gives.
+  const choose = (...files: string[]) => { host.openDialog = () => files.map(file => stubUri(file)); };
+
+  it('adds the text files that the dialog gives, whose characters the fonts then hold, and removes one, each with Undo', async () => {
+    const { view } = await viewOf(bare(TEXT), { 'texts/one.txt': '世', 'texts/two.json': '"界"', 'story.lua': '-- 国\nstory="中"' }, FONT12);
+    await view.act({ type: 'addFont' });
+    await clock.tick(1000);
+    host.dialogs = [];
+    const naming = (...names: string[]): TextRecord => ({ ...RECORD, texts: names }), steps: unknown[][] = [];
+    const after = async (message: unknown) => {
+      await view.act(message as never);
+      const result = lastResult(view.posted)!;
+      steps.push([lines(result), result.outcome, result.undo, textAt(OWN)]);
+      await clock.tick(1000);
+      return result.id;
+    };
+    choose('/carts/texts/one.txt', '/carts/texts/two.json');
+    await after({ type: 'addTexts' });
+    choose('/carts/story.lua');
+    const added = await after({ type: 'addTexts' });
+    await after({ type: 'undo', id: added });
+    const removed = await after({ type: 'removeText', file: 'texts/one.txt' });
+    await after({ type: 'undo', id: removed });
+    assert.deepStrictEqual(steps, [
+      [['Added 2 text files', '', ''], 'done', true, holding('你好世界', naming('texts/one.txt', 'texts/two.json'))],
+      [['Added the text file story.lua', '', ''], 'done', true, holding('你好世界中', naming('story.lua', 'texts/one.txt', 'texts/two.json'))],
+      [['Undid the change', '', ''], 'done', false, holding('你好世界', naming('texts/one.txt', 'texts/two.json'))],
+      [['Removed the text file one.txt', '', ''], 'done', true, holding('你好界', naming('texts/two.json'))],
+      [['Undid the change', '', ''], 'done', false, holding('你好世界', naming('texts/one.txt', 'texts/two.json'))],
+    ]);
+    // The dialog takes several files of any kind, and opens where the cart has text files already.
+    assert.deepStrictEqual(host.dialogs.map(({ options }) => [options.canSelectMany, options.openLabel, options.filters, options.defaultUri.path]),
+      [[true, 'Add Text File', undefined, '/carts'], [true, 'Add Text File', undefined, '/carts/texts']]);
+    assert.deepStrictEqual((await shownLast(view.posted))?.texts.map(({ file, name }) => [file, name]), [['texts/one.txt', 'one.txt'], ['texts/two.json', 'two.json']]);
+  });
+
+  it('tells which of the files chosen cannot be read, beside what it added or alone, and refuses what would leave a font that is not found', async () => {
+    disk.set('file:///carts/gb.txt', new Uint8Array([0xca, 0xc0]));
+    const { view } = await viewOf(bare(TEXT), { 'one.txt': '世' }, FONT12);
+    await view.act({ type: 'addFont' });
+    const steps: unknown[][] = [];
+    for (const files of [['/carts/one.txt', '/carts/gb.txt'], ['/carts/one.txt', '/carts/gone.txt', '/carts/gb.txt']]) {
+      choose(...files);
+      await view.act({ type: 'addTexts' });
+      const result = lastResult(view.posted)!;
+      steps.push([lines(result), result.tab, result.outcome, result.undo, record()?.texts]);
+    }
+    assert.deepStrictEqual(steps, [
+      [['Added the text file one.txt', '', 'gb.txt cannot be read as UTF-8'], 'text', 'done', true, ['one.txt']],
+      [['gone.txt cannot be read', 'gb.txt cannot be read as UTF-8', ''], 'text', 'refused', false, ['one.txt']],
+    ]);
+    const made: TextRecord = { fonts: [{ code: 1, file: 'gone.bdf', id: '0123abcd' }], default: 1, texts: ['one.txt'] };
+    changeOnDisk(OWN, written(made));
+    await clock.tick(1000);
+    await view.act({ type: 'removeText', file: 'one.txt' });
+    const refused = lastResult(view.posted)!;
+    assert.deepStrictEqual([lines(refused), refused.outcome, record()], [['The font file gone.bdf cannot be found', '', ''], 'refused', made]);
+  });
+
+  it('opens no dialog of text files for a cart without a font, and shows nothing for files that the cart has, for none, or for the removal of one that it has not', async () => {
+    const { view } = await viewOf(bare(TEXT), { 'one.txt': '世' }, FONT12);
+    await view.act({ type: 'addTexts' });
+    assert.deepStrictEqual([host.dialogs, results(view.posted)], [[], []]);
+    await view.act({ type: 'addFont' });
+    choose('/carts/one.txt');
+    await view.act({ type: 'addTexts' });
+    const count = results(view.posted).length, held = textAt(OWN);
+    await view.act({ type: 'addTexts' });
+    host.openDialog = () => undefined;
+    await view.act({ type: 'addTexts' });
+    for (const file of ['two.txt', 7, undefined]) await view.act({ type: 'removeText', file } as never);
+    assert.deepStrictEqual([results(view.posted).length, textAt(OWN), host.dialogs.length], [count, held, 4]);
+  });
+
   it('keeps the Undo of a change where VS Code does not apply its edit, says so, and undoes nothing once the cart has changed', async () => {
     const { view } = await viewOf(bare(TEXT), {}, FONT12);
     await view.act({ type: 'addFont' });
@@ -253,7 +327,9 @@ describe('the text tools in the host', () => {
     const png = open(deps, stubUri('/carts/a.p8.png'), bare(TEXT), { format: 'p8png' });
     await clock.tick(1000);
     host.openDialog = () => [stubUri(FONT12)];
-    for (const message of [{ type: 'addFont' }, { type: 'removeFont', code: 1 }, { type: 'setDefaultFont', code: 1 }, { type: 'showInclude' }]) await png.act(message as never);
+    for (const message of [{ type: 'addFont' }, { type: 'removeFont', code: 1 }, { type: 'setDefaultFont', code: 1 }, { type: 'addTexts' }, { type: 'removeText', file: 'a.txt' }, { type: 'showInclude' }]) {
+      await png.act(message as never);
+    }
     assert.deepStrictEqual([texts(png.posted), host.dialogs, host.fileWrites, host.workspaceEdits, results(png.posted)], [[], [], [], [], []]);
   });
 });

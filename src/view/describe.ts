@@ -2,7 +2,7 @@ import type { CartAnalysis, GraphicsAnalysis, SfxState, SfxUsage, SoundAnalysis 
 import { isPlaceholder } from '../analysis/usage';
 import type { Fitted } from '../art/fit';
 import type { ImageSelection } from './imageSelect';
-import type { MusicSelection, OperationResult, PaletteData, Rect, StringKey, TextShown, WebviewStrings } from './protocol';
+import type { MusicSelection, OperationResult, PaletteData, Rect, StringKey, TextFault, TextFileShown, TextShown, WebviewStrings } from './protocol';
 import { blankSprite, mapTile, spriteFlags, spritePixel } from '../cart/memory';
 import { colourHex } from '../cart/palette';
 import { isSpritePlace } from '../cart/parts';
@@ -502,11 +502,22 @@ export const fontCode = (code: number) => `\\^f${code}`;
 // A number grouped by thousands with a comma, in every language (m7 Call 12).
 export const grouped = (value: number) => String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
+// The text files that cannot be read, in a sentence for each reason.
+export function textFaults(files: readonly Pick<TextFileShown, 'name' | 'fault'>[],
+  strings: Pick<WebviewStrings, 'textNotFound' | 'textUnreadable' | 'textNotUtf8' | 'listSeparator'>): string[] {
+  const sentences: [TextFault, string][] = [['notFound', strings.textNotFound], ['unreadable', strings.textUnreadable], ['notUtf8', strings.textNotUtf8]];
+  return sentences.flatMap(([fault, sentence]) => {
+    const names = files.filter(file => file.fault === fault).map(({ name }) => name);
+    return names.length === 0 ? [] : [format(sentence, names.join(strings.listSeparator))];
+  });
+}
+
 // The Text page (m7 flow Call 10). Without a font, No font as a none, with what a font is for and the link to where one is to
 // be had. With nothing selected: line 1 the generated file that the cart includes; line 2 about how much more text the cart
-// holds and the tokens of the generated code, each once it is worked out, or only how far the cart is over each limit that it
-// is over, in tokens, in bytes and in characters, the numbers that matter then (m7 flow Ruling 60, m7 review F4); line 3, as a
-// link, the line of the cart that includes the file, with cart the cart's name. A font selected, by its code: its file; the
+// holds and the tokens of the generated code, each once it is worked out, or only what matters more: how far the cart is over
+// each limit that it is over, in tokens, in bytes and in characters (m7 flow Ruling 60, m7 review F4), with the text files that
+// cannot be read, or else how far the text is over what one cart takes; line 3, as a link, the line of the cart that includes the
+// file, with cart the cart's name. A font selected, by its code: its file; the
 // bytes of its share of the glyph data and whether it holds only the characters written after its code, or that its file is not
 // found alone; and the characters that the cart writes and it lacks.
 export function describeText(shown: TextShown, font: number | undefined, cart: string, strings: WebviewStrings): Info {
@@ -523,16 +534,19 @@ export function describeText(shown: TextShown, font: number | undefined, cart: s
     const relations = missing.length > 0 ? [text(format(strings.notInFont, missing.join(strings.listSeparator)))] : [];
     return { kind: 'item', title: name, properties, relations };
   }
-  const { more, tokens, over } = shown;
+  const { more, tokens, over, beyond } = shown;
   const overs = [
     ...(over?.tokens === undefined ? [] : [text(format(strings.overTokens, grouped(over.tokens)))]),
     ...(over?.bytes === undefined ? [] : [text(format(strings.overCart, grouped(over.bytes)))]),
     ...(over?.characters === undefined ? [] : [text(format(strings.overCharacters, grouped(over.characters)))]),
   ];
-  const properties = overs.length > 0 ? overs : [
-    ...(more === undefined ? [] : [text(format(strings.moreText, grouped(more)))]),
-    ...(tokens === undefined ? [] : [text(format(strings.tokenCount, grouped(tokens)))]),
-  ];
+  const first = [...overs, ...textFaults(shown.texts, strings).map(text)];
+  const properties = first.length > 0 ? first
+    : beyond?.bytes !== undefined ? [text(format(strings.beyondCart, grouped(beyond.bytes)))]
+    : beyond?.characters !== undefined ? [text(format(strings.beyondCharacters, grouped(beyond.characters)))] : [
+      ...(more === undefined ? [] : [text(format(strings.moreText, grouped(more)))]),
+      ...(tokens === undefined ? [] : [text(format(strings.tokenCount, grouped(tokens)))]),
+    ];
   const include: InfoPart = { kind: 'include', text: format(strings.includedIn, cart, shown.file.line) };
   return { kind: 'item', title: shown.file.name, properties, relations: [include] };
 }

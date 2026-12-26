@@ -806,12 +806,14 @@ function buildUi(strings: WebviewStrings, text: boolean): Ui {
     run: () => vscode.postMessage({ type: 'run' }),
   });
   // A click on a font, the arrows and a click on the page's empty room select as on the SFX tab, and a right-click on a
-  // font opens the menu at the pointer as there. Add Font… asks the host for its dialog and closes no result, which the
-  // host's answer does, as Choose Image… does (m7 Calls 8 and 12).
+  // font opens the menu at the pointer as there. Add Font… and Add Text File… ask the host for their dialogs and close no
+  // result, which the host's answer does, as Choose Image… does (m7 Calls 8 and 12).
   const textTab = new TextTab(strings, shell.content, {
     select: font => select(() => { state.text = font === undefined ? {} : { font }; }),
     menu: openMenu,
     addFont: () => vscode.postMessage({ type: 'addFont' }),
+    addTexts: () => vscode.postMessage({ type: 'addTexts' }),
+    removeText: file => operate({ type: 'removeText', file }),
     codeButton: code => shell.codeButton(code),
   });
   // The tabs stay in the page while hidden, since an element taken out of the page loses its scroll position.

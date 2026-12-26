@@ -5,7 +5,7 @@ import { place } from '../cart/runs';
 import type { Run } from '../cart/runs';
 import type { EditRefusal } from '../cart/refusal';
 import { CODE_BYTES, CODE_CHARACTERS, CODE_TOKENS } from '../text/codeSize';
-import { isOver, oneText, sizePacked, sizeWithData, textsOf } from '../text/fileTexts';
+import { isOver, oneText, sizeBeside, sizePacked, sizeWithData, textsOf } from '../text/fileTexts';
 import type { CodeSize, Content, FileTexts, Sized } from '../text/fileTexts';
 import { dataFilesOf, formOf } from '../text/forms';
 import { FONT_CODES, isDataName, isDataOf, recordLine } from '../text/generated';
@@ -18,12 +18,11 @@ import type { FontChange, FontRefused } from './fontChanges';
 import type { FontStore, FoundFont } from './fontStore';
 import { asItStands, GeneratedFiles, isBlank, isByHand, isFree, isThere, sweep, textsAt } from './generatedFiles';
 import type { KeptFile, Work } from './generatedFiles';
-import type { TextFontShown, TextOver, TextRoomShown, TextShown } from './protocol';
+import type { TextFault, TextFileShown, TextFontShown, TextOver, TextRoomShown, TextShown } from './protocol';
 import { aloneIn, decoded, documentOf, sizeIn, textAt, TextCarts, tokensIn } from './textCarts';
 import type { CartUse, Code, TextCart } from './textCarts';
 import type { CartTexts } from './textRestore';
 import { faultsOf, TextSources } from './textSources';
-import type { TextFault } from './textSources';
 
 export type { FontChange, FontRefused } from './fontChanges';
 
@@ -164,7 +163,7 @@ export class TextFiles implements vscode.Disposable {
   // file worked out, and the tokens of that file as it stands, which PICO-8 runs (m7 review F2). Where a font of its record is
   // not found, the file takes no step, and the numbers are those of the file as it stands (m7 flow Ruling 59).
   async shown(cart: vscode.Uri, cartText: string): Promise<TextShown> {
-    const none: TextShown = { fonts: [], canAdd: true };
+    const none: TextShown = { fonts: [], canAdd: true, texts: [] };
     try {
       const used = await this.files.usedBy(cart, cartText);
       const read = used && await this.files.recordOf(used.file, used.lua);
@@ -182,17 +181,26 @@ export class TextFiles implements vscode.Disposable {
           ...(share && { bytes: share.bytes }), missing: share?.missing ?? [],
         };
       });
-      const isBeside = used.lua !== undefined && formOf(used.lua) === 'beside';
-      const { room, over, more } = this.room(code, cartText, numbers && { ...numbers, isBeside });
+      const isBeside = used.lua !== undefined && formOf(used.lua) === 'beside', name = path.basename(used.file);
       return {
         fonts: fonts.sort((a, b) => a.code - b.code), default: record.default, canAdd: fonts.length < FONT_CODES.length,
-        file: { name: path.basename(used.file), line: used.lines[0] + 1 },
-        ...(numbers && { tokens: numbers.tokens }), ...(over && { over }), ...(more === undefined ? {} : { more }), room,
+        texts: await this.textsShown(used.file, record, kept), file: { name, line: used.lines[0] + 1 },
+        ...(numbers && { tokens: numbers.tokens }), ...this.room(code, cartText, numbers && { ...numbers, isBeside, name }),
       };
     } catch (error) {
       this.log.error(`The generated file of ${cart.fsPath} could not be read:`, error);
       return none;
     }
+  }
+
+  // The text files of the record of the generated file, with what the last step of it found wrong with them.
+  private async textsShown(generated: string, { texts = [] }: TextRecord, kept: KeptFile | undefined): Promise<TextFileShown[]> {
+    const paths = await this.sources.pathsOf(generated, texts);
+    const shown = texts.map((file, k): TextFileShown => {
+      const fault = kept?.sources.find(({ key }) => key === keyOf(paths[k]))?.fault;
+      return { file, name: path.basename(file), path: paths[k], ...(fault && { fault }) };
+    });
+    return shown.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   }
 
   // The generated files of the cart in step with its code as it is now, as before a run. It waits for no other cart and for no
@@ -520,7 +528,7 @@ export class TextFiles implements vscode.Disposable {
       // and whether the code names cstore and reload, by which the export packs the data. The form of the file, which decides
       // whether it is packed, changes the tokens of its code.
       const numbers = [tokens, text?.generated.text.stream.length, text?.generated.fonts, code && [sizeIn(code), tokensIn(code), code.stores, code.reloads]];
-      const shown = JSON.stringify([kept.line, lacks ?? numbers]);
+      const shown = JSON.stringify([kept.line, kept.sources.map(({ fault }) => fault), lacks ?? numbers]);
       if (kept.shown.get(cart.key) === shown) continue;
       kept.shown.set(cart.key, shown);
       this.changed.fire(cart.uri);
@@ -545,20 +553,23 @@ export class TextFiles implements vscode.Disposable {
   // text it holds, which needs the fonts of what the file holds. The data stays in the code where the generated file holds it
   // there and the code has room for it; otherwise it lies in the blank parts of the memory, the longest first, and the code
   // holds what they do not take, as the export packs it, also a file beside the cart whose data would fit the code (m7 review
-  // F6). file: the numbers of the generated file as a view shows them, with whether it holds its data beside the cart; none
-  // without a font or before they are worked out.
-  private room(code: Code, cartText: string, file?: { held: Sized | Content; tokens: number; isBeside: boolean }): { room: TextRoomShown; over?: TextOver; more?: number } {
+  // F6). What one cart does not take so lies in further carts, which only an export of several carts has, and beyond says how far
+  // it was over. file: the numbers of the generated file as a view shows them, with its name and whether it holds its data beside
+  // the cart; none without a font or before they are worked out.
+  private room(code: Code, cartText: string, file?: { held: Sized | Content; tokens: number; isBeside: boolean; name: string }):
+    Pick<TextShown, 'over' | 'beyond' | 'more'> & { room: TextRoomShown } {
     const size = sizeIn(code), tokens = { own: tokensIn(code), text: file?.tokens ?? 0 };
     const base = { own: size.bytes, text: 0, runs: [], tokens, stores: code.stores };
     if (file === undefined) return { room: base };
     const { held } = file, inCode = sizeWithData(held), isInCode = !file.isBeside && !isOver(size, inCode, LARGEST);
     const blank = roomIn(cartText, code.stores)?.runs ?? [], data = held.generated.text.stream.length, runs = isInCode ? [] : place(blank, data);
-    const added = isInCode ? inCode : sizePacked(held, runs, code.reloads);
-    const over = overOf({
-      tokens: tokens.own + tokens.text - CODE_TOKENS, bytes: size.bytes + added.bytes - CODE_BYTES, characters: size.characters + added.characters - CODE_CHARACTERS,
-    });
-    const room = { ...base, text: added.bytes, runs };
-    if (over !== undefined || !('want' in held)) return { room, ...(over && { over }) };
+    const inOne = isInCode ? inCode : sizePacked(held, runs, code.reloads), pastOne = overOf(past(size, inOne));
+    const inFurther = pastOne && sizeBeside(held, file.name, code.reloads);
+    const isSpread = inFurther !== undefined && (!isOver(size, inFurther, LARGEST) || inFurther.bytes < inOne.bytes);
+    const added = isSpread ? inFurther : inOne, over = overOf({ tokens: tokens.own + tokens.text - CODE_TOKENS, ...past(size, added) });
+    const beyond = isOver(size, added, LARGEST) ? undefined : pastOne;
+    const room = { ...base, text: added.bytes, runs: isSpread ? [] : runs };
+    if (over !== undefined || beyond !== undefined || !('want' in held)) return { room, ...(over && { over }), ...(beyond && { beyond }) };
     const free = { bytes: CODE_BYTES - size.bytes - added.bytes + data - lengthOf(runs), characters: CODE_CHARACTERS - size.characters - added.characters };
     return { room, more: moreText(held, free, lengthOf(blank)) };
   }
@@ -566,8 +577,11 @@ export class TextFiles implements vscode.Disposable {
 
 const lengthOf = (runs: readonly Run[]) => runs.reduce((sum, { length }) => sum + length, 0);
 
+// How far two codes together are past the largest that PICO-8 exports, less than nothing where they are not.
+const past = (a: CodeSize, b: CodeSize): CodeSize => ({ bytes: a.bytes + b.bytes - LARGEST.bytes, characters: a.characters + b.characters - LARGEST.characters });
+
 // The limits that a cart is over, each by as much as it is; undefined where it is over none.
-function overOf(by: Required<TextOver>): TextOver | undefined {
+function overOf(by: TextOver): TextOver | undefined {
   const over: TextOver = Object.fromEntries(Object.entries(by).filter(([, value]) => value > 0));
   return Object.keys(over).length > 0 ? over : undefined;
 }

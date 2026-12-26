@@ -15,7 +15,7 @@ import {
 } from '../src/view/describe';
 import type { Fitted } from '../src/art/fit';
 import type { ImageSelection } from '../src/view/imageSelect';
-import type { CodePaletteShown, PaletteData, TextFontShown, TextOver, TextShown, WebviewStrings } from '../src/view/protocol';
+import type { CodePaletteShown, PaletteData, TextFault, TextFontShown, TextOver, TextShown, WebviewStrings } from '../src/view/protocol';
 import { webviewStrings } from '../src/view/strings';
 import { SPLIT } from './artHelpers';
 import { designCart, memoryOf, musicRows, repoFile, sfxLine, sfxRows } from './helpers';
@@ -511,10 +511,10 @@ describe('the info of the Text page', () => {
   const F12 = 'fusion-pixel-12px-proportional-zh_hans.bdf', F10 = 'fusion-pixel-10px-proportional-zh_hans.bdf';
   const font12: TextFontShown = { code: 1, name: F12, size: 12, only: false, bytes: 1381, missing: [] };
   const font10: TextFontShown = { code: 2, name: F10, size: 10, only: false, bytes: 4588, missing: ['蛳', '孬', '鲅'] };
-  const steady: TextShown = { fonts: [font12], default: 1, canAdd: true, file: { name: 'lark.text.lua', line: 6 }, more: 2300, tokens: 692 };
+  const steady: TextShown = { fonts: [font12], default: 1, canAdd: true, texts: [], file: { name: 'lark.text.lua', line: 6 }, more: 2300, tokens: 692 };
   // The first show of a page may come before the numbers are worked out.
-  const early: TextShown = { fonts: [{ ...font12, bytes: undefined }], default: 1, canAdd: true, file: { name: 'lark.text.lua', line: 6 } };
-  const NONE: TextShown = { fonts: [], canAdd: true };
+  const early: TextShown = { fonts: [{ ...font12, bytes: undefined }], default: 1, canAdd: true, texts: [], file: { name: 'lark.text.lua', line: 6 } };
+  const NONE: TextShown = { fonts: [], canAdd: true, texts: [] };
   // The three lines as the bar shows them, and whether line 1 is a none, in the grey of what is not there.
   const shown = (info: Info, words: WebviewStrings = strings): { none: boolean; lines: string[] } => {
     const line = (parts: InfoPart[] = []) => parts.map(part => partText(part, words)).join(' · ');
@@ -564,6 +564,29 @@ describe('the info of the Text page', () => {
     assert.deepStrictEqual([lineOf({ characters: 65536, bytes: 1234, tokens: 103 }), lineOf({ characters: 2 }), lineOf({ tokens: 103 }, zhStrings)], [
       '103 tokens over PICO-8\'s limit · 1,234 bytes over the cart\'s capacity · 65,536 characters over PICO-8\'s limit', '2 characters over PICO-8\'s limit',
       '超出标记上限 103 个',
+    ]);
+  });
+
+  it('says how far the text is over one cart where further carts take it, in bytes or else in characters, and no number besides', () => {
+    const { more, ...without } = steady;
+    const lineOf = (beyond: TextShown['beyond'], words = strings, others: Partial<TextShown> = {}) => shown(textInfo({ ...without, ...others, beyond }, undefined, words), words).lines[1];
+    assert.deepStrictEqual([lineOf({ bytes: 3528 }), lineOf({ bytes: 3528, characters: 12 }), lineOf({ characters: 1234 })], [
+      '3,528 bytes over one cart\'s capacity, too large for .p8.png', '3,528 bytes over one cart\'s capacity, too large for .p8.png',
+      '1,234 characters over one cart\'s limit, too long for .p8.png',
+    ]);
+    assert.deepStrictEqual([lineOf({ bytes: 3528 }, zhStrings), lineOf({ characters: 1234 }, zhStrings)], ['超出单个卡带 3,528 字节，无法导出 .p8.png', '超出单个卡带的字符上限 1,234 个，无法导出 .p8.png']);
+    // What keeps the game from running, or its text from being complete, comes first.
+    assert.equal(lineOf({ bytes: 3528 }, strings, { over: { tokens: 103 } }), '103 tokens over PICO-8\'s limit');
+  });
+
+  it('names the text files that cannot be read, by the reason, after the limits that the cart is over', () => {
+    const file = (name: string, fault?: TextFault) => ({ file: `../${name}`, name, path: `/texts/${name}`, ...(fault && { fault }) });
+    const texts = [file('a.txt'), file('b.txt', 'notUtf8'), file('c.json', 'notFound'), file('d.csv', 'unreadable'), file('e.json', 'notFound')];
+    const lineOf = (words = strings, others: Partial<TextShown> = {}) => shown(textInfo({ ...steady, texts, ...others }, undefined, words), words).lines[1];
+    assert.deepStrictEqual([lineOf(), lineOf(zhStrings), lineOf(strings, { over: { bytes: 7 }, texts: texts.slice(0, 2) }), lineOf(strings, { beyond: { bytes: 7 }, texts: texts.slice(0, 1) })], [
+      'c.json, e.json cannot be found · d.csv cannot be read · b.txt cannot be read as UTF-8',
+      '找不到文本文件 c.json、e.json · 无法读取文本文件 d.csv · 文本文件 b.txt 的编码不是 UTF-8',
+      '7 bytes over the cart\'s capacity · b.txt cannot be read as UTF-8', '7 bytes over one cart\'s capacity, too large for .p8.png',
     ]);
   });
 

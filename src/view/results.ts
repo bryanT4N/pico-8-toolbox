@@ -1,3 +1,4 @@
+import * as path from 'path';
 import { detectSongs, songIndexOf } from '../analysis/music';
 import { isEmptySfx } from '../analysis/sfx';
 import { analyzeSound } from '../analysis/usage';
@@ -11,10 +12,10 @@ import type { Pasted, SoundClip } from '../sound/paste';
 import type { Refusal } from '../sound/refusal';
 import { ascending, span } from '../sound/slots';
 import type { FontRefusal } from '../text/font';
-import { format, imageSelectionTitle, list, listItems, ranges, runText, songsTarget, text } from './describe';
+import { format, imageSelectionTitle, list, listItems, ranges, runText, songsTarget, text, textFaults } from './describe';
 import type { InfoPart, InfoTarget, ListItem } from './describe';
 import type { FontChange } from './fontChanges';
-import type { Clip, EditTab, OperationResult, ResultTab, SoundTarget } from './protocol';
+import type { Clip, EditTab, OperationResult, ResultTab, SoundTarget, TextFileShown } from './protocol';
 import type { resultStrings } from './strings';
 
 export type ResultStrings = ReturnType<typeof resultStrings>;
@@ -470,16 +471,35 @@ export function wordFontRefusal(id: number, why: FontFileRefusal, strings: Resul
   return { id, tab: 'text', outcome: 'refused', summary, changed: [], notes: [{ kind: 'fontGuide', text: strings.getFont }], undo: false };
 }
 
-// The result of Add Font… or Remove Font, on the Text tab (m7 flow Call 10): line 1 says that the font was added, or
-// removed where the cart has fewer fonts after the change; line 2 that the #include line was added, as the link to it,
-// with cart, the cart's name, and its line, or removed, where either was. It can be undone.
-export function wordFontChange(id: number, change: Pick<FontChange, 'before' | 'after' | 'include'>, cart: string, strings: ResultStrings): OperationResult {
-  const { before, after, include } = change;
-  const removed = (after?.fonts.length ?? 0) < (before?.fonts.length ?? 0);
+type UnreadText = Pick<TextFileShown, 'name' | 'fault'>;
+
+// What a change made of the fonts of the cart, or where these are as many as before, of its text files.
+function fontChangeSummary({ before, after }: Pick<FontChange, 'before' | 'after'>, strings: ResultStrings): string {
+  const fonts = (after?.fonts.length ?? 0) - (before?.fonts.length ?? 0), textsOf = (record: typeof before) => record?.texts ?? [];
+  if (fonts !== 0) return fonts < 0 ? strings.removedFont : strings.addedFont;
+  const added = textsOf(after).filter(file => !textsOf(before).includes(file)), [removed] = textsOf(before).filter(file => !textsOf(after).includes(file));
+  if (added.length > 1) return format(strings.addedTexts, added.length);
+  if (added.length === 1) return format(strings.addedText, path.basename(added[0]));
+  return removed === undefined ? strings.addedFont : format(strings.removedText, path.basename(removed));
+}
+
+// The result of a change of the fonts of a cart or of its text files, on the Text tab (m7 flow Call 10): line 1 says what was
+// added or removed; line 2 that the #include line was added, as the link to it, with cart, the cart's name, and its line, or
+// removed, where either was; line 3 which of the text files chosen with those that were added cannot be read, unread. It can be
+// undone.
+export function wordFontChange(id: number, change: Pick<FontChange, 'before' | 'after' | 'include'>, cart: string, strings: ResultStrings,
+  unread: readonly UnreadText[] = []): OperationResult {
+  const { include } = change;
   const changed: InfoPart[] = include === undefined ? []
     : include.kind === 'added' ? [{ kind: 'include', text: format(strings.fileLine, cart, include.line), template: strings.addedInclude }]
     : [text(format(strings.removedInclude, cart))];
-  return { id, tab: 'text', outcome: 'done', summary: removed ? strings.removedFont : strings.addedFont, changed, notes: [], undo: true };
+  return { id, tab: 'text', outcome: 'done', summary: fontChangeSummary(change, strings), changed, notes: textFaults(unread, strings).map(text), undo: true };
+}
+
+// Add Text File… added nothing, as none of the files that the cart does not have yet can be read.
+export function wordUnreadTexts(id: number, unread: readonly UnreadText[], strings: ResultStrings): OperationResult {
+  const [summary, ...others] = textFaults(unread, strings);
+  return { id, tab: 'text', outcome: 'refused', summary, changed: others.map(text), notes: [], undo: false };
 }
 
 // A change of a cart's fonts that would leave the cart a font whose file is not found is refused with the name of that

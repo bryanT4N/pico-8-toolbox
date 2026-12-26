@@ -2,9 +2,10 @@ import { FLAGS, MAP, SHARED, sfxBase } from '../cart/memory';
 import { blankRuns, NOTES } from '../cart/runs';
 import type { Run } from '../cart/runs';
 import { CODE_BYTES, CODE_TOKENS } from '../text/codeSize';
-import type { TextFontShown, TextShown, WebviewStrings } from '../view/protocol';
+import type { TextFileShown, TextFontShown, TextShown, WebviewStrings } from '../view/protocol';
 import { fontCode, format } from '../view/describe';
 import { element, icon, overflows, px } from './dom';
+import { iconButton } from './tools';
 
 // PICO-8's own font, the last tile, whose code \^f0 every cart has and which is never selected (m7 Call 12).
 const PICO8_FONT = { size: 6, code: 0 };
@@ -74,21 +75,25 @@ function roomBars(memory: Uint8Array, text: TextShown): Piece[][] {
 }
 
 // select selects a font by its code, or none, and menu opens the menu of the selection at a point in CSS px of the
-// window. addFont asks for the dialog of Add Font…. codeButton gives the button that copies a font's code, the shell's (m7
-// Call 12).
+// window. addFont and addTexts ask for the dialogs of Add Font… and Add Text File…, and removeText takes off the text file of
+// this name in the record. codeButton gives the button that copies a font's code, the shell's (m7 Call 12).
 export interface TextTabEvents {
   select(font: number | undefined): void;
   menu(at: { x: number; y: number }): void;
   addFont(): void;
+  addTexts(): void;
+  removeText(file: string): void;
   codeButton(code: string): HTMLButtonElement;
 }
 
 // The Text page (m7 Call 12, m7 flow Call 10, m7 room): a tile for each font by code and a last one for PICO-8's own font,
-// which a cart without a font has alone, and at the foot of the page the bars of the room that the text takes. A tile holds
-// the name of the font's file, a mark where the font is not found or lacks characters, Default on the default font, the
-// size in pixels, and the code, which its button copies. The tools hold Add Font… alone, grey at nine fonts.
-// A font's tile is selected as a tile of the SFX tab is: a click selects it, a click on the page's empty room clears,
-// and Up and Down move the selection, from the content, which takes the keys; Escape is the view's. A right-click on a
+// which a cart without a font has alone, under them a cell for each text file, and at the foot of the page the bars of the room
+// that the text takes. A tile holds the name of the font's file, a mark where the font is not found or lacks characters, Default
+// on the default font, the size in pixels, and the code, which its button copies. A cell holds the name of the text file, with
+// its path as the tooltip, a mark where it cannot be read, and the button that removes it. The tools are Add Font…, grey at
+// nine fonts, and Add Text File…, grey without one.
+// A font's tile is selected as a tile of the SFX tab is: a click selects it, a click elsewhere on the page clears, and Up
+// and Down move the selection, from the content, which takes the keys; Escape is the view's. A right-click on a
 // font's tile selects it, where it is not, and opens the menu at the pointer; PICO-8's tile opens none.
 export class TextTab {
   readonly element = element('div', 'pane text');
@@ -97,8 +102,13 @@ export class TextTab {
   private readonly events: TextTabEvents;
   private readonly toolbar: HTMLElement;
   private readonly addButton: HTMLButtonElement;
+  private readonly addTextsButton: HTMLButtonElement;
   private readonly page = element('div', 'tx');
   private readonly list = element('div', 'tx-fonts');
+  // The text files: their caption, the cells, and a last one that tells of the files for which there is no room.
+  private readonly files = element('div', 'tx-files');
+  private readonly caption: HTMLElement;
+  private readonly more = element('div', 'tx-more');
   // The room, its names over its bars in a grid of six columns: the tokens, the code, the sprites, the shared memory, the map,
   // the sfx.
   private readonly room = element('div', 'tx-room');
@@ -109,6 +119,8 @@ export class TextTab {
   // The tiles in order, each with the code of its font, none for PICO-8's, and the fonts that they show.
   private tiles: { code: number | undefined; tile: HTMLElement }[] = [];
   private built = '';
+  private cells: { text: TextFileShown; cell: HTMLElement }[] = [];
+  private builtTexts = '';
 
   constructor(strings: WebviewStrings, content: HTMLElement, events: TextTabEvents) {
     this.strings = strings;
@@ -116,18 +128,23 @@ export class TextTab {
     this.events = events;
     this.addButton = element('button', 'btn secondary', strings.addFont);
     this.addButton.addEventListener('click', () => events.addFont());
-    this.toolbar = element('div', 'tx-tools', this.addButton);
+    this.addTextsButton = element('button', 'btn secondary', strings.addTexts);
+    this.addTextsButton.addEventListener('click', () => events.addTexts());
+    this.toolbar = element('div', 'tx-tools', this.addButton, this.addTextsButton);
 
     this.list.setAttribute('role', 'listbox');
     this.list.setAttribute('aria-label', strings.tabText);
     const names = [strings.roomTokens, strings.roomCode, strings.tabSprites, strings.roomShared, strings.tabMap, strings.tabSfx];
     this.bars = names.map(() => element('div', 'rb'));
     this.room.append(...names.map(name => element('span', 'rl', name)), ...this.bars);
-    this.page.append(this.list, this.room);
-    // A click on a code copies it and selects nothing; one on PICO-8's tile does nothing.
+    this.caption = element('div', 'tx-caption', strings.textFiles);
+    this.files.setAttribute('role', 'group');
+    this.files.setAttribute('aria-label', strings.textFiles);
+    this.page.append(this.list, this.files, this.room);
+    // A click on a button, as on a code, which it copies, selects nothing; one on PICO-8's tile does nothing.
     this.page.addEventListener('click', event => {
       const target = event.target as Element, tile = target.closest('.tx-font');
-      if (target.closest('.codebtn')) return;
+      if (target.closest('button')) return;
       if (tile === null) {
         if (this.input?.font !== undefined) events.select(undefined);
         return;
@@ -157,6 +174,7 @@ export class TextTab {
     this.input = input;
     const { text, font, memory, unreadable } = input;
     this.addButton.disabled = !text.canAdd;
+    this.addTextsButton.disabled = text.fonts.length === 0;
     // The tiles are built again only for other fonts, so that a code just copied keeps its check. A gap between two tiles
     // is an element of its own, which gives way with them in a content too low (the stylesheet).
     const key = JSON.stringify([text.fonts, text.default]);
@@ -169,6 +187,12 @@ export class TextTab {
       this.list.replaceChildren(...this.tiles.flatMap(({ tile }, i) => (i === 0 ? [tile] : [element('div', 'tx-gap'), tile])));
     }
     for (const { code, tile } of this.tiles) if (code !== undefined) tile.setAttribute('aria-selected', String(code === font));
+    const textsKey = JSON.stringify(text.texts);
+    if (textsKey !== this.builtTexts) {
+      this.builtTexts = textsKey;
+      this.cells = text.texts.map(shown => ({ text: shown, cell: this.cell(shown) }));
+      this.files.replaceChildren(this.caption, ...this.cells.map(({ cell }) => cell), this.more);
+    }
     // Red where the cart is over a limit: the bar of the tokens over the tokens, the others over the compressed bytes or the
     // characters of the code that PICO-8 exports (m7 review F4). Dimmed where what a bar shows is not known, the tokens and the
     // code without the room and the memory of a section that cannot be read, and the memory of a cart whose code calls cstore,
@@ -207,6 +231,41 @@ export class TextTab {
     return tile;
   }
 
+  // The removal takes the cell away, so the keys go back to the content.
+  private cell({ file, name, path, fault }: TextFileShown): HTMLElement {
+    const remove = iconButton('close', this.strings.removeText, () => {
+      this.events.removeText(file);
+      this.content.focus({ preventScroll: true });
+    });
+    const mark = fault === undefined ? [] : [element('span', 'tx-mark', icon('alert'))];
+    const cell = element('div', 'tx-file', element('span', 'tx-name', name), ...mark, remove);
+    cell.title = path;
+    return cell;
+  }
+
+  // The text files take as many whole rows as the fonts leave at their full height, and one at least, for which the fonts give
+  // way as far as they can (the stylesheet). Where these do not hold all of them, the last cell tells how many more there are,
+  // whose names are its tooltip, and a file that cannot be read keeps its cell before the others.
+  private fitTexts(): void {
+    const { files, cells, more, strings } = this;
+    files.hidden = cells.length === 0;
+    if (files.hidden) return;
+    cells.forEach(({ cell }) => { cell.hidden = false; });
+    const style = getComputedStyle(files), page = getComputedStyle(this.page), columns = style.gridTemplateColumns.split(' ').length;
+    const height = this.page.clientHeight - parseFloat(page.paddingTop) - parseFloat(page.paddingBottom) - parseFloat(style.marginTop)
+      - this.caption.offsetHeight - this.room.offsetHeight;
+    const fonts = (size: 'flexBasis' | 'minHeight') => Array.from(this.list.children).reduce((sum, child) => sum + parseFloat(getComputedStyle(child)[size]), 0);
+    const rowsUnder = (taken: number) => Math.floor((height - taken) / (parseFloat(style.rowGap) + cells[0].cell.offsetHeight));
+    const places = columns * Math.max(rowsUnder(fonts('flexBasis')), Math.min(1, rowsUnder(fonts('minHeight'))));
+    const isWhole = cells.length <= places, isFaulty = ({ text }: { text: TextFileShown }) => Number(text.fault !== undefined);
+    const kept = new Set(isWhole ? cells : [...cells].sort((a, b) => isFaulty(b) - isFaulty(a)).slice(0, places - 1)), left = cells.filter(each => !kept.has(each));
+    files.hidden = !isWhole && places < 2;
+    left.forEach(({ cell }) => { cell.hidden = true; });
+    more.hidden = isWhole;
+    more.textContent = format(strings.moreTexts, left.length);
+    more.title = left.map(({ text }) => text.name).join(strings.listSeparator);
+  }
+
   // The sizes take one column, of the width of the widest, so that the codes after them share their left edge, and a
   // name that ends in an ellipsis has its whole name as its tooltip (m7 Call 12), as has a name of a bar of the room. A
   // hidden page has no layout and keeps its fit.
@@ -216,6 +275,7 @@ export class TextTab {
     for (const size of sizes) size.style.width = '';
     const widest = Math.ceil(Math.max(0, ...sizes.map(size => size.getBoundingClientRect().width)));
     for (const size of sizes) size.style.width = px(widest);
+    this.fitTexts();
     this.list.querySelectorAll<HTMLElement>('.tx-name').forEach(name => {
       if (overflows(name)) name.title = name.dataset.text ?? '';
       else name.removeAttribute('title');

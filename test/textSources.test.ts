@@ -76,6 +76,49 @@ describe('the text files of a cart', () => {
     assert.equal((await window.text.addTexts(asDocument(document), files)).made, undefined);
   });
 
+  it('that are Lua want what their strings do, on the disk and in an editor, as the code of the cart does', async () => {
+    const story = stubUri('/ws/story.lua'), code = (text: string) => `-- 界 in a note\nstory={中=1,\n [[世]],"\\^f1${text}"}\n`;
+    putText(story.path, code('国'));
+    const record = naming(RECORD, 'story.lua');
+    await started('你好世国', record);
+    const there = textAt(OWN);
+    type(opened(story), code('大'));
+    await clock.tick(300);
+    assert.deepStrictEqual([there, textAt(OWN)], [holding('你好世国', record), holding('你好世国大', record)]);
+    putText('/ws/gb.lua', new Uint8Array([0x22, 0xca, 0xc0, 0x22]));
+    const { window, document } = await started('你好');
+    assert.deepStrictEqual([...(await window.text.addTexts(asDocument(document), [uriOf('/ws/gb.lua')])).faults.values()], ['notUtf8']);
+  });
+
+  it('are shown by their names, each with where it lies and what is wrong with it, and are told again as that changes', async () => {
+    const record = naming(RECORD, 'texts/part10.txt', 'texts/part9.txt', 'gone.txt'), gone = '/ws/gone.txt';
+    for (const name of ['part9', 'part10']) putText(`/ws/texts/${name}.txt`, '世');
+    putText(gone, '界');
+    const { window } = await started('你好世界', record), told: string[] = [];
+    window.text.onDidChange((cart: vscode.Uri) => told.push(cart.path));
+    const shown = async () => (await window.text.shown(uriOf(A), textAt(A)!)).texts.map(({ file, name, path, fault }) => [file, name, path.replace(/\\/g, '/'), fault]);
+    const rows = (fault?: string) => [
+      ['gone.txt', 'gone.txt', gone, fault], ['texts/part9.txt', 'part9.txt', '/ws/texts/part9.txt', undefined], ['texts/part10.txt', 'part10.txt', '/ws/texts/part10.txt', undefined],
+    ];
+    assert.deepStrictEqual(await shown(), rows());
+    for (const [change, fault] of [[() => putText(gone, undefined), 'notFound'], [() => putText(gone, new Uint8Array([0xca, 0xc0])), 'notUtf8'], [() => putText(gone, '界'), undefined]] as const) {
+      change();
+      await clock.tick(2300);
+      assert.deepStrictEqual([await shown(), told.splice(0)], [rows(fault), [A.path]], `${fault}`);
+    }
+  });
+
+  it('are shown also where a font is not found', async () => {
+    putText(SPEECH, '"世"');
+    putText(A.path, lua(CODE));
+    putText(OWN.path, holding('你好世', naming(RECORD, 'texts/speech.json')));
+    const window = await windowOn([]);
+    window.tell(A);
+    await clock.tick(300);
+    const { fonts, texts } = await window.text.shown(uriOf(A), textAt(A)!);
+    assert.deepStrictEqual([fonts.map(({ size }) => size), texts.map(({ file, name, fault }) => [file, name, fault])], [[undefined], [['texts/speech.json', 'speech.json', undefined]]]);
+  });
+
   it('ask for characters that no font has as the code does, until the file is not found', async () => {
     putText(SPEECH, '"世😀"');
     const { window } = await started('你好世', naming(RECORD, 'texts/speech.json')), missing = async () => (await window.text.shown(uriOf(A), textAt(A)!)).fonts.map(font => font.missing);

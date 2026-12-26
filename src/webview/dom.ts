@@ -49,6 +49,8 @@ const ICONS = {
   // the buttons of a saved preset, Replace with Current Palette, a disk, and Clear, a bin (m6 design 4).
   tick: { size: 8, box: 8, stroke: 1.5, shapes: [path('M.75 4.5l2.25 2.25 4.25-4.75')] },
   save: { size: 14, box: 14, stroke: 1.2, shapes: [path('M2 1.5h8l2.5 2.5v8.5h-10.5z'), path('M4.5 1.5v3.5h5v-3.5'), rect(4.5, 8, 5, 4.5)] },
+  // The button that removes a text file on the Text page.
+  close: { size: 12, box: 12, stroke: 1.2, shapes: [path('M3 3l6 6M9 3l-6 6')] },
   trash: { size: 14, box: 14, stroke: 1.2, shapes: [path('M1.5 3.5h11M5.5 3.5V2h3v1.5'), path('M3 3.5l.8 9h6.4l.8-9'), path('M5.8 6v4.5M8.2 6v4.5')] },
   zoomOut: { size: 14, box: 14, stroke: 1.4, shapes: [path('M3 7h8')] },
   zoomIn: { size: 14, box: 14, stroke: 1.4, shapes: [path('M3 7h8M7 3v8')] },

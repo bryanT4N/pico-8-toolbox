@@ -61,6 +61,9 @@ export const sizeWithData = (content: Sized): CodeSize => content.size ??= sizeO
 // What the code adds to a cart's in an export, where these blank parts of the cart take the data (m7 flow Call 11).
 export const sizePacked = ({ line, generated: { text } }: Sized, runs: readonly Run[], reloads: boolean): CodeSize =>
   sizeOf(asPasted(line, packed(text, runs, reloads)));
+// What it adds where the data lies in files beside the cart. file: the path of the generated file from the cart's folder.
+export const sizeBeside = ({ line, generated: { text } }: Sized, file: string, reloads: boolean): CodeSize =>
+  sizeOf(asPasted(line, beside(text, number => dataName(file, number), reloads).code));
 
 // Whether two codes together take more than the limit.
 export const isOver = (a: CodeSize, b: CodeSize, limit: CodeSize): boolean => a.bytes + b.bytes > limit.bytes || a.characters + b.characters > limit.characters;

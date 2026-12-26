@@ -187,6 +187,8 @@ export async function packCart(cartPath: string, read: Read, platform: NodeJS.Pl
   if (further !== undefined) {
     if (!isWhole) copies.push(() => copyOf(found => (found.isBeside ? 'beside' : 'code')));
     if (glyphs.some(found => !found.isBeside)) copies.push(() => copyOf(() => 'beside'));
+    // The code that reads the blank parts takes fewer bytes than the one that reads files.
+    if (glyphs.length > 0) copies.push(() => copyOf(() => 'blank'));
   } else if (glyphs.length > 0) {
     if (!isBeside && !main.isOwn) copies.push(inCode);
     // All of the data in the code takes the fewest tokens. A cart without data beside it is exported so already.

@@ -450,12 +450,13 @@ export class Operations implements vscode.Disposable {
     this.show(wordPresetResult(id, { kind, slot }, resultStrings(), changes));
   }
 
-  // A change of the cart's fonts on the Text page is the last change, and shows its result, with Undo (m7 flow Call 10).
-  fontsChanged(change: FontChange): void {
+  // A change of the cart's fonts or text files on the Text page is the last change, and shows its result, with Undo (m7 flow
+  // Call 10). unread: as for wordFontChange.
+  fontsChanged(change: FontChange, unread: Parameters<typeof wordFontChange>[4]): void {
     const id = nextId();
     this.last = { kind: 'fonts', id, change };
     this.post({ type: 'undoable', id: this.undoable() });
-    this.show(wordFontChange(id, change, fileName(this.key), resultStrings()));
+    this.show(wordFontChange(id, change, fileName(this.key), resultStrings(), unread));
   }
 
   // Undo waits for the operations before it, and where an Undo of an edit or of a change of the fonts fails unexpectedly,

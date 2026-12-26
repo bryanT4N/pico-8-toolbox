@@ -504,8 +504,9 @@ describe('PICO-8 actions', () => {
       const made = packing.kind === 'readable' ? await Promise.all(packing.copies.map(copy => copy())) : [];
       return made.flatMap(copy => (copy === undefined ? [] : [Object.fromEntries([...copy.files].map(([name, bytes]) => [name, Buffer.from(bytes).toString('latin1')]))]));
     }
-    // The copy that PICO-8 is given last, whose glyphs are in the cart's blank parts, or in carts of their own.
-    const packedOf = async (...args: Parameters<typeof copiesOf>) => (await copiesOf(...args)).at(-1);
+    // The copy whose glyphs are in the cart's blank parts, the last for a .p8.png, or in carts of their own, the last but one for
+    // the other formats.
+    const packedOf = async (...args: Parameters<typeof copiesOf>) => (await copiesOf(...args)).at(takesFurther(args[1]) ? -2 : -1);
     // A file that brings this many characters into the code where it is included: PICO-8 puts two line feeds after it, and the
     // line that includes it has a break of its own.
     const notesOf = (characters: number) => ({ 'notes.lua': '-'.repeat(characters - 3) });
@@ -693,7 +694,8 @@ describe('PICO-8 actions', () => {
       for (const [form, starts] of [['code', 3], ['beside', 2]] as const) {
         const cart = textCart({ ...generatedFiles('game', ONE, form), 'notes.lua': '-'.repeat(2000) }, '#include notes.lua');
         for (const format of WITH_CODE) {
-          assert.equal((await exported(p8Source(cart), format)).length, format === 'p8png' ? starts : starts - 1);
+          const given = await exported(p8Source(cart), format), last = Object.keys(given.at(-1)?.[1] ?? {});
+          assert.deepEqual([given.length, last.some(name => name.endsWith('game.text.lua'))], [starts, format !== 'p8png']);
           assert.deepEqual([said(), fs.readdirSync(out)], [[TOO_LARGE], []]);
         }
       }

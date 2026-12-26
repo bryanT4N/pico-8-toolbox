@@ -204,6 +204,24 @@ describe('runtime strings', () => {
     ];
     assert.deepStrictEqual(rows.map(([english]) => bundleZh[english]), rows.map(([, chinese]) => chinese));
   });
+  it('gives the Chinese of the strings of the text files and of a text over one cart as the String table has them (m8 carts)', () => {
+    const rows: [string, string][] = [
+      ['Add Text File…', '添加文本文件…'],
+      ['Add Text File', '添加文本文件'],
+      ['Text files', '文本文件'],
+      ['Remove', '移除'],
+      ['{0} more', '另有 {0} 个'],
+      ['{0} cannot be found', '找不到文本文件 {0}'],
+      ['{0} cannot be read', '无法读取文本文件 {0}'],
+      ['{0} cannot be read as UTF-8', '文本文件 {0} 的编码不是 UTF-8'],
+      ['Added the text file {0}', '已添加文本文件 {0}'],
+      ['Added {0} text files', '已添加 {0} 个文本文件'],
+      ['Removed the text file {0}', '已移除文本文件 {0}'],
+      ['{0} bytes over one cart\'s capacity, too large for .p8.png', '超出单个卡带 {0} 字节，无法导出 .p8.png'],
+      ['{0} characters over one cart\'s limit, too long for .p8.png', '超出单个卡带的字符上限 {0} 个，无法导出 .p8.png'],
+    ];
+    assert.deepStrictEqual(rows.map(([english]) => bundleZh[english]), rows.map(([, chinese]) => chinese));
+  });
   it('gives formal Chinese for the words the user named', () => {
     assert.equal(bundleZh['Song at pattern {0}'], '起始于模式 {0} 的歌曲');
     assert.equal(bundleZh['Songs'], '歌曲');

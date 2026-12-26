@@ -1,9 +1,10 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { recordFile } from '../code/includes';
-import { literalsOf } from '../text/characters';
+import { literalsOf, tellingStrings } from '../text/characters';
 import { keyOf } from './cartFiles';
 import { FileLooks, stampOf } from './fileLooks';
+import type { TextFault } from './protocol';
 import { Shelf } from './shelf';
 import { decoded, documentOf } from './textCarts';
 
@@ -11,16 +12,17 @@ import { decoded, documentOf } from './textCarts';
 const KEPT_FILES = 256;
 const UTF8 = new TextDecoder('utf-8', { fatal: true });
 
-// Why nothing is known of what a text file holds on the disk.
-export type TextFault = 'notFound' | 'unreadable' | 'notUtf8';
 interface Contents { literals: readonly string[]; fault?: TextFault }
 // A text file of a record. literals: what it holds on the disk, and in an editor with unsaved changes, as string literals of a
 // code. version: that of the document with these changes.
 export interface TextSource extends Contents { file: string; key: string; version: number | undefined }
 
-function contentsOf(bytes: Uint8Array): Contents {
+// Of a Lua file only the strings are text, as of the code of a cart.
+const literalsIn = (file: string, text: string) => (/\.lua$/i.test(file) ? tellingStrings(text) : literalsOf(text));
+
+function contentsOf(file: string, bytes: Uint8Array): Contents {
   try {
-    return { literals: literalsOf(UTF8.decode(bytes)) };
+    return { literals: literalsIn(file, UTF8.decode(bytes)) };
   } catch {
     return { literals: [], fault: 'notUtf8' };
   }
@@ -28,7 +30,7 @@ function contentsOf(bytes: Uint8Array): Contents {
 
 // Why the text of some of the files cannot be read, by their paths.
 export async function faultsOf(files: readonly vscode.Uri[]): Promise<Map<string, TextFault>> {
-  const faults = await Promise.all(files.map(file => vscode.workspace.fs.readFile(file).then(bytes => contentsOf(bytes).fault, () => 'unreadable' as const)));
+  const faults = await Promise.all(files.map(file => vscode.workspace.fs.readFile(file).then(bytes => contentsOf(file.fsPath, bytes).fault, () => 'unreadable' as const)));
   return new Map(files.flatMap(({ fsPath }, k): [string, TextFault][] => (faults[k] === undefined ? [] : [[fsPath, faults[k]]])));
 }
 
@@ -73,7 +75,7 @@ export class TextSources implements vscode.Disposable {
   async read(generated: string, names: readonly string[]): Promise<TextSource[]> {
     return Promise.all((await this.pathsOf(generated, names)).map(async file => {
       const key = keyOf(file), { literals, fault } = await this.onDisk(file, key), document = unsaved(key);
-      const edited = document === undefined ? [] : literalsOf(document.getText());
+      const edited = document === undefined ? [] : literalsIn(file, document.getText());
       return { file, key, literals: [...literals, ...edited], ...(fault && { fault }), version: document?.version };
     }));
   }
@@ -94,7 +96,7 @@ export class TextSources implements vscode.Disposable {
       if (this.looks.failed(uri)) this.log.error(`${file} could not be read:`, error);
       return known?.contents ?? { literals: [], fault: 'unreadable' };
     }
-    const contents = contentsOf(bytes);
+    const contents = contentsOf(file, bytes);
     this.reads.set(key, { stamp, contents });
     return contents;
   }
