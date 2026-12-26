@@ -2,17 +2,17 @@
 
 This file lists the main changes in each version of PICO-8 Toolbox, in the style of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## 0.3.0
 
 ### Added
 
-- The Text tab takes text files, such as the story of a game in `.txt`, `.json` or `.lua`. The fonts of the cart then hold the characters in these files, and follow their changes.
+- The Text tab takes text files, such as the story of a game in `.txt`, `.json`, or `.lua`. The fonts of the cart then hold the characters in these files, and follow their changes.
 - Exports to HTML and binaries take along the other carts that the game reads with `load` and `reload`, and the message after the export names them. The message after an export to `.p8.png` names the carts that it cannot take along.
 - The guide to text explains the capacity of a cart and the memory of PICO-8, and shows how to store text in one cart, in one cart for each chapter, or in data carts.
 
 ### Changed
 
-- Glyphs that do not fit in the code are kept in as many separate carts as they need, and exports to HTML and binaries take these carts along. An export to `.p8.png` still packs the glyphs into the blank data of the cart.
+- Glyphs that do not fit in the code are kept in as many separate carts as they need, and exports to HTML and binaries take these carts along. An export to `.p8.png` still packs the glyphs into the blank assets of the cart.
 - The Text tab shows a cart as over its capacity only if no export can hold it. If only HTML and binary exports can, the info bar says by how much the text is too large for `.p8.png`.
 
 ## 0.2.0
