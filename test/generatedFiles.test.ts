@@ -9,8 +9,11 @@ import type { FileTexts } from '../src/text/fileTexts';
 import { GeneratedFiles, sweep, textsAt, writeTexts } from '../src/view/generatedFiles';
 import type { KeptFile } from '../src/view/generatedFiles';
 import type { CartUse, Code } from '../src/view/textCarts';
+import { TextSources } from '../src/view/textSources';
 import { cartText } from './helpers';
 import { changesSince, gameOf, generatedFor, holding, RECORD, textHooks, uriOf, windowOn } from './textHarness';
+
+const sourcesOf = () => new TextSources(uriOf('/storage'), { error: () => {} });
 
 describe('the sizes that the form of a generated file waits for', () => {
   textHooks();
@@ -37,7 +40,7 @@ describe('the sizes that the form of a generated file waits for', () => {
   }
 
   it('are worked out at once for four carts, and one after the other for more, of which those that a cart has no more are left out', async () => {
-    const window = await windowOn(), files = new GeneratedFiles(window.fonts, uriOf('/storage'), { error: () => {} }), kept = files.at('/ws/lark.text.lua');
+    const window = await windowOn(), files = new GeneratedFiles(window.fonts, sourcesOf(), uriOf('/storage'), { error: () => {} }), kept = files.at('/ws/lark.text.lua');
     const few = codes(4, 1);
     await step(files, kept, few);
     const atOnce = [sized(few), files.unsized()];
@@ -49,7 +52,7 @@ describe('the sizes that the form of a generated file waits for', () => {
   });
 
   it('are waited for by each file alone, and no longer once one tells the form', async () => {
-    const window = await windowOn(), files = new GeneratedFiles(window.fonts, uriOf('/storage'), { error: () => {} });
+    const window = await windowOn(), files = new GeneratedFiles(window.fonts, sourcesOf(), uriOf('/storage'), { error: () => {} });
     const first = files.at('/ws/lark.text.lua'), second = files.at('/ws/menu.text.lua');
     const own = codes(5, 1), others = [...codes(5, 10), codeOf(20, LARGE)];
     await step(files, first, own);
@@ -70,7 +73,7 @@ describe('the text of a cart\'s own strings', () => {
   });
 
   it('is worked out once while the cart\'s strings stay the same, and is the file\'s own where they want all of it', async () => {
-    const window = await windowOn(), files = new GeneratedFiles(window.fonts, uriOf('/storage'), { error: () => {} }), kept = files.at('/ws/lark.text.lua');
+    const window = await windowOn(), files = new GeneratedFiles(window.fonts, sourcesOf(), uriOf('/storage'), { error: () => {} }), kept = files.at('/ws/lark.text.lua');
     const work = await files.work(kept, RECORD, used([codeOf(['"你好"']), codeOf(['"世界"'])]), { lua: holding('你好世界'), data: [] }, true);
     assert.ok(!('missing' in work));
     files.took(kept, work);

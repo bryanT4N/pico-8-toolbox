@@ -358,6 +358,12 @@ export function heldBy(text: TextCode): Set<string> {
   return new Set(outside.map(charOf).filter(char => char !== undefined));
 }
 
+// The characters, PICO-8's own among them, that a code draws from any font; none where the code is damaged.
+export function drawnBy(text: TextCode): string[] {
+  const keys = classesIn(text)?.flatMap(({ keys }) => keys) ?? [];
+  return keys.map(charOf).filter(char => char !== undefined);
+}
+
 // The characters, PICO-8's own among them, that a code draws from each of the fonts that it was built of, in the order in
 // which build took them: what the code was made for, as far as its fonts had it (m7 flow Call 6). Undefined where the code
 // is damaged or of one font and not of several, or the other way round.

@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
-import { build, drawnFrom, heldBy } from '../src/text/build';
+import { build, drawnBy, drawnFrom, heldBy } from '../src/text/build';
 import { PixelFont, readFont } from '../src/text/font';
 import { inCode, readForm } from '../src/text/forms';
 import type { TextCode } from '../src/text/forms';
@@ -301,6 +301,7 @@ describe('the characters that a generated code holds', () => {
       const golden = goldenOf(name), fonts = golden.fonts.map(f => fontOf(f.file)), text = textOf(name), drawn = drawnFrom(text, fonts);
       const expected = golden.fonts.map(({ wanted, missing }) => [...new Set([...wanted].filter(ch => ![...missing].includes(ch)))].sort());
       assert.deepEqual(drawn?.map(chars => [...chars].sort()), expected);
+      assert.deepEqual([...new Set(drawnBy(text))].sort(), [...new Set(expected.flat())].sort());
       assert.deepEqual(build(fonts.map((font, k) => ({ font, chars: drawn![k], code: golden.fonts[k].code })), golden.styled, golden.scaled).text, text);
     });
   }
@@ -310,6 +311,7 @@ describe('the characters that a generated code holds', () => {
     const damaged = [{ stream: new Uint8Array(0), before: '', after: '' }, withField(20, '95'), { ...ONE, stream: ONE.stream.subarray(0, 100) }];
     assert.deepEqual([...damaged.map(text => drawnFrom(text, [font])), drawnFrom(ONE, [font, font]), drawnFrom(two, [font])],
       [undefined, undefined, undefined, undefined, undefined]);
+    assert.deepEqual(damaged.map(drawnBy), [[], [], []]);
   });
 
   it('are found among as many glyphs as a number of PICO-8 counts, in one font or in two, and none among more', () => {

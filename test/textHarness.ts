@@ -163,6 +163,12 @@ export function putFont({ bytes }: Sample, file: string): void {
   host.mtimes.set(uriOf(file).toString(), ++time);
 }
 
+// A text file that another program wrote, with a time of its own, or deleted.
+export function putText(file: string, contents: string | Uint8Array | undefined): void {
+  changeOnDisk(stubUri(file), contents);
+  host.mtimes.set(uriOf(file).toString(), ++time);
+}
+
 // Another program writes a cart, or deletes it, and it is looked at at once.
 export function writeCart(window: Window, cart: StubUri, text: string | undefined): void {
   changeOnDisk(cart, text);

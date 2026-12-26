@@ -1,11 +1,12 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { fileInFolderOf, includeLines } from '../code/includes';
-import { wanted } from '../text/characters';
+import { drawnBy } from '../text/build';
+import { wanted, withCharacters } from '../text/characters';
 import { contentOf, heldIn, isOver, lineBreakOf, oneText, sizeWithData, textIn, textsOf } from '../text/fileTexts';
 import type { CodeSize, Content, FileTexts, Form, Sized } from '../text/fileTexts';
 import { dataFilesOf, formOf } from '../text/forms';
-import { dataName, isCutShort, isDataCart, isGenerated, readRecord, recordLine } from '../text/generated';
+import { dataName, isCutShort, isDataCart, isGenerated, readRecord, recordLine, withTexts } from '../text/generated';
 import type { TextRecord } from '../text/generated';
 import { countTokens } from '../text/tokens';
 import { isTextFile, keyOf } from './cartFiles';
@@ -15,6 +16,7 @@ import { Shelf } from './shelf';
 import { decoded, sizeIn, textAt } from './textCarts';
 import type { CartUse, Code } from './textCarts';
 import type { Followed } from './textFiles';
+import type { TextSource, TextSources } from './textSources';
 
 // The records of as many files are remembered (m7 flow Call 5).
 const KEPT_RECORDS = 256;
@@ -44,18 +46,25 @@ export interface KeptFile {
   // What its carts want, and what it holds, which can be more.
   exact: Content | undefined;
   content: Content | undefined;
+  // The text files of its record, and the characters that it drew when one of these was not found, which stay until that is found
+  // or taken off the record, since nothing tells which of them are its own.
+  sources: readonly TextSource[];
+  drawn: readonly string[];
   // The tokens of its code in the form that it has.
   tokens: number;
   // What the views of each cart were told last of the file, by the path key of the cart.
   readonly shown: Map<string, string>;
-  // The text of each cart's own strings as it was worked out last, with these strings, by the path key of the cart (ownOf).
-  readonly owns: Map<string, { strings: readonly string[]; content: Content }>;
+  // The text of each cart's own strings and the text files as it was worked out last, with the strings of both and with drawn, by
+  // the path key of the cart (ownOf).
+  readonly owns: Map<string, { strings: readonly string[]; drawn: readonly string[]; content: Content }>;
 }
 
-// What a step makes of a record whose fonts are found. exact: what the carts want; content: what the files hold then, which is
-// texts. isLeft: something of what is there stays that the tool would make otherwise. unsized: the codes whose sizes the form
-// waits for.
-export interface Work { record: TextRecord; exact: Content; content: Content; texts: FileTexts; isLeft: boolean; unsized: readonly Code[] }
+// What a step makes of a record whose fonts are found. exact: what the carts and the text files want; content: what the files hold
+// then, which is texts. isLeft: something of what is there stays that the tool would make otherwise. unsized: the codes whose
+// sizes the form waits for. sources and drawn: as KeptFile has them.
+export interface Work extends Pick<KeptFile, 'sources' | 'drawn'> {
+  record: TextRecord; exact: Content; content: Content; texts: FileTexts; isLeft: boolean; unsized: readonly Code[];
+}
 
 // A generated file that a cart's text uses: its name as the #include line has it, the indexes of all lines that include it, and
 // its text, undefined where it is not there.
@@ -177,12 +186,20 @@ function goesBeside(codes: readonly Code[], content: Content, was: boolean): { i
   return { isBeside: codes.some(isFull) || (was && !codes.every(isRoomy)), unsized: unsized.sort((a, b) => b.text.length - a.text.length) };
 }
 
+const literalsIn = (sources: readonly TextSource[]) => sources.flatMap(({ literals }) => literals);
+
+// Whether a person has changed in an editor what the text files want, before: as the last step read them.
+const isEdited = (before: readonly TextSource[], sources: readonly TextSource[]) => sources.some(({ key, version, literals }) => {
+  const last = before.find(source => source.key === key);
+  return last !== undefined && last.version !== version && !isSameList(last.literals, literals);
+});
+
 // The generated files that the carts at hand use, and what the tool writes into them.
 export class GeneratedFiles {
   private readonly kept = new Map<string, KeptFile>();
   private readonly shelf: Shelf;
 
-  constructor(private readonly fonts: FontStore, storage: vscode.Uri, log: Pick<vscode.LogOutputChannel, 'error'>) {
+  constructor(private readonly fonts: FontStore, private readonly textSources: TextSources, storage: vscode.Uri, log: Pick<vscode.LogOutputChannel, 'error'>) {
     this.shelf = new Shelf(storage, 'textRecords', KEPT_RECORDS, log);
   }
 
@@ -199,7 +216,7 @@ export class GeneratedFiles {
     if (known !== undefined) return known;
     const kept: KeptFile = {
       key, uri: vscode.Uri.file(file), followed: undefined, isTouched: false, isHeld: false, isFailing: false, unsized: [], line: undefined,
-      exact: undefined, content: undefined, tokens: 0, shown: new Map(), owns: new Map(),
+      exact: undefined, content: undefined, sources: [], drawn: [], tokens: 0, shown: new Map(), owns: new Map(),
     };
     this.kept.set(key, kept);
     return kept;
@@ -225,7 +242,16 @@ export class GeneratedFiles {
     const own = readRecord(lua ?? '') ?? readRecord(remembered(await this.shelf.read(keyOf(file))).line);
     if (own !== undefined) return own.record;
     const named = (await this.shelf.all()).map(remembered).filter(other => nameKey(other.file) === nameKey(file)).sort((a, b) => b.used - a.used);
-    return named.map(({ line }) => readRecord(line)?.record).find(record => record !== undefined);
+    for (const { file: from, line } of named) {
+      const record = readRecord(line)?.record;
+      if (record !== undefined) return this.withTextsOf(record, from, file);
+    }
+    return undefined;
+  }
+
+  // The record of the file at from with its text files as the file at to names them.
+  async withTextsOf(record: TextRecord, from: string, to: string): Promise<TextRecord> {
+    return record.texts === undefined ? record : withTexts(record, await this.textSources.namesFor(to, await this.textSources.pathsOf(from, record.texts)));
   }
 
   // Remembers the record of a file. isUsed: a person has changed it or run its cart now, and not only opened the project. Another
@@ -243,7 +269,8 @@ export class GeneratedFiles {
 
   // What the tool makes of the file for the record and the carts that use it; missing: the names of the font files that are not
   // found. Where nothing is wrong with what is there, characters that are wanted no more stay, and so does the form of a file
-  // that another program has put there (m7 flow Call 6); isExact: they do not. waits: as for found.
+  // that another program has put there (m7 flow Call 6); isExact, or once a person has edited a text file: they do not. waits: as
+  // for found.
   async work(kept: KeptFile, record: TextRecord, users: readonly CartUse[], there: FileTexts, isExact: boolean, waits = false):
     Promise<Work | { missing: string[] }> {
     const { found, record: now } = await this.found(kept.uri, record, waits);
@@ -253,10 +280,13 @@ export class GeneratedFiles {
     // A text starts in the default font.
     const fonts = [...byCode.filter(({ code }) => code === now.default), ...byCode.filter(({ code }) => code !== now.default)];
     const codes = [...new Set(users.flatMap(({ states }) => states.map(({ code }) => code)))];
-    const want = wanted(codes.flatMap(({ strings }) => strings), fonts.map(({ code }) => code));
+    const sources = await this.textSources.read(kept.uri.fsPath, now.texts ?? []);
+    const text = sources.some(({ fault }) => fault !== undefined) ? textIn(there) : undefined, drawn = text === undefined ? [] : drawnBy(text);
+    const strings = [...codes.flatMap(code => code.strings), ...literalsIn(sources)];
+    const want = withCharacters(wanted(strings, fonts.map(({ code }) => code)), drawn);
     const exact = contentOf(recordLine(now), fonts, want, kept.exact);
     const form: Form = { beside: besideOf(kept.uri.fsPath, users), reloads: codes.some(code => code.reloads) };
-    const held = isExact ? undefined : heldIn(there, exact, form, kept.content);
+    const held = isExact || isEdited(kept.sources, sources) ? undefined : heldIn(there, exact, form, kept.content);
     const left = held?.content === exact && kept.followed?.own === oneText(there) ? undefined : held, content = left?.content ?? exact;
     // Where the generated file is gone, its first data file tells the form that it had.
     const was = isBlank(there.lua) ? !isBlank(there.data[0]) : formOf(there.lua!) === 'beside', { isBeside, unsized } = goesBeside(codes, content, was);
@@ -267,9 +297,9 @@ export class GeneratedFiles {
       return await isTaken(kept.uri, there, texts) ? textsOf(of, { ...lies, beside: undefined }, eol) : texts;
     };
     const own = await textsFor(exact, { ...form, beside: isBeside ? form.beside : undefined });
-    if (left === undefined) return { record: now, exact, content, texts: own, isLeft: false, unsized };
+    if (left === undefined) return { record: now, exact, content, sources, drawn, texts: own, isLeft: false, unsized };
     const texts = await textsFor(content, { beside: isBeside || was ? form.beside : undefined, reloads: left.reloads });
-    return { record: now, exact, content, texts, isLeft: unsized.length > 0 || oneText(texts) !== oneText(own), unsized };
+    return { record: now, exact, content, sources, drawn, texts, isLeft: unsized.length > 0 || oneText(texts) !== oneText(own), unsized };
   }
 
   // Each font of the record where it is found, and the record with their ids, which are others where a font was redrawn. The
@@ -306,20 +336,20 @@ export class GeneratedFiles {
   }
 
   // The files are as was worked out, which a view shows of them.
-  took(kept: KeptFile, { exact, content, texts, unsized }: Work): void {
-    Object.assign(kept, { exact, content, unsized, tokens: countTokens(texts.lua!) });
+  took(kept: KeptFile, { exact, content, sources, drawn, texts, unsized }: Work): void {
+    Object.assign(kept, { exact, content, sources, drawn, unsized, tokens: countTokens(texts.lua!) });
   }
 
-  // The text that the strings of the cart's code alone want of the fonts of the file, as the file was worked out last: what the
-  // export of the cart carries and its page shows, where the file holds the characters of other carts too (m7 review F2);
-  // undefined before the file was worked out. The last one of each cart is kept, so that a cart whose strings are as they were
-  // costs nothing, and one whose strings want what all the carts of the file want takes the file's.
+  // The text that the strings of the cart's code alone want of the fonts of the file with the text files of its record, as the
+  // file was worked out last: what the export of the cart carries and its page shows, where the file holds the characters of
+  // other carts too (m7 review F2); undefined before the file was worked out. The last one of each cart is kept, so that a cart
+  // whose strings are as they were costs nothing, and one whose strings want what all the carts of the file want takes the file's.
   ownOf(kept: KeptFile, cart: string, code: Code): Content | undefined {
-    const { content, exact } = kept, last = kept.owns.get(cart);
+    const { content, exact, drawn } = kept, last = kept.owns.get(cart), strings = [...code.strings, ...literalsIn(kept.sources)];
     if (content === undefined) return undefined;
-    if (last !== undefined && last.content.line === content.line && isSameList(last.strings, code.strings)) return last.content;
-    const own = contentOf(content.line, content.fonts, wanted(code.strings, content.fonts.map(font => font.code)), exact);
-    kept.owns.set(cart, { strings: code.strings, content: own });
+    if (last?.content.line === content.line && isSameList(last.strings, strings) && isSameList(last.drawn, drawn)) return last.content;
+    const own = contentOf(content.line, content.fonts, withCharacters(wanted(strings, content.fonts.map(font => font.code)), drawn), exact);
+    kept.owns.set(cart, { strings, drawn, content: own });
     return own;
   }
 }

@@ -7,9 +7,9 @@ import { includeEdit, includeRemoval, recordFile } from '../code/includes';
 import { lineBreakOf, oneText, textIn } from '../text/fileTexts';
 import type { FileTexts } from '../text/fileTexts';
 import { formOf, inCode } from '../text/forms';
-import { FONT_CODES, generatedName, readRecord, recordLine } from '../text/generated';
+import { FONT_CODES, generatedName, readRecord, recordLine, withTexts } from '../text/generated';
 import type { RecordFont, TextRecord } from '../text/generated';
-import { keyOf } from './cartFiles';
+import { isTextFile, keyOf } from './cartFiles';
 import { applyReplacements, stillApplied } from './edits';
 import type { AppliedEdit, Replacement } from './edits';
 import type { FoundFont } from './fontStore';
@@ -18,10 +18,11 @@ import type { GeneratedFiles, KeptFile, UsedText } from './generatedFiles';
 import { textAt } from './textCarts';
 import type { TextCarts } from './textCarts';
 import type { CartTexts } from './textRestore';
+import type { TextSources } from './textSources';
 
-// What a change of a cart's fonts did. file: the path of the generated file; before and after: its record, undefined where the
-// cart has no font. edit: of the cart's document, with nothing to invert where no line changed. include: what became of the
-// #include line, whose number is counted from 1.
+// What a change of a cart's fonts, or of the text files whose characters they hold, did. file: the path of the generated file;
+// before and after: its record, undefined where the cart has no font. edit: of the cart's document, with nothing to invert where
+// no line changed. include: what became of the #include line, whose number is counted from 1.
 export interface FontChange {
   file: string;
   before: TextRecord | undefined;
@@ -40,7 +41,11 @@ const baseKey = (file: string) => keyOf(path.basename(file));
 const lineOf = (record: TextRecord | undefined) => record && recordLine(record);
 // The record with the mark that a person took its fonts away, and without it.
 const removedOf = (record: TextRecord): TextRecord => ({ ...record, removed: true });
-const unmarked = (record: TextRecord | undefined): TextRecord | undefined => record && { fonts: record.fonts, default: record.default };
+function unmarked(record: TextRecord | undefined): TextRecord | undefined {
+  if (record === undefined) return undefined;
+  const { removed, ...others } = record;
+  return others;
+}
 // A text as it is without spaces at the ends of its lines and without blank lines at its end, which VS Code can take away as
 // it saves.
 const trimmed = (text: string) => text.replace(/[ \t]+$/gm, '').trimEnd();
@@ -91,16 +96,16 @@ function inCodeWith(texts: FileTexts, old: string, line: string): FileTexts | un
   return text && { lua: inCode(text).replace(old, () => line).replace(/\n/g, lineBreakOf(lua) ?? '\n'), data: [] };
 }
 
-// The changes that a person makes of the fonts of a cart, and their way back (m7 flow Calls 5 and 10). The record of the
-// generated file is the one place of the fonts. The #include line comes after the files that it names, and they stay when it
-// goes, so that no cart ever includes a file that is not there because of a change.
+// The changes that a person makes of the fonts of a cart and of its text files, and their way back (m7 flow Calls 5 and 10). The
+// record of the generated file is the one place of both. The #include line comes after the files that it names, and they stay
+// when it goes, so that no cart ever includes a file that is not there because of a change.
 export class FontChanges {
   // What the undo of each change needs besides: what the files held before it, and the name on the #include line. Of a copy
   // whose line named the file of another cart, which its changes never touch (m7 review F2): was, that name, where the change
   // gave the copy a file of its own; isLineAlone, where the removal of its last font took out its line alone.
   private readonly earlier = new WeakMap<FontChange, { texts: FileTexts; name: string; was?: string; isLineAlone?: boolean }>();
 
-  constructor(private readonly files: GeneratedFiles, private readonly carts: TextCarts, private readonly texts: CartTexts,
+  constructor(private readonly files: GeneratedFiles, private readonly sources: TextSources, private readonly carts: TextCarts, private readonly texts: CartTexts,
     private readonly log: Pick<vscode.LogOutputChannel, 'error'>) {}
 
   // The font takes the place of the cart's font at its path, as where that entry holds another font, or of one of its file name
@@ -109,7 +114,11 @@ export class FontChanges {
     return this.make(document, async (record, file) => {
       const root = vscode.workspace.getWorkspaceFolder(file)?.uri.fsPath;
       const entry = { file: recordFile(file.fsPath, font.fsPath, process.platform, root), id };
-      if (record === undefined) return { fonts: [{ code: 1, ...entry }], default: 1 };
+      if (record === undefined) {
+        // The text files are the cart's and not the fonts', so those of the fonts that a person took away stay for the next first font.
+        const left = readRecord(await textAt(file) ?? '')?.record.texts;
+        return withTexts({ fonts: [{ code: 1, ...entry }], default: 1 }, left ?? []);
+      }
       // The ids of the fonts as they are now: the author may have redrawn one since.
       const { found, record: now } = await this.files.found(file, record, true);
       if (now.fonts.some(own => own.id === id)) return record;
@@ -120,6 +129,12 @@ export class FontChanges {
       const code = FONT_CODES.find(free => !record.fonts.some(own => own.code === free));
       return code === undefined ? record : { ...record, fonts: [...record.fonts, { code, ...entry }] };
     });
+  }
+
+  // A generated file is passed over, as it would hold what it is made of.
+  addTexts(document: vscode.TextDocument, files: readonly vscode.Uri[]): Promise<FontChange | FontRefused | undefined> {
+    const added = files.map(({ fsPath }) => fsPath).filter(file => !isTextFile(file));
+    return this.make(document, async (record, { fsPath }) => record && withTexts(record, [...record.texts ?? [], ...await this.sources.namesFor(fsPath, added)]));
   }
 
   change(document: vscode.TextDocument, next: (record: TextRecord) => TextRecord | undefined): Promise<FontChange | FontRefused | undefined> {
@@ -179,7 +194,7 @@ export class FontChanges {
     Promise<FontChange | FontRefused | undefined | typeof AGAIN> {
     const held = await textsAt(vscode.Uri.file(used.file)), named = unmarked(await this.files.recordOf(used.file, held.lua));
     const file = await this.newFile(document.uri), uri = vscode.Uri.file(file), texts = await textsAt(uri);
-    const before = named && await movedTo(named, used.file, file), after = await next(before, uri);
+    const before = named && await movedTo(await this.files.withTextsOf(named, used.file, file), used.file, file), after = await next(before, uri);
     if (lineOf(before) === lineOf(after)) return undefined;
     if (after === undefined) {
       const made = await this.removed(document, this.files.at(used.file), used.name);

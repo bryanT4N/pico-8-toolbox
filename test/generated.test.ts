@@ -7,7 +7,7 @@ import { includeEdit, includeLines, includeNames, includeRemoval } from '../src/
 import { beside, inCode, readForm } from '../src/text/forms';
 import {
   dataCart, dataMemory, dataName, fileText, generatedName, isCutShort, isDataCart, isDataName, isDataOf, isGenerated, readRecord, recordLine, TextRecord, withDefault,
-  withOnly, withoutFont,
+  withOnly, withoutFont, withTexts,
 } from '../src/text/generated';
 import { cartText, firstDiff, fixture, randomOf, sfxLine } from './helpers';
 
@@ -54,6 +54,12 @@ describe('the generated file', () => {
     const marked = recordLine({ ...RECORD, removed: true }), line = (value: string) => `${LINE.slice(0, -1)},"removed":${value}}`;
     assert.deepStrictEqual([marked, readRecord(fileText(marked, 'a=1\n', '\n'))], [line('true'), { record: { ...RECORD, removed: true }, line: marked }]);
     for (const value of ['false', 'null', '1', '"true"']) assert.equal(readRecord(fileText(line(value), 'a=1\n', '\n')), undefined, value);
+  });
+
+  it('records after the default the text files by name, and reads a list of names, and no other value of it', () => {
+    const named = recordLine({ ...RECORD, texts: ['texts/b.json', 'a.txt'] }), line = (value: string) => `${LINE.slice(0, -1)},"texts":${value}}`;
+    assert.deepStrictEqual([named, readRecord(fileText(named, 'a=1\n', '\n'))], [line('["a.txt","texts/b.json"]'), { record: { ...RECORD, texts: ['a.txt', 'texts/b.json'] }, line: named }]);
+    for (const value of ['[]', '"a.txt"', '["a.txt",1]', '[""]', 'null']) assert.equal(readRecord(fileText(line(value), 'a=1\n', '\n')), undefined, value);
   });
 
   it('holds the line that marks it, the record and the code, each line break the cart\'s, and two lines where there is no code', () => {
@@ -131,6 +137,12 @@ describe('the fonts of a record as a person changes them', () => {
     assert.deepStrictEqual(withOnly(fonts, 2, false), recorded([[1, 'a.bdf'], [2, 'b.bdf']], 1));
     assert.deepStrictEqual(withOnly(withOnly(fonts, 2, false), 2, true), fonts);
     assert.deepStrictEqual([withOnly(fonts, 1, true), withOnly(fonts, 4, true)], [fonts, fonts]);
+  });
+
+  it('keeps the text files with every change of the fonts, each once, and has none where no text file is left', () => {
+    const fonts = recorded([[1, 'a.bdf'], [2, 'b.bdf', true]], 1), record = withTexts(fonts, ['a.txt', 'b.txt', 'a.txt']), texts = ['a.txt', 'b.txt'];
+    assert.deepStrictEqual([record, withDefault(record, 2).texts, withOnly(record, 2, false).texts, withoutFont(record, 1)!.texts], [{ ...fonts, texts }, texts, texts, texts]);
+    assert.deepStrictEqual(withTexts(record, []), fonts);
   });
 });
 

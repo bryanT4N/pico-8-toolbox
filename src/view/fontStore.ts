@@ -6,6 +6,7 @@ import { readFont } from '../text/font';
 import type { FontRefusal, PixelFont, Unpack } from '../text/font';
 import type { RecordFont } from '../text/generated';
 import { keyOf } from './cartFiles';
+import { FileLooks, stampOf, statOf } from './fileLooks';
 import { Shelf } from './shelf';
 
 // A font file of more bytes is refused unread (m7 Call 8), and what is packed in one unpacks to no more, so that a small
@@ -14,8 +15,6 @@ const MAX_FONT_BYTES = 64 * 1024 * 1024;
 // As many paths are kept, those used last, and for each as many of the ids that its file had before (m7 flow Call 4).
 const KEPT_PATHS = 64;
 const KEPT_IDS = 1000;
-// How long the store waits between two looks at the files.
-const LOOK_MS = 2000;
 
 // Node's zlib for the reading of one font, which gives so many bytes in all. A limit for each call would not do: a WOFF
 // inflates its tables one by one, and any number of them can stand for the same few bytes of the file.
@@ -57,21 +56,17 @@ function idOf(bytes: Uint8Array): string {
 const known = (paths: readonly KeptPath[], id: string | undefined) =>
   (id === undefined ? [] : [...paths.filter(kept => kept.id === id), ...paths.filter(kept => kept.before.includes(id))]);
 
-const statOf = (file: vscode.Uri) => vscode.workspace.fs.stat(file).then(stat => stat, () => undefined);
 // A pattern of the files of the name anywhere in a folder. A character that a pattern reads otherwise stands for any one, and
 // the files found are of the name exactly.
 const anywhere = (name: string) => `**/${name.replace(/[[\]{}*?,!]/g, '?')}`;
 const isNamed = (file: vscode.Uri, name: string) => keyOf(path.basename(file.fsPath)) === keyOf(name);
-// What is another once a file was written, made or deleted.
-const stampOf = (stat: vscode.FileStat | undefined) => (stat === undefined ? '' : `${stat.size} ${stat.mtime}`);
 
 // The fonts of the records of every project (m7 flow Call 4). A copy of each font file that was added or used lies
 // deflated in the global storage of the extension under fonts/<id>, and for each path where one was found its id and those
 // that its file had before under fontPaths, so that a font whose file is moved or deleted does no harm. The file at the path
-// goes before the copy, so that a font that its author goes on drawing is taken up as it is saved. The store looks at the
-// files itself: on Windows a watch of a folder keeps the folders above it from being renamed (findings 51), and nothing
-// would tell a developer why after a font was added from there. A font that neither its path nor the store gives is looked
-// for by its name and its id in the workspace folder, where it may lie on another computer (m7 flow Ruling 63).
+// goes before the copy, so that a font that its author goes on drawing is taken up as it is saved. A font that neither its
+// path nor the store gives is looked for by its name and its id in the workspace folder, where it may lie on another computer
+// (m7 flow Ruling 63).
 export class FontStore implements vscode.Disposable {
   private readonly changed = new vscode.EventEmitter<void>();
   // A font file that was looked up, or one of the name of a font that was looked for, is another, or is there where it was
@@ -87,9 +82,7 @@ export class FontStore implements vscode.Disposable {
   // The id that this window has kept for each path, and the last of its writes, which run one after the other.
   private readonly kept = new Map<string, string>();
   private writes: Promise<void> = Promise.resolve();
-  // The files looked at, with their stamps; none for a file that could not be read.
-  private readonly looked = new Map<string, { uri: vscode.Uri; stamp: string | undefined }>();
-  private timer: ReturnType<typeof setTimeout> | undefined;
+  private readonly looks = new FileLooks();
   // The searches by name, by the path key of their workspace folder and the key of the name.
   private readonly searches = new Map<string, Searches>();
   private disposed = false;
@@ -97,11 +90,12 @@ export class FontStore implements vscode.Disposable {
   constructor(storage: vscode.Uri, private readonly log: Pick<vscode.LogOutputChannel, 'error'>) {
     this.copies = vscode.Uri.joinPath(storage, 'fonts');
     this.shelf = new Shelf(storage, 'fontPaths', KEPT_PATHS, log);
+    this.looks.onDidChange(() => this.changed.fire());
   }
 
   dispose(): void {
     this.disposed = true;
-    clearTimeout(this.timer);
+    this.looks.dispose();
     [...this.searches.keys()].forEach(key => this.endSearches(key));
     this.changed.dispose();
   }
@@ -203,9 +197,7 @@ export class FontStore implements vscode.Disposable {
 
   // The font of the file at a path, which is looked at from now on and read again once it is another.
   private async at(file: string): Promise<FontRead> {
-    const key = keyOf(file), uri = vscode.Uri.file(file), stat = await statOf(uri), stamp = stampOf(stat);
-    if (!this.looked.has(key)) this.looked.set(key, { uri, stamp });
-    if (this.timer === undefined && !this.disposed) this.wait();
+    const key = keyOf(file), uri = vscode.Uri.file(file), stat = await this.looks.at(uri), stamp = stampOf(stat);
     if (stat === undefined) return { refusal: 'notFound' };
     const before = this.reads.get(key);
     if (before?.stamp === stamp && ('refusal' in before.read || this.kept.get(key) === before.read.id)) return before.read;
@@ -215,8 +207,7 @@ export class FontStore implements vscode.Disposable {
       bytes = await vscode.workspace.fs.readFile(uri);
     } catch (error) {
       // Once for each time that another program holds it.
-      if (this.looked.get(key)?.stamp !== undefined) this.log.error(`${file} could not be read:`, error);
-      this.looked.set(key, { uri, stamp: undefined });
+      if (this.looks.failed(uri)) this.log.error(`${file} could not be read:`, error);
       return { refusal: 'unreadable' };
     }
     const read = this.fontOf(bytes);
@@ -301,30 +292,5 @@ export class FontStore implements vscode.Disposable {
     const named = new Set((await this.keptPaths()).map(({ id }) => id));
     for (const id of copies) if (!named.has(id)) await vscode.workspace.fs.delete(this.copyOf(id)).then(undefined, () => undefined);
     for (const id of [...this.fonts.keys()]) if (!named.has(id)) this.fonts.delete(id);
-  }
-
-  private wait(): void {
-    this.timer = setTimeout(() => void this.look(), LOOK_MS);
-  }
-
-  // Looks at the files one after the other, tells once where one or more are others, and waits for the next look. A file
-  // that could not be read is another once it can be.
-  private async look(): Promise<void> {
-    let changed = false;
-    for (const looked of this.looked.values()) {
-      if (this.disposed) return;
-      const stat = await statOf(looked.uri), stamp = stampOf(stat);
-      if (stamp === looked.stamp) continue;
-      if (looked.stamp === undefined && stat !== undefined && !await this.isReadable(looked.uri)) continue;
-      looked.stamp = stamp;
-      changed = true;
-    }
-    if (this.disposed) return;
-    if (changed) this.changed.fire();
-    this.wait();
-  }
-
-  private isReadable(file: vscode.Uri): PromiseLike<boolean> {
-    return vscode.workspace.fs.readFile(file).then(() => true, () => false);
   }
 }

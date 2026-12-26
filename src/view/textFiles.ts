@@ -22,6 +22,8 @@ import type { TextFontShown, TextOver, TextRoomShown, TextShown } from './protoc
 import { aloneIn, decoded, documentOf, sizeIn, textAt, TextCarts, tokensIn } from './textCarts';
 import type { CartUse, Code, TextCart } from './textCarts';
 import type { CartTexts } from './textRestore';
+import { faultsOf, TextSources } from './textSources';
+import type { TextFault } from './textSources';
 
 export type { FontChange, FontRefused } from './fontChanges';
 
@@ -64,16 +66,18 @@ async function isOneThere(users: readonly CartUse[]): Promise<boolean> {
   return false;
 }
 
-// Keeps the generated file of every cart at hand in step with the code of all the carts that include it (m7 flow Call 6), and
-// changes the fonts of a cart (Calls 5 and 10). Whatever writes these files runs one after the other. What a person asked for
-// goes first and waits for no other cart; the files take their steps once every cart that was told is read, as the first of
-// three hundred backups alone would take the characters of the others out of their file.
+// Keeps the generated file of every cart at hand in step with the code of all the carts that include it (m7 flow Call 6) and with
+// the text files that its record names, and changes the fonts and the text files of a cart (Calls 5 and 10). Whatever writes
+// these files runs one after the other. What a person asked for goes first and waits for no other cart; the files take their
+// steps once every cart that was told is read, as the first of three hundred backups alone would take the characters of the
+// others out of their file.
 export class TextFiles implements vscode.Disposable {
   private readonly changed = new vscode.EventEmitter<vscode.Uri>();
   // The text of a cart shows otherwise.
   readonly onDidChange: vscode.Event<vscode.Uri> = this.changed.event;
   private readonly subscriptions: vscode.Disposable[];
   private readonly carts: TextCarts;
+  private readonly sources: TextSources;
   private readonly files: GeneratedFiles;
   private readonly changes: FontChanges;
   // The one wait of each file after a change of it, by its path key.
@@ -100,8 +104,9 @@ export class TextFiles implements vscode.Disposable {
   constructor(private readonly texts: CartTexts, private readonly atHand: Pick<CartFiles, 'knows' | 'onDidChangeFile'>, fonts: FontStore,
     storage: vscode.Uri, private readonly log: Pick<vscode.LogOutputChannel, 'error' | 'warn'>) {
     this.carts = new TextCarts(atHand, texts, log);
-    this.files = new GeneratedFiles(fonts, storage, log);
-    this.changes = new FontChanges(this.files, this.carts, texts, log);
+    this.sources = new TextSources(storage, log);
+    this.files = new GeneratedFiles(fonts, this.sources, storage, log);
+    this.changes = new FontChanges(this.files, this.sources, this.carts, texts, log);
     // Another scheme at the path of a file, as the other side of a diff, is not its text.
     const typed = ({ uri }: vscode.TextDocument) => { if (uri.scheme === 'file') this.renewLater(uri); };
     this.subscriptions = [
@@ -143,6 +148,8 @@ export class TextFiles implements vscode.Disposable {
         this.renew(uri, true);
       }),
       fonts.onDidChange(() => this.queue(this.files.all())),
+      this.sources,
+      this.sources.onDidChange(() => this.queue(this.files.all().filter(({ sources }) => sources.length > 0))),
     ];
   }
 
@@ -248,6 +255,14 @@ export class TextFiles implements vscode.Disposable {
     });
   }
 
+  // The text of the files counts for the fonts of the document's cart from now on, but for those with a fault, by their paths. made:
+  // undefined where the text of all others counted before, or the cart has no font.
+  async addTexts(document: vscode.TextDocument, files: readonly vscode.Uri[]):
+    Promise<{ made: FontChange | FontRefused | undefined; faults: ReadonlyMap<string, TextFault> }> {
+    const faults = await faultsOf(files), readable = files.filter(({ fsPath }) => !faults.has(fsPath));
+    return { made: await this.changeOf(document, () => this.changes.addTexts(document, readable)), faults };
+  }
+
   // The fonts of the document's cart as next makes them of the record of its generated file; undefined, from next, for none.
   change(document: vscode.TextDocument, next: (record: TextRecord) => TextRecord | undefined): Promise<FontChange | FontRefused | undefined> {
     return this.changeOf(document, () => this.changes.change(document, next));
@@ -317,7 +332,8 @@ export class TextFiles implements vscode.Disposable {
   }
 
   // The text of the file is another, on the disk or in an editor, where VS Code has saved it or not: the carts whose code holds
-  // it are read again, and where it is a generated file or one of its data files, that file takes a step.
+  // it are read again, and where it is a generated file, one of its data files or a text file of its record, that file takes a
+  // step.
   private renew(file: vscode.Uri, isSaved = false): void {
     const key = keyOf(file.fsPath);
     clearTimeout(this.timers.get(key));
@@ -329,7 +345,12 @@ export class TextFiles implements vscode.Disposable {
       this.changed.fire(uri);
     }
     this.carts.outdate(file, isSaved);
-    this.queue(this.files.all().filter(kept => kept.key === key || isDataOf(kept.key, key)));
+    for (const kept of this.files.all()) {
+      const isSource = kept.sources.some(source => source.key === key);
+      if (isSource && isSaved) kept.isTouched = true;
+      if (isSource || kept.key === key || isDataOf(kept.key, key)) this.due.add(kept);
+    }
+    this.start();
   }
 
   private tryAgain(): void {
