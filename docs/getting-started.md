@@ -69,6 +69,6 @@ The page shows the same picture as PICO-8. The two files `hello.html` and `hello
 
 ## Next steps
 
-- [Text guide](text.md): choose a font and a size, lay out text, show dialogue one character at a time, and estimate how much text a cart can hold.
+- [Text guide](text.md): choose a font and a size, lay out text, show dialogue one character at a time, estimate how much text a cart can hold, and use several carts.
 - [Asset guide](assets.md): find the number of an asset, copy assets between carts, move them, and import sprites from an image.
 - [Reference](manual.md): the interface, the shortcuts, the rules and the limits.

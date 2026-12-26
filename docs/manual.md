@@ -357,6 +357,18 @@ After you add a font, you can move or delete the font file. PICO-8 Toolbox keeps
 | **Only the Characters Written After \\^fN** | The font holds only the characters written after its code. Without this setting, it holds all the characters that the cart uses |
 | Warning mark | The font file cannot be found, or the font lacks characters that the cart uses. Select the font, and the info bar lists these characters |
 
+### Text files
+
+After you add a text file on the **Text** tab, the characters in the file have glyphs, as the characters in the strings of the code do. The file itself is not written to the cart.
+
+| Item | Meaning |
+| --- | --- |
+| Format | Any text file in UTF-8, such as `.txt`, `.json`, `.csv` or `.lua` |
+| Updates | The glyphs are updated with the content of the file, which includes unsaved changes. If another program changes the file, they are updated within a few seconds |
+| Characters | All the characters in the file, which include field names and comments. `\uXXXX` counts as the character that it stands for |
+| Codes of fonts | The second font holds the characters that follow `\^f2` on the same line |
+| Warning mark | The file cannot be found, or it is not in UTF-8. The glyphs that the cart has already stay unchanged |
+
 ### Rules of `print`
 
 The added font draws these texts, with their English letters and digits:
@@ -376,7 +388,7 @@ PICO-8's [control codes](https://www.lexaloffle.com/dl/docs/pico-8_manual.html#A
 
 Other rules:
 
-- Only characters in the strings of the code have glyphs. If you build a character with `chr`, also write it into any string.
+- Only characters in the strings of the code or in a [text file](#text-files) have glyphs. If you build a character with `chr`, also write it into one of them.
 - `#` and `sub` count bytes, and a Chinese character takes 3 bytes. The [Text guide](text.md#show-dialogue-one-character-at-a-time) has a function that cuts text by characters.
 - PICO-8 always draws the six button characters.
 - VS Code always reads and writes `.p8` files and PICO-8's `.lua` files in UTF-8.
@@ -392,7 +404,7 @@ Tokens of the code that draws the text:
 | `\^w`, `\^t` or `\^p` is used | 1,021 |
 | A second font | About 100 more, or about 180 more if `\^w`, `\^t` or `\^p` is used |
 | Kana of PICO-8 are used together with kanji | 30 to 40 more |
-| The glyphs are in `<cart>.text.p8` | 44 more, or 135 more if the code has `reload` |
+| The glyphs are in `<cart>.text.p8` | 44 more, or 135 more if the code has `reload`. With several glyph carts, another 16 more |
 | The exported cart stores the glyphs in blank assets | 36 more, or 124 more if the code has `reload` |
 
 ### Room
@@ -405,18 +417,31 @@ The six bars on the **Text** tab show the room in the cart. Grey is what the cod
 | **Code** | 15,616 bytes after compression. Before compression, there is another limit of 65,535 characters |
 | Sprites 0–127, shared memory, map rows 0–31, notes of the sound effects | 4,096 bytes each |
 
-If the code has enough capacity, the glyphs are stored in the code. If it does not, the exported cart stores the glyphs in blank sprites, map and sound effects. When the game starts, it reads the glyphs and makes these parts blank again. A cart that has `cstore` in its code does not use blank assets.
+If the code has enough capacity, the glyphs are stored in the code. If it does not, they are stored in glyph carts, and the exported web page and binaries contain these carts. A `.p8.png` can contain only one cart, so its export stores the glyphs in blank sprites, map and sound effects. When the game starts, it reads the glyphs and makes these parts blank again. A cart that has `cstore` in its code does not use blank assets.
 
 The number of characters that the cart can still hold is an estimate. It is based on how many different characters ordinary text has.
+
+### Memory at run time
+
+PICO-8 has three kinds of memory at run time:
+
+| Memory | Size | Content |
+| --- | --- | --- |
+| Assets of a cart | 17,152 bytes in each cart | Sprites, map, sound effects and music. `reload` can read the assets of any cart |
+| Base memory | 65,536 bytes | The assets of the current cart, the draw state and the screen. The game can use 0x4300–0x5dff and 0x8000–0xffff for its own data |
+| Lua memory | 2 MB | The compiled code and all variables, which include strings and glyphs |
+
+- When the game starts, it reads the glyphs into Lua memory. 1,000 characters at 12 pixels take about 150 KB.
+- When `load` goes to another cart, 0x4300–0x5dff and 0x8000–0xffff stay unchanged, and all variables are cleared.
 
 ### Generated files
 
 | File | Content |
 | --- | --- |
 | `<cart>.text.lua` | The glyphs, and the code that draws the text. The cart includes it with an `#include` line |
-| `<cart>.text.p8` | The glyphs. PICO-8 Toolbox makes this file if the code does not have enough capacity for them |
+| `<cart>.text.p8`, followed by `<cart>.text2.p8` and `<cart>.text3.p8` | Glyph carts. PICO-8 Toolbox makes them if the code does not have enough capacity for the glyphs. Each holds about 1,500 characters at 12 pixels |
 
-Both files are updated with the code. They are in the same folder as the cart, and belong under version control with it. When you remove the last font, the `#include` line is removed too. After you rename the cart, the `#include` line and the files with the old name stay valid, and you do not need to change them.
+These files are updated with the code. They are in the same folder as the cart, and belong under version control with it. When you remove the last font, the `#include` line is removed too. After you rename the cart, the `#include` line and the files with the old name stay valid, and you do not need to change them.
 
 On another computer, the text that the cart has already shows without the font. New characters need the font file. PICO-8 Toolbox finds a font file in the workspace by itself.
 
@@ -449,8 +474,22 @@ In a `.lua` file, the preview comes from the cart that includes the file. If sev
 
 - **Label.** Run the cart in PICO-8, press Ctrl+7 to take the label, and then press Ctrl+S to save the cart. Every `.p8.png` has a label.
 - **The name of an HTML export.** Use only ASCII characters, without spaces and commas. The name cannot start with a hyphen.
-- **Text.** The exported files contain the glyphs and do not need `<cart>.text.lua` and `<cart>.text.p8`. If you export with PICO-8's own `export` or `save`, the glyphs in `<cart>.text.p8` are left out, and the game stops with a message when it starts.
+- **Text.** The exported files contain the glyphs, so you do not publish `<cart>.text.lua` or the glyph carts with them. If you export with PICO-8's own `export` or `save`, the glyph carts are left out, and the game stops with a message when it starts.
+- **Other carts.** The exported web page and binaries contain the other carts that the game reads, as [the table below](#other-carts) describes. A `.p8.png` contains only one cart.
 - **Conversion.** **Convert to .p8** makes a `.p8` file with the same name beside the `.p8.png` and opens it. If the file exists already, PICO-8 Toolbox asks first.
+
+### Other carts
+
+| Item | Rule |
+| --- | --- |
+| Carts | Those that the code reads with `load` and `reload`, and those that these carts read in turn |
+| Number | At most 31, which includes the glyph carts |
+| Names in the code | Written out, as in `"art.p8"`, or made of strings and numbers, as in `"text"..n..".p8"` |
+| File names | Only English letters, digits and underscores, and no name twice in one game |
+| Folders | A name cannot contain `..`. In binaries, `load` cannot read a cart in a subfolder |
+| Code | At most 15,616 bytes after compression in each cart |
+
+The result of the export lists the carts that it contains. If the number, a file name, a folder or the code does not follow these rules, the result gives the reason.
 
 ## Settings kept in VS Code
 

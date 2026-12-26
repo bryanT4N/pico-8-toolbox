@@ -34,7 +34,7 @@ PICO-8 Toolbox 是用于 PICO-8 卡带的 Visual Studio Code 扩展，它提供�
 ## 文档
 
 - [第一行中文](docs/getting-started.zh-CN.md)：从空白卡带开始，在 PICO-8 中显示中文，再导出为网页。
-- [中文文字指南](docs/text.zh-CN.md)：选择字体与字号，排版，逐字显示对话，估算一个卡带能写多少字。
+- [中文文字指南](docs/text.zh-CN.md)：选择字体与字号，排版，逐字显示对话，估算一个卡带能写多少字，使用多个卡带。
 - [素材指南](docs/assets.zh-CN.md)：查找素材的编号，在卡带之间复制素材，移动素材，从图片导入精灵，更改调色板。
 - [参考手册](docs/manual.zh-CN.md)：命令、界面、快捷键、规则与限额。
 

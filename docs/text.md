@@ -10,6 +10,7 @@ This guide shows how to use Chinese text in a PICO-8 game. If your cart has no f
 - [Show dialogue one character at a time](#show-dialogue-one-character-at-a-time)
 - [Use several fonts](#use-several-fonts)
 - [Estimate the room for text](#estimate-the-room-for-text)
+- [Use several carts](#use-several-carts)
 - [Draw long text faster](#draw-long-text-faster)
 - [Keep the files and publish the game](#keep-the-files-and-publish-the-game)
 - [Solve common problems](#solve-common-problems)
@@ -181,7 +182,7 @@ The same text can change its font several times. `\^f0` is PICO-8's own font. Th
 
 ## Estimate the room for text
 
-The info bar of the **Text** tab tells about how many more characters the cart can hold. This number changes with the code and the assets. With a font of 12 pixels:
+The info bar of the **Text** tab tells about how many more characters the cart can hold. This number changes with the code and the assets. With a font of 12 pixels, a cart holds at least the following amount in every export format. The room for the glyphs is taken into account:
 
 | Cart | Characters that fit, about |
 | --- | --- |
@@ -192,16 +193,103 @@ The info bar of the **Text** tab tells about how many more characters the cart c
 The text takes two kinds of room:
 
 - **The text** takes part of the code's capacity. PICO-8 counts the size after compression, which is about 2 bytes for each character. Repeated characters count too. 1,000 characters take about an eighth of the code's capacity.
-- **The glyphs** are counted by different characters. Each is stored once, in about 12 bytes at 12 pixels. A text of 1,000 characters has about 230 to 340 different characters, and a text of 5,000 characters has about 550 to 930. If the code does not have enough capacity, the export stores the glyphs in blank sprites, map and sound effects.
+- **The glyphs** are counted by different characters. Each is stored once, in about 12 bytes at 12 pixels. A text of 1,000 characters has about 230 to 340 different characters, and a text of 5,000 characters has about 550 to 930. If the code does not have enough capacity, PICO-8 Toolbox stores the glyphs in a separate cart. An export to `.p8.png` stores them in blank sprites, map and sound effects instead.
 
 The code that draws the text takes another 695 tokens and a tenth of the code's capacity. Styles such as outlined or enlarged text take more tokens. See [Tokens](manual.md#tokens) in the reference.
 
-If there is not enough room, take these steps in order:
+If there is not enough room, first shorten the text and the code. If there is still not enough room, the next step depends on the format of your export:
 
-1. Shorten the text and the code.
-2. Let the second font hold only the characters written after its code.
-3. Rewrite sentences that have rare characters, with characters that the text uses already.
-4. Leave sprites, map or sound effects blank.
+- **Web page or binaries.** [Use several carts](#use-several-carts).
+- **`.p8.png`.** Reduce the room that the glyphs take, in this order: let the second font hold only the characters written after its code, replace rare characters with characters that the text uses already, and leave sprites, map or sound effects blank.
+
+## Use several carts
+
+If one cart cannot hold all your text, divide the text among several carts. The exported web page and binaries contain all the carts that the game reads, up to 31. This number includes the carts that hold glyphs. A `.p8.png` can contain only one cart.
+
+Choose a way by how the text appears in the game:
+
+| Text | Way |
+| --- | --- |
+| Text that appears in order, such as the story of each chapter | [Make one cart for each chapter](#make-one-cart-for-each-chapter) |
+| Text of which any part can appear at any time, such as quiz questions | [Store the text in a data cart](#store-the-text-in-a-data-cart) |
+
+You do not need to arrange the glyphs. If the code does not have enough capacity, PICO-8 Toolbox stores the glyphs in a separate cart, or in several if one is not enough.
+
+### Make one cart for each chapter
+
+1. Write the code that all chapters share into a `.lua` file. Include this file in each cart with `#include`.
+2. Add the font to each cart.
+3. Use `load` to go to the next chapter. The third argument is the data for that chapter, such as the number of lives and coins:
+
+   ```lua
+   load("chapter2.p8",nil,hp..","..coins)
+   ```
+
+4. At the start of the next chapter, use `stat(6)` to get the data. If you run this chapter on its own, there is no data, and the first line sets the values:
+
+   ```lua
+   hp,coins=3,0
+   if (stat(6)!="") hp,coins=unpack(split(stat(6)))
+   ```
+
+5. Export the cart of the first chapter. The exported game contains all the later chapters.
+
+When you run the game in PICO-8, `load` finds only carts that are in PICO-8's own folder of carts, so keep the folder of your project there. To open PICO-8's folder of carts, type `folder` in PICO-8.
+
+### Store the text in a data cart
+
+A data cart holds about 5,700 Chinese characters.
+
+1. In the folder of the game's cart, make a file `story.lua`. Write the text into it, with one paragraph on each line:
+
+   ```lua
+   story=[[外面的雪下了三天。
+   炉子上有热汤。
+   先喝一碗吧。]]
+   ```
+
+2. Open the cart view of the game's cart. On the **Text** tab, click **Add Text File…** and choose `story.lua`. All the characters in this file then have glyphs, and the glyphs are updated with the file.
+3. In the same folder, make a cart `pack.p8` with the following code. Then click **Run in PICO-8** in the editor title bar. PICO-8 stores the text in `story.p8` in the same folder, and makes this cart if it does not exist. Run `pack.p8` again each time you change `story.lua`:
+
+   ```lua
+   #include story.lua
+
+   function pack(text,name)
+    assert(#text<=17150,name..": text too long")
+    poke2(0x8000,#text)
+    for i=1,#text do
+     poke(0x8001+i,ord(text,i))
+    end
+    cstore(0,0x8000,#text+2,name)
+    print(name..": "..#text.." bytes")
+   end
+
+   pack(story,"story.p8")
+   ```
+
+4. Read the text in the game. `lines[1]` is the first paragraph:
+
+   ```lua
+   function read_lines(name)
+    reload(0x8000,0,0x4300,name)
+    local s,n="",%0x8000
+    for i=0,n-1,4096 do
+     s..=chr(peek(0x8002+i,min(4096,n-i)))
+    end
+    return split(s,"\n",false)
+   end
+
+   lines=read_lines("story.p8")
+   ```
+
+If the text does not fit in one data cart, divide it into several files, such as `story1.lua` with the variable `story1` and `story2.lua` with the variable `story2`. Add all the files on the **Text** tab. In `pack.p8`, include all the files and store each one:
+
+```lua
+pack(story1,"story1.p8")
+pack(story2,"story2.p8")
+```
+
+One `pack.p8` can include up to three full files. For more files, make another cart like it. A full data cart takes about 100 KB of Lua memory after the game reads it, and there are only 2 MB in all. Read one data cart when you need it, as in `lines=read_lines("story"..n..".p8")`.
 
 ## Draw long text faster
 
@@ -223,16 +311,17 @@ end
 
 ## Keep the files and publish the game
 
-- PICO-8 Toolbox makes the file `<cart>.text.lua` beside the cart and updates it with the code. A cart with much text also has `<cart>.text.p8`. When you move or copy the cart, move or copy these files with it. Under version control, commit them with the cart. When you rename the cart, they keep their names.
+- PICO-8 Toolbox makes the file `<cart>.text.lua` beside the cart and updates it with the code. A cart with much text also has `<cart>.text.p8`, which holds glyphs. If more room is needed, `<cart>.text2.p8` and `<cart>.text3.p8` follow. When you move or copy the cart, move or copy these files with it. Under version control, commit them with the cart. When you rename the cart, they keep their names.
 - PICO-8's code editor shows Chinese characters as other symbols, and a save in PICO-8 also changes them in the cart file. PICO-8 Toolbox restores the characters by itself, so you can edit assets in PICO-8 and save as usual. If VS Code was not running at the time, it restores them when you next open the project or the cart.
 - On another computer, the text that the cart has already shows without the font. New characters need the font file. Put the font file in the folder of the project, and PICO-8 Toolbox finds it by itself.
-- To publish the game, use the **Export** icon in the title bar of the cart view. The exported web page, binaries and `.p8.png` contain the glyphs, and you can publish them without any other file. PICO-8's own `export` command leaves out the glyphs in `<cart>.text.p8`.
+- To publish the game, use the **Export** icon in the title bar of the cart view. A cart needs a label before you can export it as a web page or as binaries. See [Your first line of Chinese text](getting-started.md#5-export-a-web-page). The exported web page, binaries and `.p8.png` contain the glyphs, and you can publish them without any other file. PICO-8's own `export` command leaves out the glyphs in `<cart>.text.p8`.
+- If the game reads other carts, the exported web page and binaries contain these carts too. The result of the export lists their names.
 
 ## Solve common problems
 
 | Problem | Cause | Solution |
 | --- | --- | --- |
 | A character does not show | The font does not have the character | Select the font on the **Text** tab to see the characters that it lacks. Use another character or another font |
-| A character made by `chr` does not show | Only characters in the strings of the code have glyphs | Write the characters that you use into any string |
+| A character made by `chr` or read from a data cart does not show | Only characters in the strings of the code or in a text file that you added have glyphs | Write the characters that you use into any string, or add a text file with these characters on the **Text** tab |
 | Shortened text ends in wrong characters | `sub` counts bytes and has cut a character | Use the function `first` from this guide |
 | Chinese in the pause menu shows as other symbols | PICO-8 draws the text of `menuitem` in its own font | Use English in that menu, or draw your own menu in the game |
