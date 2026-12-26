@@ -6,7 +6,8 @@ import { applyReplaces } from '../src/cart/write';
 import { includeEdit, includeLines, includeNames, includeRemoval } from '../src/code/includes';
 import { beside, inCode, readForm } from '../src/text/forms';
 import {
-  dataCart, dataMemory, dataName, fileText, generatedName, isCutShort, isDataCart, isGenerated, readRecord, recordLine, TextRecord, withDefault, withOnly, withoutFont,
+  dataCart, dataMemory, dataName, fileText, generatedName, isCutShort, isDataCart, isDataName, isDataOf, isGenerated, readRecord, recordLine, TextRecord, withDefault,
+  withOnly, withoutFont,
 } from '../src/text/generated';
 import { cartText, firstDiff, fixture, randomOf, sfxLine } from './helpers';
 
@@ -133,10 +134,10 @@ describe('the fonts of a record as a person changes them', () => {
   });
 });
 
-describe('the data file of the generated file', () => {
+describe('a data file of the generated file', () => {
   // The code beside a cart of a case of golden/, whose stream has 1,115 bytes, and the memory of its file.
   const text = readForm(fs.readFileSync(fixture('text/golden/one-plain.lua'), 'utf8'))!;
-  const { code, memory: golden } = beside(text, 'a.text.p8', false);
+  const { code, memories: [golden] } = beside(text, () => 'a.text.p8', false);
   const changed = (change: (memory: Uint8Array) => void) => { const memory = blankMemory(); change(memory); return memory; };
   const random = randomOf(53);
   const full = changed(memory => {
@@ -152,9 +153,23 @@ describe('the data file of the generated file', () => {
     return read.cart;
   };
 
-  it('is named after it, with .p8 for .lua', () =>
-    assert.deepEqual(['lark.text.lua', 'my cart-2.text.lua', 'a.text.text.lua', 'LARK.TEXT.LUA', 'lib/lark.text.lua'].map(dataName),
-      ['lark.text.p8', 'my cart-2.text.p8', 'a.text.text.p8', 'LARK.TEXT.p8', 'lib/lark.text.p8']));
+  const NAMES = ['lark.text.lua', 'my cart-2.text.lua', 'a.text.text.lua', 'LARK.TEXT.LUA', 'lib/lark.text.lua'];
+
+  it('is named after it, with .p8 for .lua, and with its number from the second on', () =>
+    assert.deepEqual([1, 2, 12].map(number => NAMES.map(name => dataName(name, number))), [
+      ['lark.text.p8', 'my cart-2.text.p8', 'a.text.text.p8', 'LARK.TEXT.p8', 'lib/lark.text.p8'],
+      ['lark.text2.p8', 'my cart-2.text2.p8', 'a.text.text2.p8', 'LARK.TEXT2.p8', 'lib/lark.text2.p8'],
+      ['lark.text12.p8', 'my cart-2.text12.p8', 'a.text.text12.p8', 'LARK.TEXT12.p8', 'lib/lark.text12.p8'],
+    ]));
+
+  it('is told by its name, and whose it is', () => {
+    for (const name of NAMES) {
+      const own = [1, 2, 12].map(number => dataName(name, number)), others = NAMES.filter(other => other !== name).map(other => dataName(other, 2));
+      const none = [name, name.replace(/\.lua$/i, 'x.p8'), name.replace(/\.lua$/i, '2.p8.png'), 'lark.p8'];
+      assert.deepEqual([own, none].map(files => files.map(isDataName)), [[true, true, true], [false, false, false, false]], name);
+      assert.deepEqual([own, [...others, ...none]].map(files => files.map(file => isDataOf(name, file))), [[true, true, true], Array(8).fill(false)], name);
+    }
+  });
 
   it('reads as the memory that it was made of, its one line of code the mark', () => {
     for (const memory of [blankMemory(), golden, full, slide]) {
@@ -203,7 +218,7 @@ describe('the data file of the generated file', () => {
         assert.ok(held !== undefined && held.length === memory.length);
         assert.equal(firstDiff(held, memory), undefined);
       }
-      assert.equal(inCode(readForm(code, dataMemory(dataCart(golden).replace(/\n/g, eol)))!), inCode(text));
+      assert.equal(inCode(readForm(code, [dataMemory(dataCart(golden).replace(/\n/g, eol))])!), inCode(text));
     }
   });
 

@@ -11,8 +11,8 @@ import { packCart } from '../src/pico8/pack';
 import type { PackedCart, Packing, Placement } from '../src/pico8/pack';
 import { CODE_BYTES } from '../src/text/codeSize';
 import { sizeOf } from '../src/text/fileTexts';
-import { packed, readForm } from '../src/text/forms';
-import { dataMemory } from '../src/text/generated';
+import { dataFilesOf, packed, readForm } from '../src/text/forms';
+import { dataMemory, dataName } from '../src/text/generated';
 import { bytesOf, literalBytes } from '../src/text/p8scii';
 import { countTokens } from '../src/text/tokens';
 import { firstDiff, fixture, fontOf, generatedFiles, generateFor, gffRows, gfxRows, goldenText, lettersOf, mapRows, sfxLine, span } from './helpers';
@@ -111,8 +111,8 @@ async function packedIn(files: Files, made: PackedCart | undefined, cart = 'game
 
 // The code that PICO-8 runs of a generated file of these packed into the runs.
 function codeWith(files: Files, name: string, runs: readonly Run[], reloads: boolean): string {
-  const data = files[name.replace(/\.lua$/, '.p8')];
-  return packed(readForm(String(files[name]), data === undefined ? undefined : dataMemory(String(data)))!, runs, reloads) + '\n\n';
+  const code = String(files[name]), memories = dataFilesOf(code).map((_, k) => dataMemory(String(files[dataName(name, k + 1)])));
+  return packed(readForm(code, memories)!, runs, reloads) + '\n\n';
 }
 
 const GUARD = 'rawset(_ENV,"reload",';

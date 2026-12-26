@@ -1,12 +1,16 @@
 // The stub goes first, so that the glue below finds it in place of the vscode module.
 import { disk, host } from './vscodeStub';
 import * as assert from 'assert';
-import { fileText, recordLine } from '../src/text/generated';
+import { blankMemory } from '../src/cart/memory';
+import { beside } from '../src/text/forms';
+import { dataCart, dataName, fileText, recordLine } from '../src/text/generated';
 import type { TextRecord } from '../src/text/generated';
-import { GeneratedFiles, sweep, writeTexts } from '../src/view/generatedFiles';
+import type { FileTexts } from '../src/text/fileTexts';
+import { GeneratedFiles, sweep, textsAt, writeTexts } from '../src/view/generatedFiles';
 import type { KeptFile } from '../src/view/generatedFiles';
 import type { CartUse, Code } from '../src/view/textCarts';
-import { gameOf, generatedFor, holding, RECORD, textHooks, uriOf, windowOn } from './textHarness';
+import { cartText } from './helpers';
+import { changesSince, gameOf, generatedFor, holding, RECORD, textHooks, uriOf, windowOn } from './textHarness';
 
 describe('the sizes that the form of a generated file waits for', () => {
   textHooks();
@@ -22,7 +26,7 @@ describe('the sizes that the form of a generated file waits for', () => {
 
   // A step of the file for these codes, which is as a step leaves it then.
   async function step(files: GeneratedFiles, kept: KeptFile, all: readonly Code[], record: TextRecord = RECORD): Promise<void> {
-    const work = await files.work(kept, record, used(all), { lua: holding('你好', record) }, false);
+    const work = await files.work(kept, record, used(all), { lua: holding('你好', record), data: [] }, false);
     assert.ok(!('missing' in work));
     files.took(kept, work);
   }
@@ -67,7 +71,7 @@ describe('the text of a cart\'s own strings', () => {
 
   it('is worked out once while the cart\'s strings stay the same, and is the file\'s own where they want all of it', async () => {
     const window = await windowOn(), files = new GeneratedFiles(window.fonts, uriOf('/storage'), { error: () => {} }), kept = files.at('/ws/lark.text.lua');
-    const work = await files.work(kept, RECORD, used([codeOf(['"你好"']), codeOf(['"世界"'])]), { lua: holding('你好世界') }, true);
+    const work = await files.work(kept, RECORD, used([codeOf(['"你好"']), codeOf(['"世界"'])]), { lua: holding('你好世界'), data: [] }, true);
     assert.ok(!('missing' in work));
     files.took(kept, work);
     // A show and a step of the same cart give new codes of the same strings.
@@ -96,9 +100,64 @@ describe('the generated files, written whole (m7 flow Task 10)', () => {
   }
 
   it('are written beside their place under a name of their own and renamed there, the data file first', async () => {
-    await writeTexts(LUA, {}, { lua: 'code', data: 'data' });
+    await writeTexts(LUA, { data: [] }, { lua: 'code', data: ['data'] });
     assert.deepStrictEqual([host.fileWrites.map(({ uri }) => uri.slice('file:///ws/'.length)), at('/ws/lark.text.lua'), at('/ws/lark.text.p8'), temps()],
       [['lark.text.p8.tmp', 'lark.text.p8', 'lark.text.lua.tmp', 'lark.text.lua'], 'code', 'data', []]);
+  });
+
+  // The texts of a data file that differ in one byte.
+  const [ONE, TWO, THREE, OTHER] = [1, 2, 3, 4].map(byte => dataCart(blankMemory().fill(byte, 0, 1)));
+  const CART = cartText([['__lua__', ['print("hi")']]]);
+  const put = (name: string, text: string | undefined) => text === undefined ? disk.delete(`file:///ws/${name}`) : disk.set(`file:///ws/${name}`, new TextEncoder().encode(text));
+  const place = ({ lua, data }: FileTexts) => {
+    put('lark.text.lua', lua);
+    data.forEach((text, k) => put(dataName('lark.text.lua', k + 1), text));
+  };
+  const there = () => ['lark.text.lua', 'lark.text.p8', 'lark.text2.p8', 'lark.text3.p8'].map(name => at(`/ws/${name}`));
+
+  it('are the data files in the order of their numbers, then the Lua, and then those go that it reads no more, the last first', async () => {
+    const changes = async (before: FileTexts, next: FileTexts) => {
+      place(before);
+      changesSince();
+      await writeTexts(LUA, before, next);
+      return [changesSince(), there()];
+    };
+    assert.deepStrictEqual(await changes({ data: [] }, { lua: BEFORE, data: [ONE, TWO, THREE] }),
+      [['lark.text.p8', 'lark.text2.p8', 'lark.text3.p8', 'lark.text.lua'], [BEFORE, ONE, TWO, THREE]]);
+    assert.deepStrictEqual(await changes({ lua: BEFORE, data: [ONE, TWO, THREE] }, { lua: AFTER, data: [ONE, OTHER, THREE] }), [['lark.text2.p8', 'lark.text.lua'], [AFTER, ONE, OTHER, THREE]]);
+    assert.deepStrictEqual(await changes({ lua: BEFORE, data: [ONE, TWO, THREE] }, { lua: AFTER, data: [] }),
+      [['lark.text.lua', '-lark.text3.p8', '-lark.text2.p8', '-lark.text.p8'], [AFTER, undefined, undefined, undefined]]);
+    // One that was missing comes back, and one that the developer wrote stays.
+    assert.deepStrictEqual(await changes({ lua: BEFORE, data: [ONE, undefined, THREE] }, { lua: BEFORE, data: [ONE, TWO] }), [['lark.text2.p8', '-lark.text3.p8'], [BEFORE, ONE, TWO, undefined]]);
+    assert.deepStrictEqual(await changes({ lua: BEFORE, data: [ONE, CART] }, { lua: AFTER, data: [OTHER] }), [['lark.text.p8', 'lark.text.lua'], [AFTER, OTHER, CART, undefined]]);
+  });
+
+  it('are put back where one of them or the Lua cannot be written, so that the Lua that stays has its data', async () => {
+    for (const failing of ['/ws/lark.text3.p8', '/ws/lark.text.lua']) {
+      const before: FileTexts = { lua: BEFORE, data: [ONE, TWO] }, { writing } = host;
+      place(before);
+      host.writing = file => {
+        if (file.path === failing) throw new Error('the disk is full');
+        writing(file);
+      };
+      await assert.rejects(writeTexts(LUA, before, { lua: AFTER, data: [OTHER, TWO, THREE] }), /the disk is full/);
+      host.writing = writing;
+      assert.deepStrictEqual([there(), temps()], [[BEFORE, ONE, TWO, undefined], []], failing);
+    }
+  });
+
+  it('are read as many as the Lua reads, whichever is missing, and those after them as long as one is there', async () => {
+    const text = { ...generatedFor(RECORD, ['"你好"']).text, stream: new Uint8Array(40000) };
+    const { code } = beside(text, number => dataName('lark.text.lua', number), false), lua = fileText(recordLine(RECORD), code, '\n');
+    const read = async (texts: FileTexts) => {
+      disk.clear();
+      place(texts);
+      return textsAt(LUA);
+    };
+    for (const texts of [{ lua, data: [ONE, TWO, THREE] }, { lua, data: [undefined, TWO, undefined] }, { lua, data: [ONE, TWO, THREE, OTHER] }, { lua: BEFORE, data: [ONE, TWO] },
+      { lua: undefined, data: [ONE] }, { lua: BEFORE, data: [] }]) assert.deepStrictEqual(await read(texts), texts);
+    assert.deepStrictEqual([await read({ lua, data: [] }), await read({ lua: BEFORE, data: [undefined, TWO] })],
+      [{ lua, data: [undefined, undefined, undefined] }, { lua: BEFORE, data: [] }]);
   });
 
   it('are renamed into their place again every 10 ms where Windows refuses it, as while PICO-8 reads the file', async () => {
@@ -106,7 +165,7 @@ describe('the generated files, written whole (m7 flow Task 10)', () => {
     for (const error of [() => Object.assign(new Error('EBUSY: resource busy or locked, rename'), { code: 'EBUSY' }),
       () => Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' })]) {
       refused(3, error);
-      const writes = writeTexts(LUA, { lua: BEFORE }, { lua: AFTER });
+      const writes = writeTexts(LUA, { lua: BEFORE, data: [] }, { lua: AFTER, data: [] });
       await clock.tick(29);
       const waiting = at('/ws/lark.text.lua');
       await clock.tick(1);
@@ -119,11 +178,11 @@ describe('the generated files, written whole (m7 flow Task 10)', () => {
   it('are left as they were, without a file beside, where the rename is refused for half a second or fails otherwise', async () => {
     before();
     refused(50, () => Object.assign(new Error('EBUSY: resource busy or locked, rename'), { code: 'EBUSY' }));
-    const writes = assert.rejects(writeTexts(LUA, { lua: BEFORE }, { lua: AFTER }), /EBUSY/);
+    const writes = assert.rejects(writeTexts(LUA, { lua: BEFORE, data: [] }, { lua: AFTER, data: [] }), /EBUSY/);
     await clock.tick(490);
     await writes;
     refused(1, () => new Error('the disk is full'));
-    await assert.rejects(writeTexts(LUA, { lua: BEFORE }, { lua: AFTER }), /the disk is full/);
+    await assert.rejects(writeTexts(LUA, { lua: BEFORE, data: [] }, { lua: AFTER, data: [] }), /the disk is full/);
     assert.deepStrictEqual([at('/ws/lark.text.lua'), temps()], [BEFORE, []]);
   });
 
@@ -132,11 +191,14 @@ describe('the generated files, written whole (m7 flow Task 10)', () => {
       disk.set(`file:///ws/${name}`, new TextEncoder().encode('x=1'));
       host.mtimes.set(`file:///ws/${name}`, Date.now() - age);
     };
-    for (const name of ['lark.text.lua.tmp', 'lark.text.p8.tmp', 'other.text.lua.tmp']) left(name, 2 * 60 * 1000);
-    await sweep(LUA);
-    const old = temps();
+    for (const name of ['lark.text.lua.tmp', 'lark.text.p8.tmp', 'lark.text2.p8.tmp', 'other.text.lua.tmp']) left(name, 2 * 60 * 1000);
+    await sweep(LUA, 0);
+    const none = temps();
+    await sweep(LUA, 1);
+    const one = temps();
     left('lark.text.lua.tmp', 1000);
-    await sweep(LUA);
-    assert.deepStrictEqual([old, temps()], [['file:///ws/other.text.lua.tmp'], ['file:///ws/other.text.lua.tmp', 'file:///ws/lark.text.lua.tmp']]);
+    await sweep(LUA, 1);
+    assert.deepStrictEqual([none, one, temps()], [['file:///ws/lark.text2.p8.tmp', 'file:///ws/other.text.lua.tmp'], ['file:///ws/other.text.lua.tmp'],
+      ['file:///ws/other.text.lua.tmp', 'file:///ws/lark.text.lua.tmp']]);
   });
 });

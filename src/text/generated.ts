@@ -1,5 +1,5 @@
 // The names and texts of the files that are generated for a cart: the generated file, with the record of the fonts it was
-// generated with (m7 Call 7), and its data file, a cart beside it that holds the glyph data where the code does not (m7
+// generated with (m7 Call 7), and its data files, carts beside it that hold the glyph data where the code does not (m7
 // flow Call 7).
 import { blankMemory } from '../cart/memory';
 import { layoutOf, luaCode, readP8, rowShape } from '../cart/p8';
@@ -135,9 +135,17 @@ export function isGenerated(text: string): boolean {
 // Whether git left a conflict in a text of these files: no line of theirs begins as its marks do.
 export const hasConflict = (text: string): boolean => /^(?:<{7}|\|{7}|={7}|>{7})/m.test(text);
 
-// The name of the data file of a generated file, whose own name ends in .text.lua, in capitals or not.
-export function dataName(generated: string): string {
-  return generated.slice(0, -'.lua'.length) + '.p8';
+// The name of a data file of a generated file, whose own name ends in .text.lua, in capitals or not. number: from 1 on, which
+// the name of the first does not have.
+export function dataName(generated: string, number = 1): string {
+  return `${generated.slice(0, -'.lua'.length)}${number === 1 ? '' : number}.p8`;
+}
+
+// Whether a file has the name of a data file, and whether it has that of one of this generated file.
+export const isDataName = (file: string): boolean => /\.text\d*\.p8$/i.test(file);
+export function isDataOf(generated: string, file: string): boolean {
+  const stem = generated.slice(0, -'.lua'.length);
+  return file.startsWith(stem) && /^\d*\.p8$/i.test(file.slice(stem.length));
 }
 
 const DATA_SECTIONS = [['gfx', gfxRow], ['gff', gffRow], ['map', mapRow], ['sfx', sfxRow]] as const;

@@ -2,10 +2,10 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { fileInFolderOf, includeLines } from '../code/includes';
 import { wanted } from '../text/characters';
-import { contentOf, heldIn, isOver, lineBreakOf, oneText, sizeWithData, textsOf } from '../text/fileTexts';
+import { contentOf, heldIn, isOver, lineBreakOf, oneText, sizeWithData, textIn, textsOf } from '../text/fileTexts';
 import type { CodeSize, Content, FileTexts, Form, Sized } from '../text/fileTexts';
-import { formOf, readForm } from '../text/forms';
-import { dataMemory, dataName, isCutShort, isDataCart, isGenerated, readRecord, recordLine } from '../text/generated';
+import { dataFilesOf, formOf } from '../text/forms';
+import { dataName, isCutShort, isDataCart, isGenerated, readRecord, recordLine } from '../text/generated';
 import type { TextRecord } from '../text/generated';
 import { countTokens } from '../text/tokens';
 import { isTextFile, keyOf } from './cartFiles';
@@ -61,26 +61,35 @@ export interface Work { record: TextRecord; exact: Content; content: Content; te
 // its text, undefined where it is not there.
 export interface UsedText { file: string; name: string; lines: number[]; lua: string | undefined }
 
-const dataUri = (file: vscode.Uri) => vscode.Uri.file(dataName(file.fsPath));
+const dataUri = (file: vscode.Uri, number: number) => vscode.Uri.file(dataName(file.fsPath, number));
 // A file that is not there, or cut short (m7 flow Task 10).
 export const isBlank = (text: string | undefined): boolean => text === undefined || isCutShort(text);
 export const isByHand = (lua: string | undefined): boolean => lua !== undefined && !isGenerated(lua);
+// A data file that the tool may write and delete, as no cart of the developer is there.
+export const isFree = (data: string | undefined): boolean => data === undefined || isDataCart(data);
 // Two texts of a data file are the same whatever line breaks git has given them.
 const isSame = (a: string | undefined, b: string | undefined) => a?.replace(/\r\n/g, '\n') === b?.replace(/\r\n/g, '\n');
 
 export const isThere = (file: vscode.Uri) => vscode.workspace.fs.stat(file).then(() => true, () => false);
 
-export const textsAt = async (file: vscode.Uri): Promise<FileTexts> => ({ lua: await textAt(file), data: await textAt(dataUri(file)) });
+// The data files are as many as the Lua reads, and those of the numbers after them as long as one is there.
+export async function textsAt(file: vscode.Uri): Promise<FileTexts> {
+  const lua = await textAt(file), count = dataFilesOf(lua ?? '').length, data: (string | undefined)[] = [];
+  for (;;) {
+    const text = await textAt(dataUri(file, data.length + 1));
+    if (text === undefined && data.length >= count) return { lua, data };
+    data.push(text);
+  }
+}
 
-// What a generated file holds as it stands, its form read as it is, with the data file that it reads, and the tokens of its code;
+// What a generated file holds as it stands, its form read as it is, with the data files that it reads, and the tokens of its code;
 // undefined where it cannot be read so. Its numbers are those that a view shows where a font of its record is not found, as the
 // file is not worked out again then and still runs (m7 flow Ruling 59).
 export async function asItStands(file: vscode.Uri, lua: string): Promise<{ held: Sized; tokens: number } | undefined> {
   const read = readRecord(lua), text = lua.replace(/\r\n?/g, '\n');
   if (read === undefined) return undefined;
   const code = text.slice(text.indexOf(read.line) + read.line.length).replace(/^\n/, '');
-  const data = formOf(code) === 'beside' ? await textAt(dataUri(file)) : undefined;
-  const generated = readForm(code, data === undefined ? undefined : dataMemory(data));
+  const generated = textIn({ lua: code, data: await Promise.all(dataFilesOf(code).map((_, k) => textAt(dataUri(file, k + 1)))) });
   return generated && { held: { line: read.line, generated: { text: generated, fonts: [] } }, tokens: countTokens(lua) };
 }
 
@@ -92,13 +101,12 @@ async function remove(file: vscode.Uri): Promise<void> {
   }
 }
 
-// The file of a generated file's name and .tmp beside it, and that of its data file.
-const tempsOf = (file: vscode.Uri) => [file, dataUri(file)].map(uri => vscode.Uri.file(`${uri.fsPath}.tmp`));
+const tempOf = (file: vscode.Uri) => vscode.Uri.file(`${file.fsPath}.tmp`);
 
 // A file is written whole into the file of its name and .tmp beside it, which is renamed into its place in one step, so that
 // PICO-8 never reads it written in part and a crash leaves it as it was (m7 flow Task 10, Ruling 84).
 async function write(file: vscode.Uri, text: string): Promise<void> {
-  const temp = vscode.Uri.file(`${file.fsPath}.tmp`);
+  const temp = tempOf(file);
   await vscode.workspace.fs.writeFile(temp, new TextEncoder().encode(text));
   try {
     await renamed(temp.fsPath, file.fsPath);
@@ -108,32 +116,47 @@ async function write(file: vscode.Uri, text: string): Promise<void> {
   }
 }
 
-// Takes away a temporary file of the generated file or of its data file that a window left as it ended, which only a person
-// would else (m7 flow Ruling 84). One younger than TEMP_MS can be a write under way.
-export async function sweep(file: vscode.Uri): Promise<void> {
-  for (const temp of tempsOf(file)) {
+// Takes away a temporary file of the generated file or of its data files that a window left as it ended, which only a person
+// would else (m7 flow Ruling 84). One younger than TEMP_MS can be a write under way. count: how many data files are there; the
+// next one can have been under way too, as they are written in the order of their numbers.
+export async function sweep(file: vscode.Uri, count: number): Promise<void> {
+  for (const temp of [file, ...Array.from({ length: count + 1 }, (_, k) => dataUri(file, k + 1))].map(tempOf)) {
     const time = await vscode.workspace.fs.stat(temp).then(({ mtime }) => mtime, () => undefined);
     if (time !== undefined && Date.now() - time > TEMP_MS) await vscode.workspace.fs.delete(temp).then(undefined, () => undefined);
   }
 }
 
-// Makes of the files that are there the next ones, and writes only what is another. The data file comes before the Lua that
-// reads it and goes after the Lua that reads it no more, so that PICO-8 finds no Lua without its data (m7 flow Call 7). What
-// the developer wrote under either name stays.
+// Makes of the files that are there the next ones, and writes only what is another. The data files come before the Lua that
+// reads them and go after the Lua that reads them no more, the last first, so that PICO-8 finds no Lua without its data (m7 flow
+// Call 7). What the developer wrote under one of the names stays.
 export async function writeTexts(file: vscode.Uri, there: FileTexts, next: FileTexts): Promise<void> {
   if (isByHand(there.lua)) return;
-  const data = dataUri(file), isOwn = there.data === undefined || isDataCart(there.data);
-  const isWritten = next.data !== undefined && isOwn && !isSame(next.data, there.data);
-  if (isWritten) await write(data, next.data!);
+  const written: number[] = [];
   try {
+    for (const [k, data] of next.data.entries()) {
+      if (data === undefined || !isFree(there.data[k]) || isSame(data, there.data[k])) continue;
+      await write(dataUri(file, k + 1), data);
+      written.push(k);
+    }
     if (next.lua !== undefined && next.lua !== there.lua) await write(file, next.lua);
   } catch (error) {
     // The Lua that stays reads the data that was there.
-    if (isWritten) await (there.data === undefined ? remove(data) : write(data, there.data)).then(undefined, () => undefined);
+    for (const k of written.reverse()) {
+      const data = dataUri(file, k + 1), before = there.data[k];
+      await (before === undefined ? remove(data) : write(data, before)).then(undefined, () => undefined);
+    }
     throw error;
   }
   if (next.lua === undefined && there.lua !== undefined) await remove(file);
-  if (next.data === undefined && there.data !== undefined && isOwn) await remove(data);
+  for (let k = there.data.length - 1; k >= 0; k--) {
+    if (next.data[k] === undefined && there.data[k] !== undefined && isFree(there.data[k])) await remove(dataUri(file, k + 1));
+  }
+}
+
+// Whether the developer wrote a cart under one of the names that the data of these texts needs. there: the files that were read.
+async function isTaken(file: vscode.Uri, there: FileTexts, texts: FileTexts): Promise<boolean> {
+  const found = await Promise.all(texts.data.map((_, k) => (k < there.data.length ? there.data[k] : textAt(dataUri(file, k + 1)))));
+  return !found.every(isFree);
 }
 
 const isUnder = (a: CodeSize, b: CodeSize, limit: CodeSize) => a.bytes + b.bytes < limit.bytes && a.characters + b.characters < limit.characters;
@@ -232,15 +255,20 @@ export class GeneratedFiles {
     const codes = [...new Set(users.flatMap(({ states }) => states.map(({ code }) => code)))];
     const want = wanted(codes.flatMap(({ strings }) => strings), fonts.map(({ code }) => code));
     const exact = contentOf(recordLine(now), fonts, want, kept.exact);
-    const form: Form = { beside: besideOf(kept.uri.fsPath, users, there), reloads: codes.some(code => code.reloads) };
+    const form: Form = { beside: besideOf(kept.uri.fsPath, users), reloads: codes.some(code => code.reloads) };
     const held = isExact ? undefined : heldIn(there, exact, form, kept.content);
     const left = held?.content === exact && kept.followed?.own === oneText(there) ? undefined : held, content = left?.content ?? exact;
-    // Where the generated file is gone, its data file tells the form that it had.
-    const was = isBlank(there.lua) ? !isBlank(there.data) : formOf(there.lua!) === 'beside', { isBeside, unsized } = goesBeside(codes, content, was);
+    // Where the generated file is gone, its first data file tells the form that it had.
+    const was = isBlank(there.lua) ? !isBlank(there.data[0]) : formOf(there.lua!) === 'beside', { isBeside, unsized } = goesBeside(codes, content, was);
     const eol = (isBlank(there.lua) ? undefined : lineBreakOf(there.lua!)) ?? users[0].cart.eol;
-    const own = textsOf(exact, { ...form, beside: isBeside ? form.beside : undefined }, eol);
+    // The data stays in the code where the developer wrote a cart under one of the names that it needs.
+    const textsFor = async (of: Content, lies: Form) => {
+      const texts = textsOf(of, lies, eol);
+      return await isTaken(kept.uri, there, texts) ? textsOf(of, { ...lies, beside: undefined }, eol) : texts;
+    };
+    const own = await textsFor(exact, { ...form, beside: isBeside ? form.beside : undefined });
     if (left === undefined) return { record: now, exact, content, texts: own, isLeft: false, unsized };
-    const texts = textsOf(content, { beside: isBeside || was ? form.beside : undefined, reloads: left.reloads }, eol);
+    const texts = await textsFor(content, { beside: isBeside || was ? form.beside : undefined, reloads: left.reloads });
     return { record: now, exact, content, texts, isLeft: unsized.length > 0 || oneText(texts) !== oneText(own), unsized };
   }
 
@@ -271,7 +299,7 @@ export class GeneratedFiles {
   // read, so that they are to be read again first, and nothing was written.
   async put(kept: KeptFile, there: FileTexts, texts: FileTexts, line: string): Promise<boolean> {
     const now = await textsAt(kept.uri);
-    if (now.lua !== there.lua || now.data !== there.data) return false;
+    if (now.lua !== there.lua || !isSameList(now.data, there.data)) return false;
     await writeTexts(kept.uri, there, texts);
     kept.line = line;
     return true;
@@ -296,7 +324,8 @@ export class GeneratedFiles {
   }
 }
 
-const isSameList = (a: readonly string[], b: readonly string[]) => a === b || (a.length === b.length && a.every((item, k) => item === b[k]));
+const isSameList = (a: readonly (string | undefined)[], b: readonly (string | undefined)[]) =>
+  a === b || (a.length === b.length && a.every((item, k) => item === b[k]));
 
 // The indexes of the lines of a cart's text that include the file.
 export function linesOf(cart: vscode.Uri, cartText: string, file: string): number[] {
@@ -311,11 +340,11 @@ function remembered(bytes: Uint8Array | undefined): { file: string; line: string
   return { file, line, used: Number(used) };
 }
 
-// The path of the data file from the folder of the carts, whose code names it. Undefined where the data cannot lie there: where
-// the carts lie in several folders, or where the developer wrote a file of its name (m7 flow Call 7).
-function besideOf(file: string, users: readonly CartUse[], there: FileTexts): string | undefined {
+// The path of the generated file from the folder of the carts, whose code names the data files beside it. Undefined where the
+// carts lie in several folders, so that no such name is that of the file for all of them (m7 flow Call 7).
+function besideOf(file: string, users: readonly CartUse[]): string | undefined {
   const folders = new Map(users.map(({ cart }) => path.dirname(cart.uri.fsPath)).map(folder => [keyOf(folder), folder]));
-  if (folders.size !== 1 || (there.data !== undefined && !isDataCart(there.data))) return undefined;
+  if (folders.size !== 1) return undefined;
   const [folder] = folders.values();
-  return path.relative(folder, dataName(file)).split(path.sep).join('/');
+  return path.relative(folder, file).split(path.sep).join('/');
 }

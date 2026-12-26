@@ -17,7 +17,7 @@ import { codeOf, hasTabs, pasted } from '../code/pasted';
 import type { Part } from '../code/pasted';
 import { mentions } from '../code/tokens';
 import { CODE_CHARACTERS, CODE_TOKENS } from '../text/codeSize';
-import { codeAround, dataFileOf, packed, readForm } from '../text/forms';
+import { codeAround, dataFilesOf, packed, readForm } from '../text/forms';
 import type { TextCode } from '../text/forms';
 import { dataMemory, dataName, isGenerated, readRecord } from '../text/generated';
 import { bytesOf, sameBytes } from '../text/p8scii';
@@ -207,18 +207,19 @@ async function glyphsOf(cartPath: string, part: Part, textOf: ReadText, platform
   const broken = /\.text\.lua$/i.test(file) ? unreadable(file) : undefined;
   if (code === undefined) return broken;
   if (part.text.trim() === '' || layoutOf(code) !== undefined || !isGenerated(part.text)) return undefined;
-  const named = dataFileOf(code);
-  let data: Uint8Array | undefined;
-  if (named !== undefined) {
-    // PICO-8 reads the data file by the name in the code, from the cart's folder. Where both files were moved or renamed by
-    // hand, it lies beside the generated file.
-    for (const found of [fileInFolderOf(cartPath, named, platform), dataName(file)]) data ??= dataMemory(await textOf(found) ?? '');
+  const memories: Uint8Array[] = [];
+  for (const [k, named] of dataFilesOf(code).entries()) {
+    // PICO-8 reads a data file by the name in the code, from the cart's folder. Where the files were moved or renamed by hand, it
+    // lies beside the generated file.
+    let data: Uint8Array | undefined;
+    for (const found of [fileInFolderOf(cartPath, named, platform), dataName(file, k + 1)]) data ??= dataMemory(await textOf(found) ?? '');
     if (data === undefined) return unreadable(named);
+    memories.push(data);
   }
   // The bytes of a text that is no UTF-8 would not be the same in the copy.
-  const text = code.includes('\ufffd') ? undefined : readForm(code, data);
+  const text = code.includes('\ufffd') ? undefined : readForm(code, memories);
   if (text === undefined) return broken;
-  if (text.stream.length > 0) return { kind: 'read', text, isBeside: named !== undefined };
+  if (text.stream.length > 0) return { kind: 'read', text, isBeside: memories.length > 0 };
   // A file cut short in its first lines has no code either, but no record that can be read.
   return readRecord(code) === undefined ? broken : undefined;
 }

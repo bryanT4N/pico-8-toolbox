@@ -7,8 +7,8 @@ import type { EditRefusal } from '../cart/refusal';
 import { CODE_BYTES, CODE_CHARACTERS, CODE_TOKENS } from '../text/codeSize';
 import { isOver, oneText, sizePacked, sizeWithData, textsOf } from '../text/fileTexts';
 import type { CodeSize, Content, FileTexts, Sized } from '../text/fileTexts';
-import { formOf } from '../text/forms';
-import { dataName, FONT_CODES, isDataCart, recordLine } from '../text/generated';
+import { dataFilesOf, formOf } from '../text/forms';
+import { FONT_CODES, isDataName, isDataOf, recordLine } from '../text/generated';
 import type { TextRecord } from '../text/generated';
 import { moreText } from '../text/moreText';
 import { keyOf } from './cartFiles';
@@ -16,7 +16,7 @@ import type { CartFiles } from './cartFiles';
 import { FontChanges } from './fontChanges';
 import type { FontChange, FontRefused } from './fontChanges';
 import type { FontStore, FoundFont } from './fontStore';
-import { asItStands, GeneratedFiles, isBlank, isByHand, isThere, sweep, textsAt } from './generatedFiles';
+import { asItStands, GeneratedFiles, isBlank, isByHand, isFree, isThere, sweep, textsAt } from './generatedFiles';
 import type { KeptFile, Work } from './generatedFiles';
 import type { TextFontShown, TextOver, TextRoomShown, TextShown } from './protocol';
 import { aloneIn, decoded, documentOf, sizeIn, textAt, TextCarts, tokensIn } from './textCarts';
@@ -283,7 +283,7 @@ export class TextFiles implements vscode.Disposable {
 
   // Whether the file is taken up once it is told: a cart at hand, but for a data file, which is a cart too.
   private isCart(file: vscode.Uri): boolean {
-    return this.atHand.knows(file) && !/\.text\.p8$/i.test(file.path);
+    return this.atHand.knows(file) && !isDataName(file.path);
   }
 
   // Another program wrote the file or took it away. A cart that an editor holds is told before this, another one some 300 ms
@@ -317,7 +317,7 @@ export class TextFiles implements vscode.Disposable {
   }
 
   // The text of the file is another, on the disk or in an editor, where VS Code has saved it or not: the carts whose code holds
-  // it are read again, and where it is a generated file or its data file, that file takes a step.
+  // it are read again, and where it is a generated file or one of its data files, that file takes a step.
   private renew(file: vscode.Uri, isSaved = false): void {
     const key = keyOf(file.fsPath);
     clearTimeout(this.timers.get(key));
@@ -329,7 +329,7 @@ export class TextFiles implements vscode.Disposable {
       this.changed.fire(uri);
     }
     this.carts.outdate(file, isSaved);
-    this.queue(this.files.all().filter(kept => kept.key === key || keyOf(dataName(kept.uri.fsPath)) === key));
+    this.queue(this.files.all().filter(kept => kept.key === key || isDataOf(kept.key, key)));
   }
 
   private tryAgain(): void {
@@ -432,8 +432,8 @@ export class TextFiles implements vscode.Disposable {
   // by its name; any other does not, so that it holds up no step of another file (m7 flow Ruling 63). A temporary file of its
   // name that a window left as it ended goes first (Ruling 84).
   private async step(kept: KeptFile, isTouched: boolean, isAsked: boolean, isRun: boolean): Promise<boolean> {
-    await sweep(kept.uri);
     const there = await textsAt(kept.uri), users = this.carts.usersOf(kept.key);
+    await sweep(kept.uri, there.data.length);
     if (users.length === 0) {
       this.files.forget(kept);
       return true;
@@ -473,9 +473,9 @@ export class TextFiles implements vscode.Disposable {
   private async follow(kept: KeptFile, there: FileTexts, work: Work, isAsked: boolean): Promise<boolean> {
     const worked = oneText(work.texts), own = oneText(there), last = kept.followed;
     // A file that is not there is no text of another program, however often it goes. A person who runs the cart has it put right.
-    const isGone = isBlank(there.lua) || (formOf(there.lua!) === 'beside' && isBlank(there.data));
+    const isGone = isBlank(there.lua) || dataFilesOf(there.lua!).some((_, k) => isBlank(there.data[k]));
     const next = writeOrLeave(last && (isGone || isAsked) ? { ...last, replaced: [] } : last, worked, own);
-    const isStray = own === worked && work.texts.data === undefined && there.data !== undefined && isDataCart(there.data);
+    const isStray = own === worked && there.data.slice(work.texts.data.length).some(data => data !== undefined && isFree(data));
     if ((next.write || isStray) && !await this.files.put(kept, there, work.texts, work.content.line)) return false;
     if (next.log) {
       this.log.warn(`${kept.uri.fsPath} holds a text again that was already replaced once; it is left as it is until the code or its fonts change.`);

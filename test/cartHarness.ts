@@ -8,7 +8,7 @@ import { readP8, sectionLines } from '../src/cart/p8';
 import { build } from '../src/text/build';
 import type { PixelFont } from '../src/text/font';
 import { beside, inCode } from '../src/text/forms';
-import { dataCart, fileText, recordLine } from '../src/text/generated';
+import { dataCart, dataName, fileText, recordLine } from '../src/text/generated';
 import { CartFiles } from '../src/view/cartFiles';
 import { TextRestore } from '../src/view/textRestore';
 import { asSaved, cartText, fakeClock } from './helpers';
@@ -49,13 +49,12 @@ const FONT: PixelFont = {
   glyph: code => ({ advance: 8, w: 8, h: 8, x: 0, y: -1, rows: Array.from({ length: 8 }, (_, row) => (code * (2 * row + 3) >> row) & 255) }),
 };
 const RECORD = recordLine({ fonts: [{ code: 1, file: 'a.bdf' }], default: 1 });
-// The text of a generated file that holds these characters, with its data in its code or in the cart of this name beside it,
-// whose text is data then.
-export function generated(characters: string, name?: string): { lua: string; data: string } {
+// The text of a generated file that holds these characters. file: its name where its data lies in the carts beside it, whose
+// texts are data, and not in its code.
+export function generated(characters: string, file?: string): { lua: string; data: string[] } {
   const { text } = build([{ font: FONT, code: 1, chars: [...characters] }], false);
-  if (name === undefined) return { lua: fileText(RECORD, inCode(text), '\n'), data: '' };
-  const { code, memory } = beside(text, name, false);
-  return { lua: fileText(RECORD, code, '\n'), data: dataCart(memory) };
+  const { code, memories } = file === undefined ? { code: inCode(text), memories: [] } : beside(text, number => dataName(file, number), false);
+  return { lua: fileText(RECORD, code, '\n'), data: memories.map(dataCart) };
 }
 
 // The hooks of a describe of these tests, and what they work with. Every test that sees nothing happen must also see nothing

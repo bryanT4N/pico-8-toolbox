@@ -4,10 +4,10 @@ import { cartFormat } from '../cart/cart';
 import type { EditRefusal } from '../cart/refusal';
 import type { TextReplace } from '../cart/write';
 import { includeEdit, includeRemoval, recordFile } from '../code/includes';
-import { lineBreakOf, oneText } from '../text/fileTexts';
+import { lineBreakOf, oneText, textIn } from '../text/fileTexts';
 import type { FileTexts } from '../text/fileTexts';
-import { formOf, inCode, readForm } from '../text/forms';
-import { dataMemory, FONT_CODES, generatedName, readRecord, recordLine } from '../text/generated';
+import { formOf, inCode } from '../text/forms';
+import { FONT_CODES, generatedName, readRecord, recordLine } from '../text/generated';
 import type { RecordFont, TextRecord } from '../text/generated';
 import { keyOf } from './cartFiles';
 import { applyReplacements, stillApplied } from './edits';
@@ -45,7 +45,8 @@ const unmarked = (record: TextRecord | undefined): TextRecord | undefined => rec
 // it saves.
 const trimmed = (text: string) => text.replace(/[ \t]+$/gm, '').trimEnd();
 // What the files held before a change where they held something, and else what they hold now.
-const heldBefore = (texts: FileTexts, now: FileTexts): FileTexts => ({ lua: texts.lua ?? now.lua, data: texts.data ?? now.data });
+const heldBefore = (texts: FileTexts, now: FileTexts): FileTexts =>
+  ({ lua: texts.lua ?? now.lua, data: Array.from({ length: Math.max(texts.data.length, now.data.length) }, (_, k) => texts.data[k] ?? now.data[k]) });
 const refused = (refusal: EditRefusal) => ({ refusal });
 const changedMeanwhile = (file: string) => refused({ kind: 'changedMeanwhile', file });
 
@@ -83,10 +84,11 @@ async function movedTo(record: TextRecord, from: string, to: string): Promise<Te
 
 // A file with the glyphs of these texts as they stand and another record, in the form in the code, so that it reads no data
 // file of another cart; undefined where they cannot be read so.
-function inCodeWith({ lua = '', data }: FileTexts, old: string, line: string): FileTexts | undefined {
-  if (formOf(lua) !== 'beside') return { lua: lua.replace(old, () => line) };
-  const text = data === undefined ? undefined : readForm(lua, dataMemory(data));
-  return text && { lua: inCode(text).replace(old, () => line).replace(/\n/g, lineBreakOf(lua) ?? '\n') };
+function inCodeWith(texts: FileTexts, old: string, line: string): FileTexts | undefined {
+  const { lua = '' } = texts;
+  if (formOf(lua) !== 'beside') return { lua: lua.replace(old, () => line), data: [] };
+  const text = textIn(texts);
+  return text && { lua: inCode(text).replace(old, () => line).replace(/\n/g, lineBreakOf(lua) ?? '\n'), data: [] };
 }
 
 // The changes that a person makes of the fonts of a cart, and their way back (m7 flow Calls 5 and 10). The record of the

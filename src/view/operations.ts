@@ -14,7 +14,7 @@ import { currentPalette } from '../code/palette';
 import type { CodePalette } from '../code/palette';
 import { currentTransparency } from '../code/transparency';
 import type { CodeTransparency } from '../code/transparency';
-import { isDataCart } from '../text/generated';
+import { isDataCart, isDataName } from '../text/generated';
 import { showCode } from './cartView';
 import type { CartSource, CartViewDeps } from './cartView';
 import type { CodePalettes } from './codePalettes';
@@ -565,7 +565,7 @@ export class Operations implements vscode.Disposable {
     };
     const found = (await vscode.workspace.findFiles('**/*.p8')).filter(uri => pathKey(uri.fsPath, platform) !== own);
     const isData = await Promise.all(found.map(async uri => {
-      const text = /\.text\.p8$/i.test(uri.path) ? await textAt(uri).catch(() => undefined) : undefined;
+      const text = isDataName(uri.path) ? await textAt(uri).catch(() => undefined) : undefined;
       return text !== undefined && isDataCart(text);
     }));
     const carts = found.filter((_, k) => !isData[k])
