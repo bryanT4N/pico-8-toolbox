@@ -189,15 +189,18 @@ describe('runtime strings', () => {
     ];
     assert.deepStrictEqual(rows.map(([english]) => bundleZh[english]), rows.map(([, chinese]) => chinese));
   });
-  it('gives the Chinese of the strings of the token bar, the over line and the export\'s cause as the String table has them (m7 review)', () => {
+  it('gives the Chinese of the strings of the token bar and the over line as the String table has them (m7 review), and of an export of several carts', () => {
     const rows: [string, string][] = [
       ['Tokens', '标记'],
       ['{0} tokens over PICO-8\'s limit', '超出标记上限 {0} 个'],
       ['{0} characters over PICO-8\'s limit', '超出字符上限 {0} 个'],
       ['{0} bytes over the cart\'s capacity', '超出卡带容量 {0} 字节'],
-      ['The text does not fit in the cart, so the cart cannot be exported.', '文字超出卡带容量，无法导出。'],
-      ['The text does not fit in the cart, so the cart cannot be exported. The code calls cstore, so blank sprites, map and sound effects are not used for glyph data.',
-        '文字超出卡带容量，无法导出。代码调用了 cstore，因此空白的精灵、地图和音效不用于存放字形数据。'],
+      ['The text does not fit in one cart, so the game cannot be exported to .p8.png. HTML and binary exports can hold several carts.',
+        '文字超出单个卡带的容量，无法导出为 .p8.png。HTML 和可执行文件可以包含多个卡带。'],
+      ['The code of {0} is over PICO-8\'s limit of 65,535 characters, so it cannot be exported.', '{0} 的代码超过 PICO-8 的上限 65,535 个字符，无法导出。'],
+      ['Exported {0}, which includes {1}.', '已导出 {0}，其中包含 {1}。'],
+      ['Exported {0}. The game also reads {1}, but a .p8.png holds only one cart.', '已导出 {0}。游戏还会读取 {1}，但 .p8.png 只能包含一个卡带。'],
+      ['{0} and {1} more carts', '{0} 以及另外 {1} 个卡带'],
     ];
     assert.deepStrictEqual(rows.map(([english]) => bundleZh[english]), rows.map(([, chinese]) => chinese));
   });

@@ -1,7 +1,7 @@
 // The characters that the string literals of a cart want of its fonts (m7 Call 6), told by the literals as they are
 // written, quotes or long brackets included (m7 flow Call 1).
 
-import { tokensOf } from '../code/tokens';
+import { bodyOf, isQuoted, tokensOf } from '../code/tokens';
 import { bytesOf, Item, read, TEXT } from './p8scii';
 
 // all: the 95 characters of ASCII, which text joined at run time can hold, then the wanted characters by code point, so
@@ -44,18 +44,6 @@ function characterOf(item: Item): { text: string; kind: Kind } | undefined {
   if (byte < 16 || BUTTONS.has(byte)) return undefined;
   if (byte >= 32 && byte <= 126) return { text: TEXT[byte], kind: 'ascii' };
   return { text: TEXT[byte], kind: byte >= 154 && byte <= 253 ? 'kana' : 'own' };
-}
-
-const isQuoted = (raw: string) => raw.startsWith('"') || raw.startsWith('\'');
-
-// The text between the quotes or the long brackets of a literal, to its end where the closing one is missing, as in a
-// literal that a file pasted in leaves open.
-function bodyOf(raw: string): string {
-  if (isQuoted(raw)) return raw.length > 1 && raw.endsWith(raw[0]) ? raw.slice(1, -1) : raw.slice(1);
-  const open = /^\[(=*)\[/.exec(raw);
-  if (open === null) return raw;
-  const close = ']' + open[1] + ']', body = raw.slice(open[0].length);
-  return body.length >= close.length && body.endsWith(close) ? body.slice(0, -close.length) : body;
 }
 
 const byteOf = (item: Item | undefined) => (item !== undefined && item.bytes.length === 1 ? item.bytes[0] : -1);

@@ -6,16 +6,19 @@
 // cannot load, before any EXPORT line. A run writes its arguments to ran.json in its working folder.
 // An export of a .p8 to .p8.png, HTML or a binary reads the files that the #include lines of the cart name, from the
 // cart's folder. Where one is not there, or where the code has more than FAKE_LIMIT characters with them, it prints what
-// PICO-8 0.2.7 prints then, and writes no .p8.png, but the HTML page and the binary's folder all the same.
+// PICO-8 0.2.7 prints then, and writes no .p8.png, but the HTML page and the binary's folder all the same. HTML and a binary
+// take further carts, whose names follow that of the export. It stops at the first cart that it cannot export, and gives the
+// number of a further one.
 const fs = require('fs');
 const path = require('path');
 
 const [cart, , asked] = process.argv.slice(2);
 
-// missing: the name of the first included file that is not there.
-function readCode() {
-  if (!/\.p8$/i.test(cart)) return { length: 0 };
-  const [, code = ''] = fs.readFileSync(cart, 'latin1').split(/^__(?:lua|gfx|label|gff|map|sfx|music)__/m);
+// missing: the name of the first included file that is not there. The files of a further cart are looked for in the folder of
+// the game's cart too.
+function readCode(file) {
+  if (!/\.p8$/i.test(file)) return { length: 0 };
+  const [, code = ''] = fs.readFileSync(file, 'latin1').split(/^__(?:lua|gfx|label|gff|map|sfx|music)__/m);
   let missing;
   const whole = code.replace(/^[ \t]*#include (.*?)[ \t\r]*$/gm, (line, name) => {
     const file = path.join(path.dirname(cart), name.split(':')[0]);
@@ -28,11 +31,24 @@ function readCode() {
 
 function exportCart() {
   if (path.isAbsolute(asked)) return;
-  const name = asked.split(' ')[0];
+  const [name, ...further] = asked.split(' ');
   const printed = [];
-  const { missing, length } = /\.(html|bin|p8\.png)$/.test(name) ? readCode() : { length: 0 };
-  const over = length > Number(process.env.FAKE_LIMIT || Infinity);
+  const tooLong = length => length > Number(process.env.FAKE_LIMIT || Infinity);
+  const { missing, length } = /\.(html|bin|p8\.png)$/.test(name) ? readCode(cart) : { length: 0 };
+  const over = tooLong(length);
+  if (further.length > 31) return console.log('too many carts! max: 32');
+  if (further.length > 0) printed.push(`exporting ${further.length + 1} carts`);
   if (missing !== undefined) printed.push('could not #include file:', missing);
+  else if (!over) {
+    for (const [k, file] of further.entries()) {
+      const isThere = fs.existsSync(file), code = isThere ? readCode(file) : undefined, number = `  (cart #${k + 1})`;
+      if (!isThere) printed.push(`** ${file} not found`);
+      else if (code.missing !== undefined) printed.push('could not #include file:', code.missing, number);
+      else if (tooLong(code.length)) printed.push('failed: code block too large', number);
+      else continue;
+      break;
+    }
+  }
   if (name.endsWith('.html')) {
     const js = name.slice(0, -'.html'.length) + '.js';
     fs.writeFileSync(js, '');

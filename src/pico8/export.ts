@@ -3,6 +3,7 @@ import { randomBytes } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import type { FurtherCart } from './furtherCarts';
 import { readableTempRoot } from './locate';
 
 export type ExportFormat = 'html' | 'bin' | 'p8png' | 'sheet' | 'p8';
@@ -21,13 +22,16 @@ export function pico8Outputs(format: ExportFormat, base: string): string[] {
 // two keep the names PICO-8 gives them.
 const keepsNames = (format: ExportFormat) => format === 'html' || format === 'bin';
 
-// PICO-8 0.2.7 cuts an output name at its first space, reads a name with a comma as a list of carts, drops a name
-// that starts with a hyphen, and on Windows may read a character outside ASCII as ?, so such a base is refused. The
-// formats that do not keep their names are made under a fixed name and copied.
+// PICO-8 0.2.7 cuts a name in the argument of an export at its first space, reads one with a comma as a list of carts, and on
+// Windows may read a character outside ASCII as ?.
+const isReadWhole = (name: string) => /^[\x21-\x7e]+$/.test(name) && !name.includes(',');
+
+// PICO-8 drops a name that starts with a hyphen too. The formats that do not keep their names are made under a fixed name and
+// copied.
 export function exportBaseName(format: ExportFormat, chosenFileName: string): string | undefined {
   if (!keepsNames(format)) return 'cart';
   const base = chosenFileName.slice(0, chosenFileName.length - path.extname(chosenFileName).length);
-  return /^[\x21-\x7e]+$/.test(base) && !base.includes(',') && !base.startsWith('-') ? base : undefined;
+  return isReadWhole(base) && !base.startsWith('-') ? base : undefined;
 }
 
 // The name offered for an export, which exportBaseName accepts: under the formats that keep their names, the parts of the
@@ -47,7 +51,31 @@ export function holdsCode(format: ExportFormat): boolean {
   return format === 'html' || format === 'bin' || format === 'p8png';
 }
 
-export type ExportCheck = { kind: 'ok' } | { kind: 'noLabel' } | { kind: 'tooLarge' } | { kind: 'failed'; output: string };
+// Whether PICO-8 takes further carts along into the export.
+export const takesFurther = (format: ExportFormat): boolean => format === 'html' || format === 'bin';
+
+export const nameInExport = (cart: FurtherCart): string => cart.name.slice(cart.name.lastIndexOf('/') + 1);
+
+// The further carts that the exported game finds, and those that it does not find for their file names or for the folders by
+// which the code names them. An export has all carts in one folder. PICO-8 0.2.7 finds a cart there by its file name, whatever
+// folder stands before that but .., and in a program load finds none with a folder. A web page has the names in its script
+// between backticks.
+export function takenAlong(cartName: string, further: readonly FurtherCart[], format: ExportFormat) {
+  const taken: FurtherCart[] = [], misnamed: FurtherCart[] = [], misplaced: FurtherCart[] = [], names = new Set([cartName.toLowerCase()]);
+  for (const cart of further) {
+    const name = nameInExport(cart), folders = cart.name.split('/').slice(0, -1);
+    if (folders.includes('..') || (format === 'bin' && cart.isLoaded && folders.length > 0)) misplaced.push(cart);
+    else if (!isReadWhole(name) || /`|\$\{/.test(name) || names.has(name.toLowerCase())) misnamed.push(cart);
+    else {
+      names.add(name.toLowerCase());
+      taken.push(cart);
+    }
+  }
+  return { taken, misnamed, misplaced };
+}
+
+// cart: the name of the further cart whose code is too large; none for the game's own.
+export type ExportCheck = { kind: 'ok' } | { kind: 'noLabel' } | { kind: 'tooLarge'; cart?: string } | { kind: 'failed'; output: string };
 
 // PICO-8 0.2.7 prints "EXPORT: <name>" and exits 0 whether or not it writes anything, so the files it made decide, but for
 // two failures of an export that holds the code, after which it writes an HTML page and a binary with an empty game all the
@@ -55,11 +83,18 @@ export type ExportCheck = { kind: 'ok' } | { kind: 'noLabel' } | { kind: 'tooLar
 // which it is not, so that comes first.
 // Without a label, HTML export prints "please capture a label first" and binary export "please capture a label or
 // use -i".
-export function interpretExport(format: ExportFormat, base: string, output: string, created: readonly string[]): ExportCheck {
-  const failed: ExportCheck = { kind: 'failed', output: output.split(/\r?\n/).filter(line => !line.startsWith('EXPORT: ')).join('\n').trim() };
+// further: the names of the further carts in the order of the export. PICO-8 stops at the first one that it cannot export and
+// prints its number, as "(cart #2)", but nothing for the game's own cart.
+export function interpretExport(format: ExportFormat, base: string, output: string, created: readonly string[], further: readonly string[] = []): ExportCheck {
+  const lines = output.split(/\r?\n/).filter(line => !/^(?:EXPORT: |exporting \d+ carts$)/.test(line));
+  const named = lines.map(line => line.replace(/(?<=^ *\()cart #(\d+)(?=\)$)/, (number, k) => further[k - 1] ?? number));
+  const failed: ExportCheck = { kind: 'failed', output: named.join('\n').trim() };
   if (holdsCode(format)) {
-    if (output.includes('could not #include file:')) return failed;
-    if (/could not compress code|code block too large/.test(output)) return { kind: 'tooLarge' };
+    if (/could not #include file:|^\*\* .* not found$/m.test(output)) return failed;
+    if (/could not compress code|code block too large/.test(output)) {
+      const cart = further[Number(/\(cart #(\d+)\)/.exec(output)?.[1]) - 1];
+      return { kind: 'tooLarge', ...(cart === undefined ? {} : { cart }) };
+    }
   }
   if (pico8Outputs(format, base).every(o => created.includes(o))) return { kind: 'ok' };
   return output.includes('please capture a label') ? { kind: 'noLabel' } : failed;
@@ -74,12 +109,13 @@ export interface Pico8Command {
 export const PACKED_FOLDER = 'in';
 
 // files: those of a packed cart, by their names (m7 flow Call 11). They are written into PACKED_FOLDER before PICO-8
-// starts, and cartPath is then relative to the temporary folder, as in/game.p8. windowsTemp: where that folder can be
-// made then, so that PICO-8 can read in it (readableTempRoot).
+// starts, and cartPath is then relative to the temporary folder, as in/game.p8. further: the names of the further carts among
+// them. windowsTemp: where that folder can be made then, so that PICO-8 can read in it (readableTempRoot).
 export interface ExportRequest {
   pico8: Pico8Command;
   cartPath: string;
   files?: ReadonlyMap<string, Uint8Array>;
+  further?: readonly string[];
   format: ExportFormat;
   destination: string;
   timeoutMs: number;
@@ -89,7 +125,7 @@ export interface ExportRequest {
 }
 
 export type ExportOutcome = { kind: 'ok'; files: string[]; leftovers?: string[] } | { kind: 'noLabel' } | { kind: 'unsafeName' }
-  | { kind: 'notStarted'; error: string } | { kind: 'timedOut' } | { kind: 'notOpened' } | { kind: 'tooLarge' } | { kind: 'failed'; output: string }
+  | { kind: 'notStarted'; error: string } | { kind: 'timedOut' } | { kind: 'notOpened' } | { kind: 'tooLarge'; cart?: string } | { kind: 'failed'; output: string }
   | { kind: 'notWritten'; path: string; error: string };
 
 type Run = { kind: 'exited'; output: string } | { kind: 'notStarted'; error: string } | { kind: 'timedOut' };
@@ -173,7 +209,7 @@ async function replaceTargets(sources: readonly string[], targets: readonly stri
 // PICO-8 0.2.7 writes nothing for an absolute output path and writes a relative one into its working folder, so it
 // exports into a fresh temporary folder and the files are copied from there. A packed cart is read from that folder too.
 export async function exportWithPico8(request: ExportRequest): Promise<ExportOutcome> {
-  const { format, destination, files, platform = process.platform } = request;
+  const { format, destination, files, further = [], platform = process.platform } = request;
   const base = exportBaseName(format, path.basename(destination));
   if (base === undefined) return { kind: 'unsafeName' };
   const own = request.tempRoot ?? os.tmpdir();
@@ -194,7 +230,9 @@ export async function exportWithPico8(request: ExportRequest): Promise<ExportOut
         return notWritten(folder, error);
       }
     }
-    const run = await runPico8(request.pico8, [request.cartPath, '-export', base + EXPORT_EXTENSIONS[format]], dir, request.timeoutMs);
+    // PICO-8 takes the further carts in the same argument.
+    const asked = [base + EXPORT_EXTENSIONS[format], ...further.map(name => `${PACKED_FOLDER}/${name}`)].join(' ');
+    const run = await runPico8(request.pico8, [request.cartPath, '-export', asked], dir, request.timeoutMs);
     if (run.kind !== 'exited') return run;
     if (lacksCharacters(run.output, platform)) return { kind: 'notOpened' };
     let created: string[];
@@ -203,7 +241,7 @@ export async function exportWithPico8(request: ExportRequest): Promise<ExportOut
     } catch (error) {
       return notWritten(dir, error);
     }
-    const check = interpretExport(format, base, run.output, created);
+    const check = interpretExport(format, base, run.output, created, further);
     if (check.kind !== 'ok') return check;
     const sources = pico8Outputs(format, base).map(o => path.join(dir, o));
     return await replaceTargets(sources, exportTargets(format, base, destination));

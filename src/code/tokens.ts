@@ -60,6 +60,18 @@ export function tokensOf(code: string): Token[] {
   return tokens;
 }
 
+export const isQuoted = (literal: string): boolean => literal.startsWith('"') || literal.startsWith('\'');
+
+// The text between the quotes or the long brackets of a literal, to its end where the closing one is missing, as in a
+// literal that a file pasted in leaves open.
+export function bodyOf(literal: string): string {
+  if (isQuoted(literal)) return literal.length > 1 && literal.endsWith(literal[0]) ? literal.slice(1, -1) : literal.slice(1);
+  const open = /^\[(=*)\[/.exec(literal);
+  if (open === null) return literal;
+  const close = ']' + open[1] + ']', body = literal.slice(open[0].length);
+  return body.length >= close.length && body.endsWith(close) ? body.slice(0, -close.length) : body;
+}
+
 // Whether the word stands in the code as a whole word, anywhere but in a comment; in a string too, by which code can reach a
 // function. The follow of a generated file and the export ask alike whether a cart names reload and cstore, so that a game
 // takes no more tokens in its export than under development, and both speak of the same blank parts (m7 flow Calls 7, 11).

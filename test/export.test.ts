@@ -4,7 +4,9 @@ import { once } from 'events';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { defaultExportName, ExportFormat, ExportOutcome, ExportRequest, exportBaseName, exportTargets, exportWithPico8, interpretExport, pico8Outputs } from '../src/pico8/export';
+import {
+  defaultExportName, ExportFormat, ExportOutcome, ExportRequest, exportBaseName, exportTargets, exportWithPico8, interpretExport, pico8Outputs, takenAlong,
+} from '../src/pico8/export';
 import { cartText, fixture, repoFile } from './helpers';
 import childProcess = require('child_process');
 
@@ -69,6 +71,18 @@ describe('export', () => {
       }
     }
   });
+  it('names the further cart that PICO-8 gives by its number, and reads one that it did not find as a failure, with the files there', () => {
+    const files = ['g.html', 'g.js'], further = ['art.p8', 'level1.p8'];
+    const read = (...printed: string[]) =>
+      interpretExport('html', 'g', ['EXPORT: g.html in/art.p8 in/level1.p8', 'exporting 3 carts', ...printed, 'g.js', 'g.html', ''].join('\r\n'), files, further);
+    assert.deepEqual(read(), { kind: 'ok' });
+    assert.deepEqual(read(TOO_LARGE[1], '  (cart #2)'), { kind: 'tooLarge', cart: 'level1.p8' });
+    assert.deepEqual(read(TOO_LARGE[1]), { kind: 'tooLarge' });
+    assert.deepEqual(read('could not #include file:', 'enemies.lua', '  (cart #1)'),
+      { kind: 'failed', output: 'could not #include file:\nenemies.lua\n  (art.p8)\ng.js\ng.html' });
+    assert.deepEqual(read('** in/level1.p8 not found'), { kind: 'failed', output: '** in/level1.p8 not found\ng.js\ng.html' });
+    assert.deepEqual(interpretExport('html', 'g', 'EXPORT: g.html in/1.p8\ntoo many carts! max: 32\n', [], further), { kind: 'failed', output: 'too many carts! max: 32' });
+  });
   it('goes by the files alone for the sprite sheet and a .p8, for which PICO-8 neither compresses the code nor reads an included file', () => {
     for (const format of ['sheet', 'p8'] as const) {
       const files = pico8Outputs(format, 'cart');
@@ -102,6 +116,35 @@ describe('export', () => {
     }
     assert.deepEqual(['my game', '游戏', ''].map(cart => defaultExportName('p8png', cart)), ['my game.p8.png', '游戏.p8.png', 'cart.p8.png']);
     assert.equal(defaultExportName('sheet', 'my game'), 'my game.png');
+  });
+  it('takes along the carts that the exported game finds by their file names, and tells the others apart by what keeps it from that', () => {
+    const cart = (name: string, isLoaded = false) => ({ path: `/g/${name}`, name, isLoaded });
+    const sorted = (format: ExportFormat, ...carts: ReturnType<typeof cart>[]) =>
+      Object.values(takenAlong('game.p8', carts, format)).map(some => some.map(({ name }) => name));
+    const plain = ['art.p8', 'level-1.p8', 'data/maps/one.p8', 'label.p8.png'].map(name => cart(name)), loaded = [cart('end.p8', true), cart('sub/end2.p8', true)];
+    assert.deepEqual(sorted('html', ...plain, ...loaded), [[...plain, ...loaded].map(({ name }) => name), [], []]);
+    assert.deepEqual(sorted('bin', ...plain, ...loaded), [[...plain, loaded[0]].map(({ name }) => name), [], ['sub/end2.p8']]);
+    for (const format of ['html', 'bin'] as const) {
+      const misnamed = ['level 1.p8', 'a,b.p8', '关卡.p8', 'a`b.p8', 'a${b}.p8', 'maps/ART.p8', 'sub/game.p8'];
+      assert.deepEqual(sorted(format, plain[0], ...misnamed.map(name => cart(name)), cart('../shared/four.p8'), cart('sub/../five.p8')),
+        [['art.p8'], misnamed, ['../shared/four.p8', 'sub/../five.p8']]);
+    }
+  });
+  it('gives PICO-8 the further carts after the name of the export, and tells the one whose code is too large', async () => {
+    const lua = (length: number) => Buffer.from(cartText([['__lua__', ['-'.repeat(length)]]])), further = ['art.p8', 'level1.p8'];
+    const files = new Map([['game.p8', lua(10)], ['art.p8', lua(10)], ['level1.p8', lua(50)]]);
+    for (const format of ['html', 'bin'] as const) {
+      const [first] = pico8Outputs(format, 'g'), dest = path.join(destRoot, first), more = { cartPath: 'in/game.p8', files, further };
+      assert.deepEqual(await exportTo(format, dest, more), { kind: 'ok', files: pico8Outputs(format, dest.slice(0, -path.extname(dest).length)) });
+      process.env.FAKE_LIMIT = '30';
+      try {
+        assert.deepEqual(await exportTo(format, dest, more), { kind: 'tooLarge', cart: 'level1.p8' });
+        assert.deepEqual(await exportTo(format, dest, { ...more, files: new Map([...files, ['game.p8', lua(50)]]) }), { kind: 'tooLarge' });
+      } finally { delete process.env.FAKE_LIMIT; }
+      const many = Array.from({ length: 32 }, (_, k) => `${k}.p8`);
+      assert.deepEqual(await exportTo(format, dest, { ...more, files: new Map([...files, ...many.map((name): [string, Buffer] => [name, lua(1)])]), further: many }),
+        { kind: 'failed', output: 'too many carts! max: 32' });
+    }
   });
   it('exports HTML into a folder whose path has spaces and non-ASCII characters', async () => {
     const dest = path.join(destRoot, 'a b 中文', 'game.html'); fs.mkdirSync(path.dirname(dest));
