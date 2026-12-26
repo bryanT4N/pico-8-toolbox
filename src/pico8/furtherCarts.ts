@@ -42,9 +42,13 @@ const fromFolder = (name: string) => name.replace(/(^|\/)(?:\.\/)+/g, '$1');
 
 const STRING = '\x01';
 
+// A name of a cart in the code. isShort: load has it without its extension, and it is that of a .p8.png, which PICO-8 takes only
+// where there is no .p8 of the name.
+interface CartName { pieces: Piece[]; isLoaded: boolean; isShort?: boolean }
+
 // The folders in which a code names carts, from its own; and what it calls the cart of a path from there, undefined for a cart
-// that it does not name.
-interface Names { folders: Set<string>; nameOf(file: string): Omit<FurtherCart, 'path'> | undefined }
+// that it does not name. files: those of the cart's folder.
+interface Names { folders: Set<string>; nameOf(file: string, files: readonly string[]): Omit<FurtherCart, 'path'> | undefined }
 
 function namesIn(code: string): Names {
   const tokens = tokensOf(code);
@@ -95,7 +99,7 @@ function namesIn(code: string): Names {
   };
 
   const isCart = (piece: Piece) => piece !== undefined && cartFormat(piece) !== undefined;
-  const names = written.filter(isCart).map(word => ({ pieces: [word] as Piece[], isLoaded: false }));
+  const names: CartName[] = written.filter(isCart).map(word => ({ pieces: [word], isLoaded: false }));
   for (const { start, text } of strings) {
     const before = plain.slice(0, start).trimEnd();
     if (isCart(text)) names.push({ pieces: [...(before.endsWith('..') ? joinedBefore(before.length - 2) : []), fromFolder(text)], isLoaded: false });
@@ -105,16 +109,18 @@ function namesIn(code: string): Names {
   for (const call of loads) {
     const end = call.index + call[0].length;
     const pieces = call[0].endsWith(STRING) ? [pieceIn(call.index + 'load'.length, end)] : joinedBefore(argumentEnd(end));
-    names.push({ pieces: isCart(pieces.at(-1)) ? pieces : [...pieces, '.p8'], isLoaded: true });
+    if (isCart(pieces.at(-1))) names.push({ pieces, isLoaded: true });
+    else names.push({ pieces: [...pieces, '.p8'], isLoaded: true }, { pieces: [...pieces, '.p8.png'], isLoaded: true, isShort: true });
   }
 
   const inFolders = [...strings.map(({ text }) => text), ...written].filter(text => /^[^/\n]+\//.test(text));
   return {
     folders: new Set(['', ...inFolders.map(text => text.slice(0, text.lastIndexOf('/')))]),
-    nameOf(file) {
-      const found = names.flatMap(({ pieces, isLoaded }) => {
+    nameOf(file, files) {
+      const hasP8 = () => files.some(other => lower(`${other}.png`) === lower(path.posix.basename(file)));
+      const found = names.flatMap(({ pieces, isLoaded, isShort }) => {
         const name = writtenBy(file, pieces, words);
-        return name === undefined ? [] : [{ name, isLoaded }];
+        return name === undefined || (isShort && hasP8()) ? [] : [{ name, isLoaded }];
       });
       return found.length === 0 ? undefined : { name: found[0].name, isLoaded: found.some(({ isLoaded }) => isLoaded) };
     },
@@ -134,9 +140,10 @@ export async function furtherCarts(cartPath: string, disk: { read(file: string):
     // reload takes a name from the folder of the cart that runs, load from the folder of the game.
     for (const from of new Set([paths.dirname(cart), paths.dirname(cartPath)])) {
       for (const folder of folders) {
-        for (const file of (await disk.list(paths.join(from, folder))).sort(byNumber)) {
+        const files = (await disk.list(paths.join(from, folder))).sort(byNumber);
+        for (const file of files) {
           const at = paths.join(from, folder, file), format = cartFormat(file);
-          const named = format === undefined || known.has(pathKey(at, platform)) ? undefined : nameOf(folder === '' ? file : `${folder}/${file}`);
+          const named = format === undefined || known.has(pathKey(at, platform)) ? undefined : nameOf(folder === '' ? file : `${folder}/${file}`, files);
           if (named === undefined) continue;
           known.add(pathKey(at, platform));
           const further = format === 'p8' ? await disk.read(at) : undefined;

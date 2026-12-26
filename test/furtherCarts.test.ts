@@ -48,6 +48,16 @@ describe('the further carts of a game', () => {
     assert.deepEqual(await loaded('load()', 'game.load("menu")', 'game:load("cave")', 'preload"end"'), []);
   });
 
+  it('are the .p8.png of a name that load has without its extension, where there is no .p8 of that name', async () => {
+    const code = ['load("cave")', 'load("levels/"..n) n="sea"', 'reload(0,0,1,"menu")'];
+    assert.deepEqual(await furtherOf(code, ['cave.p8.png', 'levels/sea.p8.png', 'menu.p8.png', 'cave2.p8.png']), [
+      { file: 'cave.p8.png', name: 'cave.p8.png', isLoaded: true },
+      { file: 'levels/sea.p8.png', name: 'levels/sea.p8.png', isLoaded: true },
+    ]);
+    assert.deepEqual(await filesOf(code, ['Cave.p8', 'cave.p8.png', 'levels/sea.p8.png', 'levels/sea.p8', 'sea.p8']), ['Cave.p8', 'levels/sea.p8']);
+    assert.deepEqual(await filesOf('load("cave.p8.png") load("cave")', ['cave.p8', 'cave.p8.png']), ['cave.p8', 'cave.p8.png']);
+  });
+
   it('have the names by which the code calls them, in its case and with its folders', async () => {
     const files = { 'Art.p8': cart(), 'data/maps/one.p8': cart(), 'data/two.p8': cart(), 'my data/three.p8': cart(), '../shared/four.p8': cart(), 'two.p8': cart() };
     const code = ['reload(0,0,1,"./art.P8")', 'reload(0,0,1,"data/maps/"..n..".p8") n="one"', 'dir="data/" reload(0,0,1,dir.."Two.p8")', 'reload(0,0,1,"my data/three.p8")',

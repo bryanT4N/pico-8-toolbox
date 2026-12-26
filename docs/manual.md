@@ -500,6 +500,8 @@ In a `.lua` file, the preview comes from the cart that includes the file. If sev
 
 The result of the export lists the carts that it contains. If the number, a file name, a folder or the code does not follow these rules, the result gives the reason.
 
+PICO-8 Toolbox does not read the code in a `.p8.png`, so an export does not contain the other carts that a `.p8.png` reads with `load` and `reload`. To include them, convert the `.p8.png` to `.p8` first.
+
 ## Settings kept in VS Code
 
 These settings are kept in VS Code on your computer and are not written to the cart. After you move or rename a cart, you need to make the settings of that cart again.
