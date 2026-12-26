@@ -368,6 +368,7 @@ After you add a text file on the **Text** tab, the characters in the file have g
 | Characters | All the characters in the file, which include field names and comments. `\uXXXX` counts as the character that it stands for. In a `.lua` file, only the characters in the strings count |
 | Codes of fonts | The second font holds the characters that follow `\^f2` on the same line |
 | Warning mark | The file cannot be found or read, or it is not in UTF-8. The glyphs that the cart has already stay unchanged |
+| Moved files | Add the file again. It takes the place of the entry that cannot be found |
 
 ### Rules of `print`
 

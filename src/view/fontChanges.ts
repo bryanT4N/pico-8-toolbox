@@ -131,10 +131,16 @@ export class FontChanges {
     });
   }
 
-  // A generated file is passed over, as it would hold what it is made of.
+  // A file takes the place of one of its name that is not found, as where it was moved. A generated file is passed over, as it would
+  // hold what it is made of.
   addTexts(document: vscode.TextDocument, files: readonly vscode.Uri[]): Promise<FontChange | FontRefused | undefined> {
-    const added = files.map(({ fsPath }) => fsPath).filter(file => !isTextFile(file));
-    return this.make(document, async (record, { fsPath }) => record && withTexts(record, [...record.texts ?? [], ...await this.sources.namesFor(fsPath, added)]));
+    const added = files.map(({ fsPath }) => fsPath).filter(file => !isTextFile(file)), names = new Set(added.map(baseKey));
+    return this.make(document, async (record, { fsPath }) => {
+      if (record === undefined) return undefined;
+      const { texts = [] } = record, there = await this.sources.read(fsPath, texts);
+      const stay = texts.filter((name, k) => there[k].fault !== 'notFound' || !names.has(baseKey(name)));
+      return withTexts(record, [...stay, ...await this.sources.namesFor(fsPath, added)]);
+    });
   }
 
   change(document: vscode.TextDocument, next: (record: TextRecord) => TextRecord | undefined): Promise<FontChange | FontRefused | undefined> {

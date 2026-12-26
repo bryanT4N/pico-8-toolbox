@@ -76,6 +76,27 @@ describe('the text files of a cart', () => {
     assert.equal((await window.text.addTexts(asDocument(document), files)).made, undefined);
   });
 
+  it('take the place of one of their name that is not found, as where it was moved, and of no other', async () => {
+    putText(SPEECH, '"世"');
+    putText('/ws/credits.txt', '开');
+    const before = naming(RECORD, 'credits.txt', 'texts/speech.json'), { window, document } = await started('你好世开', before);
+    putText('/ws/speech.json', '"界"');
+    made(await added(window, document, '/ws/speech.json'));
+    const both = textAt(OWN);
+    putText(SPEECH, undefined);
+    putText('/ws/speech.json', undefined);
+    putText('/ws/credits.txt', undefined);
+    putText('/ws/story/speech.json', '"中"');
+    const change = made(await added(window, document, '/ws/story/speech.json')), after = naming(RECORD, 'credits.txt', 'story/speech.json');
+    // The credits are still not found, so nothing goes.
+    assert.deepStrictEqual([both, textAt(OWN)], [holding('你好世开界', naming(before, 'credits.txt', 'speech.json', 'texts/speech.json')), holding('你好世开界中', after)]);
+    putText('/ws/credits.txt', '国');
+    await clock.tick(3000);
+    const found = textAt(OWN);
+    await window.text.undo(asDocument(document), change);
+    assert.deepStrictEqual([found, textAt(OWN)?.includes('"texts":["credits.txt","speech.json","texts/speech.json"]')], [holding('你好中国', after), true]);
+  });
+
   it('that are Lua want what their strings do, on the disk and in an editor, as the code of the cart does', async () => {
     const story = stubUri('/ws/story.lua'), code = (text: string) => `-- 界 in a note\nstory={中=1,\n [[世]],"\\^f1${text}"}\n`;
     putText(story.path, code('国'));
