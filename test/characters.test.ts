@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { tellingStrings, wanted } from '../src/text/characters';
+import { literalsOf, tellingStrings, wanted, withCharacters } from '../src/text/characters';
 import { literal, TEXT } from '../src/text/p8scii';
 import { randomOf } from './helpers';
 
@@ -98,6 +98,24 @@ describe('the characters a cart wants', () => {
     // ヒ▤に has the bytes of 是, ハ…… those of 吐, and ムなし, at the end of a word, those of 쮥.
     check(['"ヒ▤に"', '"ハ……"'], [], { more: ['…', '▤'], after: [], outside: [] });
     check(['"ヒ▤に"', '"\\^f2ハ……"', '"アイテムなし"', '"ア字"'], [2], { more: [...'…▤しなにアイテハヒム字'], after: [[2, ['…', 'ハ']]], outside: ['字'] });
+  });
+
+  it('of the text of a file are those that its lines want as strings of the code, each read once', () => {
+    const pieces = ['你', '好', 'é', 'a', ' ', '"', '…', '♥', 'ア', '⬅️', '😀', '\u{200b}', '\\n', '\\^f1', '\\^f2', '\\^f5', '⁶f2', '\\#8', '\\x027', '²7', '\\^i', '\\6w'], random = randomOf(3);
+    for (let k = 0; k < 300; k++) {
+      const lines = ['ア字', ...Array.from({ length: random.below(5) }, () => Array.from({ length: random.below(6) }, () => pieces[random.below(pieces.length)]).join(''))];
+      assert.deepStrictEqual(wanted(literalsOf(lines.join(k % 2 === 0 ? '\n' : '\r\n')), [1, 2]), wanted(lines.map(line => `"${line}"`), [1, 2]), lines.join('|'));
+    }
+    assert.deepEqual([literalsOf('你好\n\n好你\n'), literalsOf('')], [['"你 好"'], ['""']]);
+  });
+
+  it('of a file of JSON are those that its escapes stand for', () => {
+    check(literalsOf('{"a": "\\u4f60\\n\\ud83d\\ude00",\n"b": "大\\\\^f2\\u597D"}'), [2], { more: ['大', '你', '好', '😀'].sort(byCodePoint), after: [[2, ['"', '}', '好']]], outside: ['大', '你', '好', '😀'].sort(byCodePoint) });
+  });
+
+  it('take in more of them for each font that holds everything, and ask nobody for these', () => {
+    const want = wanted(['"好\\^f2大"'], [1, 2]);
+    assert.deepStrictEqual(withCharacters(want, ['你', '好', 'A']), { ...want, all: [...ASCII, ...['你', '大', '好'].sort(byCodePoint)] });
   });
 
   it('are asked of the literals that tell something: those with a backslash, a character under 0x20 or one over 0x7e', () => {

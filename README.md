@@ -34,9 +34,9 @@ PICO-8 Toolbox is a Visual Studio Code extension for PICO-8 carts. It provides f
 ## Documentation
 
 - [Your first line of Chinese text](docs/getting-started.md): start with an empty cart, show Chinese text in PICO-8, and export a web page.
-- [Text guide](docs/text.md): choose a font and a size, lay out text, show dialogue one character at a time, and estimate how much text a cart can hold.
+- [Text guide](docs/text.md): choose a font and a size, lay out text, show dialogue one character at a time, and store text in one or more carts.
 - [Asset guide](docs/assets.md): find the number of an asset, copy assets between carts, move them, import sprites from an image, and change the palette.
-- [Reference](docs/manual.md): the commands, the interface, the shortcuts, the rules and the limits.
+- [Reference](docs/manual.md): the commands, the interface, the shortcuts, the rules, and the limits.
 
 ## Requirements
 

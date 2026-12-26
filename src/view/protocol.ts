@@ -151,15 +151,23 @@ export interface ViewData {
 // out, its share of the glyph data in bytes and the characters outside PICO-8's set that it lacks.
 export interface TextFontShown { code: number; name: string; size?: number; only: boolean; bytes?: number; missing: string[] }
 
-// The text of a cart as a view shows it (m7 flow Call 10): its fonts, by code, with the default; canAdd: it has fewer than
-// nine. file: its generated file, with the line of the cart that includes it, counted from 1. Once they are worked out, or
-// as the file stands where a font is not found (m7 flow Ruling 59), tokens: those of the generated code; over: how far the
-// cart with its text is over what PICO-8 runs and exports, where it is; more: about how many more characters of text it
-// holds, where it is over nothing and its fonts are found. room: what the text takes of the room of the cart, which the page
-// shows in bars under the fonts, also without a font (m7 room).
+// Why nothing is known of what a text file holds on the disk.
+export type TextFault = 'notFound' | 'unreadable' | 'notUtf8';
+
+// A text file whose characters the fonts of a cart hold. file: as the record of the generated file names it, by which it is taken
+// off; path: where it lies.
+export interface TextFileShown { file: string; name: string; path: string; fault?: TextFault }
+
+// The text of a cart as a view shows it (m7 flow Call 10): its fonts, by code, with the default, and its text files, by name;
+// canAdd: it has fewer than nine fonts. file: its generated file, with the line of the cart that includes it, counted from 1.
+// Once they are worked out, or as the file stands where a font is not found (m7 flow Ruling 59), tokens: those of the generated
+// code; over: how far the cart with its text is over what PICO-8 runs and exports, where it is; beyond: how far the text is over
+// what one cart takes, where it lies in further carts, which an export to .p8.png cannot have; more: about how many more
+// characters of text the one cart holds, where it takes the text and its fonts are found. room: what the text takes of the room
+// of the cart, which the page shows in bars under the fonts, also without a font (m7 room).
 export interface TextShown {
-  fonts: TextFontShown[]; default?: number; canAdd: boolean;
-  file?: { name: string; line: number }; tokens?: number; over?: TextOver; more?: number; room?: TextRoomShown;
+  fonts: TextFontShown[]; default?: number; canAdd: boolean; texts: TextFileShown[];
+  file?: { name: string; line: number }; tokens?: number; over?: TextOver; beyond?: Omit<TextOver, 'tokens'>; more?: number; room?: TextRoomShown;
 }
 
 // How far a cart with its text is over each limit of PICO-8 that it is over (m7 review F4): the 8,192 tokens that PICO-8 runs,
@@ -420,6 +428,8 @@ export type StringKey =
   | 'overTokens'
   | 'overCart'
   | 'overCharacters'
+  | 'beyondCart'
+  | 'beyondCharacters'
   | 'includedIn'
   | 'byteCount'
   | 'onlyAfter'
@@ -428,6 +438,13 @@ export type StringKey =
   | 'fontNotFound'
   | 'setDefaultFont'
   | 'removeFont'
+  | 'addTexts'
+  | 'textFiles'
+  | 'removeText'
+  | 'moreTexts'
+  | 'textNotFound'
+  | 'textUnreadable'
+  | 'textNotUtf8'
   | 'roomTokens'
   | 'roomCode'
   | 'roomShared';
@@ -574,10 +591,13 @@ export type ViewMessage =
   | { type: 'play'; target: SoundTarget; version: number }
   | { type: 'stop' }
   // The Text page (m7 flow Call 10): Add Font… opens the dialog of a font file; removeFont, setDefaultFont and setFontOnly
-  // change the cart's fonts, each named by its code; showInclude opens the cart at the line that includes its generated
-  // file; showFontGuide opens the documentation on pixel fonts.
+  // change the cart's fonts, each named by its code; addTexts opens the dialog of Add Text File…, and removeText takes the text
+  // file of this name in the record off it; showInclude opens the cart at the line that includes its generated file;
+  // showFontGuide opens the documentation on pixel fonts.
   | { type: 'addFont' }
   | { type: 'removeFont' | 'setDefaultFont'; code: number }
   | { type: 'setFontOnly'; code: number; only: boolean }
+  | { type: 'addTexts' }
+  | { type: 'removeText'; file: string }
   | { type: 'showInclude' }
   | { type: 'showFontGuide' };

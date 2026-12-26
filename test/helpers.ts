@@ -15,8 +15,8 @@ import { beside, inCode, readForm } from '../src/text/forms';
 import type { TextCode } from '../src/text/forms';
 import { generate } from '../src/text/generate';
 import type { FontInput } from '../src/text/generate';
-import { dataCart, fileText, recordLine } from '../src/text/generated';
-import { read, textOf } from '../src/text/p8scii';
+import { dataCart, dataName, fileText, recordLine } from '../src/text/generated';
+import { literal, read, textOf } from '../src/text/p8scii';
 import type { AuditionPlayer } from '../src/view/audition';
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -45,14 +45,23 @@ export function goldenText(name: string): TextCode {
   return text;
 }
 
-// The generated file <stem>.text.lua of a text, with its data in its code or in the data file <stem>.text.p8 beside it, by
-// their paths from the cart's folder. reloads: as beside takes it.
+// The generated file <stem>.text.lua of a text, with its data in its code or in data files beside it, <stem>.text.p8 the first,
+// by their paths from the cart's folder. reloads: as beside takes it.
 export function generatedFiles(stem: string, text: TextCode, form: 'code' | 'beside', reloads = false): Record<string, string> {
   const record = recordLine({ fonts: [{ code: 1, file: 'fonts/a.bdf', id: '0123abcd' }], default: 1 });
-  if (form === 'code') return { [`${stem}.text.lua`]: fileText(record, inCode(text), '\n') };
-  const { code, memory } = beside(text, `${stem}.text.p8`, reloads);
-  return { [`${stem}.text.lua`]: fileText(record, code, '\n'), [`${stem}.text.p8`]: dataCart(memory) };
+  const name = `${stem}.text.lua`;
+  if (form === 'code') return { [name]: fileText(record, inCode(text), '\n') };
+  const { code, memories } = beside(text, number => dataName(name, number), reloads);
+  return { [name]: fileText(record, code, '\n'), ...Object.fromEntries(memories.map((memory, k) => [dataName(name, k + 1), dataCart(memory)])) };
 }
+
+// The code of a stream that one data file does not take as version 0.2.0 wrote it, with the rest in the code. name: that of the
+// data file, whose memory is the first that beside gives.
+export const withRest = ({ stream, before, after }: TextCode, name: string): string => [
+  `${before}if (reload(0,0,17152,"${name}")<17152) cls() stop"${name} not found.\\nto export, use the commands\\nof pico-8 toolbox"`,
+  'local n,d,p,r,c,m={},"",1,1>>>16,0,split"0,12544,12800,4352"', 'for i=1,#m,2 do d..=chr(peek(m[i],m[i+1])) end',
+  `d..=${literal(stream.subarray(12544 + 4352))}`, 'reload(0,0,17152)', after,
+].join('\n');
 
 // What PICO-8 writes for a text: every character by its bytes, each byte from 0x80 up as PICO-8's own character.
 export const asSaved = (text: string) => read(text).map(item => (item.bytes.length > 1 ? textOf(item.bytes) : item.text)).join('');

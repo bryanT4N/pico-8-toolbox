@@ -2,7 +2,7 @@
 
 English ｜ [简体中文](manual.zh-CN.md)
 
-This reference lists the commands, the interface, the rules and the limits of PICO-8 Toolbox. The steps of common tasks are in [Your first line of Chinese text](getting-started.md), the [Text guide](text.md) and the [Asset guide](assets.md).
+This reference lists the commands, the interface, the rules, and the limits of PICO-8 Toolbox. The steps of common tasks are in [Your first line of Chinese text](getting-started.md), the [Text guide](text.md), and the [Asset guide](assets.md).
 
 - [Requirements](#requirements)
 - [Commands](#commands)
@@ -22,7 +22,7 @@ This reference lists the commands, the interface, the rules and the limits of PI
 | Software | Notes |
 | --- | --- |
 | VS Code | 1.90 or later. The interface is in Chinese when the display language is Simplified Chinese, and in English otherwise |
-| PICO-8 | Needed to run, play, export and convert. Tested with 0.2.7 on Windows, untested on macOS and Linux |
+| PICO-8 | Needed to run, play, export, and convert. Tested with 0.2.7 on Windows, untested on macOS and Linux |
 | PICO-8-LS | Installed together with PICO-8 Toolbox, which uses it to read and update the numbers and the palette in the code |
 
 PICO-8 Toolbox looks for PICO-8 in these places:
@@ -50,7 +50,7 @@ On Windows, the path of a cart can have characters outside ASCII, such as Chines
 | **Compare with a Version Before the Toolbox's Changes…** | `.p8` | **…** menu in the editor title bar |
 | **Select PICO-8…** | Any | Command Palette |
 
-- These commands are also in the Command Palette, where their names start with `PICO-8:`. The commands that open the cart view, run, convert and compare are also in the context menu of the Explorer.
+- These commands are also in the Command Palette, where their names start with `PICO-8:`. **Open Cart View**, **Run in PICO-8**, **Convert to .p8**, and **Compare with a Version Before the Toolbox's Changes…** are also in the context menu of the Explorer.
 - Running and exporting use the files on the disk. If the cart or a file that it includes has unsaved changes, PICO-8 Toolbox first asks if you want to save them.
 - If several carts include a `.lua` file, you first choose the cart.
 
@@ -58,7 +58,7 @@ On Windows, the path of a cart can have characters outside ASCII, such as Chines
 
 A `.p8.png` file opens directly in the cart view. A `.p8` file opens in the text editor, and **Open Cart View** shows its cart view beside the editor. The cart view shows the current content of the editor, with unsaved changes.
 
-A change to a `.p8` in the cart view is the same as a change in the editor. You can undo it, and it is written to the file when you save. You can only view, play and copy the content of a `.p8.png`.
+A change to a `.p8` in the cart view is the same as a change in the editor. You can undo it, and it is written to the file when you save. For a `.p8.png`, you can only view, play, and copy the content.
 
 ### Tabs
 
@@ -77,8 +77,8 @@ A change to a `.p8` in the cart view is the same as a change in the editor. You 
 
 | Action | Effect |
 | --- | --- |
-| Click | Selects one item. When a pattern is selected, copying, moving and deleting act on the whole song that it belongs to |
-| Drag | Selects a block on the **Sprites** and **Map** tabs and in an image. If the drag starts on selected sprites, sound effects or songs, it moves them |
+| Click | Selects one item. When a pattern is selected, copying, moving, and deleting act on the whole song that it belongs to |
+| Drag | Selects a block on the **Sprites** and **Map** tabs and in an image. If the drag starts on selected sprites, sound effects, or songs, it moves them |
 | Shift+click, Shift+arrow keys | Extends or shrinks the selection |
 | Ctrl+click | On the **SFX** and **Music** tabs, adds a sound effect or a song to the selection or removes it. On macOS, ⌘+click |
 | Arrow keys | Moves the selection |
@@ -126,7 +126,7 @@ The info bar shows the call of the selected item and these facts. Text in the co
 | Colour of the palette | None | Colour shown, transparency, place in the code that sets it |
 | Font | None | Bytes that it takes, characters that it lacks |
 
-The info bar also shows the result of an operation, until the next selection or operation. The result lists what was added, what was changed and what was not checked, and has an **Undo** button. If the operation was not carried out, the result gives the reason. If you can go on in another way, the result has a button for that.
+The info bar also shows the result of an operation, until the next selection or operation. The result lists what was added, what was changed, and what was not checked, and it has an **Undo** button. If the operation was not carried out, the result gives the reason. If there is another way to go on, the result has a button for it.
 
 ### Carts with invalid data
 
@@ -242,7 +242,7 @@ The cart file does not store a palette. The cart view uses the first of these pa
 2. The colours that the `pal` calls in the code set.
 3. The standard colours of PICO-8.
 
-The colours in a call need to be written out as numbers, as in `pal(11,138,1)`, `pal({[0]=0,129,2,131},1)` or `pal(split"129,2,131",1)`. If the code sets one colour to different values, the cart view uses the standard colour. It takes the transparent colours from `palt` calls in the same way. By default, only colour 0 is transparent. The code in a `.p8.png` is not read.
+The colours in a call need to be written out as numbers, as in `pal(11,138,1)`, `pal({[0]=0,129,2,131},1)`, or `pal(split"129,2,131",1)`. If the code sets one colour to different values, the cart view uses the standard colour. It takes the transparent colours from `palt` calls in the same way. By default, only colour 0 is transparent. The code in a `.p8.png` is not read.
 
 | Button | Effect |
 | --- | --- |
@@ -250,7 +250,7 @@ The colours in a call need to be written out as numbers, as in `pal(11,138,1)`, 
 | **Copy pal Call** | Copies a call that sets the current palette. Shown if **Write to Code** is not available |
 | **Copy palt Call** | Copies a call that sets the current transparent colours |
 | **Revert** | Gives up the colours and the transparent colours that you tried |
-| **Apply All** | Uses all the colours of **Standard Colours**, of **Hidden Colours** or of a preset |
+| **Apply All** | Uses all the colours of **Standard Colours**, of **Hidden Colours**, or of a preset |
 | **Save Current Palette** | Saves the current palette as a preset. There are 4 presets |
 | **Show Transparency** | Shows transparent pixels as a chequered pattern |
 
@@ -320,7 +320,7 @@ If a paste is not possible, the info bar gives the reason:
 ### Paste and Replace
 
 - **Sound effects.** If the number of selected sound effects is the same as in the copy, the copy overwrites them in order. Otherwise it overwrites from the lowest selected number.
-- **Songs.** The new song starts at the first pattern of the old song, so the `music` calls in the code need no change. The sound effects of the old song that no other song, note or code uses are cleared too. If the new song is longer, there need to be enough free patterns after the old song.
+- **Songs.** The new song starts at the first pattern of the old song, so the `music` calls in the code need no change. The sound effects of the old song that no other song, note, or code uses are cleared too. If the new song is longer, there need to be enough free patterns after the old song.
 
 ### Moves
 
@@ -345,21 +345,34 @@ PICO-8 Toolbox asks before it clears a sound effect that is still in use. If som
 | Line height | At most 16 pixels |
 | Number of fonts | At most 9 in a cart |
 
-After you add a font, you can move or delete the font file. PICO-8 Toolbox keeps a copy on the computer. While the file is still in its place, changes to it take effect by themselves.
+After you add a font, you can move or delete the font file. PICO-8 Toolbox keeps a copy on the computer. While the file is still in its place, changes to it take effect automatically.
 
 ### Codes and settings of fonts
 
 | Item | Meaning |
 | --- | --- |
-| `\^f1` to `\^f9` | The text that follows uses this font. To copy the code of a font, click it on the **Text** tab |
-| `\^f0` | English letters, digits and symbols that follow use PICO-8's own font |
+| `\^f1` to `\^f9` | The text that follows uses this font. To copy the code of a font, click the code on the **Text** tab |
+| `\^f0` | English letters, digits, and symbols that follow use PICO-8's own font |
 | Default font | The font of text that has no code. It is the font that you added first, and you can change it in the menu |
 | **Only the Characters Written After \\^fN** | The font holds only the characters written after its code. Without this setting, it holds all the characters that the cart uses |
-| Warning mark | The font file cannot be found, or the font lacks characters that the cart uses. Select the font, and the info bar lists these characters |
+| Warning icon | The font file cannot be found, or the font lacks characters that the cart uses. Select the font, and the info bar lists these characters |
+
+### Text files
+
+When you add a text file on the **Text** tab, its characters have glyphs, like the characters in the strings of the code. The file itself is not written to the cart.
+
+| Item | Meaning |
+| --- | --- |
+| Format | Any text file in UTF-8, such as `.txt`, `.json`, `.csv`, or `.lua` |
+| Updates | The glyphs are updated when the content of the file changes. Unsaved changes count too. If another program changes the file, they are updated within a few seconds |
+| Characters | All the characters in the file, which include field names and comments. `\uXXXX` counts as the character that it stands for. In a `.lua` file, only the characters in the strings count |
+| Codes of fonts | The second font holds the characters that follow `\^f2` on the same line |
+| Warning icon | The file cannot be found or read, or it is not in UTF-8. The existing glyphs stay unchanged |
+| Moved files | Add the file again. It takes the place of the entry that cannot be found |
 
 ### Rules of `print`
 
-The added font draws these texts, with their English letters and digits:
+The added font draws the following text, and also the English letters and digits in it:
 
 - Text with characters outside PICO-8's character set, such as Chinese characters.
 - Text with the code of a font.
@@ -367,17 +380,17 @@ The added font draws these texts, with their English letters and digits:
 
 PICO-8's own font draws all other text, as it did before you added a font.
 
-PICO-8's [control codes](https://www.lexaloffle.com/dl/docs/pico-8_manual.html#Appendix_A__P8SCII_Control_Codes) also work with an added font, such as those for colours, line breaks, pauses, outlines and wide text. These are the exceptions:
+PICO-8's [control codes](https://www.lexaloffle.com/dl/docs/pico-8_manual.html#Appendix_A__P8SCII_Control_Codes), such as those for colours, line breaks, pauses, outlines, and wide text, also work with an added font. These are the exceptions:
 
 - `\*` cannot repeat a character of an added font.
 - `\^x` changes the width only of PICO-8's own characters.
 - A style that `poke(0x5f58)` sets for all text applies only to PICO-8's own characters.
-- PICO-8 draws the text of `menuitem` by itself, so this text cannot use an added font.
+- PICO-8's own font draws the text of `menuitem`, which cannot use an added font.
 
 Other rules:
 
-- Only characters in the strings of the code have glyphs. If you build a character with `chr`, also write it into any string.
-- `#` and `sub` count bytes, and a Chinese character takes 3 bytes. The [Text guide](text.md#show-dialogue-one-character-at-a-time) has a function that cuts text by characters.
+- Only characters in the strings of the code or in a [text file](#text-files) have glyphs. If you build a character with `chr`, also write the character into a string or a text file.
+- `#` and `sub` count bytes. A Chinese character takes 3 bytes. PICO-8's own characters, such as `。`, `、`, and kana, take 1 byte each. The [Text guide](text.md#show-dialogue-one-character-at-a-time) has a function that cuts text by characters.
 - PICO-8 always draws the six button characters.
 - VS Code always reads and writes `.p8` files and PICO-8's `.lua` files in UTF-8.
 
@@ -388,47 +401,59 @@ Tokens of the code that draws the text:
 | Case | Tokens |
 | --- | --- |
 | One font | 695 |
-| `\#`, `\^d`, `\^i`, `\^u`, `\^o` or `\^x` is used | 897 |
-| `\^w`, `\^t` or `\^p` is used | 1,021 |
-| A second font | About 100 more, or about 180 more if `\^w`, `\^t` or `\^p` is used |
+| `\#`, `\^d`, `\^i`, `\^u`, `\^o`, or `\^x` is used | 897 |
+| `\^w`, `\^t`, or `\^p` is used | 1,021 |
+| A second font | About 100 more, or about 180 more if `\^w`, `\^t`, or `\^p` is used |
 | Kana of PICO-8 are used together with kanji | 30 to 40 more |
-| The glyphs are in `<cart>.text.p8` | 44 more, or 135 more if the code has `reload` |
+| The glyphs are in `<cart>.text.p8` | 44 more, or 135 more if the code has `reload`. With several glyph carts, another 16 |
 | The exported cart stores the glyphs in blank assets | 36 more, or 124 more if the code has `reload` |
 
 ### Room
 
-The six bars on the **Text** tab show the room in the cart. Grey is what the code and the assets take, blue is what the text takes, and red means that the cart is over the limit.
+The six bars on the **Text** tab show the room in the cart. Grey is what the code and the assets take, and blue is what the text takes. If the tokens are over the limit, the blue part of their bar turns red. If the code is over a limit, the blue parts of the other five bars turn red.
 
-| Bar | Limit |
-| --- | --- |
-| **Tokens** | 8,192 |
-| **Code** | 15,616 bytes after compression. Before compression, there is another limit of 65,535 characters |
-| Sprites 0–127, shared memory, map rows 0–31, notes of the sound effects | 4,096 bytes each |
+| Bar | Limit | Over the limit |
+| --- | --- | --- |
+| **Tokens** | 8,192 | The cart does not run |
+| **Code** | 15,616 bytes after compression | The cart runs, but you cannot export it |
+| Sprites 0–127, shared memory, map rows 0–31, notes of the sound effects | 4,096 bytes each | Not possible, because glyphs go only into blank parts |
 
-If the code has enough capacity, the glyphs are stored in the code. If it does not, the exported cart stores the glyphs in blank sprites, map and sound effects. When the game starts, it reads the glyphs and makes these parts blank again. A cart that has `cstore` in its code does not use blank assets.
+Before compression, the code can have at most 65,535 characters. PICO-8 cannot load a cart with more.
+
+The capacity of the cart decides where the glyphs are stored:
+
+| Case | Place of the glyphs | Export formats |
+| --- | --- | --- |
+| The code has enough capacity | The code | All |
+| The code does not have enough capacity, but one cart can hold the text | Glyph carts. In a `.p8.png`, blank sprites, map, and sound effects, as the six bars show | All |
+| One cart cannot hold the text | Glyph carts | HTML and binary. The info bar says by how much the text is too large |
+
+The exported web page and binaries contain the glyph carts. When a game starts from a `.p8.png`, it reads the glyphs from the blank assets and makes these parts blank again. A cart that has `cstore` in its code does not use blank assets.
 
 The number of characters that the cart can still hold is an estimate. It is based on how many different characters ordinary text has.
+
+When the game starts, it reads all the glyphs into Lua RAM. 1,000 glyphs at 12 pixels take about 150 KB and about 1 second. The [Text guide](text.md#carts-and-memory) describes the memory of PICO-8.
 
 ### Generated files
 
 | File | Content |
 | --- | --- |
 | `<cart>.text.lua` | The glyphs, and the code that draws the text. The cart includes it with an `#include` line |
-| `<cart>.text.p8` | The glyphs. PICO-8 Toolbox makes this file if the code does not have enough capacity for them |
+| `<cart>.text.p8`, followed by `<cart>.text2.p8` and `<cart>.text3.p8` | Glyph carts. PICO-8 Toolbox makes them if the code does not have enough capacity for the glyphs. Each holds about 1,500 glyphs at 12 pixels |
 
-Both files are updated with the code. They are in the same folder as the cart, and belong under version control with it. When you remove the last font, the `#include` line is removed too. After you rename the cart, the `#include` line and the files with the old name stay valid, and you do not need to change them.
+These files are updated automatically when the code changes. They are in the same folder as the cart, and belong under version control with it. When you remove the last font, the `#include` line is removed too. After you rename the cart, the `#include` line and the files with the old name stay valid, and you do not need to change them.
 
-On another computer, the text that the cart has already shows without the font. New characters need the font file. PICO-8 Toolbox finds a font file in the workspace by itself.
+On another computer, the existing text of the cart shows without the font file. New characters need the font file, and PICO-8 Toolbox automatically uses a font file in the workspace.
 
 ### After PICO-8 saves the cart
 
-When PICO-8 saves a cart, it replaces the characters in the code that are outside its character set with other characters. PICO-8 Toolbox restores them at once, and the text in the code stays the same. If VS Code was not running at the time, it restores them when you next open the project or the cart.
+When PICO-8 saves a cart, it replaces the characters in the code that are outside its character set with other characters. PICO-8 Toolbox restores them at once, and the text in the code stays the same. If VS Code was not running at the time, PICO-8 Toolbox restores them when you next open the project or the cart.
 
-Before PICO-8 Toolbox rewrites a cart file, it keeps the version that it replaces. These versions are kept for 30 days, with at most 100 MB for all carts together. The latest version of each cart is always kept. **Compare with a Version Before the Toolbox's Changes…** lists these versions, and **Restore This Version** in the title bar of the comparison brings one of them back.
+Before PICO-8 Toolbox rewrites a cart file, it keeps the version that it replaces. These versions are kept for 30 days, with at most 100 MB for all carts together. The latest version of each cart is always kept. **Compare with a Version Before the Toolbox's Changes…** lists these versions. **Restore This Version** in the title bar of the comparison brings one of them back.
 
 ## Previews in code
 
-Point at the first argument of these calls to see the asset and a **Show in Cart View** link. The argument needs to be a decimal, hexadecimal or binary number that is written out.
+Point at the first argument of these calls to see the asset and a **Show in Cart View** link. The argument needs to be a decimal, hexadecimal, or binary number that is written out.
 
 | Call | Asset |
 | --- | --- |
@@ -449,8 +474,24 @@ In a `.lua` file, the preview comes from the cart that includes the file. If sev
 
 - **Label.** Run the cart in PICO-8, press Ctrl+7 to take the label, and then press Ctrl+S to save the cart. Every `.p8.png` has a label.
 - **The name of an HTML export.** Use only ASCII characters, without spaces and commas. The name cannot start with a hyphen.
-- **Text.** The exported files contain the glyphs and do not need `<cart>.text.lua` and `<cart>.text.p8`. If you export with PICO-8's own `export` or `save`, the glyphs in `<cart>.text.p8` are left out, and the game stops with a message when it starts.
+- **Text.** The exported files contain the glyphs, so you do not need to publish `<cart>.text.lua` or the glyph carts with them. If you export with PICO-8's `export` or `save` command, the glyph carts are left out, and the game stops with a message when it starts.
+- **Other carts.** The exported web page and binaries contain the other carts that the game reads, as [the table below](#other-carts) describes. A `.p8.png` contains only one cart.
 - **Conversion.** **Convert to .p8** makes a `.p8` file with the same name beside the `.p8.png` and opens it. If the file exists already, PICO-8 Toolbox asks first.
+
+### Other carts
+
+| Item | Rule |
+| --- | --- |
+| Carts | Those that the code reads with `load` and `reload`, and those that these carts read in turn |
+| Number | At most 31, which includes the glyph carts |
+| Names in the code | Written out, as in `"art.p8"`, or made of strings and numbers, as in `"text"..n..".p8"` |
+| File names | Only English letters, digits, and underscores, and no name twice in one game |
+| Folders | A name cannot contain `..`. In binaries, `load` cannot read a cart in a subfolder |
+| Code | At most 15,616 bytes after compression in each cart |
+
+The message after the export lists the carts that the exported files contain. If there are more than four, the message lists the first three and gives the number of the others. If the number, a file name, a folder, or the code does not follow these rules, another message gives the reason.
+
+PICO-8 Toolbox does not read the code in a `.p8.png`. If a `.p8.png` reads other carts with `load` and `reload`, the exported files do not contain these carts. To include them, convert the `.p8.png` to `.p8` first.
 
 ## Settings kept in VS Code
 

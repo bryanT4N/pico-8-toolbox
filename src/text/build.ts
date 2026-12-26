@@ -315,6 +315,9 @@ const row = (c: StreamClass, id: number | undefined) => [c.w, c.h, c.glyphs.leng
   c.r0, c.r1, c.ry, c.oc, c.pre + c.first, c.gap, c.mid, c.post, c.trigger ? '.5' : 0, c.mask, ...(id === undefined ? [] : [id])].join(',');
 // That list as it stands in the code, and the count of its values for each class.
 const LIST = /^local q=split"([^"\n]*)"\nfor i=1,#q,(18|19) do\n/m;
+// PICO-8 counts the bytes of a string in a number, which ends at 32,767. The code of a stream that is longer than that lets the
+// bytes go that it has read each time that it has read as many as this.
+const LONG_STREAM = 32767, READ_BYTES = 30000;
 // The most glyphs of a code that are read. PICO-8 counts the glyphs of a class in a number, which ends at 32,767, and its
 // 2 MiB of memory, at some 100 bytes a glyph (findings 13), hold fewer than that in all.
 const MOST_GLYPHS = 32767;
@@ -353,6 +356,12 @@ function charOf(key: number): string | undefined {
 export function heldBy(text: TextCode): Set<string> {
   const outside = classesIn(text)?.flatMap(({ keys }) => keys).filter(key => key > 255) ?? [];
   return new Set(outside.map(charOf).filter(char => char !== undefined));
+}
+
+// The characters, PICO-8's own among them, that a code draws from any font; none where the code is damaged.
+export function drawnBy(text: TextCode): string[] {
+  const keys = classesIn(text)?.flatMap(({ keys }) => keys) ?? [];
+  return keys.map(charOf).filter(char => char !== undefined);
 }
 
 // The characters, PICO-8's own among them, that a code draws from each of the fonts that it was built of, in the order in
@@ -415,10 +424,10 @@ end
 const LINES = 'local function L(a,b,m) return sc(Q[a][1]..P[b][1],m) end\n';
 
 // fonts: in the order of their ids, which count from 1; id0 is the font a text starts in. classes: those of all fonts
-// in the stream's order, each with its font's id. S: styled; D: scaled, which is styled too. The code is given in two
-// parts, before and after the Lua that declares the decoder's state and gives d the stream, which each form writes in its
-// own way (forms.ts).
-function runtime(fonts: readonly Placed[], classes: readonly StreamClass[], id0: number, S: boolean, D: boolean): { before: string; after: string } {
+// in the stream's order, each with its font's id. length: that of the stream. S: styled; D: scaled, which is styled too. The
+// code is given in two parts, before and after the Lua that declares the decoder's state and gives d the stream, which each
+// form writes in its own way (forms.ts).
+function runtime(fonts: readonly Placed[], classes: readonly StreamClass[], id0: number, length: number, S: boolean, D: boolean): { before: string; after: string } {
   const M = fonts.length > 1, MD = M && D;
   const fallback = needsFallback(classes);
   const list = classes.map(c => row(c, M ? c.font : undefined)).join(',');
@@ -481,7 +490,7 @@ for i=1,#q,${M ? 19 : 18} do
   ${M ? 'G[z]' : 'g'}[ks]=pre..o..post
 ${S ? `  if (mk>0) ${M ? 'G[z]' : 'g'}["\\^i"..ks]=pre..m..post\n` : ''}  u[ord(ks)]=#ks+tr
   if (j%64<1) for i,v in pairs(n) do n[i]=v\\2+1 end
- end
+${length > LONG_STREAM ? `  if (p>${READ_BYTES}) d=sub(d,p) p=1\n` : ''} end
 end
 local ${M ? 'g0,' : ''}H,P,Q${MD ? ',Z' : ''}=${M ? `G[${id0}],` : ''}${tab(m => `"\\^y${p(m.height)}"`)},${tab((_, a) => strings(a.before))},${tab((_, a) => strings(a.after))}${MD ? `,${id0}` : ''}
 ${D ? SCALED : ''}${MD ? LINES : ''}rawset(_ENV,"print",function(...)
@@ -582,5 +591,5 @@ export function build(fonts: readonly FontChars[], styled: boolean, scaled = fal
   const { bytes, marks } = encode(classes);
   const shares = sets.map(f => classes.reduce((n, c, k) => n + (c.font === f.id ? marks[k] : 0), 0));
   const glyphs = sets.map(f => f.set.classes.reduce((n, c) => n + c.glyphs.length, 0));
-  return { text: { stream: bytes, ...runtime(byDepth, classes, sets[0].id, styled, scaled) }, glyphs, missing, shares };
+  return { text: { stream: bytes, ...runtime(byDepth, classes, sets[0].id, bytes.length, styled, scaled) }, glyphs, missing, shares };
 }

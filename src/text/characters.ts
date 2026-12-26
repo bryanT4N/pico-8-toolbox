@@ -1,7 +1,7 @@
 // The characters that the string literals of a cart want of its fonts (m7 Call 6), told by the literals as they are
 // written, quotes or long brackets included (m7 flow Call 1).
 
-import { tokensOf } from '../code/tokens';
+import { bodyOf, isQuoted, tokensOf } from '../code/tokens';
 import { bytesOf, Item, read, TEXT } from './p8scii';
 
 // all: the 95 characters of ASCII, which text joined at run time can hold, then the wanted characters by code point, so
@@ -33,6 +33,19 @@ export function tellingStrings(code: string): string[] {
   return strings.filter(raw => /[^\x20-\x7e]|\\/.test(raw));
 }
 
+// What a font code or a style starts with: the bytes 2 and 6, as an escape writes them, or by their characters.
+const COMMAND = /\\(?:[#^]|0{0,2}[26]|x0[26])|[\x02\x06²⁶]/;
+
+// The text of a file as string literals that want the same of the fonts as the text in strings of the code would. Each line
+// with a command of print is a literal, as one makes a font current to its end; the characters of the others stand in one, each
+// once and apart, so that no two of them read as one character of PICO-8's. An escape of JSON stands for its character.
+export function literalsOf(text: string): string[] {
+  const unescaped = text.replace(/\\u([0-9a-fA-F]{4})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16))).replace(/\\\\/g, '\\');
+  const lines = [...new Set(unescaped.split(/[\r\n]+/))], isCommanded = (line: string) => COMMAND.test(line);
+  const characters = new Set(lines.filter(line => !isCommanded(line)).flatMap(line => read(line).map(item => item.text)));
+  return [[...characters].join(' '), ...lines.filter(isCommanded)].map(line => `"${line}"`);
+}
+
 type Kind = 'ascii' | 'own' | 'kana' | 'outside' | 'shapeless';
 interface Written { text: string; kind: Kind; font: number | undefined }
 
@@ -44,18 +57,6 @@ function characterOf(item: Item): { text: string; kind: Kind } | undefined {
   if (byte < 16 || BUTTONS.has(byte)) return undefined;
   if (byte >= 32 && byte <= 126) return { text: TEXT[byte], kind: 'ascii' };
   return { text: TEXT[byte], kind: byte >= 154 && byte <= 253 ? 'kana' : 'own' };
-}
-
-const isQuoted = (raw: string) => raw.startsWith('"') || raw.startsWith('\'');
-
-// The text between the quotes or the long brackets of a literal, to its end where the closing one is missing, as in a
-// literal that a file pasted in leaves open.
-function bodyOf(raw: string): string {
-  if (isQuoted(raw)) return raw.length > 1 && raw.endsWith(raw[0]) ? raw.slice(1, -1) : raw.slice(1);
-  const open = /^\[(=*)\[/.exec(raw);
-  if (open === null) return raw;
-  const close = ']' + open[1] + ']', body = raw.slice(open[0].length);
-  return body.length >= close.length && body.endsWith(close) ? body.slice(0, -close.length) : body;
 }
 
 const byteOf = (item: Item | undefined) => (item !== undefined && item.bytes.length === 1 ? item.bytes[0] : -1);
@@ -117,6 +118,9 @@ const isScaled = (bytes: readonly number[]) => bytes.some((byte, i) => byte === 
 const isStyled = (bytes: readonly number[]) => isScaled(bytes) || bytes.some((byte, i) => byte === 2 || (byte === CONTROL && STYLES.has(bytes[i + 1])));
 
 const byCodePoint = (chars: Iterable<string>) => [...chars].sort((a, b) => a.codePointAt(0)! - b.codePointAt(0)!);
+
+// The wants with more characters, of each font that is to hold everything.
+export const withCharacters = (want: Wanted, more: readonly string[]): Wanted => ({ ...want, all: byCodePoint(new Set([...want.all, ...more])) });
 
 // What the strings want of the fonts of the codes. Carts that include one file hold the same strings, so each is read
 // once.

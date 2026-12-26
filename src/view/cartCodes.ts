@@ -2,8 +2,9 @@ import * as path from 'path';
 import type * as vscode from 'vscode';
 import { heldBy } from '../text/build';
 import { isSaved, restoreTokens, stateOf } from '../text/byBytes';
-import { readForm } from '../text/forms';
-import { dataMemory, dataName, isGenerated } from '../text/generated';
+import { textIn } from '../text/fileTexts';
+import { dataFilesOf } from '../text/forms';
+import { dataName, isGenerated } from '../text/generated';
 import { textOf } from '../text/p8scii';
 import { lineOf, merge, wholeLines } from '../text/restore';
 import type { Line as LineOfCode } from '../text/restore';
@@ -310,17 +311,18 @@ export class CartCodes {
     return undefined;
   }
 
-  // The characters that a generated file holds, whose data may lie in the cart beside it; none where the file is not there or
+  // The characters that a generated file holds, whose data may lie in carts beside it; none where the file is not there or
   // cannot be read; undefined for one that the developer wrote.
   private async charactersIn(file: string): Promise<ReadonlySet<string> | undefined> {
-    const [lua, data] = await Promise.all([file, dataName(file)].map(name => this.disk.read(name).then(found => found?.bytes, () => undefined)));
-    const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
-    if (lua === undefined) return new Set();
-    if (!isGenerated(decode(lua))) return undefined;
-    const key = [lua, data].map(bytes => bytes && digestOf(bytes)).join();
+    const bytesAt = (name: string) => this.disk.read(name).then(found => found?.bytes, () => undefined), bytes = await bytesAt(file);
+    if (bytes === undefined) return new Set();
+    const decode = (from: Uint8Array) => new TextDecoder().decode(from), lua = decode(bytes);
+    if (!isGenerated(lua)) return undefined;
+    const data = await Promise.all(dataFilesOf(lua).map((_, k) => bytesAt(dataName(file, k + 1))));
+    const key = [bytes, ...data].map(of => of && digestOf(of)).join();
     let held = this.held.get(key);
     if (held === undefined) {
-      const form = readForm(decode(lua), data === undefined ? undefined : dataMemory(decode(data)));
+      const form = textIn({ lua, data: data.map(of => of && decode(of)) });
       held = form === undefined ? new Set() : heldBy(form);
       this.held.set(key, held);
     }

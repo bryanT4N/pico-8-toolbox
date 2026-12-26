@@ -250,9 +250,10 @@ export function webviewStrings(): WebviewStrings {
     allTransparent: vscode.l10n.t('all pixels are transparent'),
     transparentTo: vscode.l10n.t('transparent pixels become colour {0}'),
     // The Text page (m7 Call 12, m7 flow Call 10): its tool; a font's tile, with its size and PICO-8's own font last; the
-    // info lines, without a font, with nothing selected, with the limits that the cart is over (m7 review F4) and of a font,
-    // whose numbers {0} the page groups by thousands; the menu of a font; and the names of the bars of the room that are not
-    // those of tabs (m7 room).
+    // info lines, without a font, with nothing selected, with the limits that the cart is over (m7 review F4), where the text
+    // takes more than one cart and of a font, whose numbers {0} the page groups by thousands; the menu of a font; the text files,
+    // with their tool, and why the files {0}, one or more, cannot be read; and the names of the bars of the room that are not those
+    // of tabs (m7 room).
     addFont: vscode.l10n.t('Add Font…'),
     noFont: vscode.l10n.t('No font'),
     fontUse: vscode.l10n.t('Add a pixel font to print Chinese, Japanese and other text'),
@@ -265,6 +266,8 @@ export function webviewStrings(): WebviewStrings {
     overTokens: vscode.l10n.t('{0} tokens over PICO-8\'s limit'),
     overCart: vscode.l10n.t('{0} bytes over the cart\'s capacity'),
     overCharacters: vscode.l10n.t('{0} characters over PICO-8\'s limit'),
+    beyondCart: vscode.l10n.t('{0} bytes over one cart\'s capacity, too large for .p8.png'),
+    beyondCharacters: vscode.l10n.t('{0} characters over one cart\'s limit, too long for .p8.png'),
     includedIn: vscode.l10n.t('included in {0}, line {1}'),
     byteCount: vscode.l10n.t('{0} bytes'),
     onlyAfter: vscode.l10n.t('only the characters written after {0}'),
@@ -273,6 +276,13 @@ export function webviewStrings(): WebviewStrings {
     fontNotFound: vscode.l10n.t('The font file cannot be found'),
     setDefaultFont: vscode.l10n.t('Set as Default Font'),
     removeFont: vscode.l10n.t('Remove Font'),
+    addTexts: vscode.l10n.t('Add Text File…'),
+    textFiles: vscode.l10n.t('Text files'),
+    removeText: vscode.l10n.t('Remove'),
+    moreTexts: vscode.l10n.t('{0} more'),
+    textNotFound: vscode.l10n.t('{0} cannot be found'),
+    textUnreadable: vscode.l10n.t('{0} cannot be read'),
+    textNotUtf8: vscode.l10n.t('{0} cannot be read as UTF-8'),
     roomTokens: vscode.l10n.t('Tokens'),
     roomCode: vscode.l10n.t('Code'),
     roomShared: vscode.l10n.t('Shared'),
@@ -526,6 +536,14 @@ export function resultStrings() {
     fileLine: vscode.l10n.t('{0}, line {1}'),
     addedInclude: vscode.l10n.t('added #include to {0}'),
     removedInclude: vscode.l10n.t('removed the #include from {0}'),
+    // Add Text File… and the removal of a text file: line 1, with the name of the file, or how many were added, and why the
+    // files {0}, one or more, were not.
+    addedText: vscode.l10n.t('Added the text file {0}'),
+    addedTexts: vscode.l10n.t('Added {0} text files'),
+    removedText: vscode.l10n.t('Removed the text file {0}'),
+    textNotFound: vscode.l10n.t('{0} cannot be found'),
+    textUnreadable: vscode.l10n.t('{0} cannot be read'),
+    textNotUtf8: vscode.l10n.t('{0} cannot be read as UTF-8'),
     // A change of the fonts that would leave the cart a font that is not found, with the name of its file (m7 flow Call
     // 10).
     fontMissing: vscode.l10n.t('The font file {0} cannot be found'),

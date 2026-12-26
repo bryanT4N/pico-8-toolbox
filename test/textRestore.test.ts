@@ -11,9 +11,9 @@ import { isSaved, restoreTokens, stateOf } from '../src/text/byBytes';
 import { bytesOf, textOf } from '../src/text/p8scii';
 import { CartCodes } from '../src/view/cartCodes';
 import { cart, cartHooks, codeOf, decode, encode, generated, onDisk, pico8Saves, textOn, uriOf, writes } from './cartHarness';
-import { asSaved, cartText, fixture, randomOf } from './helpers';
+import { asSaved, cartText, fixture, randomOf, span } from './helpers';
 
-const A = stubUri('/ws/a.p8'), B = stubUri('/ws/b.p8'), FILE = stubUri('/ws/a.text.lua'), DATA = stubUri('/ws/a.text.p8');
+const A = stubUri('/ws/a.p8'), B = stubUri('/ws/b.p8'), FILE = stubUri('/ws/a.text.lua');
 // A cart before and after PICO-8 0.2.7 saved it.
 const BEFORE = decode(fs.readFileSync(fixture('text/saved-before.p8'))), AFTER = decode(fs.readFileSync(fixture('text/saved-after.p8')));
 // A string of PICO-8's own kana, as a developer writes it: フつき has the bytes of 章, which it becomes where it is judged by
@@ -826,12 +826,16 @@ describe('the text after a save by PICO-8, written back', () => {
     beforeEach(() => { host.isTracked = () => true; });
     const whole = cart('#include a.text.lua', 'print("是")', 'print("はじめから")', 'print("森のおくへ")', 'print("café")', SCORE, '-- 云雀谷');
 
-    for (const [form, name] of [['its code', undefined], ['the cart beside it', 'a.text.p8']] as const) {
+    // So many characters before them that the data of the ones asked for lies in the second cart.
+    const many = String.fromCodePoint(...span(0x3400, 0x3400 + 3000));
+    for (const [form, file, before, carts] of [['its code', undefined, '', []], ['the cart beside it', 'a.text.lua', '', ['a.text.p8']],
+      ['two carts beside it', 'a.text.lua', many, ['a.text.p8', 'a.text2.p8']]] as const) {
       it(`with the characters known that the generated file holds, its data in ${form}`, async () => {
-        const { lua, data } = generated('是森é云雀谷你', name);
+        const { lua, data } = generated(`${before}是森é云雀谷你`, file);
+        assert.strictEqual(data.length, carts.length);
         onDisk(A, asSaved(whole));
         onDisk(FILE, lua);
-        if (name !== undefined) disk.set(DATA.toString(), encode(data));
+        carts.forEach((name, k) => disk.set(stubUri(`/ws/${name}`).toString(), encode(data[k])));
         const { told } = await opened();
         assert.deepStrictEqual([writes(A), told], [[], [[A.path, whole]]]);
       });
@@ -839,7 +843,7 @@ describe('the text after a save by PICO-8, written back', () => {
 
     it('with a generated file that is not there or cannot be read, what its bytes alone tell', async () => {
       const saved = codeOf(asSaved(whole)), none = new Set<string>(), alone = cart(...restoreTokens(saved, none, () => false, stateOf(saved, none)).split('\n'));
-      const { lua } = generated('是森é'), beside = generated('是森é', 'a.text.p8').lua;
+      const { lua } = generated('是森é'), beside = generated('是森é', 'a.text.lua').lua;
       onDisk(A, '');
       for (const text of [undefined, '', lua.slice(0, -200), lua.replace('\n', '\n<<<<<<< HEAD\n'), beside]) {
         forget();
